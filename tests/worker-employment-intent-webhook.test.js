@@ -1,0 +1,221 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../src/worker.js';
+
+function makeKv(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    values,
+    async get(key) { return values.has(key) ? values.get(key) : null; },
+    async put(key, value) { values.set(key, value); },
+    async delete(key) { values.delete(key); }
+  };
+}
+
+function makeDb() {
+  return {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async run() {
+              return { success: true, meta: { changes: sql.trimStart().startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events') ? 1 : 0 } };
+            },
+            async first() { return null; },
+            async all() { return { results: [] }; }
+          };
+        }
+      };
+    }
+  };
+}
+
+const sender = '27820000000';
+const stateKey = `job_onboard:${sender}`;
+const originalState = () => ({
+  step: 'WORK_HISTORY_INTERVIEW',
+  seekerType: 'GENERAL',
+  isPaused: false,
+  data: {
+    targetRole: 'Store Manager',
+    workHistoryInterview: {
+      index: 56,
+      answers: {
+        employerAndTitle: 'Bexzone FMCG wholesaler — Store Manager',
+        dates: '2019–2022',
+        teamAndLeadership: 'Led 9 employees'
+      }
+    }
+  }
+});
+
+function task(intent, evidence, summary) {
+  return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
+}
+
+async function sendWhatsAppMessage({ text, initialState, aiResults = [] }) {
+  const usersKv = makeKv({ [stateKey]: JSON.stringify(initialState) });
+  const sessionsKv = makeKv();
+  const outbound = [];
+  let aiCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    outbound.push({ url: String(url), body });
+    return Response.json({ idMessage: 'mock-outbound-message' });
+  };
+  const env = {
+    DB: makeDb(),
+    USERS_KV: usersKv,
+    SESSIONS_KV: sessionsKv,
+    CATALOG_CACHE_KV: makeKv(),
+    GREEN_API_WEBHOOK_TOKEN: 'test-webhook-token-long-enough-123456',
+    GREEN_API_INSTANCE_ID: 'test-instance',
+    GREEN_API_TOKEN: 'test-api-token',
+    GREEN_API_URL: 'https://green-api.example',
+    AI: {
+      run: async () => {
+        const result = aiResults[Math.min(aiCalls, aiResults.length - 1)];
+        aiCalls += 1;
+        return { response: JSON.stringify(result || { language: 'en', tasks: [], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: 'Please clarify.' }) };
+      }
+    }
+  };
+  const payload = {
+    typeWebhook: 'incomingMessageReceived',
+    idMessage: `integration-test-${Date.now()}-${Math.random()}`,
+    senderData: { chatId: `${sender}@c.us` },
+    messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: text } }
+  };
+  const pending = [];
+  const ctx = { waitUntil(promise) { pending.push(promise); } };
+
+  try {
+    const response = await worker.fetch(new Request('https://worker.example/api/v25/webhook/greenapi', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test-webhook-token-long-enough-123456'
+      },
+      body: JSON.stringify(payload)
+    }), env, ctx);
+    await Promise.all(pending);
+    return {
+      response,
+      result: await response.json(),
+      savedState: JSON.parse(await usersKv.get(stateKey)),
+      outbound,
+      aiCalls
+    };
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+const noTask = {
+  language: 'en',
+  tasks: [],
+  active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+  clarifying_question: null
+};
+
+test('real WhatsApp webhook challenges a false interview-answer classification for an unfamiliar food request', async () => {
+  const message = 'Get me kcf';
+  const original = originalState();
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [
+      {
+        language: 'en',
+        tasks: [],
+        active_journey_response: { is_answer: true, is_help_request: false, evidence: message },
+        clarifying_question: null
+      },
+      noTask,
+      {
+        verdict: 'UNCLEAR',
+        clarifying_question: 'Which store did you mean by “kcf”?',
+        tasks: []
+      }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original, 'the exact question index and every saved answer must remain unchanged');
+  assert.ok(result.aiCalls >= 3, 'the independent answer challenge must run');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /which store did you mean/i);
+  assert.doesNotMatch(replies[0].body.message, /work experience \(57\/59\)/i);
+});
+
+test('real WhatsApp webhook clarifies an ambiguous reply falsely labelled as an interview answer', async () => {
+  const message = 'maybe';
+  const original = originalState();
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [
+      {
+        language: 'en',
+        tasks: [],
+        active_journey_response: { is_answer: true, is_help_request: false, evidence: message },
+        clarifying_question: null
+      },
+      noTask,
+      {
+        verdict: 'UNCLEAR',
+        clarifying_question: 'Are you answering the current question, or asking for something else?',
+        tasks: []
+      }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original, 'an ambiguous reply must not change the interview or answers');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /answering the current question/i);
+});
+
+test('real WhatsApp webhook parks a Store Manager interview for a new drone-job request and resumes the same question', async () => {
+  const original = originalState();
+  const message = 'Find me a job as a drone specialist pilot';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [
+      {
+        language: 'en',
+        tasks: [task('JOB_SEEKING', message, 'find drone specialist pilot jobs')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      },
+      {
+        language: 'en',
+        tasks: [task('JOB_SEEKING', message, 'find drone specialist pilot jobs')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.step, 'COMPLETED', 'the old interview must be parked, not advanced');
+  assert.ok(result.savedState.data.workHistoryInterviewPausedAt);
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
+  assert.deepEqual(result.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
+  assert.equal(result.savedState.data.targetRole, 'drone specialist pilot');
+
+  const resume = await sendWhatsAppMessage({
+    text: 'update my work history',
+    initialState: result.savedState,
+    aiResults: []
+  });
+  assert.equal(resume.response.status, 200);
+  assert.equal(resume.savedState.step, 'WORK_HISTORY_INTERVIEW');
+  assert.equal(resume.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
+  assert.deepEqual(resume.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
+  assert.equal(resume.savedState.data.workHistoryInterviewPausedAt, undefined);
+});
