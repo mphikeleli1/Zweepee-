@@ -1269,6 +1269,7 @@ export default {
         // Build a registry of every active journey, not a first-match chain.
         // A completed employment profile can still have an open CV review queue,
         // and durable employer/application questions can coexist with session work.
+        const s = savedWhatsAppSession || {};
         const activeJourneyContexts = [];
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
@@ -1311,7 +1312,6 @@ export default {
           currentQuestion: pendingEmployerQuestionContext.currentQuestion,
           step: pendingEmployerQuestionContext.step
         });
-        const s = savedWhatsAppSession || {};
         if ((Array.isArray(s.cart) && s.cart.length > 0) || s.deliveryQuote || s.transactionId ||
             /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(s.step || ''))) {
           activeJourneyContexts.push({
