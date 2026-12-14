@@ -201,7 +201,17 @@ export class LeverApplicationAdapter {
     const jobUrl = leverJobUrl(raw);
     const apiKey = await this.apiKeyForVacancy(vacancy, raw);
     if (!apiKey || !postingId || !jobUrl || raw?.lever?.provider !== 'LEVER') {
-      return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
+      const externalUrl = (() => {
+        try {
+          const url = new URL(clean(vacancy?.application_url));
+          return url.protocol === 'https:' ? url.toString() : null;
+        } catch { return null; }
+      })();
+      return {
+        success: false,
+        status: externalUrl ? 'EXTERNAL_APPLICATION_REQUIRED' : 'EXTERNAL_APPLICATION_LINK_MISSING',
+        externalUrl
+      };
     }
     if (!clean(candidate?.fullName) || !clean(candidate?.profile?.email)) {
       return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
