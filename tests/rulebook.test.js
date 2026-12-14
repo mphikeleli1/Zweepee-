@@ -276,7 +276,7 @@ test('phone-call approval: preview names the destination and purpose; typed YES 
   assert.match(preview, /place a phone call/i);
   assert.match(preview, /\+27821234567/);
   assert.match(preview, /Confirm the appointment/);
-  const approved = await decide(null, 'call-user', 'YES');
+  const approved = await decide(null, 'call-user', 'YES CALL-TEST');
   assert.equal(approved.approved, true);
   assert.equal(approved.payload.action, 'PLACE_PHONE_CALL');
   assert.equal(await decide(null, 'call-user', 'YES'), null);
