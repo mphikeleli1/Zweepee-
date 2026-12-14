@@ -2336,8 +2336,22 @@ export default {
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
             } else if (/^my job applications$/i.test(incoming)) {
               const journey = await employment.getCandidateJourney(sender);
+              const statusLabels = {
+                AWAITING_APPROVAL: 'Waiting for your decision',
+                QUEUED: 'Approved — waiting to be processed',
+                SUBMITTING: 'Being submitted',
+                SUBMITTED: 'Submitted — employer system confirmed receipt',
+                CANDIDATE_REPORTED_SUBMITTED: 'You reported applying — not independently confirmed',
+                AWAITING_CANDIDATE_EXTERNAL_SUBMISSION: 'Ready — finish on the employer website',
+                AWAITING_CANDIDATE_ANSWERS: 'One answer needed from you',
+                SUBMISSION_UNCERTAIN: 'Submission needs checking — do not apply again yet',
+                SUBMISSION_FAILED: 'Not submitted — needs attention',
+                EXPIRED: 'Vacancy closed or expired',
+                DECLINED: 'You declined this application',
+                CANCELLED: 'Cancelled'
+              };
               employmentReply = journey.success && journey.applications.length
-                ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')
+                ? '*Your job applications*\\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${statusLabels[item.status] || 'Update available'} (Ref: ${item.application_ref})`).join('\\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
             } else {
               const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
