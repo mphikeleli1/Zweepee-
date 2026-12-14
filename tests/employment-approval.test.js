@@ -6,7 +6,7 @@ const approvedSnapshotFor = (vacancyId, candidateId = 'candidate_test') => ({
   packVersion: 'test-v1', candidateProfile: { fullName: 'Candidate', email: 'candidate@example.com', jobTitle: 'Frozen approved profile', applicationCvDocuments: { 'MR-TEST': { objectKey: 'approved/cv.pdf', approved: true } } },
   candidateId, applicationRef: 'MR-TEST',
   vacancySnapshot: { id: vacancyId, title: 'Test role', company: 'Test employer' },
-  vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', screeningAnswers: [], approvedAt: Date.now()
+  vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', screeningAnswers: [], approvedAt: 1234567890
 });
 const snapshotJsonFor = (vacancyId) => JSON.stringify(approvedSnapshotFor(vacancyId));
 const snapshotHashFor = (vacancyId) => createHash('sha256').update(snapshotJsonFor(vacancyId)).digest('hex');
