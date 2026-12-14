@@ -1263,6 +1263,12 @@ export default {
           if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
           if (s.driveManagementDraft) return { type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null };
           if (s.driveBrowseDraft) return { type: 'google-drive-browse', step: s.driveBrowseDraft.step || null };
+          if (s.driveFileResults) return { type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 };
+          if (s.googleDocDraft) return { type: 'google-doc-draft', step: s.googleDocDraft.step || null };
+          if (s.pendingUniversalExecution) return { type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null };
+          if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep };
+          if (s.pendingPublicRestaurantBrand) return { type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand };
+          if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) return { type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' };
           return null;
         })();
         // Work-history update is an explicit control command. All other natural-language
