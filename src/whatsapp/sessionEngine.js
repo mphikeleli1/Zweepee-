@@ -2377,6 +2377,12 @@ export class WhatsAppSessionEngine {
     }
 
 
+    // Screen inbound text before any stateful journey or approval handler can act.
+    const abuseCheck = await this.antiAbuse.screenInboundMessage(waId, rawInboundText);
+    if (abuseCheck.isBlocked) {
+      return { text: abuseCheck.message };
+    }
+
     // Resolve a pending, action-reference-bound Sentinel decision before any
     // active journey handler can mistake it for an answer to its own question.
     if (!buttonPayload) {
@@ -3543,12 +3549,6 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, pendingSession);
         return { text: `I couldn't record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
       }
-    }
-
-    // 0. Anti-Abuse Check
-    const abuseCheck = await this.antiAbuse.screenInboundMessage(waId, text);
-    if (abuseCheck.isBlocked) {
-      return { text: abuseCheck.message };
     }
 
     let session = await this.getSession(waId);
