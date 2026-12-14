@@ -132,3 +132,55 @@ test('job matching does not invent missing candidate eligibility or credential i
   });
   assert.equal(result.vacancies.length, 1);
 });
+
+
+test('AI matching discovers a transferable role that deterministic title matching would miss', async () => {
+  let calls = 0;
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /FROM employment_vacancies/);
+      return { bind() { return { all: async () => ({ results: [
+        { vacancy_id: 'transfer-1', title: 'Customer Success Associate', company_name: 'Example Co', location: 'Soweto, Gauteng', description: 'Build customer relationships and resolve customer queries.', posted_at: 20 }
+      ] }) }; } };
+    }
+  };
+  const env = { AI: { run: async (_model, input) => {
+    calls++;
+    const payload = JSON.parse(input.messages[1].content);
+    assert.equal(payload.vacancies[0].id, 'transfer-1');
+    return { response: JSON.stringify({ rankings: [
+      { vacancyId: 'transfer-1', factIds: ['experience.summary'], kind: 'transferable', reason: 'Customer-facing family-shop work transfers to customer success.', score: 91 }
+    ] }) };
+  } } };
+  const engine = new EmploymentJourneyEngine(db, { aiEnv: env });
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'shop assistant',
+    locationAndTransport: 'Soweto, Gauteng',
+    experienceAndSkills: 'Helped customers in the family shop and answered product questions.'
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.vacancies.length, 1);
+  assert.equal(result.vacancies[0].vacancy_id, 'transfer-1');
+  assert.equal(result.vacancies[0].matchEvidence.type, 'transferable');
+  assert.equal(result.vacancies[0].matchEvidence.evidence[0].id, 'experience.summary');
+});
+
+test('AI semantic matching cannot bypass deterministic location or explicit eligibility filters', async () => {
+  let calls = 0;
+  const db = {
+    prepare() {
+      return { bind() { return { all: async () => ({ results: [
+        { vacancy_id: 'wrong-area', title: 'Customer Success Associate', location: 'Cape Town', description: 'Customer service', posted_at: 20 }
+      ] }) }; } };
+    }
+  };
+  const env = { AI: { run: async () => { calls++; return { response: JSON.stringify({ rankings: [
+    { vacancyId: 'wrong-area', factIds: ['skills.0'], score: 100 }
+  ] }) }; } } };
+  const engine = new EmploymentJourneyEngine(db, { aiEnv: env });
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'shop assistant', locationAndTransport: 'Soweto', skills: ['Customer service']
+  });
+  assert.equal(calls, 0);
+  assert.deepEqual(result.vacancies, []);
+});
