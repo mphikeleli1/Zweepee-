@@ -907,6 +907,52 @@ export class EmploymentJourneyEngine {
     };
   }
 
+  async recordCandidateReportedOutcome(phone, applicationRef, outcome) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const allowed = {
+      INTERVIEW: 'INTERVIEW_INVITATION',
+      REJECTED: 'REJECTION',
+      OFFER: 'OFFER_RECEIVED',
+      WITHDRAWN: 'CANDIDATE_WITHDRAWAL'
+    };
+    const canonical = allowed[String(outcome || '').trim().toUpperCase()];
+    if (!phoneNumber || !/^MR-[A-Z0-9-]+$/.test(ref) || !canonical) {
+      return { success: false, status: 'INVALID_OUTCOME_REPORT' };
+    }
+    const row = await this.db.prepare(`
+      SELECT a.application_id, a.status, v.title, v.company_name
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      WHERE c.phone_number=? AND a.application_ref=?
+    `).bind(phoneNumber, ref).first();
+    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    if (!['SUBMITTED', 'CANDIDATE_REPORTED_SUBMITTED'].includes(row.status)) {
+      return { success: false, status: 'APPLICATION_NOT_SUBMITTED', currentStatus: row.status };
+    }
+    const updatedAt = now();
+    const updated = await this.db.prepare(`
+      UPDATE employment_applications SET outcome=?, updated_at=?
+      WHERE application_id=? AND status IN ('SUBMITTED', 'CANDIDATE_REPORTED_SUBMITTED')
+    `).bind(canonical, updatedAt, row.application_id).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'APPLICATION_STATE_CHANGED' };
+    }
+    await this.recordApplicationEvent(
+      row.application_id,
+      'CANDIDATE_REPORTED_OUTCOME',
+      `Candidate reported application outcome: ${canonical}. This has not been independently verified by the employer.`,
+      ref
+    );
+    return {
+      success: true, status: 'OUTCOME_RECORDED', outcome: canonical,
+      applicationRef: ref, title: row.title, companyName: row.company_name,
+      verified: false
+    };
+  }
+
   async declineApplication(phone, applicationRef) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
