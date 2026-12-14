@@ -21,7 +21,10 @@ function mockGoogleFetch() {
     }
     let payload = {};
     if (String(url).includes('/messages/send')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
-    else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1', labelIds: options.testLabels || ['SENT'] };\n    else if (String(url).includes('/messages/archive-me/modify') || String(url).includes('/messages/trash-me/trash')) payload = { id:'ok' };\n    else if (String(url).includes('/messages/archive-me?') ) payload = { id:'archive-me', labelIds:['IMPORTANT'] };\n    else if (String(url).includes('/messages/trash-me?') ) payload = { id:'trash-me', labelIds:['TRASH'] };
+    else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1', labelIds: options.testLabels || ['SENT'] };
+    else if (String(url).includes('/messages/archive-me/modify') || String(url).includes('/messages/trash-me/trash')) payload = { id:'ok' };
+    else if (String(url).includes('/messages/archive-me?') ) payload = { id:'archive-me', labelIds:['IMPORTANT'] };
+    else if (String(url).includes('/messages/trash-me?') ) payload = { id:'trash-me', labelIds:['TRASH'] };
     else if (String(url).includes('/calendar/v3/calendars/primary/events') && options.method === 'POST') payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/calendar/v3/calendars/primary/events/event-1')) payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/docs/v1/documents') && options.method === 'POST' && !String(url).includes(':batchUpdate')) payload = { documentId:'doc-1', title:'CV' };
