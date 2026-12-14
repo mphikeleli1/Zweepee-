@@ -80,6 +80,17 @@ function hasInterruptibleSessionJourney(session) {
   });
 }
 
+function hasActiveJourneyField(session, field) {
+  if (!Object.prototype.hasOwnProperty.call(session || {}, field)) return false;
+  const value = session[field];
+  if (value === null || value === undefined || value === false) return false;
+  if (field === 'cart') return Array.isArray(value) && value.length > 0;
+  if (field === 'step') return /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(value || ''));
+  if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
+  if (field === 'transactionId' || field === 'restaurantOrderId' || field === 'activeAddress') return !!String(value || '').trim();
+  return true;
+}
+
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../employment/professionalCareer.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
@@ -2394,7 +2405,7 @@ export class WhatsAppSessionEngine {
       if (hasInterruptibleSessionJourney(gateSession)) {
         const currentFields = {};
         for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
-          if (Object.prototype.hasOwnProperty.call(gateSession, field)) {
+          if (hasActiveJourneyField(gateSession, field)) {
             currentFields[field] = gateSession[field];
             delete gateSession[field];
           }
@@ -2414,7 +2425,7 @@ export class WhatsAppSessionEngine {
         gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
       const fields = {};
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
-        if (Object.prototype.hasOwnProperty.call(gateSession, field)) {
+        if (hasActiveJourneyField(gateSession, field)) {
           fields[field] = gateSession[field];
           delete gateSession[field];
         }
