@@ -8,8 +8,12 @@ const approvedSnapshotFor = (vacancyId, candidateId = 'candidate_test') => ({
   vacancySnapshot: { id: vacancyId, title: 'Test role', company: 'Test employer' },
   vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', screeningAnswers: [], approvedAt: 1234567890
 });
-const snapshotJsonFor = (vacancyId) => JSON.stringify(approvedSnapshotFor(vacancyId));
-const snapshotHashFor = (vacancyId) => createHash('sha256').update(snapshotJsonFor(vacancyId)).digest('hex');
+const snapshotJsonFor = (vacancyId, vacancyOverrides = {}) => {
+  const snapshot = approvedSnapshotFor(vacancyId);
+  snapshot.vacancySnapshot = { ...snapshot.vacancySnapshot, ...vacancyOverrides };
+  return JSON.stringify(snapshot);
+};
+const snapshotHashFor = (vacancyId, vacancyOverrides = {}) => createHash('sha256').update(snapshotJsonFor(vacancyId, vacancyOverrides)).digest('hex');
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { LeverApplicationAdapter, buildApplicationPayload } from '../src/employment/leverApplicationAdapter.js';
@@ -29,12 +33,13 @@ test('approved cover letter is mapped into matching Lever text fields', () => {
     fullName: 'Candidate', phone: '27820000000',
     profile: {
       email: 'candidate@example.com',
-      applicationCoverLetter: 'I am applying because my experience matches this role.'
+      applicationCoverLetter: 'I am applying because my experience matches this role.',
+      leverAnswers: { 'Why do you want this role?': 'My experience matches the role requirements.' }
     }
   });
   assert.equal(payload.missing, undefined);
   assert.equal(payload.customQuestions[0].fields[0].value, 'I am applying because my experience matches this role.');
-  assert.equal(payload.customQuestions[0].fields[1].value, null);
+  assert.equal(payload.customQuestions[0].fields[1].value, 'My experience matches the role requirements.');
 });
 
 test('revoking job-application permission disables mandate and cancels queued work', async () => {
@@ -49,6 +54,7 @@ test('revoking job-application permission disables mandate and cancels queued wo
           statements.push({ sql, args });
           return {
             first: async () => ({ candidate_id: 'candidate_revoke' }),
+            all: async () => ({ results: [{ application_id: 'app_inflight_revoke' }] }),
             run: async () => ({ meta: { changes: 1 } })
           };
         }
@@ -326,7 +332,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
   };
   const engine = new EmploymentJourneyEngine(db);
   const first = await engine.approveApplication('27820000004', 'MR-ONCE-12345', { ...approvedSnapshotFor('vac_once', 'candidate_27820000004'), applicationRef: 'MR-ONCE-12345' });
-  const second = await engine.approveApplication('27820000004', 'MR-ONCE-12345');
+  const second = await engine.approveApplication('27820000004', 'MR-ONCE-12345', { ...approvedSnapshotFor('vac_once', 'candidate_27820000004'), applicationRef: 'MR-ONCE-12345' });
   assert.equal(first.status, 'APPROVED');
   assert.equal(second.status, 'NOT_AWAITING_APPROVAL');
   assert.equal(updateCount, 2);
@@ -454,6 +460,7 @@ test('dispatcher quarantines an approved application when its frozen snapshot di
         all: async () => ({ results: [] }),
         bind(...args) {
           return {
+            first: async () => ({ application_id: 'app_tampered' }),
             all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED' ? { results: [{
               application_id: 'app_tampered', application_ref: 'MR-TEST',
               candidate_id: 'candidate_test', vacancy_id: 'vac_tampered',
@@ -499,6 +506,7 @@ test('dispatcher quarantines approved applications with a missing snapshot inste
         all: async () => ({ results: [] }),
         bind() {
           return {
+            first: async () => ({ application_id: 'app_missing_snapshot' }),
             all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED' ? { results: [{
               application_id: 'app_missing_snapshot', application_ref: 'MR-MISSING',
               candidate_id: 'candidate_missing', vacancy_id: 'vac_missing',
@@ -1359,7 +1367,7 @@ test('approved application without ATS access is handed to the candidate instead
               if (sql.includes('SELECT candidate_id, profile_json FROM employment_candidates')) return { results: [] };
               if (sql.includes("a.status = 'QUEUED'")) return { results: status === 'QUEUED' ? [{
                 application_id: 'app_external_handoff', application_ref: 'MR-TEST',
-                candidate_id: 'candidate_test', vacancy_id: 'vac_external', approved_snapshot_json: snapshotJsonFor('vac_external'), approved_snapshot_hash: snapshotHashFor('vac_external'), full_name: 'Candidate',
+                candidate_id: 'candidate_test', vacancy_id: 'vac_external', approved_snapshot_json: snapshotJsonFor('vac_external', { applicationUrl: 'https://jobs.lever.co/example/123/apply' }), approved_snapshot_hash: snapshotHashFor('vac_external', { applicationUrl: 'https://jobs.lever.co/example/123/apply' }), full_name: 'Candidate',
                 phone_number: '27820000016', profile_json: JSON.stringify({ email: 'candidate@example.com' }),
                 title: 'Administrator', company_name: 'Example Employer',
                 application_url: 'https://jobs.lever.co/example/123/apply',
