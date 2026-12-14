@@ -2404,7 +2404,8 @@ export default {
                     const lines = [
                       '• ' + (item.company || 'Employer') + ' — ' + (item.title || 'Vacancy') + ' (Ref: ' + item.applicationRef + ')',
                       '  Status: ' + item.status,
-                      '  Disclosure stage: ' + (manifest.disclosureStage || 'Not recorded'),\n                      '  Receiving platform: ' + (manifest.provider || 'Not recorded'),
+                      '  Disclosure stage: ' + (manifest.disclosureStage || 'Not recorded'),
+                      '  Receiving platform: ' + (manifest.provider || 'Not recorded'),
                       '  Destination: ' + (manifest.destination || 'Not recorded'),
                       '  Personal-information fields: ' + ((fields.personalInformation || []).join(', ') || 'None recorded'),
                       '  Screening questions: ' + ((fields.screeningQuestions || []).join('; ') || 'None recorded'),
