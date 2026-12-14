@@ -52,7 +52,7 @@ test('employment evidence ledger excludes personal contact details and keeps evi
   const facts = buildEmploymentEvidenceLedger({
     name: 'Candidate', phone: '+27820000000', email: 'candidate@example.com',
     skills: 'Excel; Payroll',
-    experienceAndSkills: 'Helped in the family shop, handled customers and counted stock.',
+    experienceAndSkills: 'Helped in the family shop, handled customers and counted stock. Email me at private@example.com or call +27820000000. ID 8001015009087.',
     nonFormalExperienceExample: 'Volunteered at a community food project.',
     education: [{ qualification: 'National Diploma', field: 'Accounting' }]
   });
@@ -62,7 +62,7 @@ test('employment evidence ledger excludes personal contact details and keeps evi
   ]);
   assert.ok(facts.some(item => item.id === 'experience.summary' && /family shop/i.test(item.text)));
   assert.ok(facts.some(item => item.id === 'experience.nonFormalExample' && /community food project/i.test(item.text)));
-  assert.ok(facts.every(item => !item.text.includes('@') && !item.text.includes('+2782')));
+  assert.ok(facts.every(item => !item.text.includes('@') && !item.text.includes('+2782') && !/\\b\\d{13}\\b/.test(item.text)));
 });
 
 test('employment AI degrades safely when Workers AI is unavailable', async () => {
