@@ -164,7 +164,7 @@ test('DPSA promotion rejects drafts with a non-official source URL', async () =>
     put: async (name, value) => values.set(name, value)
   };
   let insertCalls = 0;
-  const db = { prepare: () => ({ bind: () => ({ run: async () => { insertCalls++; return { meta: { changes: 1 }; } }) }) };
+  const db = { prepare: () => ({ bind: () => ({ run: async () => { insertCalls++; return { meta: { changes: 1 } } }) }) };
   const result = await promoteDpsaVacancyDrafts(db, kv, { now: Date.UTC(2026, 11, 14) });
   assert.equal(result.promoted, 0);
   assert.equal(insertCalls, 0);
