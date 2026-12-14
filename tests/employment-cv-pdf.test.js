@@ -617,7 +617,7 @@ test('open occupational interview supports hybrid roles and formal, informal and
   assert.match(getWorkHistoryInterviewQuestion(hybrid), /IT specialism/i);
   const hybridState = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 1, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(hybridState), /How was this work arranged/i);
-  const secondProfessionModule = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 20, answers: {} } } };
+  const secondProfessionModule = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 19, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(secondProfessionModule), /sport, code, discipline/i);
   const roleState = { data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 3, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(roleState), /Community Drone Mapping Specialist/i);
@@ -827,7 +827,7 @@ test('Store Manager interview options stay practical and role-specific', async (
       { field: 'departmentAndProducts', prompt: 'Which department or product areas did you look after?' }
     ] }
   } });
-  assert.match(department, /grocery[\\s\\S]*fresh produce[\\s\\S]*liquor[\\s\\S]*general merchandise/i);
+  assert.match(department, /grocery[\s\S]*fresh produce[\s\S]*liquor[\s\S]*general merchandise/i);
   const accounts = getWorkHistoryInterviewQuestion({ data: {
     targetRole: 'Store Manager',
     workHistoryInterview: { index: 0, answers: {}, questions: [
