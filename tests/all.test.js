@@ -1815,6 +1815,20 @@ test('new food request cannot be accepted as an answer to an active employment i
   assert.equal(result.tasks[0].intent, 'FOOD_GROCERY_ORDER');
 });
 
+test('ungrounded restaurant guesses require clarification and cannot proceed as a food order', () => {
+  const userText = 'Get me fck';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'order from KFC', evidence: userText, entities: { store: 'KFC' }, missing: [], confidence: 0.9 }],
+    active_journey_response: { is_answer: true, evidence: userText },
+    clarifying_question: 'Did you mean KFC?'
+  }, userText, { activeJourney: { type: 'employment', currentQuestion: 'Describe your sales cycle.' } });
+  assert.equal(result.active_journey_response.is_answer, false);
+  assert.equal(result.groundingClarificationRequired, true);
+  assert.equal(result.tasks[0].entities.store, undefined);
+  assert.equal(result.clarifying_question, 'Did you mean KFC?');
+});
+
 test('drone specialist pilot request remains a new employment task during an active interview', () => {
   const userText = 'Find me a job as a drone specialist pilot';
   const context = { activeJourney: { type: 'employment', step: 'WORK_HISTORY_INTERVIEW', currentQuestion: 'Describe your sales cycle.' } };
