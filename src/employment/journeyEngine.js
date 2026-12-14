@@ -711,20 +711,24 @@ export class EmploymentJourneyEngine {
              v.title, v.company_name, e.event_detail, e.evidence_reference, e.occurred_at
       FROM employment_applications a
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
-      JOIN employment_application_events e ON e.application_id = a.application_id
-      WHERE a.candidate_id = ? AND e.event_type = 'CANDIDATE_DATA_SHARED'
-        AND (? = '' OR a.application_ref = ?)
-      ORDER BY e.occurred_at DESC LIMIT 30
+      LEFT JOIN employment_application_events e
+        ON e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+      WHERE a.candidate_id = ? AND (? = '' OR a.application_ref = ?)
+      ORDER BY a.created_at DESC, e.occurred_at DESC LIMIT 60
     `).bind(candidate.candidate_id, ref, ref).all();
-    const disclosures = (rows.results || []).map(row => {
+    const seen = new Set();
+    const disclosures = [];
+    for (const row of rows.results || []) {
+      if (seen.has(row.application_ref)) continue;
+      seen.add(row.application_ref);
       let manifest = null;
-      try { manifest = JSON.parse(row.event_detail || ''); } catch {}
-      return {
+      try { manifest = row.event_detail ? JSON.parse(row.event_detail) : null; } catch {}
+      disclosures.push({
         applicationRef: row.application_ref, title: row.title, company: row.company_name,
         status: row.status, submittedAt: row.submitted_at, providerReference: row.provider_reference,
         evidenceReference: row.evidence_reference, occurredAt: row.occurred_at, manifest
-      };
-    }).filter(item => item.manifest);
+      });
+    }
     return { success: true, disclosures };
   }
 
