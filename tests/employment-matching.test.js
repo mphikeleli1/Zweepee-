@@ -184,3 +184,15 @@ test('AI semantic matching cannot bypass deterministic location or explicit elig
   assert.equal(calls, 0);
   assert.deepEqual(result.vacancies, []);
 });
+
+
+test('vacancy search freshness-gates Greenhouse public boards', async () => {
+  let query = '';
+  const db = { prepare(sql) {
+    query = sql;
+    return { bind() { return { all: async () => ({ results: [] }) }; } };
+  } };
+  const engine = new EmploymentJourneyEngine(db);
+  await engine.findMatchingVacancies({ targetRole: 'technician', locationAndTransport: 'Johannesburg' });
+  assert.match(query, /source_name NOT LIKE 'Greenhouse public job board — %'/);
+});
