@@ -1338,3 +1338,36 @@ test('travel and tourism has a dedicated interview path separate from hospitalit
   assert.ok(hotel.includes('hospitalitySetting'), 'hotel managers must retain the hospitality bank');
   assert.equal(hotel.some(field => field.startsWith('travelTourism')), false, 'hotel management must not be routed into travel tourism');
 });
+
+
+test('marine, aviation and economics roles use dedicated specialist interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Marine Operations Officer', required: ['marineSector', 'marineRole', 'marineVessel', 'marineOperations', 'marineSafety', 'marineCompliance', 'marineCredentials', 'marineAuthority'] },
+    { role: 'Commercial Pilot', required: ['aviationSector', 'aviationRole', 'aviationAircraft', 'aviationOperations', 'aviationSafety', 'aviationCompliance', 'aviationCredentials', 'aviationAuthority'] },
+    { role: 'Economist', required: ['economicsField', 'economicsRole', 'economicsMethods', 'economicsData', 'economicsTools', 'economicsModels', 'economicsOutputs', 'economicsCredentials'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('marine and aviation technical roles can retain their engineering specialist path', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const marineEngineer = getWorkHistoryQuestions({ data: { targetRole: 'Marine Engineer' } }).map(item => item.field);
+  assert.ok(marineEngineer.includes('marineSector'));
+  assert.ok(marineEngineer.includes('engineeringDiscipline'));
+  const aircraftEngineer = getWorkHistoryQuestions({ data: { targetRole: 'Aircraft Engineer' } }).map(item => item.field);
+  assert.ok(aircraftEngineer.includes('aviationSector'));
+  assert.ok(aircraftEngineer.includes('engineeringDiscipline'));
+});
+
+test('science and accounting retain their existing dedicated interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const science = getWorkHistoryQuestions({ data: { targetRole: 'Research Scientist' } }).map(item => item.field);
+  for (const field of ['scienceDiscipline', 'scienceMethods', 'scienceEquipment', 'scienceDataAnalysis', 'scienceCredentials']) assert.ok(science.includes(field));
+  const accounting = getWorkHistoryQuestions({ data: { targetRole: 'Accountant' } }).map(item => item.field);
+  for (const field of ['accountingScope', 'accountingProcesses', 'accountingStandards', 'accountingTax', 'accountingSystems', 'accountingSignoff']) assert.ok(accounting.includes(field));
+});
