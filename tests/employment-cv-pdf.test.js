@@ -636,7 +636,7 @@ test('adaptive interview guides vague unfamiliar-role answers with a simpler que
   const id = '27820000061';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
-    data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 0, answers: {} } }
+    data: { targetRole: 'General worker', workHistoryInterview: { index: 0, answers: {} } }
   });
   await engine.handleJobSeekerMessage(id, 'Self-employed drone mapping specialist');
   const state = await engine.getOnboardingState(id);
@@ -648,7 +648,7 @@ test('adaptive interview guides vague unfamiliar-role answers with a simpler que
   const vagueId = '27820000062';
   await engine.saveOnboardingState(vagueId, {
     step: 'WORK_HISTORY_INTERVIEW',
-    data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 4, answers: {} } }
+    data: { targetRole: 'Store manager', workHistoryInterview: { index: 4, answers: {} } }
   });
   await engine.handleJobSeekerMessage(vagueId, 'Mapping');
   const vagueState = await engine.getOnboardingState(vagueId);
