@@ -20,6 +20,21 @@ const candidate = {
     leverAnswers: { 'work-history': 'Retail assistant for two years', 'Work history': 'Retail assistant for two years' }
   }
 };
+const approvedCandidate = {
+  ...candidate,
+  profile: {
+    ...candidate.profile,
+    applicationCvDocuments: {
+      'MR-APP-123': {
+        objectKey: 'approved/application-cv.pdf',
+        fileName: 'mrAI-application-CV.pdf',
+        contentType: 'application/pdf',
+        classification: 'CV',
+        approved: true
+      }
+    }
+  }
+};
 
 test('Lever adapter blocks vacancy-required documents even when the ATS form has no file fields', async () => {
   let calls = 0;
@@ -74,7 +89,7 @@ test('Lever adapter submits only with configured employer credentials and provid
     });
   };
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, fetchImpl);
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approvedCandidate });
 
   assert.equal(result.success, true);
   assert.equal(result.submitted, true);
@@ -276,7 +291,7 @@ test('Lever adapter returns structured required questions for WhatsApp follow-up
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })
   );
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approvedCandidate });
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Are you legally authorised to work in South Africa?']);
   assert.equal(result.missingFields[0].fieldId, 'work-authorisation');
