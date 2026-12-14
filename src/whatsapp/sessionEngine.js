@@ -2380,7 +2380,7 @@ export class WhatsAppSessionEngine {
     );
     if (earlyDriveSession.gmailInboxResults) {
       if (gmailIntent?.active_journey_response?.is_help_request === true) {
-        return { text: 'Your Gmail inbox results are still saved. Reply with a message number to open it, or ask me to search again. Reading is read-only.' };
+        return { text: 'Your Gmail inbox results are still saved. Reply with a message number to open an email, then send REPLY to respond. New emails and replies are previewed and require your YES before sending.' };
       }
       const gmailAmbiguous = !!gmailIntent && !gmailIntent.active_journey_response?.is_answer &&
         !gmailIntent.active_journey_response?.is_help_request && gmailNewTasks.length === 0;
@@ -3091,7 +3091,7 @@ export class WhatsAppSessionEngine {
         const lines = result.messages.map((item,index) =>
           `${index+1}. ${item.unread ? '🔵 ' : ''}${item.subject}\\n   From: ${item.from}\\n   ${item.date}\\n   ${item.snippet}`
         );
-        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
+        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open an email. Then send REPLY to respond; every outgoing email is previewed and requires your YES before sending.` };
       } catch (_) {
         return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says access is missing, we will upgrade permissions without deleting the existing account connection.' };
       }
