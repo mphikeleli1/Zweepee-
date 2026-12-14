@@ -1143,3 +1143,53 @@ test('a stale public Lever listing is rejected at application approval even with
   assert.equal(result.status, 'VACANCY_STALE');
   assert.ok(statements.some(item => item.sql.includes("status='EXPIRED'")));
 });
+
+test('approved application without ATS access is handed to the candidate instead of falsely marked failed', async () => {
+  let status = 'QUEUED';
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => sql.includes('SELECT application_id FROM employment_applications')
+              ? { application_id: 'app_external_handoff' } : null,
+            all: async () => {
+              if (sql.includes('SELECT candidate_id, profile_json FROM employment_candidates')) return { results: [] };
+              if (sql.includes("a.status = 'QUEUED'")) return { results: status === 'QUEUED' ? [{
+                application_id: 'app_external_handoff', application_ref: 'MR-EXT-111',
+                candidate_id: 'candidate_external', full_name: 'Candidate',
+                phone_number: '27820000016', profile_json: JSON.stringify({ email: 'candidate@example.com' }),
+                title: 'Administrator', company_name: 'Example Employer',
+                application_url: 'https://jobs.lever.co/example/123/apply',
+                raw_json: '{}', source_name: 'Lever public job board — example',
+                application_method: 'LEVER_API', source_verified: 1,
+                expires_at: null, updated_at: Date.now()
+              }] : [] };
+              return { results: [] };
+            },
+            run: async () => {
+              if (sql.includes("SET status='SUBMITTING'")) {
+                if (status !== 'QUEUED') return { meta: { changes: 0 } };
+                status = 'SUBMITTING';
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'")) {
+                status = 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION';
+                return { meta: { changes: 1 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, { application: new LeverApplicationAdapter({}) });
+  const result = await engine.dispatchQueuedWork({ limit: 1, notifyCandidate: true });
+  assert.equal(status, 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION');
+  assert.equal(result.applicationsAwaitingExternalAction, 1);
+  assert.ok(statements.some(item => item.sql.includes("notification_type") && item.args.some(value => String(value).includes('jobs.lever.co/example/123/apply'))));
+  assert.ok(statements.some(item => item.sql.includes('INSERT INTO employment_application_events') && item.args.includes('EXTERNAL_APPLICATION_ACTION_REQUIRED')));
+});
