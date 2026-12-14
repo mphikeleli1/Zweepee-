@@ -208,13 +208,19 @@ test('the exact work-history question bank survives a role change and resume', a
     aiResults: [
       {
         language: 'en',
-        tasks: [task('JOB_SEEKING', message, 'find drone specialist pilot jobs')],
+        tasks: [{
+          ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+          entities: { target_role: 'drone specialist pilot' }
+        }],
         active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
         clarifying_question: null
       },
       {
         language: 'en',
-        tasks: [task('JOB_SEEKING', message, 'find drone specialist pilot jobs')],
+        tasks: [{
+          ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+          entities: { target_role: 'drone specialist pilot' }
+        }],
         active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
         clarifying_question: null
       }
@@ -316,13 +322,19 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
     aiResults: [
       {
         language: 'en',
-        tasks: [task('JOB_SEEKING', message, 'find drone specialist pilot jobs')],
+        tasks: [{
+          ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+          entities: { target_role: 'drone specialist pilot' }
+        }],
         active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
         clarifying_question: null
       },
       {
         language: 'en',
-        tasks: [task('JOB_SEEKING', message, 'find drone specialist pilot jobs')],
+        tasks: [{
+          ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+          entities: { target_role: 'drone specialist pilot' }
+        }],
         active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
         clarifying_question: null
       }
