@@ -56,7 +56,7 @@ const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
   'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
   'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
-  'pendingOrchestration', 'pendingDestinationClarification',
+  'pendingOrchestration', 'pendingDestinationClarification', 'cvAwaiting',
   'restaurantMenuStep', 'restaurantMenuDraft',
   'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
   'flow', 'heavyweightJourney', 'foodRecommendationPending',
@@ -2452,7 +2452,7 @@ export class WhatsAppSessionEngine {
       gateSession.parkedSessionJourneys = Array.isArray(gateSession.parkedSessionJourneys)
         ? gateSession.parkedSessionJourneys : [];
       gateSession.parkedSessionJourneys.push({ fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300) });
-      gateSession.parkedSessionJourneys = gateSession.parkedSessionJourneys.slice(-5);
+      // Preserve every checkpoint; silently dropping an older journey is data loss.
       await this.saveSession(waId, gateSession);
     }
     const hasAnyActiveJourney = hasInterruptibleSessionJourney(gateSession);
@@ -4871,7 +4871,14 @@ export class WhatsAppSessionEngine {
       if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
         return { text: `No problem. Your CV stays as it is. Say *make my cv* whenever you want it again.` };
       }
-      if (!isGreeting && !looksLikeNewRequest(text)) {
+      const cvAnswerClassified = gateInterpretation?.ok === true &&
+        gateInterpretation.interpretation?.active_journey_response?.is_answer === true &&
+        (gateInterpretation.interpretation?.tasks || []).length === 0;
+      const explicitCvSkip = /^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text);
+      if (!cvAnswerClassified && !explicitCvSkip) {
+        return { text: 'I still have your CV work-history question open. Please describe your work history and practical skills, say *skip*, or tell me clearly what new task you want to do. I have not changed your CV.' };
+      }
+      if (cvAnswerClassified && !isGreeting) {
         const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
