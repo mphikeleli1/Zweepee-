@@ -82,7 +82,7 @@ test('AI drafts professional CV wording from candidate evidence without sending 
       sent = input.messages[1].content;
       return { response: JSON.stringify({
         professionalSummary: 'Practical retail worker with experience assisting customers, answering product questions and handling returns.',
-        coverLetter: 'Dear Hiring Team,\n\nI am applying for the Retail Assistant role. My background includes helping customers and handling returns.\n\nKind regards'
+        coverLetter: `Dear Hiring Team,\n\nI am applying for the Retail Assistant role. My background includes helping customers and handling returns.\n\nKind regards`
       }) };
     } }
   };
