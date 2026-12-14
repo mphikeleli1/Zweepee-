@@ -140,7 +140,7 @@ export class RecruitmentContractEngine {
   /**
    * Formats a complete Court-Admissible Legal Evidence Bundle for a contract
    */
-  async getContractEvidenceBundle(contractId) {
+  async getContractEvidenceBundle(contractId, employerId) {
     let record = this.acceptedContracts.get(contractId);
 
     if (!record && this.kv) {
@@ -152,7 +152,10 @@ export class RecruitmentContractEngine {
       }
     }
 
-    if (!record) {
+    // A valid contract reference is not authorisation to read another
+    // employer's evidence. Fail closed and use the same response for missing
+    // and out-of-scope records to avoid leaking contract existence.
+    if (!record || !employerId || record.employerId !== employerId) {
       return { success: false, error: 'Contract reference not found' };
     }
 
