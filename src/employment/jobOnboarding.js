@@ -1626,9 +1626,9 @@ export function getWorkHistoryQuestions(state = {}) {
   const matchedBanks = [...new Set(rules.filter(([, pattern]) => pattern.test(role)).map(([bank]) => bank))];
   const context = [profile.employmentContext, profile.workArrangement, profile.experienceAndSkills]
     .filter(Boolean).join(' ');
-  const hasInformalTradingContext = /\\b(informal|spaza|street trader|market trader|hawker|vendor|tuck shop|family shop|informal trader)\\b/i.test(context);
-  const hasFreelanceContext = /\\b(freelance|freelancer|gig work|gig worker|independent client)\\b/i.test(context);
-  const hasSelfEmploymentContext = /\\b(self.?employ|own business|business owner|sole trader|entrepreneur|independent contractor)\\b/i.test(context);
+  const hasInformalTradingContext = /\b(informal|spaza|street trader|market trader|hawker|vendor|tuck shop|family shop|informal trader)\b/i.test(context);
+  const hasFreelanceContext = /\b(freelance|freelancer|gig work|gig worker|independent client)\b/i.test(context);
+  const hasSelfEmploymentContext = /\b(self.?employ|own business|business owner|sole trader|entrepreneur|independent contractor)\b/i.test(context);
   const contextBanks = [];
   if (hasInformalTradingContext) contextBanks.push('informalTrading');
   else if (hasSelfEmploymentContext) contextBanks.push('selfEmployment');
