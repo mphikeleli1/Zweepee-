@@ -47,9 +47,11 @@ test('unknown brands and unrelated messages are not treated as restaurant orders
 });
 
 
-test('known standalone restaurant names remain routable when AI intent classification is unavailable', () => {
+test('restaurant catalogue parsing recognises only explicit supported brand names', () => {
   assert.equal(isRecognizedPublicRestaurantRequest('KFC'), true);
   assert.equal(isRecognizedPublicRestaurantRequest('KFC please'), true);
+  assert.equal(isRecognizedPublicRestaurantRequest('Get KHC'), false);
+  assert.equal(isRecognizedPublicRestaurantRequest('KHC'), false);
   assert.equal(isRecognizedPublicRestaurantRequest('hello'), false);
   assert.equal(isRecognizedPublicRestaurantRequest('find me a job'), false);
 });
