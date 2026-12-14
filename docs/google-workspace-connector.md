@@ -11,9 +11,7 @@ Required Worker secrets (all five are required):
 - `GOOGLE_TOKEN_ENCRYPTION_KEY` (random secret, at least 32 characters)
 - `EXECUTION_DATA_ENCRYPTION_KEY` (a separate random secret, at least 32 characters; encrypts previews, operation payloads, submissions and evidence in D1)
 
-The OAuth scope set is intentionally explicit: Gmail send/read, Calendar events,
-Drive file access and Docs. Review these scopes and the Google verification/
-restricted-scope requirements before public launch. Users must consent themselves.
+The OAuth scope set is intentionally explicit: Gmail read/send/modify (including replies and mailbox organisation), Calendar events, Drive file access and Docs. Review these scopes and the Google verification/restricted-scope requirements before public launch. Users must consent themselves.
 
 Apply `migrations/0013_universal_execution_google.sql` before enabling the connector. The deployment workflow applies pending D1 migrations before deploying. OAuth state is random, expires
 after ten minutes and is atomically consumed. Refresh/access tokens are AES-GCM
@@ -21,14 +19,19 @@ encrypted at rest. User IDs must come from an authenticated mrAI WhatsApp identi
 never accept arbitrary user IDs from an unauthenticated public request.
 
 Supported prepared actions:
-- gmail.send
+- gmail.send — new outbound email
+- gmail.reply — reply in the original Gmail thread, with RFC 822 reply headers
 - calendar.create
 - docs.create
 - drive.create
 
-Each action returns a preview and operation; only ExecutionService approval can
-invoke the provider. Provider resource lookup is used for verification. Additional
-read, update, delete, sharing and booking actions need dedicated schemas and previews.
+Gmail search and message reading are read-only retrieval operations. New emails and
+replies return an exact preview and operation; only ExecutionService approval can
+invoke Gmail send. The WhatsApp reply flow uses the selected message's sender,
+thread ID and Message-ID, then requires explicit YES approval of the exact reply.
+Provider message lookup verifies the send result. Mailbox organisation (archive,
+labels, trash and spam) must use similarly scoped prepared actions and previews before
+being exposed as user-facing commands.
 
 The WhatsApp connect route derives the user ID from the authenticated inbound WhatsApp sender. The public callback accepts only a short-lived, single-use state created by that route; it does not accept a user ID from the browser. Keep this invariant in place when extending OAuth. Never log OAuth codes, tokens or secrets.
 
