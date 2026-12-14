@@ -94,3 +94,8 @@ test('KV adapter refuses to save identity state for unknown candidates or phone-
   await assert.rejects(() => kv.put('job_onboard:27820000000', JSON.stringify({ step: 'START', data: {} })));
   await assert.rejects(() => kv.put('job_onboard:identity_unknown001', JSON.stringify({ step: 'START', data: {} })));
 });
+
+test('KV adapter reports an empty identity journey as absent, not as saved progress', async () => {
+  const kv = new CandidateIdentityJourneyKV(fakeDb());
+  assert.equal(await kv.get('job_onboard:identity_candidate001'), null);
+});
