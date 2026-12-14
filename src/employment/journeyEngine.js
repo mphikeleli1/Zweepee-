@@ -1445,12 +1445,14 @@ export class EmploymentJourneyEngine {
               )
           `)
             .bind(now(), row.application_id).run();
-          await this.recordApplicationEvent(
-            row.application_id,
-            'AWAITING_CANDIDATE_ANSWERS',
-            'Employer form requires additional candidate answers. Existing candidate approval remains recorded; no application was submitted.',
-            null
-          );
+          if (Number(paused.meta?.changes || 0) === 1) {
+            await this.recordApplicationEvent(
+              row.application_id,
+              'AWAITING_CANDIDATE_ANSWERS',
+              'Employer form requires additional candidate answers. Existing candidate approval remains recorded; no application was submitted.',
+              null
+            );
+          }
           if (notifyCandidate && Number(paused.meta?.changes || 0) === 1) {
             const firstQuestion = submitted.missingFields[0];
             const label = firstQuestion?.label || firstQuestion?.text || firstQuestion?.fieldName || 'an additional employer question';
