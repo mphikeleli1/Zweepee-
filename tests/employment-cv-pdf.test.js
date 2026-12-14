@@ -302,7 +302,7 @@ test('employment interview selects distinct professional paths across HR, procur
     ['Renewable Energy Project Developer', /energy or environmental field/i],
     ['Investigative Journalist', /media format/i],
     ['Market Research Analyst', /type of research/i],
-    ['Academic Dean', /academic appointment/i],
+    ['Academic Dean', /type of institution/i],
     ['Factory Machine Operator', /factory or plant/i],
     ['Production Supervisor', /factory or plant/i],
     ['Wellness Coach', /wellness service/i],
