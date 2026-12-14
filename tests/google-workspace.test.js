@@ -725,3 +725,19 @@ test('Google email draft is parked and restored when a different task arrives', 
   assert.equal(engine.session.universalEmailDraft.step,'to');
   assert.equal(engine.session.parkedGoogleWorkspaceDrafts,undefined);
 });
+
+
+test('pending Google approval cannot be displaced by a new request', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  await engine.handleIncomingMessage('27820000000','sales@example.com');
+  await engine.handleIncomingMessage('27820000000','Partnership enquiry');
+  await engine.handleIncomingMessage('27820000000','Hello from mrAI.');
+  const pendingBefore = { ...engine.session.pendingUniversalExecution };
+
+  const interrupted = await engine.handleIncomingMessage('27820000000','search drive budget');
+
+  assert.match(interrupted.text,/awaiting approval/i);
+  assert.equal(calls.execute,0);
+  assert.deepEqual(engine.session.pendingUniversalExecution,pendingBefore);
+});
