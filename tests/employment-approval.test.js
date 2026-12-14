@@ -411,15 +411,18 @@ test('vacancy matching recognises common South African job-title equivalents and
 });
 
 
-test('dispatcher refuses an approved application when its frozen snapshot digest is altered', async () => {
+test('dispatcher quarantines an approved application when its frozen snapshot digest is altered', async () => {
   let adapterCalls = 0;
+  let status = 'QUEUED';
+  let approvalStatus = 'APPROVED';
+  const events = [];
   const db = {
     prepare(sql) {
       return {
         all: async () => ({ results: [] }),
-        bind() {
+        bind(...args) {
           return {
-            all: async () => sql.includes("a.status = 'QUEUED'") ? { results: [{
+            all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED' ? { results: [{
               application_id: 'app_tampered', application_ref: 'MR-TEST',
               candidate_id: 'candidate_test', vacancy_id: 'vac_tampered',
               approved_snapshot_json: snapshotJsonFor('vac_tampered'),
@@ -427,7 +430,13 @@ test('dispatcher refuses an approved application when its frozen snapshot digest
               full_name: 'Candidate', phone_number: '27820000018',
               profile_json: '{}', title: 'Test role', company_name: 'Test employer'
             }] } : { results: [] },
-            run: async () => ({ meta: { changes: 1 } })
+            run: async () => {
+              if (sql.includes("SET status='CANCELLED', approval_status='INVALID'")) {
+                status = 'CANCELLED'; approvalStatus = 'INVALID';
+              }
+              if (sql.includes('INSERT INTO employment_application_events')) events.push(args);
+              return { meta: { changes: 1 } };
+            }
           };
         }
       };
@@ -438,7 +447,50 @@ test('dispatcher refuses an approved application when its frozen snapshot digest
   });
   const result = await engine.dispatchQueuedWork({ limit: 1 });
   assert.equal(adapterCalls, 0);
-  assert.equal(result.waitingForApplicationIntegration, 1);
+  assert.equal(result.invalidApprovalsQuarantined, 1);
+  assert.equal(status, 'CANCELLED');
+  assert.equal(approvalStatus, 'INVALID');
+  assert.equal(events.length, 1);
+  assert.equal(events[0][2], 'APPROVED_SNAPSHOT_INVALIDATED');
+  assert.match(events[0][3], /No application was sent/);
+  const next = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(next.invalidApprovalsQuarantined || 0, 0);
+  assert.equal(adapterCalls, 0);
+});
+
+test('dispatcher quarantines approved applications with a missing snapshot instead of retrying', async () => {
+  let status = 'QUEUED';
+  let eventCount = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        all: async () => ({ results: [] }),
+        bind() {
+          return {
+            all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED' ? { results: [{
+              application_id: 'app_missing_snapshot', application_ref: 'MR-MISSING',
+              candidate_id: 'candidate_missing', vacancy_id: 'vac_missing',
+              approved_snapshot_json: null, approved_snapshot_hash: null,
+              full_name: 'Candidate', phone_number: '27820000019',
+              profile_json: '{}', title: 'Test role', company_name: 'Test employer'
+            }] } : { results: [] },
+            run: async () => {
+              if (sql.includes("SET status='CANCELLED', approval_status='INVALID'")) status = 'CANCELLED';
+              if (sql.includes('INSERT INTO employment_application_events')) eventCount++;
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: { submitApplication: async () => { throw new Error('must not submit'); } }
+  });
+  const result = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(result.invalidApprovalsQuarantined, 1);
+  assert.equal(status, 'CANCELLED');
+  assert.equal(eventCount, 1);
 });
 
 test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
