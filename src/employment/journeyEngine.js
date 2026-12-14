@@ -626,7 +626,7 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { candidates: 0, outreachQueued: 0, applicationsQueued: 0 };
     const rows = await this.db.prepare(`
       SELECT candidate_id, profile_json FROM employment_candidates
-      WHERE status='ACTIVE'
+      WHERE status='ACTIVE' AND application_mandate=1
     `).all();
     let outreachQueued = 0;
     let applicationsQueued = 0;
@@ -755,6 +755,9 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', queued: 0, vacancies: [] };
     const candidate = await this.db.prepare('SELECT * FROM employment_candidates WHERE candidate_id = ?').bind(candidateId).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', queued: 0, vacancies: [] };
+    // This permission covers vacancy discovery and preparation only; it is not
+    // application approval. Every individual application still needs its own YES.
+    if (!candidate.application_mandate) return { success: false, status: 'JOB_SEARCH_PERMISSION_REQUIRED', queued: 0, vacancies: [] };
     const matches = await this.findMatchingVacancies(profile, { limit: 20 });
     let queued = 0;
     for (const vacancy of matches.vacancies || []) {
@@ -763,7 +766,7 @@ export class EmploymentJourneyEngine {
           (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
         SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
         FROM employment_candidates
-        WHERE candidate_id = ?
+        WHERE candidate_id = ? AND application_mandate = 1
         ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
           application_ref=excluded.application_ref,
           status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
