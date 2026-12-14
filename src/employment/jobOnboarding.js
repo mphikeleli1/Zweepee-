@@ -522,13 +522,10 @@ export function getWorkHistoryQuestions(state = {}) {
       seenFields.add(field);
       return true;
     });
-  // Keep a professional interview focused. A single bank contributes at most
-  // nine core questions; hybrid roles are also bounded to nine. Retain the
-  // opening context plus the final evidence/authority questions.
-  const focusedQuestions = selectedQuestions.length > 9
-    ? [...selectedQuestions.slice(0, 7), ...selectedQuestions.slice(-2)]
-    : selectedQuestions;
-  const questions = focusedQuestions.map(([field, prompt]) => ({ field, prompt }));
+  // Preserve the complete matched profession-specific question bank.
+  // Relevance and follow-up logic should control interview depth; a fixed
+  // nine-question slice silently discarded important professional evidence.
+  const questions = selectedQuestions.map(([field, prompt]) => ({ field, prompt }));
 
   // Work experience includes formal, informal and unpaid routes into work.
   const workArrangementQuestion = {
@@ -899,8 +896,10 @@ export class JobSeekerOnboardingEngine {
       // (including the old bundled salesCycle prompt). Rebuild only the pending
       // role-specific questions; candidate answers remain untouched.
       const canonicalQuestions = getWorkHistoryQuestions(state);
-      const hasLegacyQuestionDump = interview.questions.length > 12 ||
-        interview.questions.some(item => item?.field === 'salesCycle');
+      // Length alone does not make a saved interview corrupt: legitimate
+      // specialist and hybrid-role interviews can exceed twelve questions.
+      // Rebuild only sessions containing the retired bundled sales prompt.
+      const hasLegacyQuestionDump = interview.questions.some(item => item?.field === 'salesCycle');
       if (hasLegacyQuestionDump) {
         interview.questions = canonicalQuestions.filter(item =>
           !Object.prototype.hasOwnProperty.call(interview.answers, item.field)
