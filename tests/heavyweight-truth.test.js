@@ -347,3 +347,45 @@ test('an ambiguous message during a Rule Book journey leaves the question and an
   assert.deepEqual(session.heavyweightJourney.answers, { province: 'Gauteng', role: 'Tenant' });
   assert.equal(session.parkedHeavyweightJourney, undefined);
 });
+
+
+test('shared session gate parks a restaurant setup before a separate classified request', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const message = 'Find me a drone specialist pilot job';
+  const session = {
+    restaurantMenuStep: 'NAME',
+    restaurantMenuDraft: { restaurantName: 'My Restaurant' }
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.96, evidence: message, summary: 'Find a drone specialist pilot job' }],
+    active_journey_response: { is_answer: false, is_help_request: false }
+  } } };
+  try { await engine.handleIncomingMessage('27820000000', message); } catch {}
+  assert.equal(session.restaurantMenuStep, undefined);
+  assert.equal(session.restaurantMenuDraft, undefined);
+  assert.equal(session.parkedSessionJourneys.length, 1);
+  assert.equal(session.parkedSessionJourneys[0].fields.restaurantMenuStep, 'NAME');
+  assert.deepEqual(session.parkedSessionJourneys[0].fields.restaurantMenuDraft, { restaurantName: 'My Restaurant' });
+});
+
+test('explicit resume restores the saved session journey without treating the command as an answer', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    parkedSessionJourneys: [{
+      fields: {
+        restaurantMenuStep: 'ITEMS',
+        restaurantMenuDraft: { restaurantName: 'My Restaurant', pickupAddress: '1 Main Road' }
+      },
+      pausedAt: Date.now()
+    }]
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  const result = await engine.handleIncomingMessage('27820000000', 'continue previous task');
+  assert.equal(session.restaurantMenuStep, 'ITEMS');
+  assert.equal(session.restaurantMenuDraft.restaurantName, 'My Restaurant');
+  assert.equal(session.parkedSessionJourneys.length, 0);
+  assert.match(result.text, /previous task has been restored/i);
+});
