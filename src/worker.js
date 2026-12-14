@@ -1400,7 +1400,8 @@ export default {
         const frontDoorClarification = frontDoorInterpretation?.ok
           ? String(frontDoorInterpretation.interpretation.clarifying_question || '').trim()
           : '';
-        if (!buttonPayload && !locationObj && frontDoorClarification && frontDoorTasks.length === 0 &&
+        if (!buttonPayload && !locationObj && frontDoorClarification &&
+            (frontDoorTasks.length === 0 || frontDoorInterpretation?.interpretation?.groundingClarificationRequired === true) &&
             frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           await transportAdapter.sendMessage(sender, { text: frontDoorClarification });
           return await inboundResponse(JSON.stringify({
