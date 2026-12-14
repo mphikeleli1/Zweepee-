@@ -2302,7 +2302,8 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const rawInboundText = String(incomingText || '').trim();
-    if (!buttonPayload && /^(?:continue|resume)(?: my )?(?:gmail|inbox)(?: search)?[.! ]*$/i.test(rawInboundText)) {
+    const gmailResumeCommand = rawInboundText.toLowerCase().replace(/[.!]+$/g, '').replace(/\s+/g, ' ').trim();
+    if (!buttonPayload && ['continue inbox', 'resume inbox', 'continue gmail', 'resume gmail', 'continue my inbox', 'resume my inbox', 'continue gmail search', 'resume gmail search'].includes(gmailResumeCommand)) {
       const resumeSession = await this.getSession(waId);
       if (resumeSession.parkedGmailInbox && !resumeSession.gmailInboxResults) {
         resumeSession.gmailInboxResults = resumeSession.parkedGmailInbox.results;
