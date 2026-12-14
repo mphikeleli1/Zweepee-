@@ -21,3 +21,14 @@ export function getPendingApplicationPackQuestionContext(record, applicationRef)
     step: questionNumber - 1
   };
 }
+
+export function hasSeparateClassifiedTask(tasks) {
+  return Array.isArray(tasks) && tasks.some(task =>
+    Number(task?.confidence || 0) >= 0.6 &&
+    !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+  );
+}
+
+export function shouldUseJobSearchFailureFallback(isJobSearchRequest, employmentReply, tasks) {
+  return isJobSearchRequest === true && !employmentReply && !hasSeparateClassifiedTask(tasks);
+}
