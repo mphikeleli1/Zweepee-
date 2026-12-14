@@ -84,4 +84,8 @@ Official instructions:
 https://www.dpsa.gov.za/newsroom/psvc/
 https://www.gov.za/services/services-residents/world-work/looking-employment/employment-public-service
 
-**Remaining gap:** mrAI does not yet directly ingest and parse DPSA circular PDF annexures into individual vacancy records. The official circular index is identified, but it must not be presented as a live vacancy feed until extraction, advert-level validation, expiry and source-link preservation are implemented and tested.
+**Official DPSA document discovery (added in this PR):** a scheduled, read-only collector now follows the official PSVC index, discovers the latest three circular pages, and records official full-circular and department/province annexure PDF URLs in `SESSIONS_KV`. It only accepts HTTPS PDFs hosted on `www.dpsa.gov.za` under the official vacancies document path. Records retain circular number/year, posting date, department/province label, original PDF URL and circular page URL. The index is refreshed by the existing scheduled Worker; discovered documents expire from the index after 180 days.
+
+**Important boundary:** these are document records, not vacancy records. The collector deliberately does not mark a PDF as extracted or create a live vacancy from a circular index entry. The next stage still needs bounded PDF text extraction and advert-level parsing/validation before any individual job can be matched or offered.
+
+**Remaining gap:** mrAI does not yet convert DPSA circular PDF annexures into individual verified vacancy records. The official circular index is identified, but it must not be presented as a live vacancy feed until extraction, advert-level validation, expiry and source-link preservation are implemented and tested.
