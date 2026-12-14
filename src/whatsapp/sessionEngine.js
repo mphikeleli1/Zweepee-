@@ -2374,7 +2374,7 @@ export class WhatsAppSessionEngine {
     const gateTasks = gateInterpretation?.ok
       ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6)
       : [];
-    if (!buttonPayload && /^(?:resume|continue)(?: my)? (?:previous )?(?:task|journey)[.! ]*$/i.test(gateText) &&
+    if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(gateText) &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
       const parked = gateSession.parkedSessionJourneys.pop();
       // If another journey is currently active, checkpoint it before restoring
@@ -2412,6 +2412,18 @@ export class WhatsAppSessionEngine {
       gateSession.parkedSessionJourneys.push({ fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300) });
       gateSession.parkedSessionJourneys = gateSession.parkedSessionJourneys.slice(-5);
       await this.saveSession(waId, gateSession);
+    }
+    const hasAnyActiveJourney = hasInterruptibleSessionJourney(gateSession);
+    const activeJourneyResponse = gateInterpretation?.interpretation?.active_journey_response || {};
+    const hasHelpRequest = activeJourneyResponse.is_help_request === true;
+    const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
+      (gateInterpretation?.interpretation?.tasks || []).length === 0;
+    if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
+        !isGroundedNewTask && !isAnswerToCurrentStep) {
+      const clarification = String(gateInterpretation.interpretation.clarifying_question || '').trim();
+      return { text: hasHelpRequest
+        ? 'Your current task is still open and your saved information is unchanged. Please tell me which part you want explained, or answer the current question.'
+        : (clarification || 'I could not tell whether that was an answer to the current step or a new request. Nothing has been changed. Please clarify, or answer the current question.') };
     }
 
     // Route explicit Drive commands before any conversational/AI intent handling.
