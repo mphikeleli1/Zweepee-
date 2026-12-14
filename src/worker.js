@@ -2263,9 +2263,12 @@ export default {
                   delete record.awaitingQuestionIndex;
                   await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
                   const missing = Array.isArray(record.pack.missingCandidateInput) ? record.pack.missingCandidateInput : [];
+                  const z83Note = record.pack.z83CompletionReported
+                    ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
+                    : '';
                   employmentReply = missing.length || record.pack.readyForSubmission !== true
                     ? `Your pack for *${ref}* is reviewed, but the application is NOT complete. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing candidate details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
-                    : `Your complete application pack for *${ref}* is marked as reviewed. Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
+                    : `Your complete application pack for *${ref}* is marked as reviewed.${z83Note} Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
                 }
                               }
               } else if (/^cv approved MR-[A-Z0-9-]+$/i.test(incoming)) {
@@ -2431,7 +2434,10 @@ export default {
                     await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
                     // Keep the application reference addressable so the candidate can correct an answer later.
                     const missing = activePackRecord.pack.missingCandidateInput || [];
-                    employmentReply = `Thank you. Your answers have been saved exactly as supplied. Nothing has been submitted. Review the saved answers in your application pack and reply *PACK REVIEWED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
+                    const z83Note = activePackRecord.pack.z83CompletionReported
+                      ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
+                      : '';
+                    employmentReply = `Thank you. Your answers have been saved exactly as supplied.${z83Note} Nothing has been submitted. Review the saved answers in your application pack and reply *PACK REVIEWED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
                   }
                 }
               } else {
