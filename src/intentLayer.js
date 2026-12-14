@@ -255,7 +255,9 @@ export async function interpretMessage(env, userText, context = null) {
             task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
           );
           const owner = interpretation.active_journey_response?.journey_type;
-          const ownerExists = context.activeJourneys.some(journey => journey.type === owner);
+          const availableJourneyTypes = context.activeJourneys.map(journey => journey.type).filter(Boolean);
+          const ownerExists = availableJourneyTypes.includes(owner);
+          interpretation.concurrentJourneyOwnerCheck = { requested: owner || null, available: availableJourneyTypes };
           if (!ownerExists) {
             interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '', journey_type: '' };
           }
