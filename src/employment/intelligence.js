@@ -153,3 +153,64 @@ export async function analyseEmploymentFitWithAI(env, profile = {}, vacancy = {}
   }
   return { success: false, status: 'AI_ANALYSIS_FAILED', requirementMatches: [], transferableSkills: [], gaps: [], followUpQuestions: [] };
 }
+
+
+/**
+ * Draft polished CV and cover-letter wording from the same evidence ledger.
+ * The text is always a private review draft; candidate approval remains separate.
+ */
+export async function draftEmploymentNarrativeWithAI(env, profile = {}, vacancy = {}) {
+  if (!env?.AI || typeof env.AI.run !== 'function') {
+    return { success: false, status: 'AI_UNAVAILABLE' };
+  }
+  const evidence = buildEmploymentEvidenceLedger(profile);
+  if (!evidence.length) return { success: false, status: 'NO_CANDIDATE_EVIDENCE' };
+  const vacancyFacts = {
+    title: clean(vacancy.title, 180),
+    company: clean(vacancy.companyName || vacancy.company_name, 180),
+    description: clean(vacancy.description, 3500)
+  };
+  const allowedNumbers = new Set(
+    (evidence.map(item => item.text).join(' ') + ' ' + JSON.stringify(vacancyFacts))
+      .match(/\b\d+(?:[.,]\d+)?\b/g) || []
+  );
+  const messages = [
+    {
+      role: 'system',
+      content: [
+        'You are a professional CV and application writer for South African job seekers.',
+        'The candidate may describe work informally, colloquially, or with imperfect grammar. Improve clarity, structure and professional wording without judging the person.',
+        'Use only the supplied candidate evidence and vacancy facts. Do not invent qualifications, years, metrics, achievements, licences, authority, job titles, employers or responsibilities.',
+        'Do not upgrade helping into managing, assisting into leading, exposure into expertise, or participation into ownership.',
+        'Do not add numbers, dates, employers or qualifications that are not in the source evidence.',
+        'Write a concise, professional third-person-free CV summary and a vacancy-specific cover letter in first person.',
+        'Do not include the candidate name, phone, email, address, placeholders or unsupported claims.',
+        'Return JSON only: {"professionalSummary":"...","coverLetter":"..."}'
+      ].join('\n')
+    },
+    { role: 'user', content: JSON.stringify({ candidateEvidence: evidence, vacancy: vacancyFacts }).slice(0, 12000) }
+  ];
+  const primary = clean(env.AI_MODEL, 100) || MODELS[0];
+  for (const model of [...new Set([primary, ...MODELS])]) {
+    try {
+      const output = await env.AI.run(model, { messages, max_tokens: 1000, temperature: 0.1 });
+      const parsed = parseModelJson(output);
+      if (!parsed) continue;
+      const professionalSummary = clean(parsed.professionalSummary, 1000);
+      const coverLetter = clean(parsed.coverLetter, 2200);
+      const generatedNumbers = (professionalSummary + ' ' + coverLetter).match(/\b\d+(?:[.,]\d+)?\b/g) || [];
+      if (generatedNumbers.some(number => !allowedNumbers.has(number))) continue;
+      if (professionalSummary.length < 30 || coverLetter.length < 60) continue;
+      return {
+        success: true,
+        status: 'AI_NARRATIVE_DRAFT_READY',
+        model,
+        professionalSummary,
+        coverLetter,
+        reviewRequired: true,
+        disclaimer: 'Private AI-assisted draft. Candidate must check every statement and approve the CV and application separately.'
+      };
+    } catch { /* try the next supported model */ }
+  }
+  return { success: false, status: 'AI_NARRATIVE_FAILED' };
+}
