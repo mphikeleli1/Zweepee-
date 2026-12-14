@@ -695,7 +695,12 @@ export class EmploymentJourneyEngine {
         WHERE o.candidate_id = ? ORDER BY o.created_at DESC LIMIT 30
       `).bind(candidate.candidate_id).all()
     ]);
-    const staleSubmissionCutoff = now() - 15 * 60 * 1000;\n    const applicationItems = (applications.results || []).map((row) => ({\n      ...row,\n      submissionDelayed: row.status === 'SUBMITTING' && Number(row.updated_at) > 0 && Number(row.updated_at) < staleSubmissionCutoff\n    }));\n    return { success: true, applications: applicationItems, outreach: outreach.results || [] };
+    const staleSubmissionCutoff = now() - 15 * 60 * 1000;
+    const applicationItems = (applications.results || []).map((row) => ({
+      ...row,
+      submissionDelayed: row.status === 'SUBMITTING' && Number(row.updated_at) > 0 && Number(row.updated_at) < staleSubmissionCutoff
+    }));
+    return { success: true, applications: applicationItems, outreach: outreach.results || [] };
   }
 
   async getApplicationDisclosure(phone, applicationRef = null) {
@@ -1444,7 +1449,9 @@ export class EmploymentJourneyEngine {
               )
             `).bind(
               id('candidate_notification'), row.application_id, row.candidate_id,
-              `Your reviewed application for ${row.title} at ${row.company_name} is ready. This employer's portal is not connected to mrAI, so I cannot submit it directly. Please complete it here: ${submitted.externalUrl}\\n\\nWhen finished, reply *APPLIED ${row.application_ref}*. I will record that you reported submitting it; it will not be labelled as independently verified.`,
+              `Your reviewed application for ${row.title} at ${row.company_name} is ready. This employer's portal is not connected to mrAI, so I cannot submit it directly. Please complete it here: ${submitted.externalUrl}\
+\
+When finished, reply *APPLIED ${row.application_ref}*. I will record that you reported submitting it; it will not be labelled as independently verified.`,
               waitingAt, waitingAt, row.application_id
             ).run();
           }
