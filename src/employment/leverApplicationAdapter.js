@@ -70,6 +70,21 @@ function documentKind(value) {
   return null;
 }
 
+function buildUploadDisclosure(vacancy, uploadedDocuments) {
+  if (!uploadedDocuments.length) return null;
+  return {
+    destination: 'https://api.lever.co',
+    employer: clean(vacancy?.company_name) || null,
+    vacancy: clean(vacancy?.title) || null,
+    provider: 'LEVER',
+    disclosureStage: 'DOCUMENT_UPLOAD',
+    fields: { personalInformation: [], screeningQuestions: [], profileLinks: [] },
+    documents: [...new Map(uploadedDocuments.map(document => [
+      document.category + ':' + document.name, document
+    ])).values()]
+  };
+}
+
 async function uploadStoredCandidateDocument(store, document, headers, fetchImpl, signal) {
   const key = clean(document?.objectKey || document?.key);
   if (!key || !store?.get) return { success: false, status: 'CANDIDATE_DOCUMENT_UNAVAILABLE' };
@@ -337,7 +352,7 @@ export class LeverApplicationAdapter {
         uploaded = await uploadStoredCandidateDocument(this.resumesStore, matchingDoc, headers, this.fetch, controller.signal);
         if (!uploaded.success) {
           clearTimeout(timeout);
-          return { success: false, status: uploaded.status, httpStatus: uploaded.httpStatus, uncertain: uploaded.uncertain };
+          return { success: false, status: uploaded.status, httpStatus: uploaded.httpStatus, uncertain: uploaded.uncertain, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments) };
         }
         uploadedByKey.set(key, uploaded);
         uploadedDocuments.push({
@@ -356,7 +371,7 @@ export class LeverApplicationAdapter {
     const payload = buildApplicationPayload(form?.data || {}, candidateForSubmission || {});
     if (payload.missing) {
       clearTimeout(timeout);
-      return { success: false, status: 'LEVER_REQUIRED_ANSWERS_MISSING', missing: payload.missing, missingFields: payload.missingFields };
+      return { success: false, status: 'LEVER_REQUIRED_ANSWERS_MISSING', missing: payload.missing, missingFields: payload.missingFields, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments) };
     }
 
     let response;
@@ -372,19 +387,19 @@ export class LeverApplicationAdapter {
       clearTimeout(timeout);
       // Lever does not document an idempotency key for this endpoint. Never
       // automatically retry a request whose acceptance may be unknown.
-      return { success: false, status: 'LEVER_SUBMISSION_UNCERTAIN', uncertain: true };
+      return { success: false, status: 'LEVER_SUBMISSION_UNCERTAIN', uncertain: true, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments) };
     } finally {
       clearTimeout(timeout);
     }
     if (response.status !== 201) {
-      return { success: false, status: 'LEVER_SUBMISSION_REJECTED', httpStatus: response.status };
+      return { success: false, status: 'LEVER_SUBMISSION_REJECTED', httpStatus: response.status, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments) };
     }
     let result;
     try { result = await response.json(); } catch {
-      return { success: false, status: 'LEVER_RECEIPT_INVALID', uncertain: true };
+      return { success: false, status: 'LEVER_RECEIPT_INVALID', uncertain: true, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments) };
     }
     const reference = clean(result?.data?.applicationId);
-    if (!reference) return { success: false, status: 'LEVER_RECEIPT_MISSING_REFERENCE', uncertain: true };
+    if (!reference) return { success: false, status: 'LEVER_RECEIPT_MISSING_REFERENCE', uncertain: true, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments) };
     const disclosure = {
       // The application payload is posted to Lever's API, not to the public job-board URL.
       destination: 'https://api.lever.co',
