@@ -748,7 +748,8 @@ test('candidate answers resume only their approved application after every requi
               ? { candidate_id: 'candidate_resume', profile_json: JSON.stringify(storedProfile) }
               : sql.includes('SELECT approved_snapshot_json, approved_snapshot_hash')
                 ? { approved_snapshot_json: JSON.stringify(frozenSnapshot), approved_snapshot_hash: snapshotHash }
-                : null,
+                : sql.includes('SELECT application_id FROM employment_applications')
+                  ? { application_id: 'app_answer_resume' } : null,
             run: async () => {
               if (sql.includes('UPDATE employment_candidates SET profile_json')) {
                 storedProfile = JSON.parse(args[0]);
