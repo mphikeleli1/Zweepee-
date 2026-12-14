@@ -46,8 +46,14 @@ function makeDb(orderOverrides = {}) {
               return { meta: { changes: 1 } };
             }
             if (sql.includes('paystack_refund_id=?, paystack_refund_reference=?')) {
+              const isReconciliation = sql.includes('AND (paystack_refund_id IS NULL OR paystack_refund_id=?)');
+              const suppliedId = isReconciliation ? args[args.length - 2] : null;
+              const suppliedReference = isReconciliation ? args[args.length - 1] : null;
               if (!['PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED','PROCESSED'].includes(refund.status) ||
-                  refund.paystack_refund_id || args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
+                  (!isReconciliation && refund.paystack_refund_id) ||
+                  (isReconciliation && refund.paystack_refund_id != null && Number(refund.paystack_refund_id) !== Number(suppliedId)) ||
+                  (isReconciliation && refund.paystack_refund_reference && refund.paystack_refund_reference !== suppliedReference) ||
+                  args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
               if (refund.status === 'PROCESSING' || refund.status === 'UNCERTAIN') refund.status = args[0];
               refund.paystack_refund_id = args[1];
               refund.paystack_refund_reference = args[2];
@@ -55,8 +61,11 @@ function makeDb(orderOverrides = {}) {
             }
             if (sql.includes('SET status=?, paystack_refund_id=COALESCE')) {
               const suppliedReference = args[7];
+              const suppliedProviderId = args[8];
               if (args[5] !== refund.payment_reference || Number(args[6]) !== refund.amount_cents ||
                   suppliedReference !== refund.refund_reference ||
+                  (suppliedProviderId !== null && refund.paystack_refund_id != null && Number(suppliedProviderId) !== Number(refund.paystack_refund_id)) ||
+                  (refund.paystack_refund_reference && refund.paystack_refund_reference !== suppliedReference) ||
                   !['PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN'].includes(refund.status)) {
                 return { meta: { changes: 0 } };
               }
@@ -194,6 +203,31 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
   assert.equal(acknowledged, false); // Webhook already stored the provider ID.
   assert.equal(getRefund().status, 'PROCESSED');
   assert.equal(getRefund().paystack_refund_id, 98765);
+});
+
+test('refund webhooks and reconciliation cannot replace a previously recorded provider refund ID', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await requestAndReview(service);
+  await service.finishSubmission(approval.orderId, {
+    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+  });
+  const webhook = await service.applyWebhook({
+    event: 'refund.processed', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 12345,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(webhook.updated, false);
+  assert.equal(getRefund().paystack_refund_id, 98765);
+  assert.equal(getRefund().status, 'PENDING');
+  const reconciliation = await service.reconcileSubmission(approval.orderId, {
+    refundId: 12345, refundReference: getRefund().refund_reference,
+    amountCents: 12500, currency: 'ZAR', status: 'processed'
+  });
+  assert.equal(reconciliation.updated, false);
+  assert.equal(reconciliation.reason, 'PROVIDER_REFUND_ID_MISMATCH');
+  assert.equal(getRefund().paystack_refund_id, 98765);
+  assert.equal(getRefund().status, 'PENDING');
 });
 
 test('refund webhooks require the exact unique refund reference after pending', async () => {
