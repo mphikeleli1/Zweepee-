@@ -1748,6 +1748,7 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
       intent: 'FOOD_GROCERY_ORDER', summary: 'Order from KFC', evidence: 'Kfc', confidence: 0.96
     }] } }
   };
+  sessionEngine.aiInterpreter = async () => sessionEngine._lastAiInterpretation.result;
   const kfcPrompt = await sessionEngine.handleIncomingMessage(waId, 'Kfc');
   assert.match(kfcPrompt.text, /which suburb and city/i);
   const pending = await sessionEngine.getSession(waId);
