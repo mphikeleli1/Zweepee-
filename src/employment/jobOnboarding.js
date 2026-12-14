@@ -236,8 +236,7 @@ const WORK_HISTORY_BANKS = {
     ['salesProspecting','How did you identify and approach potential customers?'],
     ['salesQualification','Once you had a potential customer, how did you establish whether they were a genuine sales opportunity?'],
     ['salesPresentations','How did you present or demonstrate the product or service to a prospective customer?'],
-    ['salesProposals','Did you personally prepare quotations or proposals?'],
-    ['salesProposalDetails','When preparing a quotation or proposal, what information did you include?'], 
+    ['salesProposals','Did you personally prepare quotations or proposals?'], 
     ['salesNegotiationProcess','How did you handle customer negotiations, pricing or objections?'],
     ['salesClosing','How did you turn an interested prospect into a confirmed sale or order?'],
     ['salesAccountGrowth','After a sale, how did you look after the customer and generate repeat or additional business?'],
@@ -641,6 +640,9 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
   const value = String(answer || '').trim();
   if (!value || SKIP.test(value) || /^(no|n|none|not applicable|n\/a)$/i.test(value)) return null;
   const roleName = String(profile.targetRole || profile.intent || 'this occupation').trim();
+  if (question.field === 'salesProposals' && YES.test(value)) {
+    return { field: 'salesProposalDetails', prompt: 'What information did you include in the quotations or proposals you prepared?' };
+  }
   const yesOnly = /^(yes|y|yeah|yep|occasionally|sometimes|assisted|helped)$/i.test(value);
   if (yesOnly) {
     const prompts = {
