@@ -33,7 +33,13 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   const rawId = String(waId || '').trim();
   const phone = digitsOnly(rawId);
   const identities = [...new Set([rawId, phone].filter(Boolean))];
-  if (!phone || !env?.DB?.prepare || typeof env.DB.batch !== 'function') {
+  if (!phone || !env?.DB?.prepare || typeof env.DB.batch !== 'function' ||
+      !env.USERS_KV?.get || !env.USERS_KV?.delete || !env.USERS_KV?.list ||
+      !env.SESSIONS_KV?.delete) {
+    return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
+  }
+  const resumeStore = env.RESUMES_KV || env.USERS_KV;
+  if (!resumeStore?.delete || !resumeStore?.list) {
     return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
   }
 
