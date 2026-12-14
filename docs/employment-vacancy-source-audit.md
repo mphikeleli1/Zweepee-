@@ -1,0 +1,60 @@
+# mrAI Employment — vacancy-source coverage audit
+
+**Audit date:** 14 December 2026  
+**Scope:** Phase 1 candidate vacancy discovery. This is a source and permission audit, not a claim that every source is configured or live.
+
+## Current implementation
+
+| Source | Current integration | Gate / limitation |
+|---|---|---|
+| Adzuna South Africa | API collector; five rotating candidate-role queries plus configured search terms | Requires API credentials and explicit commercial-use permission. Provider results are limited to the source query and freshness window. |
+| Lever | Public job-board collector | Only explicitly configured `LEVER_JOB_SITES` are read. Submission requires separate employer-authorised ATS credentials; otherwise the candidate receives the original application link. |
+| Greenhouse | Read-only public Job Board API collector added in this PR | Only explicitly configured `GREENHOUSE_JOB_BOARDS` are read. Public API access is not treated as blanket redistribution permission; configure only after the board's terms or written permission allow mrAI to display its listings. |
+| GovPosts | RSS collector for all-province jobs and circulars | Disabled unless `GOVPOSTS_COMMERCIAL_PERMISSION=true`. GovPosts describes its free RSS/widget offer as non-commercial and public-interest use; commercial use needs confirmation. |
+| Official DPSA / gov.za | Not yet ingested directly | The official site publishes the Public Service Vacancy Circular weekly (except December) with national and provincial vacancy documents. Use the original department advert and closing date as authoritative evidence. |
+
+The exact Cloudflare runtime values for Adzuna credentials/permission, Lever board slugs and Greenhouse board tokens were not verifiable from repository configuration. Do not assume these feeds are active merely because their collectors exist.
+
+## Strong broader-coverage candidates
+
+### Headcount Labs — promising, but written clarification required
+
+Its South Africa page reported **25,813 open jobs, 806 employers and 50 hiring platforms** on 13 December 2026. Its API supports country filtering (`country=ZA`), currentness and stale filters, source/application links, timestamps, and an incremental changes feed. It advertises 100,000 free record deliveries per organisation per UTC month, then US$0.01 per 1,000 additional records.
+
+Official references:
+- https://headcountlabs.com/countries/south-africa/
+- https://headcountlabs.com/docs/jobs/
+- https://headcountlabs.com/docs/fields/
+- https://headcountlabs.com/docs/ingestion-strategy/
+- https://headcountlabs.com/docs/rate-limits/
+
+**Do not integrate until the intended mrAI use is confirmed with the provider.** Its data licence is ODbL 1.0 / DbCL 1.0: public use requires attribution and a public derivative database must be shared under ODbL. Employer job-description text and personal details in postings are not licensed by Headcount Labs. Its terms also restrict using its data as a factor in deciding an individual's eligibility for employment. We need written clarification that candidate-side job discovery/recommendation is permitted, and a clear approach to job-description text, attribution and any share-alike consequences.
+
+References:
+- https://headcountlabs.com/license/
+- https://headcountlabs.com/terms/
+
+### Techmap / JobDataFeeds — second provider to evaluate
+
+Its South Africa page reports roughly 42,100 new postings per month across job boards, ATS career pages and aggregators. It lists a daily data feed at US$39/month and an API at US$1 per 1,000 jobs. However, the website terms say purchased API/data rights are governed by separate RapidAPI, AWS Data Exchange or signed agreements. Review the actual subscriber agreement and redistribution rights before using it.
+
+References:
+- https://jobdatafeeds.com/data/countries/za
+- https://jobdatafeeds.com/terms
+
+## Market benchmark
+
+SPANi describes a multi-source approach using employer ATS feeds, government vacancy sources and South African job sites. It retains original links, deduplicates to the most official source, applies expiry and scam checks, and respects robots.txt and request limits. This is a useful quality benchmark, not permission to copy its data.
+
+Reference: https://spani.co.za/methodology
+
+## Next work
+
+1. Verify which Adzuna credentials/permissions and Lever board slugs are actually configured in Cloudflare; do not expose secrets in logs or PRs.
+2. Obtain written permission for any commercial reuse that is not already covered by source terms.
+3. Ask Headcount Labs to clarify candidate-side matching/recommendations and job-description rights; compare with Techmap's actual subscription licence.
+4. Expand direct employer feeds only through documented public APIs and approved board lists (Greenhouse is now supported; SmartRecruiters and other ATS sources remain candidates for later adapters).
+5. Add authoritative DPSA/public-sector ingestion or a licensed feed; preserve original advert links, exact closing dates and Z83/application instructions.
+6. Measure coverage and quality by unique active jobs, province, role family, source freshness, duplicates, original-link validity and application availability. Do not claim comprehensive South African coverage until those measurements support it.
+
+**Non-negotiable:** no restricted scraping, no invented vacancy details, no stale or unverified job presented as current, and no application submission without the existing vacancy-specific candidate approval controls.
