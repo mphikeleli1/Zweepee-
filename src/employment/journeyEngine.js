@@ -718,6 +718,10 @@ export class EmploymentJourneyEngine {
 
   async findMatchingVacancies(profile = {}, { limit = 20 } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', vacancies: [] };
+    const rawLocation = String(profile.locationAndTransport || '').split(';')[0];
+    // Split before normalising: normalisation removes commas. The first
+    // comma-delimited segment is the candidate's locality, not their province.
+    const primaryLocation = normalise(rawLocation.split(',')[0]);
     const result = await this.db.prepare(`
       SELECT * FROM employment_vacancies
       WHERE status = 'ACTIVE' AND source_verified = 1
@@ -728,9 +732,10 @@ export class EmploymentJourneyEngine {
         )
         AND (expires_at IS NULL OR expires_at > ?)
         AND ((source_name NOT LIKE 'Lever public job board — %' AND source_name NOT LIKE 'Greenhouse public job board — %') OR updated_at > ?)
+        AND (? = '' OR lower(location) LIKE '%' || lower(?) || '%')
       ORDER BY posted_at DESC
       LIMIT 250
-    `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS).all();
+    `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS, primaryLocation, primaryLocation).all();
     // Deterministic role families widen wording without inventing qualifications.
     // The original role remains mandatory evidence; synonyms only improve recall.
     const roleFamilies = [
@@ -766,15 +771,13 @@ export class EmploymentJourneyEngine {
       profile.interests, profile.skills, profile.coreSkills, profile.certifications,
       profile.certificates, profile.languages, ...experienceEvidence, ...educationEvidence, ...projectEvidence
     ].filter(Boolean).join(' ')).filter((term) => !roleTerms.includes(term));
-    const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
-    const locationTerms = words(locationText);
+
     const scored = (result.results || []).map((vacancy) => {
       const titleText = normalise(vacancy.title);
       const descriptionText = normalise(vacancy.description || '');
       const roleText = `${titleText} ${descriptionText}`;
       const locationValue = normalise(vacancy.location);
-      const locationMatch = !locationText || containsTerm(locationValue, locationText) ||
-        locationTerms.some((term) => containsTerm(locationValue, term));
+      const locationMatch = !primaryLocation || containsTerm(locationValue, primaryLocation);
       const directPhraseMatch = [...rolePhrases].some((phrase) => phrase.length > 3 &&
         (containsTerm(titleText, phrase) || (phrase === targetRole && containsTerm(descriptionText, phrase))));
       const directTermMatches = roleTerms.filter((term) => containsTerm(roleText, term)).length;
