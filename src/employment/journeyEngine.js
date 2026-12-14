@@ -666,7 +666,7 @@ export class EmploymentJourneyEngine {
           OR source_name LIKE 'Lever public job board — %'
         )
         AND (expires_at IS NULL OR expires_at > ?)
-        AND (source_name NOT LIKE 'Lever public job board — %' OR updated_at > ?)
+        AND ((source_name NOT LIKE 'Lever public job board — %' AND source_name NOT LIKE 'Greenhouse public job board — %') OR updated_at > ?)
       ORDER BY posted_at DESC
       LIMIT 250
     `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS).all();
