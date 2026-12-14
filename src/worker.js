@@ -1330,7 +1330,7 @@ export default {
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
           let employmentStage = 'create-employment-engine';
           try {
-          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
+          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
           const deliverApplicationPack = async (application, currentProfile = {}) => {
             const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
             const ref = String(application.application_ref || '').toUpperCase();
@@ -3668,7 +3668,7 @@ export default {
     const employment_dispatchTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'employment_dispatch', scheduledAt, work: async () => {
       // Applications remain individually approved. No adapter means no false
           // submission claim; candidates still receive the original verified apply link.
-          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
+          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
           dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
           console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
       
