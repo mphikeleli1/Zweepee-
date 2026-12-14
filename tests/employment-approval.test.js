@@ -1,4 +1,4 @@
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from '../src/employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, shouldUseJobSearchFailureFallback } from '../src/employment/activeJourneyIntent.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -1809,4 +1809,26 @@ test('job-search failure fallback does not swallow a separately classified task'
     { intent: 'OTHER', confidence: 0.92 }
   ]), true);
   assert.equal(shouldUseJobSearchFailureFallback(true, 'Already handled', []), false);
+});
+
+
+test('active CV review queue exposes its exact current clarification to the intent gate', () => {
+  assert.deepEqual(getActiveCvReviewQueueContext({
+    status: 'ACTIVE', items: ['GROSS_MARGIN_SCOPE_CLARIFICATION', 'HR_SCOPE_CLARIFICATION'], index: 1
+  }, 'How many people reported directly to you?'), {
+    type: 'employment-cv-review-clarification',
+    currentQuestion: 'How many people reported directly to you?',
+    step: 1,
+    awaitingEdit: false
+  });
+  assert.equal(getActiveCvReviewQueueContext({ status: 'COMPLETE', items: ['A'], index: 0 }, 'Question'), null);
+  assert.equal(getActiveCvReviewQueueContext({ status: 'ACTIVE', items: ['A'], index: 2 }, 'Question'), null);
+});
+
+test('CV review edit mode is represented as an active answer step', () => {
+  const context = getActiveCvReviewQueueContext({
+    status: 'ACTIVE', items: ['GROSS_MARGIN_SCOPE_CLARIFICATION'], index: 0, awaitingEdit: true
+  }, 'Type the exact correction');
+  assert.equal(context.awaitingEdit, true);
+  assert.equal(context.currentQuestion, 'Type the exact correction');
 });
