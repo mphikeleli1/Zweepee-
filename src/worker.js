@@ -1625,8 +1625,8 @@ export default {
           const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
           const workHistoryUpdateCommand = frontDoorTasks.some(task =>
             task.intent === 'CV_REQUEST' &&
-            /\b(?:work experience|employment history|work history)\\b/i.test(String(task.entities?.section || '')) &&
-            /\b(?:update|add|change|correct|edit|include|remove)\\b/i.test(String(task.entities?.operation || ''))
+            /\b(?:work experience|employment history|work history)\b/i.test(String(task.entities?.section || '')) &&
+            /\b(?:update|add|change|correct|edit|include|remove)\b/i.test(String(task.entities?.operation || ''))
           );
           const educationUpdateCommand = isEducationUpdateCommand(incoming);
           const savedCvReviewQueue = onboardingState.data?.cvReviewQueue;
