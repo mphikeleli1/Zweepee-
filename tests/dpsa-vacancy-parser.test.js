@@ -183,13 +183,13 @@ test('DPSA promotion rejects drafts with a non-official source URL', async () =>
 
 
 test('DPSA closing deadlines support the real-world @ 15h45 notation in SAST', () => {
-  const drafts = parseDpsaAnnexureText(\`DEPARTMENT OF CORRECTIONAL SERVICES
+  const drafts = parseDpsaAnnexureText(`DEPARTMENT OF CORRECTIONAL SERVICES
 CLOSING DATE : 21 December 2026 @ 15h45
 POST 44/01 : ADMINISTRATION CLERK REF NO: DCS/2026/01
 CENTRE : Gauteng: Pretoria
 REQUIREMENTS : Grade 12.
 DUTIES : Administration support.
-APPLICATIONS : Apply online at https://careers.dcs.gov.za/.\`, {
+APPLICATIONS : Apply online at https://careers.dcs.gov.za/.`, {
     documentId: 'dpsa_correctional_44',
     documentUrl: 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/d.pdf'
   });
