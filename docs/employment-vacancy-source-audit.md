@@ -11,7 +11,7 @@
 | Lever | Public job-board collector | Only explicitly configured `LEVER_JOB_SITES` are read. Submission requires separate employer-authorised ATS credentials; otherwise the candidate receives the original application link. |
 | Greenhouse | Read-only public Job Board API collector added in this PR | Only explicitly configured `GREENHOUSE_JOB_BOARDS` are read. Public API access is not treated as blanket redistribution permission; configure only after the board's terms or written permission allow mrAI to display its listings. |
 | GovPosts | RSS collector for all-province jobs and circulars | Disabled unless `GOVPOSTS_COMMERCIAL_PERMISSION=true`. GovPosts describes its free RSS/widget offer as non-commercial and public-interest use; commercial use needs confirmation. |
-| Official DPSA / gov.za | Not yet ingested directly | The official site publishes the Public Service Vacancy Circular weekly (except December) with national and provincial vacancy documents. The latest circular is No. 44 dated 4 December 2026; DPSA's 2027 schedule says the first 2027 circular is due 15 January 2027. Public-service applications require the Z83 form and CV, with additional documents where the advert asks for them; applications go to the department named in the advert. Use the original department advert and closing date as authoritative evidence. |
+| Official DPSA / gov.za | Official circular/annexure discovery and bounded PDF text extraction | The official site publishes the Public Service Vacancy Circular weekly (except December) with national and provincial vacancy documents. The latest circular is No. 44 dated 4 December 2026; DPSA's 2027 schedule says the first 2027 circular is due 15 January 2027. Public-service applications require the Z83 form and CV, with additional documents where the advert asks for them; applications go to the department named in the advert. Use the original department advert and closing date as authoritative evidence. |
 
 The exact Cloudflare runtime values for Adzuna credentials/permission, Lever board slugs and Greenhouse board tokens were not verifiable from repository configuration. Do not assume these feeds are active merely because their collectors exist.
 
@@ -59,7 +59,7 @@ Reference: https://spani.co.za/methodology
 2. Obtain written permission for any commercial reuse that is not already covered by source terms.
 3. Ask Headcount Labs to clarify candidate-side matching/recommendations and job-description rights; compare with Techmap's actual subscription licence.
 4. Expand direct employer feeds only through documented public APIs and approved board lists (Greenhouse is now supported; SmartRecruiters and other ATS sources remain candidates for later adapters).
-5. Add authoritative DPSA/public-sector ingestion or a licensed feed; preserve original advert links, exact closing dates and Z83/application instructions.
+5. Complete advert-level parsing and validation from extracted DPSA annexure text; preserve original advert links, exact closing dates and Z83/application instructions.
 6. Measure coverage and quality by unique active jobs, province, role family, source freshness, duplicates, original-link validity and application availability. Do not claim comprehensive South African coverage until those measurements support it.
 
 **Non-negotiable:** no restricted scraping, no invented vacancy details, no stale or unverified job presented as current, and no application submission without the existing vacancy-specific candidate approval controls.
@@ -88,4 +88,4 @@ https://www.gov.za/services/services-residents/world-work/looking-employment/emp
 
 **Important boundary:** these are document records, not vacancy records. The collector deliberately does not mark a PDF as extracted or create a live vacancy from a circular index entry. The next stage still needs bounded PDF text extraction and advert-level parsing/validation before any individual job can be matched or offered.
 
-**Remaining gap:** mrAI does not yet convert DPSA circular PDF annexures into individual verified vacancy records. The official circular index is identified, but it must not be presented as a live vacancy feed until extraction, advert-level validation, expiry and source-link preservation are implemented and tested.
+**Remaining gap:** mrAI does not yet convert DPSA circular PDF annexures into individual verified vacancy records. The official circular index and PDF text extraction are implemented, but they must not be presented as a live vacancy feed until advert-level parsing, validation, expiry and source-link preservation are implemented and tested.
