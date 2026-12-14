@@ -1657,9 +1657,16 @@ export default {
           // Until the classifier returns an exact journey owner, only a sole active journey
           // may consume an answer or help response. New classified tasks remain routable.
           const hasSingleActiveJourney = activeJourneyContexts.length === 1;
-          const activeJourneyAnswerOwner = hasSingleActiveJourney ? activeJourneyContexts[0].type : null;
-          const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER' && hasSingleActiveJourney;
-          const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP' && hasSingleActiveJourney;
+          const activeJourneyAnswerOwner = frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type ||
+            (hasSingleActiveJourney ? activeJourneyContexts[0].type : null);
+          const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER' && !!activeJourneyAnswerOwner;
+          const isEmploymentJourneyAnswer = isActiveJourneyAnswer && activeJourneyAnswerOwner === 'employment';
+          const isCvReviewJourneyAnswer = isActiveJourneyAnswer && /^cv-review-/.test(activeJourneyAnswerOwner);
+          const isApplicationPackJourneyAnswer = isActiveJourneyAnswer && /^application-pack-/.test(activeJourneyAnswerOwner);
+          const isEmployerJourneyAnswer = isActiveJourneyAnswer && activeJourneyAnswerOwner === 'employer-screening-questions';
+          const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP' && !!activeJourneyAnswerOwner;
+          const isEmploymentJourneyHelp = activeJourneyHelpRequested && activeJourneyAnswerOwner === 'employment';
+          const isCvReviewJourneyHelp = activeJourneyHelpRequested && /^cv-review-/.test(activeJourneyAnswerOwner);
           const startJobSearch = isJobSearchRequest;
           // CV destination and operation come from the universal AI task, not
           // from a second phrase matcher after classification.
@@ -1710,7 +1717,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
           }
-          const cvJourneyAnswer = String(isActiveJourneyAnswer
+          const cvJourneyAnswer = String(isEmploymentJourneyAnswer
             ? frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming
             : incoming).trim();
           const isCvDocumentConfirmation = /^(?:cv|resume|yes(?:,? this is my cv)?|yes it is my cv)$/i.test(cvJourneyAnswer);
@@ -1783,7 +1790,7 @@ export default {
                 }
               }
             }
-          } else if (onboardingState.step === 'AWAITING_CV_PROFILE_CONFIRMATION' && isActiveJourneyAnswer) {
+          } else if (onboardingState.step === 'AWAITING_CV_PROFILE_CONFIRMATION' && isEmploymentJourneyAnswer) {
             if (isCvDetailsApproval || isCvDetailsDecline) {
               const draft = onboardingState.data?.pendingCvProfileDraft || {};
               const pending = onboardingState.data?.pendingCvDocument || {};
@@ -1819,7 +1826,7 @@ export default {
             }
           } else if (cvReviewQueueActive && regenerateCvCommand) {
             employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
-          } else if (cvReviewQueueActive && (isActiveJourneyAnswer || activeJourneyHelpRequested) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
+          } else if (cvReviewQueueActive && (isCvReviewJourneyAnswer || isCvReviewJourneyHelp) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
             const currentPrompt = getCvClarificationQuestion(currentCode);
@@ -1901,7 +1908,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. Reply SKIP to leave your saved education unchanged.';
             }
-          } else if (onboardingState.step === 'EDUCATION_UPDATE' && isActiveJourneyAnswer) {
+          } else if (onboardingState.step === 'EDUCATION_UPDATE' && isEmploymentJourneyAnswer) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.educationUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -2216,7 +2223,7 @@ export default {
                 ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
-          } else if (startJobSearch || (onboardingActive && isActiveJourneyAnswer) || resumeJobSearch) {
+          } else if (startJobSearch || (onboardingActive && isEmploymentJourneyAnswer) || resumeJobSearch) {
             if (resumeJobSearch) {
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
@@ -2241,7 +2248,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
             // RESUME is a control command, never an answer to the current profile question.
-          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
+          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isEmploymentJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
             if (stepResult.completed) {
               employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -2708,7 +2715,7 @@ export default {
               let activePackRecord = null;
               try { activePackRecord = activePackRaw ? JSON.parse(activePackRaw) : null; } catch {}
               const correctionTask = frontDoorTasks.find(task => task.intent === 'APPLICATION_ANSWER_CORRECTION' && task.confidence >= 0.6);
-              if (activePackRecord?.awaitingCorrectionIndex && isActiveJourneyAnswer) {
+              if (activePackRecord?.awaitingCorrectionIndex && isApplicationPackJourneyAnswer) {
                 const correctedQuestionNumber = activePackRecord.awaitingCorrectionIndex;
                 const corrected = correctApplicationPackAnswer(activePackRecord.pack, correctedQuestionNumber, incoming);
                 if (!corrected.success) {
@@ -2733,7 +2740,7 @@ export default {
                   await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
                   employmentReply = `You want to correct this answer for application *${activePackRef}*:\n\n*${resolved.questionNumber}. ${resolved.question}*\n\nPlease send the replacement answer in your own words. I will replace only this answer. Nothing will be submitted.`;
                 }
-              } else if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
+              } else if (activePackRecord?.awaitingQuestionIndex && isApplicationPackJourneyAnswer) {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
                 if (!savedAnswer.success) {
                   employmentReply = savedAnswer.reason === 'Z83_COMPLETION_REQUIRED'
@@ -2765,7 +2772,7 @@ export default {
                 const pending = await employment.getPendingLeverQuestions(sender);
               if (pending.pending) {
                 const question = pending.pending.questions[pending.pending.index];
-                if (isActiveJourneyAnswer) {
+                if (isEmployerJourneyAnswer) {
                   const answerValue = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
                   const saved = await employment.saveCandidateApplicationAnswer(sender, {
                     ...question, applicationId: pending.pending.applicationId
