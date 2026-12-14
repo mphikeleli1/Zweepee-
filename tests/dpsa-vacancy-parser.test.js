@@ -239,3 +239,19 @@ DUTIES : Manage statutory deductions and accounting compliance.`;
   assert.equal(drafts[1].closingDate, '2026-12-22');
   assert.equal(drafts[1].closingAt, Date.UTC(2026, 11, 21, 22, 0));
 });
+
+
+test('DPSA parser does not upgrade an explicitly insecure HTTP application portal', () => {
+  const drafts = parseDpsaAnnexureText(`DEPARTMENT OF HEALTH
+CLOSING DATE : 30 December 2026
+POST 44/03 : ADMIN CLERK REF NO: H/2026/03
+CENTRE : Limpopo: Polokwane
+REQUIREMENTS : Grade 12.
+DUTIES : Filing and reception support.
+APPLICATIONS : Apply online at http://jobs.example.gov.za.`, {
+    documentId: 'dpsa_http_portal',
+    documentUrl: 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/health.pdf'
+  });
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].applicationPortalUrl, '');
+});
