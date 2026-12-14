@@ -54,9 +54,9 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [] }) {
-  const usersKv = makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
-  const sessionsKv = makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null }) {
+  const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
+  const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
   let aiCalls = 0;
   const originalFetch = globalThis.fetch;
@@ -108,7 +108,9 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       userKvValues: Object.fromEntries(usersKv.values),
       sessionKvValues: Object.fromEntries(sessionsKv.values),
       outbound,
-      aiCalls
+      aiCalls,
+      usersKv,
+      sessionsKv
     };
   } finally {
     globalThis.fetch = originalFetch;
@@ -575,4 +577,88 @@ test('real WhatsApp webhook does not advance work history or an application pack
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
   assert.match(replies[0].body.message, /more than one unfinished task|which task/i);
+});
+
+
+test('low-confidence OTHER cannot start job seeking without an active journey', async () => {
+  const original = completedState();
+  const message = 'Find me a job as a drone specialist pilot';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [{ intent: 'OTHER', summary: 'Unresolved request', evidence: message, entities: {}, missing: [], confidence: 0.42 }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.deepEqual(result.savedState, original);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /cannot identify the request reliably/i);
+  assert.doesNotMatch(reply, /what kind of work are you looking for/i);
+});
+
+test('low-confidence OTHER cannot hijack an active employment interview', async () => {
+  const original = originalState();
+  const message = 'Find me a job as a drone specialist pilot';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [{ intent: 'OTHER', summary: 'Unresolved request', evidence: message, entities: {}, missing: [], confidence: 0.42 }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.deepEqual(result.savedState, original, 'the active interview question and all answers must remain unchanged');
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /cannot identify the request reliably/i);
+  assert.doesNotMatch(reply, /drone specialist pilot|job seeker profile/i);
+});
+
+test('CV work-history follow-up is parked during a new food request and restored with its prompt', async () => {
+  const original = completedState();
+  const first = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    initialSession: { cvAwaiting: true },
+    aiResults: [{
+      language: 'en',
+      tasks: [task('FOOD_GROCERY_ORDER', 'Get me KFC', 'order KFC')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const parked = JSON.parse(await first.sessionsKv.get(`session:${sender}`));
+  assert.equal(parked.cvAwaiting, undefined, 'the CV follow-up must be parked while the food request is handled');
+  assert.ok(parked.parkedSessionJourneys?.some(item => item.fields?.cvAwaiting === true));
+
+  const resumed = await sendWhatsAppMessage({
+    text: 'resume',
+    usersKv: first.usersKv,
+    sessionsKv: first.sessionsKv,
+    aiResults: [noTask]
+  });
+  const reply = resumed.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.equal(JSON.parse(await resumed.sessionsKv.get(`session:${sender}`)).cvAwaiting, true);
+  assert.match(reply, /CV work-history question is restored/i);
+  assert.match(reply, /work history and practical skills/i);
+});
+
+test('an unfamiliar short reply does not get saved as CV work history', async () => {
+  const original = completedState();
+  const result = await sendWhatsAppMessage({
+    text: 'maybe',
+    initialState: original,
+    initialSession: { cvAwaiting: true },
+    aiResults: [noTask]
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`]);
+  assert.equal(session.cvAwaiting, true, 'the unanswered CV prompt must remain open');
+  const profile = JSON.parse(result.userKvValues[`user:${sender}`] || '{}');
+  assert.equal(profile.cvExtras, undefined);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /CV work-history question open/i);
 });
