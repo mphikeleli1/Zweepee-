@@ -68,7 +68,8 @@ test('revoking job-application permission disables mandate and cancels queued wo
   assert.ok(statements.some(({sql}) => sql.includes('application_mandate=0') && sql.includes('consent_revoked_at') && sql.includes('profile_json')));
   assert.ok(statements.some(({sql}) => sql.includes("status='CANCELLED'") && sql.includes("status='QUEUED'")));
   assert.ok(statements.some(({sql}) => sql.includes("status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS', 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION')") && sql.includes("approval_status='REVOKED'")));
-  assert.ok(statements.some(({sql}) => sql.includes("UPDATE employment_candidate_notifications SET status='CANCELLED'") && sql.includes('application_id IN')));
+  assert.ok(statements.some(({sql}) => sql.includes("UPDATE employment_candidate_notifications SET status='CANCELLED'") &&
+    sql.includes("WHERE candidate_id=? AND status='QUEUED'")));
   assert.ok(statements.some(({sql,args}) => sql.includes('SELECT application_id FROM employment_applications') && sql.includes("status='SUBMITTING'")));
   assert.ok(statements.some(({sql,args}) => sql.includes('INSERT INTO employment_application_events') && args.includes('MANDATE_REVOKED_DURING_SUBMISSION')));
   assert.equal(result.submissionsAlreadyInFlight, 1);
