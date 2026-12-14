@@ -52,6 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+import { classifyActiveJourneyMessage } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1580,13 +1581,11 @@ export default {
           }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true &&
-            (frontDoorInterpretation.interpretation.tasks || []).length === 0;
-          const activeJourneyHelpRequested = frontDoorInterpretation?.ok === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_help_request === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
-            frontDoorInterpretation.interpretation.tasks.length === 0;
+          const activeJourneyDisposition = frontDoorInterpretation?.ok === true
+            ? classifyActiveJourneyMessage(frontDoorInterpretation.interpretation)
+            : 'UNCLASSIFIED';
+          const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER';
+          const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP';
           const startJobSearch = isJobSearchRequest;
           const regenerateCvCommand = isCvRegenerationCommand(incoming);
           const sendCvCommand = isCvDeliveryCommand(incoming);
