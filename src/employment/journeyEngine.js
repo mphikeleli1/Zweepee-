@@ -596,11 +596,7 @@ export class EmploymentJourneyEngine {
     await this.db.prepare(`
       UPDATE employment_candidate_notifications SET status='CANCELLED', updated_at=?
       WHERE candidate_id=? AND status='QUEUED'
-        AND application_id IN (
-          SELECT application_id FROM employment_applications
-          WHERE candidate_id=? AND status='CANCELLED'
-        )
-    `).bind(timestamp, candidate.candidate_id, candidate.candidate_id).run();
+    `).bind(timestamp, candidate.candidate_id).run();
     // SUBMITTING means the provider request may already be in flight. Keep
     // it out of the cancellation sweep; its definitive response or uncertainty
     // must be recorded rather than falsely claiming it was stopped.
