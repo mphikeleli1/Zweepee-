@@ -137,3 +137,35 @@ test('an unrelated message cannot approve or execute a pending Google action', a
   assert.match(result.text, /awaiting approval/i);
   assert.equal(session.pendingUniversalExecution.id, 'exec-1');
 });
+
+
+test('an unrelated request cannot bypass a pending authority submission approval', async () => {
+  const session = {
+    pendingAgentExecution: {
+      executionId: 'authority-1',
+      destinationId: 'NSFAS',
+      status: 'AWAITING_USER_APPROVAL'
+    }
+  };
+  const engine = makeEngine(session);
+  const result = await engine.handleIncomingMessage('27820000000', 'Find me a drone pilot job');
+  assert.match(result.text, /awaiting your decision/i);
+  assert.match(result.text, /SUBMIT/);
+  assert.equal(session.pendingAgentExecution.executionId, 'authority-1');
+});
+
+test('the explicit SUBMIT, STATUS, CANCEL and user-reported reference commands retain access to a pending authority handoff', async () => {
+  const session = {
+    pendingAgentExecution: {
+      executionId: 'authority-2',
+      destinationId: 'SARS',
+      status: 'AWAITING_USER_PORTAL'
+    }
+  };
+  const engine = makeEngine(session);
+  for (const command of ['SUBMIT', 'STATUS', 'CANCEL', 'SUBMITTED: SARS-REF-123']) {
+    const text = command === 'SUBMITTED: SARS-REF-123' ? command : command;
+    const result = await engine.handleIncomingMessage('27820000000', text);
+    assert.doesNotMatch(result.text, /prepared submission is still awaiting your decision/i, command);
+  }
+});
