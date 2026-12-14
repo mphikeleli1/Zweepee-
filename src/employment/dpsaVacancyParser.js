@@ -23,7 +23,7 @@ function field(text, name, max = 12000) {
 }
 
 function extractApplicationPortalUrl(instructions) {
-  const match = String(instructions || '').match(/https?\s*:\s*(?:\/\/\s*)?([a-z0-9.-]+\.[a-z]{2,})(\/[a-z0-9/_-]*)?/i);
+  const match = String(instructions || '').match(/https\s*:\s*(?:\/\/\s*)?([a-z0-9.-]+\.[a-z]{2,})(\/[a-z0-9/_-]*)?/i);
   if (!match) return '';
   const host = match[1];
   const path = String(match[2] || '').replace(/[.,;)]*$/, '');
