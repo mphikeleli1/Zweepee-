@@ -1664,23 +1664,18 @@ export default {
           // CV destination and operation come from the universal AI task, not
           // from a second phrase matcher after classification.
           const cvRequestTasks = frontDoorTasks.filter(task => task.intent === 'CV_REQUEST');
-          const cvOperations = cvRequestTasks.map(task => String(task.entities?.operation || '').toLowerCase());
-          const regenerateCvCommand = cvOperations.some(operation => /regenerate|rebuild|create|generate|new draft/.test(operation));
-          const sendCvCommand = cvOperations.some(operation => /send|deliver|resend|copy|download/.test(operation));
-          const replaceCvCommand = cvOperations.some(operation => /replace/.test(operation));
+          // CV routing consumes constrained AI enums only; no synonym matching.
+          const cvOperations = cvRequestTasks.map(task => task.entities?.operation);
+          const regenerateCvCommand = cvOperations.includes('REGENERATE_DRAFT') || cvOperations.includes('CREATE_DRAFT');
+          const sendCvCommand = cvOperations.includes('SEND_APPROVED');
+          const replaceCvCommand = cvOperations.includes('REPLACE_DOCUMENT');
           const updateAcademicCvCommand = cvRequestTasks.some(task =>
-            /education|qualification|academic/.test(String(task.entities?.section || '').toLowerCase()) &&
-            /update|add|change|correct|edit|include|remove/.test(String(task.entities?.operation || '').toLowerCase())
+            task.entities?.section === 'EDUCATION' && task.entities?.operation === 'UPDATE_SECTION'
           );
-          const workHistoryUpdateCommand = frontDoorTasks.some(task =>
-            task.intent === 'CV_REQUEST' &&
-            /\b(?:work experience|employment history|work history)\b/i.test(String(task.entities?.section || '')) &&
-            /\b(?:update|add|change|correct|edit|include|remove)\b/i.test(String(task.entities?.operation || ''))
+          const workHistoryUpdateCommand = cvRequestTasks.some(task =>
+            task.entities?.section === 'WORK_EXPERIENCE' && task.entities?.operation === 'UPDATE_SECTION'
           );
-          const educationUpdateCommand = cvRequestTasks.some(task =>
-            /education|qualification|academic/.test(String(task.entities?.section || '').toLowerCase()) &&
-            /update|add|change|correct|edit|include|remove/.test(String(task.entities?.operation || '').toLowerCase())
-          );
+          const educationUpdateCommand = updateAcademicCvCommand;
           const savedCvReviewQueue = onboardingState.data?.cvReviewQueue;
           const cvReviewQueueActive = savedCvReviewQueue?.status === 'ACTIVE' &&
             Array.isArray(savedCvReviewQueue.items) &&
