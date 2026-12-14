@@ -1618,3 +1618,5 @@ test('informal traders, self-employed workers and freelancers receive relevant e
     assert.equal(new Set(fields).size, fields.length, `${item.role} must not contain duplicate question fields`);
   }
 });
+
+// Regression coverage for non-formal South African work histories.
