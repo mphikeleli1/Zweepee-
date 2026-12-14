@@ -150,6 +150,7 @@ export class WhatsAppSessionEngine {
       'parkedGoogleWorkspaceDrafts',
       'parkedGmailInbox',
       'gmailInboxResults',
+      'selectedGmailMessage',
       'workspaceDraft',
       'pendingUniversalExecution',
       'parkedFlow',
@@ -2989,7 +2990,14 @@ export class WhatsAppSessionEngine {
         const attachmentText = message.attachments?.length
           ? '\\n\\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
           : '';
-        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nThis was read-only. Nothing was changed in Gmail.` };
+        const senderAddress = String(message.from || '').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i)?.[0] || '';
+        intakeSession.selectedGmailMessage = {
+          id:message.id, threadId:message.threadId, from:message.from, senderAddress,
+          subject:message.subject, rfc822MessageId:message.rfc822MessageId,
+          references:message.references || '', email:gmailInboxSelection.email
+        };
+        await this.saveSession(waId, intakeSession);
+        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nReply *REPLY* to respond to this email. You can also ask me to compose a new email.` };
       } catch (_) {
         return { text: 'I could not open that Gmail message. Your mailbox has not been changed.' };
       }
@@ -3126,6 +3134,21 @@ export class WhatsAppSessionEngine {
       return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
     }
 
+    if (/^(?:reply|respond)(?: to this email)?[.! ]*$/i.test(normalisedMessage) && intakeSession.selectedGmailMessage) {
+      const selected = intakeSession.selectedGmailMessage;
+      if (!selected.senderAddress || !selected.rfc822MessageId || !selected.threadId) {
+        return { text:'I cannot safely reply because Gmail did not provide the original sender or message/thread reference. Nothing was sent.' };
+      }
+      intakeSession.universalEmailDraft = {
+        mode:'reply', step:'body', to:selected.senderAddress,
+        subject:/^re:/i.test(selected.subject) ? selected.subject : 'Re: ' + selected.subject,
+        accountEmail:selected.email, messageId:selected.id, threadId:selected.threadId,
+        rfc822MessageId:selected.rfc822MessageId, references:selected.references || ''
+      };
+      await this.saveSession(waId,intakeSession);
+      return { text:`Replying to *${selected.from}* about *${selected.subject}*. Send the reply text. I will show you the exact message before sending.` };
+    }
+
     if (intakeSession.universalEmailDraft) {
       const draft = intakeSession.universalEmailDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
@@ -3147,15 +3170,19 @@ export class WhatsAppSessionEngine {
       }
       if (draft.step === 'body') {
         try {
+          const isReply = draft.mode === 'reply';
           const prepared = await this.universalExecution.service.prepare({
             userId: waId,
             provider: 'google-workspace',
             domain: 'email',
-            action: 'gmail.send',
+            action: isReply ? 'gmail.reply' : 'gmail.send',
             accountId: draft.accountEmail,
             input: {
               email: draft.accountEmail,
-              message: { to: draft.to, subject: draft.subject, text: normalisedMessage }
+              message: isReply
+                ? { to:draft.to, subject:draft.subject, text:normalisedMessage,
+                    threadId:draft.threadId, inReplyTo:draft.rfc822MessageId, references:draft.references }
+                : { to: draft.to, subject: draft.subject, text: normalisedMessage }
             }
           });
           intakeSession.pendingUniversalExecution = {
@@ -3165,7 +3192,9 @@ export class WhatsAppSessionEngine {
           delete intakeSession.universalEmailDraft;
           await this.saveSession(waId, intakeSession);
           return {
-            text: `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
+            text: isReply
+              ? `↩️ *Reply preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact reply, or *NO* to cancel.`
+              : `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
           };
         } catch (error) {
           return { text: 'I could not prepare that email. Please check the recipient address and try again. Nothing was sent.' };
