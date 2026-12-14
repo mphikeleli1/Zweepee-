@@ -37,7 +37,7 @@ import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
 import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep, getJobSearchTargetRole } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep, getJobSearchTargetRole } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1935,11 +1935,14 @@ export default {
               onboardingState.step = 'WORK_HISTORY_INTERVIEW';
               onboardingState.isPaused = false;
               if (onboardingState.data.workHistoryInterview && onboardingState.data.workHistoryInterviewPausedAt) {
-                // Resume the exact paused interview, including its question index
-                // and answers. A new job-search request must not erase that work.
+                // Resume the exact paused interview, including its saved question bank,
+                // current index and answers. Never rebuild it from a changed target role.
+                onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
                 delete onboardingState.data.workHistoryInterviewPausedAt;
               } else {
-                onboardingState.data.workHistoryInterview = { index: 0, answers: {} };
+                onboardingState.data.workHistoryInterview = {
+                  index: 0, answers: {}, questions: getWorkHistoryQuestions(onboardingState)
+                };
               }
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
