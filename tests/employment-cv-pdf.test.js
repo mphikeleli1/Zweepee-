@@ -1613,7 +1613,7 @@ test('informal traders, self-employed workers and freelancers receive relevant e
     { role: 'Graphic Designer', employmentContext: 'freelance and gig work', required: ['freelanceServices', 'freelanceClients', 'freelanceProjects', 'freelanceTools', 'freelanceCommercial', 'freelanceResults'] }
   ];
   for (const item of cases) {
-    const fields = getWorkHistoryQuestions({ data: item }).map(question => question.field);
+    const fields = getWorkHistoryQuestions({ data: { ...item, targetRole: item.role } }).map(question => question.field);
     for (const field of item.required) assert.ok(fields.includes(field), `${item.role} is missing ${field}`);
     assert.equal(new Set(fields).size, fields.length, `${item.role} must not contain duplicate question fields`);
   }
