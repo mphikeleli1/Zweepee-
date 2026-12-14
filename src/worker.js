@@ -1271,6 +1271,7 @@ export default {
           }
           if (s.workspaceDraft) return { type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null };
           if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
+          if (s.parkedGoogleWorkspaceDrafts) return { type: 'google-workspace-draft-parked', step: 'PAUSED' };
           if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep,
             knownFields: Object.keys(s.restaurantMenuDraft || {}) };
           if (s.parkedRestaurantMenu) return { type: 'restaurant-menu-setup-parked', step: s.parkedRestaurantMenu.step || null };
