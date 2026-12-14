@@ -724,3 +724,125 @@ export class OfficialDpsaDocumentFeed {
     return summary;
   }
 }
+
+
+async function readBytesLimited(response, maxBytes) {
+  const declared = Number(response?.headers?.get?.('content-length') || 0);
+  if (declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error('DPSA PDF exceeded the byte limit');
+  }
+  if (!response?.body?.getReader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new Error('DPSA PDF exceeded the byte limit');
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch {}
+        throw new Error('DPSA PDF exceeded the byte limit');
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch {}
+    throw error;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
+/**
+ * Converts a small, bounded batch of official department/province annexures
+ * to text using the already-configured Cloudflare Workers AI Markdown service.
+ * Extracted text is retained separately from vacancy records; no job is
+ * activated or matched by this stage.
+ */
+export async function extractOfficialDpsaDocuments(kv, ai, fetchImpl = fetch, {
+  limit = 5,
+  maxBytes = 12 * 1024 * 1024,
+  maxTextChars = 400000
+} = {}) {
+  if (!kv?.list || !kv?.get || !kv?.put) {
+    return { success: false, status: 'KV_UNAVAILABLE', attempted: 0, extracted: 0, errors: [] };
+  }
+  if (typeof ai?.toMarkdown !== 'function') {
+    return { success: false, status: 'AI_MARKDOWN_CONVERSION_UNAVAILABLE', attempted: 0, extracted: 0, errors: [] };
+  }
+  const summary = { success: true, attempted: 0, extracted: 0, skipped: 0, errors: [] };
+  const listing = await kv.list({ prefix: 'employment:dpsa:document:', limit: 1000 });
+  const candidates = [];
+  for (const entry of listing?.keys || []) {
+    const raw = await kv.get(entry.name);
+    if (!raw) continue;
+    let record;
+    try { record = JSON.parse(raw); } catch { summary.skipped++; continue; }
+    if (record?.documentType !== 'DEPARTMENT_ANNEXURE' || record?.extractionStatus === 'EXTRACTED') continue;
+    if (Number(record?.retryAfter || 0) > Date.now()) continue;
+    candidates.push({ key: entry.name, record });
+  }
+
+  for (const item of candidates.slice(0, Math.max(1, Math.min(10, Number(limit) || 5)))) {
+    const { key, record } = item;
+    summary.attempted++;
+    try {
+      const documentUrl = officialDpsaUrl(record.documentUrl);
+      if (!documentUrl || documentUrl !== record.documentUrl) throw new Error('DPSA document URL failed source validation');
+      const response = await fetchImpl(documentUrl, {
+        headers: { Accept: 'application/pdf, application/octet-stream' },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error('DPSA PDF HTTP ' + response.status);
+      const finalUrl = response.url ? officialDpsaUrl(response.url) : documentUrl;
+      if (!finalUrl || new URL(finalUrl).pathname !== new URL(documentUrl).pathname) {
+        throw new Error('DPSA PDF redirected outside its approved source URL');
+      }
+      const bytes = await readBytesLimited(response, maxBytes);
+      if (bytes.byteLength < 8 || new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') {
+        throw new Error('DPSA annexure response was not a PDF document');
+      }
+      const converted = await ai.toMarkdown({
+        name: record.documentId + '.pdf',
+        blob: new Blob([bytes], { type: 'application/pdf' })
+      }, { conversionOptions: { output: { format: 'text' } } });
+      const result = Array.isArray(converted) ? converted[0] : converted;
+      if (!result || result.format === 'error' || typeof result.data !== 'string' || !result.data.trim()) {
+        throw new Error(String(result?.error || 'Cloudflare PDF conversion returned no text'));
+      }
+      if (result.data.length > maxTextChars) throw new Error('Extracted DPSA text exceeded the storage safety limit');
+      const textKey = 'employment:dpsa:text:' + record.documentId;
+      await kv.put(textKey, result.data, { expirationTtl: 180 * 24 * 60 * 60 });
+      const updated = {
+        ...record,
+        extractionStatus: 'EXTRACTED',
+        extractedAt: Date.now(),
+        extractedTextKey: textKey,
+        extractedCharacters: result.data.length,
+        extractionFormat: result.format
+      };
+      delete updated.retryAfter;
+      delete updated.lastExtractionError;
+      await kv.put(key, JSON.stringify(updated), { expirationTtl: 180 * 24 * 60 * 60 });
+      summary.extracted++;
+    } catch (error) {
+      const attempts = Number(record.extractionAttempts || 0) + 1;
+      await kv.put(key, JSON.stringify({
+        ...record,
+        extractionAttempts: attempts,
+        retryAfter: Date.now() + 24 * 60 * 60 * 1000,
+        lastExtractionError: String(error?.message || error).slice(0, 240)
+      }), { expirationTtl: 180 * 24 * 60 * 60 });
+      summary.errors.push({ documentId: record.documentId, error: String(error?.message || error).slice(0, 180) });
+    }
+  }
+  return summary;
+}
