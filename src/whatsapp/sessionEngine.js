@@ -2419,7 +2419,10 @@ export class WhatsAppSessionEngine {
     const gateText = String(incomingText || buttonPayload || '').trim();
     const gateInterpretation = this._lastAiInterpretation?.text === String(incomingText || '').trim()
       ? this._lastAiInterpretation.result : null;
-    const gateTasks = gateInterpretation?.ok\n      ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6)\n      : [];\n    const isGroundedNewTask = shouldParkForClassifiedTask(gateInterpretation?.ok ? gateInterpretation.interpretation : null);
+    const gateTasks = gateInterpretation?.ok
+      ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6)
+      : [];
+    const isGroundedNewTask = shouldParkForClassifiedTask(gateInterpretation?.ok ? gateInterpretation.interpretation : null);
     if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(gateText) &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
       const parked = gateSession.parkedSessionJourneys.pop();
