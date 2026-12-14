@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+
+function makeD1() {
+  let stateJson = null;
+  return {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async run() {
+              if (String(sql).includes('INSERT INTO mrai_journey_state')) stateJson = values[1];
+              return { success: true, meta: { changes: 1 } };
+            },
+            async first() {
+              if (String(sql).includes('SELECT state_json')) {
+                return stateJson ? { state_json: stateJson, updated_at: 123 } : null;
+              }
+              return null;
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+test('active and parked WhatsApp journeys survive a fresh session through D1', async () => {
+  const db = makeD1();
+  const original = new WhatsAppSessionEngine(null, null, null, db, {});
+  const session = {
+    waId: '27820000000',
+    restaurantMenuStep: 'ITEMS',
+    restaurantMenuDraft: { restaurantName: 'Busi Kitchen', items: [{ name: 'Chips', price: 25 }] },
+    parkedRestaurantMenu: { step: 'ADDRESS', draft: { restaurantName: 'Busi Kitchen' } },
+    parkedDriveJourney: { driveManagementDraft: { step: 'replacement', fileId: 'file-1' } },
+    driveManagementDraft: { step: 'select', accountEmail: 'owner@example.com' },
+    parkedHeavyweightJourney: { destinationId: 'NSFAS', stepIndex: 2, answers: { year: '2026' } },
+    parkedGmailInbox: { results: { email: 'owner@example.com', messages: [{ id: 'msg-1' }] } },
+    parkedGoogleWorkspaceDrafts: { universalEmailDraft: { kind: 'email', step: 'body', body: 'Draft text' } },
+    pendingUniversalExecution: { service: 'Gmail', action: 'send', preview: { subject: 'Invoice' } }
+  };
+
+  await original.saveSession(session.waId, session);
+
+  const restoredEngine = new WhatsAppSessionEngine(null, null, null, db, {});
+  const restored = await restoredEngine.getSession(session.waId);
+
+  for (const key of [
+    'restaurantMenuStep',
+    'restaurantMenuDraft',
+    'parkedRestaurantMenu',
+    'parkedDriveJourney',
+    'driveManagementDraft',
+    'parkedHeavyweightJourney',
+    'parkedGmailInbox',
+    'parkedGoogleWorkspaceDrafts',
+    'pendingUniversalExecution'
+  ]) {
+    assert.deepEqual(restored[key], session[key], key + ' should survive D1 restore');
+  }
+});
+
+test('D1 journey snapshots preserve explicit nulls so completed checkpoints can be cleared', async () => {
+  const db = makeD1();
+  const engine = new WhatsAppSessionEngine(null, null, null, db, {});
+  const session = { waId: '27820000000', parkedRestaurantMenu: null, parkedDriveJourney: null };
+  await engine.saveSession(session.waId, session);
+  const restored = await new WhatsAppSessionEngine(null, null, null, db, {}).getSession(session.waId);
+  assert.equal(restored.parkedRestaurantMenu, null);
+  assert.equal(restored.parkedDriveJourney, null);
+});
