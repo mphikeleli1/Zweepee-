@@ -182,7 +182,7 @@ export class AdzunaSouthAfricaFeed {
 
     const terms = [...new Set((Array.isArray(searchTerms) ? searchTerms : ['jobs'])
       .map((term) => String(term || '').trim()).filter(Boolean))]
-      .slice(0, Math.max(1, Math.min(3, Number.isFinite(Number(maxTerms)) ? Number(maxTerms) : 3)));
+      .slice(0, Math.max(1, Math.min(5, Number.isFinite(Number(maxTerms)) ? Number(maxTerms) : 5)));
     const summary = { success: true, provider: 'ADZUNA_ZA', fetched: 0, stored: 0, skipped: 0, errors: [] };
     const seenVacancies = new Set();
 
