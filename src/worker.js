@@ -2444,7 +2444,9 @@ export default {
                 ? '*Your job applications*\n' + journey.applications.map(item => {
                     const label = item.approval_status === 'INVALID'
                       ? 'Stopped — application pack needs a fresh review; nothing was sent'
-                      : (statusLabels[item.status] || 'Update available');
+                      : item.submissionDelayed
+                        ? 'Submission confirmation delayed — being checked; do not apply again yet'
+                        : (statusLabels[item.status] || 'Update available');
                     return '• ' + item.title + ' — ' + item.company_name + ': ' + label + (item.outcome ? ' — ' + (outcomeLabels[item.outcome] || 'Outcome updated') : '') + ' (Ref: ' + item.application_ref + ')';
                   }).join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
