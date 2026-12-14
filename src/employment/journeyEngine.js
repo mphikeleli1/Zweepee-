@@ -246,6 +246,67 @@ export class EmploymentJourneyEngine {
     return { success: true, candidateId, candidate: row, authorised };
   }
 
+
+  /**
+   * Save employment profile data against the permanent candidate identity.
+   * This path deliberately does not require or manufacture a phone number.
+   * Application execution is still handled by the legacy candidate bridge until
+   * its identity-keyed application migration is complete.
+   */
+  async saveCandidateIdentityProfile(identityId, { fullName, profile = {} } = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    if (typeof identityId !== 'string' || !/^identity_[A-Za-z0-9_-]{8,100}$/.test(identityId) ||
+        !profile || typeof profile !== 'object' || Array.isArray(profile)) {
+      return { success: false, status: 'INVALID_PROFILE' };
+    }
+    const candidate = await this.db.prepare(`
+      SELECT full_name, profile_json FROM employment_candidate_identities
+      WHERE identity_id=? AND status='ACTIVE' LIMIT 1
+    `).bind(identityId).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+
+    const saved = parseJson(candidate.profile_json, {});
+    const merged = { ...saved };
+    for (const [key, value] of Object.entries(profile)) {
+      if (value === undefined || value === null) continue;
+      if (typeof value === 'string' && !value.trim()) continue;
+      if (Array.isArray(value) && value.length === 0) continue;
+      if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0) continue;
+      merged[key] = value;
+    }
+    const encoded = JSON.stringify(merged);
+    if (new TextEncoder().encode(encoded).byteLength > 48 * 1024) {
+      return { success: false, status: 'PROFILE_TOO_LARGE' };
+    }
+    const name = fullName === undefined ? candidate.full_name : String(fullName || '').trim();
+    if (!name || name.length > 160) return { success: false, status: 'INVALID_CANDIDATE_NAME' };
+    const updatedAt = now();
+    await this.db.prepare(`
+      UPDATE employment_candidate_identities
+      SET full_name=?, profile_json=?, updated_at=?
+      WHERE identity_id=? AND status='ACTIVE'
+    `).bind(name, encoded, updatedAt, identityId).run();
+    return { success: true, status: 'PROFILE_UPDATED', identityId, fullName: name, profile: merged, updatedAt };
+  }
+
+  async findMatchingVacanciesForIdentity(identityId, options = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', vacancies: [] };
+    if (typeof identityId !== 'string' || !/^identity_[A-Za-z0-9_-]{8,100}$/.test(identityId)) {
+      return { success: false, status: 'INVALID_IDENTITY' , vacancies: [] };
+    }
+    const candidate = await this.db.prepare(`
+      SELECT profile_json FROM employment_candidate_identities
+      WHERE identity_id=? AND status='ACTIVE' LIMIT 1
+    `).bind(identityId).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', vacancies: [] };
+    const profile = parseJson(candidate.profile_json, {});
+    if (!String(profile.targetRole || profile.intent || '').trim()) {
+      return { success: true, status: 'PROFILE_INCOMPLETE', vacancies: [] };
+    }
+    const result = await this.findMatchingVacancies(profile, options);
+    return { ...result, identityId };
+  }
+
   // Feed adapters call these methods after validating the originating source.
   async ingestEmployer(data = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
