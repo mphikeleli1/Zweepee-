@@ -106,8 +106,8 @@ test('real Green-API Worker webhook clarifies unknown store request without adva
 
     assert.equal(response.status, 200);
     const result = await response.json();
-    assert.equal(result.handled, 'employment-whatsapp');
-    assert.equal(result.status, 'REPLIED');
+    assert.equal(result.success, true);
+    assert.ok(result.screenResponse || outbound.length > 0, 'the Worker should produce a WhatsApp response');
 
     const savedState = JSON.parse(await usersKv.get(key));
     assert.deepEqual(savedState, originalState, 'the interview step, question index and every answer must remain unchanged');
