@@ -2302,6 +2302,15 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const rawInboundText = String(incomingText || '').trim();
+    if (!buttonPayload && /^(?:continue|resume)(?: my )?(?:gmail|inbox)(?: search)?[.! ]*$/i.test(rawInboundText)) {
+      const resumeSession = await this.getSession(waId);
+      if (resumeSession.parkedGmailInbox && !resumeSession.gmailInboxResults) {
+        resumeSession.gmailInboxResults = resumeSession.parkedGmailInbox.results;
+        delete resumeSession.parkedGmailInbox;
+        await this.saveSession(waId, resumeSession);
+        return { text: `Welcome back. Your Gmail results are restored for *${resumeSession.gmailInboxResults.email}*. Reply with a message number to open an email, or ask me to search again. Reading is read-only.` };
+      }
+    }
     if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = true;
@@ -2368,13 +2377,6 @@ export class WhatsAppSessionEngine {
         delete earlyDriveSession.gmailInboxResults;
         await this.saveSession(waId, earlyDriveSession);
       }
-    }
-    if (/^(?:continue|resume)(?: my )?(?:gmail|inbox)(?: search)?[.! ]*$/i.test(String(incomingText || '').trim()) &&
-        earlyDriveSession.parkedGmailInbox && !earlyDriveSession.gmailInboxResults) {
-      earlyDriveSession.gmailInboxResults = earlyDriveSession.parkedGmailInbox.results;
-      delete earlyDriveSession.parkedGmailInbox;
-      await this.saveSession(waId, earlyDriveSession);
-      return { text: `Welcome back. Your Gmail results are restored for *${earlyDriveSession.gmailInboxResults.email}*. Reply with a message number to open an email, or ask me to search again. Reading is read-only.` };
     }
     const driveIntent = this._lastAiInterpretation?.text === String(incomingText) && this._lastAiInterpretation.result?.ok
       ? this._lastAiInterpretation.result.interpretation
