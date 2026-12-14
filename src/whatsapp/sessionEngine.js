@@ -239,6 +239,16 @@ export class WhatsAppSessionEngine {
   processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const incoming = String(rawText || '').trim();
     let activeJourney = session?.heavyweightJourney;
+    const cachedJourneyIntent = this._lastAiInterpretation?.text === incoming && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const classifiedNewTasks = (cachedJourneyIntent?.tasks || []).filter(task =>
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+    );
+    const ambiguousJourneyMessage = !!cachedJourneyIntent &&
+      !cachedJourneyIntent.active_journey_response?.is_answer &&
+      !cachedJourneyIntent.active_journey_response?.is_help_request &&
+      classifiedNewTasks.length === 0;
     // Resume a parked preparation journey only on an explicit control word.
     // The saved answer map and question index remain untouched.
     if (!activeJourney?.destinationId && session?.parkedHeavyweightJourney?.destinationId &&
@@ -269,14 +279,26 @@ export class WhatsAppSessionEngine {
         session.heavyweightJourney = null;
         return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
       }
+      if (cachedJourneyIntent?.active_journey_response?.is_help_request === true) {
+        const guide = getHeavyweightGuide(activeJourney.destinationId);
+        const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
+        return { type: 'HEAVYWEIGHT_GUIDE', text: currentStep
+          ? `No problem. I will keep your preparation on this question.\n\n${currentStep.question}`
+          : 'Your preparation remains saved. Tell me what part you would like explained.' };
+      }
+      if (ambiguousJourneyMessage) {
+        return { type: 'HEAVYWEIGHT_GUIDE', text: cachedJourneyIntent.clarifying_question ||
+          'I have kept your preparation unchanged. Are you answering the current question, or asking me to start something different?' };
+      }
       const newlyDetected = resolveDestination(incoming);
-      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId && activeJourney.orchestrationTaskId) {
+      if ((classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) &&
+          activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
           text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
         };
       }
-      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId) {
+      if (classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) {
         // A standalone Rule Book journey has no orchestration task ID to own
         // its checkpoint. Park the complete state before routing the new request.
         // Never discard answers or silently reinterpret the new request as an answer.
