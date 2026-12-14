@@ -306,7 +306,7 @@ test('employment interview selects distinct professional paths across HR, procur
     ['Factory Machine Operator', /factory or plant/i],
     ['Production Supervisor', /factory or plant/i],
     ['Wellness Coach', /wellness service/i],
-    ['Registered Dietitian', /healthcare setting|wellness setting/i]
+    ['Registered Dietitian', /healthcare setting/i]
   ];
   for (const [targetRole, expected] of profiles) {
     const index = 0;
