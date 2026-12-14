@@ -257,6 +257,8 @@ test('Z83 completion must be explicitly confirmed before a public-service pack c
   const completed = recordApplicationPackAnswer(pack, z83Index + 1, 'YES');
   assert.equal(completed.success, true);
   assert.equal(completed.pack.screeningAnswers[z83Index].answer, 'YES');
+  assert.equal(completed.pack.screeningAnswers[z83Index].status, 'CANDIDATE_REPORTED_Z83_COMPLETED');
+  assert.equal(completed.pack.z83CompletionReported, true);
   assert.equal(completed.pack.readyForSubmission, true);
 });
 
