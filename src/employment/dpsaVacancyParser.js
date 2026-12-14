@@ -22,6 +22,18 @@ function field(text, name, max = 12000) {
   return clean(rest.slice(0, Math.min(...ends)), max);
 }
 
+function extractApplicationPortalUrl(instructions) {
+  const match = String(instructions || '').match(/https?\s*:\s*(?:\/\/\s*)?([a-z0-9.-]+\.[a-z]{2,})(\/[a-z0-9._~:/?#[\]@!function parseClosingDate(text) {'()*+,;=%-]*)?/i);
+  if (!match) return '';
+  const host = match[1];
+  const path = String(match[2] || '').replace(/[.,;)]*$/, '');
+  try {
+    const url = new URL('https://' + host + path);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return '';
+    return url.toString();
+  } catch { return ''; }
+}
+
 function parseClosingDate(text) {
   const match = String(text).match(/CLOSING\s+DATE\s*:\s*(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:\s*(?:at|@)\s*(\d{1,2})(?::|h)(\d{2}))?/i);
   if (!match) return null;
@@ -107,6 +119,7 @@ export function parseDpsaAnnexureText(text, document = {}) {
     const closing = parseClosingDate(block) || parseClosingDate(sectionHeaderEvidence) ||
       parseClosingDate(annexureHeaderEvidence);
     const applicationEmail = applications.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || '';
+    const applicationPortalUrl = extractApplicationPortalUrl(applications);
     const missing = [];
     if (!title) missing.push('TITLE');
     if (!reference) missing.push('REFERENCE_NUMBER');
@@ -144,6 +157,7 @@ export function parseDpsaAnnexureText(text, document = {}) {
       duties,
       applicationInstructions: applications,
       applicationEmail,
+      applicationPortalUrl,
       enquiries,
       sourceUrl: document.documentUrl || '',
       circularPageUrl: document.circularPageUrl || '',
@@ -228,11 +242,10 @@ export async function promoteDpsaVacancyDrafts(db, kv, { now = Date.now(), limit
         sectionEvidence.includes(normaliseEvidence(draft.applicationInstructions)));
     const employerEvidence = sectionEvidence.includes(normaliseEvidence(draft.employer));
     const roleDetail = Boolean(draft.requirements || draft.duties);
-    const destination = Boolean(draft.applicationEmail) ||
+    const destination = Boolean(draft.applicationEmail || draft.applicationPortalUrl) ||
       (/hand delivery|postal|post to|deliver to/i.test(draft.applicationInstructions || '') &&
         /\d/.test(draft.applicationInstructions || '')) ||
-      (/online|e-recruitment/i.test(draft.applicationInstructions || '') &&
-        /https?:\s*(?:\/\/\s*)?[a-z0-9.-]+\.[a-z]{2,}/i.test(draft.applicationInstructions || ''));
+      (/online|e-recruitment/i.test(draft.applicationInstructions || '') && Boolean(draft.applicationPortalUrl));
     const valid = validOfficialDpsaPdf(draft.sourceUrl) && postEvidence && applicationEvidence &&
       employerEvidence && roleDetail && destination &&
       /^\d{1,3}\/\d{1,3}$/.test(String(draft.postCode || '')) &&
@@ -265,6 +278,7 @@ export async function promoteDpsaVacancyDrafts(db, kv, { now = Date.now(), limit
         closingDate: draft.closingDate,
         applicationInstructions: draft.applicationInstructions,
         applicationEmail: draft.applicationEmail,
+        applicationPortalUrl: draft.applicationPortalUrl,
         enquiries: draft.enquiries,
         requirements: draft.requirements,
         duties: draft.duties,
