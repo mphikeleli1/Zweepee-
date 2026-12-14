@@ -4939,7 +4939,7 @@ export class WhatsAppSessionEngine {
           task.intent !== 'SMALL_TALK_GREETING' && Number(task.confidence) >= 0.5
         );
       const cleanInbound = String(text).trim();
-      const journeyControl = exitWords || /^(pause|resume|continue)[\\s!.?]*$/i.test(cleanInbound);
+      const journeyControl = exitWords || /^(pause|resume|continue)[\s!.?]*$/i.test(cleanInbound);
       const aiClarification = cachedIntent?.ok
         ? (cachedIntent.interpretation?.clarifying_question ||
           ((rawClassifiedTasks.length && rawClassifiedTasks.every(task => task.intent === 'OTHER' || Number(task.confidence) < 0.6))
@@ -4970,7 +4970,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         this._parkingJobOnboarding = true;
         let otherTask;
-        const routedText = String(text).replace(/\bkhc\b/gi, 'KFC');
+        const routedText = String(text);
         try { otherTask = await this.handleIncomingMessage(waId, routedText, buttonPayload, locationObj); }
         finally { this._parkingJobOnboarding = false; }
         return otherTask && typeof otherTask.text === 'string'
