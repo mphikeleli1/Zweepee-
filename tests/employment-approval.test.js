@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-const approvedSnapshotFor = (vacancyId) => ({
+const approvedSnapshotFor = (vacancyId, candidateId = 'candidate_test') => ({
   packVersion: 'test-v1', candidateProfile: { fullName: 'Candidate', email: 'candidate@example.com', applicationCvDocuments: { 'MR-TEST': { objectKey: 'approved/cv.pdf', approved: true } } },
-  candidateId: 'candidate_test', applicationRef: 'MR-TEST',
+  candidateId, applicationRef: 'MR-TEST',
   vacancySnapshot: { id: vacancyId, title: 'Test role', company: 'Test employer' },
   vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', screeningAnswers: [], approvedAt: Date.now()
 });
@@ -251,7 +251,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
     }
   };
   const engine = new EmploymentJourneyEngine(db);
-  const result = await engine.approveApplication('+27820000011', 'MR-RACE', approvedSnapshotFor('vac_race'));
+  const result = await engine.approveApplication('+27820000011', 'MR-RACE', { ...approvedSnapshotFor('vac_race', 'candidate_race'), applicationRef: 'MR-RACE' });
   assert.ok(approvalUpdateSql.includes('employment_vacancies'));
   assert.ok(approvalUpdateSql.includes('employment_candidates'));
   assert.ok(approvalUpdateSql.includes('c.phone_number=?'));
@@ -297,7 +297,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
     }
   };
   const engine = new EmploymentJourneyEngine(db);
-  const first = await engine.approveApplication('27820000004', 'MR-ONCE-12345', approvedSnapshotFor('vac_once'));
+  const first = await engine.approveApplication('27820000004', 'MR-ONCE-12345', { ...approvedSnapshotFor('vac_once', 'candidate_27820000004'), applicationRef: 'MR-ONCE-12345' });
   const second = await engine.approveApplication('27820000004', 'MR-ONCE-12345');
   assert.equal(first.status, 'APPROVED');
   assert.equal(second.status, 'NOT_AWAITING_APPROVAL');
