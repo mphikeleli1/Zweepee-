@@ -42,6 +42,9 @@ test('universal journey checkpoint durably stores parked journeys and active com
       },
       taskSummary: 'Find drone pilot jobs'
     }],
+    pendingAgentExecution: { approvalId: 'approval-123', status: 'AWAITING_APPROVAL' },
+    employerRegistrationDraft: { step: 'REVIEW', draftId: 'employer-123' },
+    pendingUniversalExecution: { actionId: 'google-write-123', status: 'AWAITING_APPROVAL' },
     cart: [{ id: 'item-2', storeId: 'store-2' }],
     deliveryQuote: { quoteId: 'quote-2' },
     transactionId: 'food-tx-2',
@@ -57,6 +60,9 @@ test('universal journey checkpoint durably stores parked journeys and active com
   assert.equal(restored.state.deliveryQuote.quoteId, 'quote-2');
   assert.equal(restored.state.transactionId, 'food-tx-2');
   assert.equal(restored.state.step, 'STATE_CART_REVIEW');
+  assert.equal(restored.state.pendingAgentExecution.approvalId, 'approval-123');
+  assert.equal(restored.state.employerRegistrationDraft.draftId, 'employer-123');
+  assert.equal(restored.state.pendingUniversalExecution.actionId, 'google-write-123');
 });
 
 test('universal journey checkpoint clears stale checkout data after a basket is parked', async () => {
