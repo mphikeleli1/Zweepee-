@@ -81,3 +81,59 @@ test('a classified new request parks a Google Drive search and explicit continue
   assert.equal(session.driveFileResults.files[0].id, 'file_1');
   assert.equal(session.parkedDriveJourney, undefined);
 });
+
+
+test('a classified new request parks a Google Docs draft and explicit continue restores it', async () => {
+  const session = {
+    googleDocDraft: { step: 'body', title: 'Quarterly report', accountEmail: 'owner@example.com' }
+  };
+  const engine = makeEngine(session);
+  const message = 'Find me a job as a drone specialist pilot';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.98, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: null
+  } } };
+
+  await engine.handleIncomingMessage('27820000000', message);
+  assert.equal(session.googleDocDraft, undefined);
+  assert.equal(session.parkedGoogleWorkspaceDrafts.googleDocDraft.step, 'body');
+
+  const resumed = await engine.handleIncomingMessage('27820000000', 'continue email');
+  assert.match(resumed.text, /Docs draft is restored/i);
+  assert.equal(session.googleDocDraft.step, 'body');
+  assert.equal(session.googleDocDraft.title, 'Quarterly report');
+  assert.equal(session.parkedGoogleWorkspaceDrafts, undefined);
+});
+
+test('a classified new request parks Gmail results without consuming a message number', async () => {
+  const session = { gmailInboxResults: { email: 'owner@example.com', messages: [{ id: 'm1', subject: 'Invoice' }] } };
+  const engine = makeEngine(session);
+  const message = 'Find me a job as a drone specialist pilot';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.98, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: null
+  } } };
+
+  await engine.handleIncomingMessage('27820000000', message);
+  assert.equal(session.gmailInboxResults, undefined);
+  assert.equal(session.parkedGmailInbox.results.messages[0].id, 'm1');
+});
+
+test('an unrelated message cannot approve or execute a pending Google action', async () => {
+  const session = {
+    pendingUniversalExecution: { id: 'exec-1', previewVersion: 3, service: 'Gmail', action: 'send email' }
+  };
+  const engine = makeEngine(session);
+  const message = 'Find me a job as a drone specialist pilot';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.98, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: null
+  } } };
+
+  const result = await engine.handleIncomingMessage('27820000000', message);
+  assert.match(result.text, /awaiting approval/i);
+  assert.equal(session.pendingUniversalExecution.id, 'exec-1');
+});
