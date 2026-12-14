@@ -13,7 +13,9 @@ const sample = {
     description: 'Warehouse duties',
     salary_min: 9000,
     salary_max: 12000,
-    category: { label: 'Logistics' }
+    category: { label: 'Logistics' },
+    contract_type: 'permanent',
+    contract_time: 'full_time'
   }]
 };
 
@@ -54,6 +56,10 @@ test('Adzuna feed stores source-returned South African vacancies as verified and
   assert.equal(saved[0].args[5], 900000);
   assert.equal(saved[0].args[6], 1200000);
   assert.equal(saved[0].args[8], '12345');
+  const rawVacancy = JSON.parse(saved[0].args[11]);
+  assert.equal(rawVacancy.contractType, 'permanent');
+  assert.equal(rawVacancy.contractTime, 'full_time');
+  assert.deepEqual(rawVacancy.requirements.allowedWorkTypes, ['permanent']);
   assert.match(saved[0].sql, /source_verified, posted_at, expires_at/);
   assert.match(saved[0].sql, /'Adzuna'/);
   assert.equal(requested.length, 2);
