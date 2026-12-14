@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDpsaAnnexureText } from '../src/employment/dpsaVacancyParser.js';
 
-const sample = \`DEPARTMENT OF AGRICULTURE (DOA)
+const sample = `DEPARTMENT OF AGRICULTURE (DOA)
 CLOSING DATE : 21 December 2026 at 16:00
 POST 44/01 : DEPUTY DIRECTOR: ADMINISTRATION SUPPORT REF NO: 3/3/1/113/2026
 Directorate: Stakeholder and Intergovernmental Relations
@@ -21,7 +21,7 @@ REQUIREMENTS : Grade 12 and a National Diploma in Hospitality Management. Three 
 DUTIES : Manage the kitchen, menu planning, food safety and staff.
 ENQUIRIES : Mr T Cebani Tel No: (049) 802 6605
 APPLICATIONS : Submit to CFSMrecruit112@nda.gov.za before the closing date.
-NOTE : Applicants must submit a Z83 form.\`;
+NOTE : Applicants must submit a Z83 form.`;
 
 test('DPSA annexure parser creates separate evidence-backed drafts for each post', () => {
   const document = {
@@ -57,11 +57,11 @@ test('DPSA annexure parser creates separate evidence-backed drafts for each post
 });
 
 test('DPSA parser does not invent missing vacancy fields or mark incomplete posts verified', () => {
-  const drafts = parseDpsaAnnexureText(\`DEPARTMENT OF HEALTH
+  const drafts = parseDpsaAnnexureText(`DEPARTMENT OF HEALTH
 CLOSING DATE: 30 December 2026
 POST 44/03 : ADMIN CLERK REF NO: H/2026/03
 CENTRE: Limpopo: Polokwane
-DUTIES: Filing and reception support.\`, {
+DUTIES: Filing and reception support.`, {
     documentId: 'dpsa_health_44',
     documentUrl: 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/health.pdf'
   });
