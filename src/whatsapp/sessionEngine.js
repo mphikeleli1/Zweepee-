@@ -3885,10 +3885,22 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Public restaurant click-and-collect discovery. Natural customer language is
-    // parsed deterministically; an unanswered area is retained for the next message.
+    // The AI front door must identify a food-ordering intent before the
+    // deterministic restaurant catalogue/adapter can execute anything.
+    // An AI clarification always wins over catalogue matching.
     if (!buttonPayload) {
-      const restaurantRequest = parsePublicRestaurantRequest(menuText, {
+      const restaurantAi = this._lastAiInterpretation?.text === String(text)
+        ? this._lastAiInterpretation.result
+        : null;
+      const restaurantTasks = restaurantAi?.ok
+        ? (restaurantAi.interpretation?.tasks || [])
+        : [];
+      const confirmedFoodIntent = restaurantTasks.some(task =>
+        task.intent === 'FOOD_GROCERY_ORDER' && Number(task.confidence) >= 0.6
+      );
+      const needsAiClarification = Boolean(restaurantAi?.ok && restaurantAi.interpretation?.clarifying_question);
+      if (needsAiClarification) return { text: restaurantAi.interpretation.clarifying_question };
+      const restaurantRequest = confirmedFoodIntent ? parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
         savedArea: session.activeAddress || ''
       });
@@ -4917,10 +4929,23 @@ export class WhatsAppSessionEngine {
       const cleanInbound = String(text).trim();
       const hasNonEmploymentRequestVerb = /^(?:get|order|buy|find|book|search|locate|show|send|make|create|check|open|play|watch|download|deliver|collect|bring|take)\b/i.test(cleanInbound) &&
         !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(cleanInbound);
-      const standaloneFoodBrand = /^(?:kfc|khc)[.!?]*$/i.test(cleanInbound);
+      const aiClarification = cachedIntent?.ok ? cachedIntent.interpretation?.clarifying_question : null;
+      const aiMarkedAnswer = cachedIntent?.ok && cachedIntent.interpretation?.active_journey_response?.is_answer === true;
       const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(cleanInbound) &&
         (classifiedUnrelatedTask || hasNonEmploymentRequestVerb || standaloneFoodBrand ||
           (looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text)));
+      if (aiClarification && !classifiedUnrelatedTask && !this._parkingJobOnboarding) {
+        jstate.isPaused = true;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
+        session.jobOnboardingActive = false;
+        session.parkedJobOnboarding = true;
+        await this.saveSession(waId, session);
+        return { text: aiClarification + '\\n\\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' };
+      }
+      if (cachedIntent?.ok && !aiMarkedAnswer && !classifiedUnrelatedTask &&
+          rawClassifiedTasks.some(task => task.intent === 'OTHER' || Number(task.confidence) < 0.5)) {
+        return { text: 'I’m not sure I understood that. Are you answering the current work-history question, or asking me to do something different? Your saved progress is unchanged.' };
+      }
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
@@ -5697,7 +5722,7 @@ export class WhatsAppSessionEngine {
 
     // Interpret a new request only when no task is currently active; never overwrite parked work.
     const isCompositeRetailTravelRequest = /\b(hotel|car rental|car hire)\b/i.test(text) && /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    if (!isCompositeRetailTravelRequest && !buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
+    if (!buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && String(text || '').trim().length > 0) {
       try {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
