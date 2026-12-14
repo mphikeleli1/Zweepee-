@@ -1158,7 +1158,12 @@ export class EmploymentJourneyEngine {
       try { approvedSnapshot = JSON.parse(row.approved_snapshot_json); } catch { approvedSnapshot = null; }
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.approved_snapshot_json));
       const actualHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-      if (!approvedSnapshot || actualHash !== row.approved_snapshot_hash || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey) { result.waitingForApplicationIntegration++; continue; }
+      if (!approvedSnapshot || actualHash !== row.approved_snapshot_hash ||
+          !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey ||
+          approvedSnapshot.candidateId !== row.candidate_id || approvedSnapshot.applicationRef !== row.application_ref ||
+          approvedSnapshot.vacancySnapshot.id !== row.vacancy_id ||
+          approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.objectKey !== approvedSnapshot.cvObjectKey ||
+          approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.approved !== true) { result.waitingForApplicationIntegration++; continue; }
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
 
       // Atomically claim the approved application before any external request.
