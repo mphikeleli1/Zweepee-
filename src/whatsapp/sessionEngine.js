@@ -4866,17 +4866,17 @@ export class WhatsAppSessionEngine {
       return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
     }
     if (session.cvAwaiting && !buttonPayload) {
-      session.cvAwaiting = false;
-      await this.saveSession(waId, session);
-      if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
-        return { text: `No problem. Your CV stays as it is. Say *make my cv* whenever you want it again.` };
-      }
+      const explicitCvSkip = /^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text);
       const cvAnswerClassified = gateInterpretation?.ok === true &&
         gateInterpretation.interpretation?.active_journey_response?.is_answer === true &&
         (gateInterpretation.interpretation?.tasks || []).length === 0;
-      const explicitCvSkip = /^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text);
       if (!cvAnswerClassified && !explicitCvSkip) {
         return { text: 'I still have your CV work-history question open. Please describe your work history and practical skills, say *skip*, or tell me clearly what new task you want to do. I have not changed your CV.' };
+      }
+      session.cvAwaiting = false;
+      await this.saveSession(waId, session);
+      if (explicitCvSkip) {
+        return { text: `No problem. Your CV stays as it is. Say *make my cv* whenever you want it again.` };
       }
       if (cvAnswerClassified && !isGreeting) {
         const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
