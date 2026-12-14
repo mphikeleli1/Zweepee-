@@ -49,6 +49,24 @@ const QUESTIONS = {
 // Role-specific interview banks. The engine selects one professional path, then
 // inserts evidence-seeking follow-ups only when an answer makes them useful.
 const WORK_HISTORY_BANKS = {
+  droneAviation: [
+    ['droneEmployerAndTitle','Which company or organisation engaged you, and what was your exact drone or UAV role?'],
+    ['droneDates','When did you start and finish this work, or are you currently active?'],
+    ['droneAircraft','Which drone or UAV makes, models and weight classes have you operated? List only what you have actually flown.'],
+    ['droneMissionTypes','What missions have you personally flown: aerial photography, surveying, mapping, inspections, agriculture, security, search and rescue, construction progress or another task?'],
+    ['droneFlightExperience','Approximately how many flight hours or missions have you completed? Give an estimate only if you can support it.'],
+    ['droneQualifications','Which drone-pilot training, licences, Remote Pilot Licence (RPL), aviation medical or other credentials do you hold? State exact status; these remain candidate-declared.'],
+    ['droneOperatingAuthority','Were you operating under an organisation or Remote Operator Certificate (ROC), or independently? Describe your actual role and authority.'],
+    ['droneAirspaceSafety','How did you check airspace, permissions, weather, site hazards and flight risks before a mission?'],
+    ['dronePlanning','How did you plan missions, flight paths, launch and recovery areas, battery reserves and emergency procedures?'],
+    ['dronePayloadsSensors','Which cameras, thermal sensors, LiDAR, multispectral payloads or other equipment have you used?'],
+    ['droneSoftware','Which flight-planning, mapping, photogrammetry, GIS or data-processing software have you used?'],
+    ['droneDataDeliverables','What did you deliver after flights: images, video, orthomosaics, 3D models, inspection reports, measurements or processed datasets?'],
+    ['droneMaintenance','What pre-flight inspections, maintenance, battery management or fault checks did you personally perform?'],
+    ['droneTeamCoordination','Did you work with visual observers, surveyors, clients, site managers or other aviation personnel? What did you coordinate?'],
+    ['droneIncidents','Have you handled an abnormal event, equipment fault or safety incident? Describe only what happened and your role. Reply SKIP if none.'],
+    ['droneEvidence','What portfolio, sample deliverables, references or measurable results can demonstrate your drone-pilot capability? Do not include confidential client material.']
+  ],
   engineering: [
     ['employerAndTitle','What is your engineering title or discipline, and which employer engaged you?'],
     ['dates','What were your employment dates?'],
@@ -1606,6 +1624,7 @@ export function getWorkHistoryQuestions(state = {}) {
     ['manufacturing', /\b(manufactur|production manager|production supervisor|process technician|quality controller|quality assurance|plant manager|industrial engineer)\b/i],
     ['science', /\b(scientist|laboratory|lab technician|research scientist|chemist|biologist|microbiologist|geologist|environmental scientist|researcher)\b/i], 
     ['marine', /\b(marine|maritime|seafarer|seaman|deck officer|ship engineer|port operations|harbour|harbor|shipping|naval architect|aquaculture|fishing vessel)\b/i],
+    ['droneAviation', /\\b(drone|uav|uas|unmanned aerial|remote pilot|drone pilot|drone operator|rpas)\\b/i],
     ['aviation', /\b(aviation|pilot|flight attendant|cabin crew|aircraft|airline operations|flight dispatcher|air traffic controller|ground handling|airport operations|avionics|aeronautical)\b/i],
     ['economics', /\b(economist|economics|economic analyst|econometrician|development economist|labour economist|policy economist)\b/i],
     ['care', /\b(care worker|caregiver|childcare worker|child minder|nanny|au pair|elderly care|home-based care|home carer|disability support worker|personal care assistant|early childhood development practitioner|ecd practitioner)\b/i],
