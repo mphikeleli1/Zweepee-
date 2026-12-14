@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { interpretMessage, normalizeInterpretation } from '../src/intentLayer.js';
+
+function envReturning(result) {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    AI: {
+      run: async () => {
+        calls += 1;
+        return { response: JSON.stringify(result) };
+      }
+    }
+  };
+}
+
+const journeys = [
+  { type: 'employment', currentQuestion: 'What was your last job title?' },
+  { type: 'application-pack-screening-questions', currentQuestion: 'Why do you want this role?' }
+];
+
+test('ambiguous answer cannot advance either of two concurrent journeys', async () => {
+  const env = envReturning({
+    language: 'en',
+    tasks: [],
+    active_journey_response: { is_answer: true, is_help_request: false, evidence: 'Yes', answer_value: 'Yes' },
+    clarifying_question: null
+  });
+
+  const result = await interpretMessage(env, 'Yes', {
+    activeJourney: { type: 'multiple-active-journeys' },
+    activeJourneys: journeys
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.match(result.interpretation.clarifying_question, /more than one unfinished task/i);
+  assert.equal(result.interpretation.concurrentJourneyGuard, true);
+  assert.equal(env.calls(), 1, 'no verifier may assign a generic answer to one journey');
+});
+
+test('a separately classified new request survives the concurrent-journey guard', async () => {
+  const message = 'Get me kcf';
+  const env = envReturning({
+    language: 'en',
+    tasks: [{
+      intent: 'FOOD_GROCERY_ORDER',
+      summary: 'request food from an unfamiliar store',
+      evidence: message,
+      entities: { item: 'kcf' },
+      missing: [],
+      confidence: 0.96
+    }],
+    active_journey_response: { is_answer: true, is_help_request: false, evidence: message, answer_value: message },
+    clarifying_question: null
+  });
+
+  const result = await interpretMessage(env, message, {
+    activeJourney: { type: 'multiple-active-journeys' },
+    activeJourneys: journeys
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.equal(result.interpretation.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(result.interpretation.tasks[0].entities.item, 'kcf');
+  assert.equal(result.interpretation.clarifying_question, null);
+});
+
+test('CV operation and section enums survive entity grounding without phrase matching', () => {
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'CV_REQUEST',
+      summary: 'update work experience',
+      evidence: 'update my work experience',
+      entities: { operation: 'UPDATE_SECTION', section: 'WORK_EXPERIENCE' },
+      missing: [],
+      confidence: 0.98
+    }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+    clarifying_question: null
+  }, 'update my work experience');
+
+  assert.equal(result.tasks[0].entities.operation, 'UPDATE_SECTION');
+  assert.equal(result.tasks[0].entities.section, 'WORK_EXPERIENCE');
+});
