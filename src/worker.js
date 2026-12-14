@@ -1273,6 +1273,8 @@ export default {
           if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
           if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep,
             knownFields: Object.keys(s.restaurantMenuDraft || {}) };
+          if (s.parkedRestaurantMenu) return { type: 'restaurant-menu-setup-parked', step: s.parkedRestaurantMenu.step || null };
+          if (s.parkedDriveJourney) return { type: 'google-drive-task-parked', step: 'PAUSED' };
           if (s.driveManagementDraft) return { type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null };
           if (s.driveBrowseDraft) return { type: 'google-drive-browse', step: s.driveBrowseDraft.step || null };
           if (s.driveFileResults?.files?.length) return { type: 'google-drive-file-selection',
