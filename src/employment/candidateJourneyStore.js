@@ -89,7 +89,7 @@ export class CandidateIdentityJourneyKV {
     const identityId = this.parseKey(key);
     if (!identityId) return null;
     const result = await getCandidateJourneyState({ db: this.db, identityId });
-    return result.success ? JSON.stringify(result.state) : null;
+    return result.success && result.status !== 'EMPTY' ? JSON.stringify(result.state) : null;
   }
 
   async put(key, value) {
