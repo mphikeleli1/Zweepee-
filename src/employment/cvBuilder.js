@@ -323,6 +323,15 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     if (typeof jp.hasPdp === 'boolean') driving.push('Professional Driving Permit: ' + (jp.hasPdp ? 'Yes' : 'No'));
     lines.push('DRIVING DETAILS', ...driving, '');
   }
+  const nonFormalExperience = isFact(jp.nonFormalExperience) ? clean(jp.nonFormalExperience) : '';
+  const nonFormalExample = isFact(jp.nonFormalExperienceExample) ? clean(jp.nonFormalExperienceExample) : '';
+  const hasDescriptiveNonFormalExperience = nonFormalExperience && !/^(?:yes|y|no|n|true|false)$/i.test(nonFormalExperience);
+  if (nonFormalExample || hasDescriptiveNonFormalExperience) {
+    lines.push('PRACTICAL, VOLUNTEER & PROJECT EXPERIENCE');
+    if (hasDescriptiveNonFormalExperience) lines.push(polishPhrase(nonFormalExperience));
+    if (nonFormalExample && nonFormalExample !== nonFormalExperience) lines.push(polishPhrase(nonFormalExample));
+    lines.push('');
+  }
   if (isFact(jp.interests)) lines.push('INTERESTS & ACTIVITIES', polishPhrase(clean(jp.interests)), '');
   const professionalReferences = academicValue(jp.professionalReferences || jp.references);
   if (professionalReferences) lines.push('PROFESSIONAL REFERENCES', professionalReferences, '');
