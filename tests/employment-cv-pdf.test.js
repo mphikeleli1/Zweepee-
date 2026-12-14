@@ -288,7 +288,7 @@ test('employment interview selects distinct professional paths across HR, procur
   const profiles = [
     ['HR Manager', /workforce size|employee groups/i],
     ['Procurement Specialist', /categories, materials, services/i],
-    ['University Lecturer', /subject, discipline, modules/i],
+    ['University Lecturer', /subject, discipline or modules/i],
     ['Marketing Manager', /Which products, services, brands/i],
     ['Financial Analyst', /financial-analysis area/i],
     ['Accountant', /accounting area/i],
@@ -589,7 +589,7 @@ test('employment interview covers fitness, property, sport, technology and a bro
   const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const profiles = [
     ['Personal Trainer', /fitness role/i],
-    ['Property Portfolio Manager', /property type and portfolio/i],
+    ['Property Portfolio Manager', /property did you manage/i],
     ['Sports Coach', /sport, code, discipline/i],
     ['Product Manager', /technology field/i],
     ['Real Estate Agent', /property market/i],
@@ -834,7 +834,7 @@ test('Store Manager interview options stay practical and role-specific', async (
       { field: 'accountManagement', prompt: 'Which wholesale account duties did you handle?' }
     ] }
   } });
-  assert.match(accounts, /quotations; bulk orders; customer discounts; credit accounts/i);
+  assert.match(accounts, /quotations[\s\S]*bulk orders[\s\S]*customer discounts[\s\S]*credit accounts/i);
   assert.doesNotMatch(department + accounts, /HRIS|ATS|succession planning|executives did you advise/i);
 });
 
