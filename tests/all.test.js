@@ -1073,61 +1073,15 @@ test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
   assert.equal(heavyVehicle, 'BAKKIE_1TON', 'Heavy load >10kg must upgrade to BAKKIE_1TON');
 });
 
-test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () => {
+test('38. Legacy agent-network hiring returns no matches without a verified candidate directory', () => {
   const matchingEngine = new AgentMatchingEngine();
-  // Explicit synthetic fixtures belong in tests only, never in a live candidate pool.
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_cashier_1', fullName: 'Test Candidate One', phone: '27821112222',
-    role: 'Cashier / Retail Staff', suburb: 'Midrand, Gauteng',
-    location: { lat: -25.998, lng: 28.126 }, qualifications: ['Matric', 'Code 8 Drivers License'],
-    languages: ['English', 'isiZulu', 'Sotho'], experienceYears: 3,
-    hasPoliceClearance: true, referenceRatingStars: 4.9, salaryCents: 500000
-  });
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_engineer_2', fullName: 'Test Candidate Two', phone: '27823334444',
-    role: 'Junior Software Engineer / Data Analyst', suburb: 'Rosebank, Johannesburg',
-    location: { lat: -26.145, lng: 28.043 }, qualifications: ['BSc Computer Science', 'Matric', 'Python Certified'],
-    languages: ['English', 'isiXhosa', 'Afrikaans'], experienceYears: 2,
-    hasPoliceClearance: true, referenceRatingStars: 5.0, salaryCents: 1800000
-  });
-
-  // 1. Match Cashiers (< 5km Proximity Priority)
-  const cashierMatches = matchingEngine.matchMultiDimensional({
+  const result = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
     filters: { vertical: 'JOBS' }
   });
-
-  assert.equal(cashierMatches.vertical, 'JOBS');
-  assert.ok(cashierMatches.matched.length > 0);
-
-  const topMatch = cashierMatches.matched[0];
-  assert.ok(topMatch.title.includes('Cashier'));
-  assert.ok(topMatch.proximityBadge.includes('📍'));
-  assert.ok(topMatch.verifiedBadge.includes('Police Cleared'));
-
-  // Verify Anti-Circumvention Masking
-  assert.ok(topMatch.agentName.includes('[CONTACT MASKED UNTIL UNLOCK]'));
-
-  // 2. Unlock Candidate Contact Details for Employer
-  const unlockResult = matchingEngine.jobEngine.unlockCandidateForEmployer({
-    candidateId: 'test_cashier_1',
-    employerId: 'emp_picknpay_sandton',
-    salaryCents: 500000
-  });
-
-  assert.equal(unlockResult.success, true);
-  assert.equal(unlockResult.unlockedCandidate.phone, '27821112222');
-  assert.equal(unlockResult.unlockedCandidate.fullName, 'Test Candidate One');
-  assert.equal(unlockResult.unlockRecord.feeCents, 50000);
-  assert.ok(unlockResult.employerNotice.includes('14-Day Free Replacement Guarantee'));
-
-  // 3. Match Postgraduate Software Engineer / Data Analyst
-  const postgradMatches = matchingEngine.matchMultiDimensional({
-    queryText: 'Software Engineer Rosebank',
-    filters: { vertical: 'JOBS', maxSalaryCents: 2000000 }
-  });
-
-  assert.ok(postgradMatches.matched.some(m => m.title.includes('Software Engineer')));
+  assert.equal(result.vertical, 'JOBS');
+  assert.deepEqual(result.matched, []);
+  assert.equal(result.status, 'NO_VERIFIED_MATCHES');
 });
 
 test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', async () => {
