@@ -71,3 +71,64 @@ test('professional matching considers structured skills, qualifications and proj
   assert.equal(result.vacancies.length, 1);
   assert.ok(result.vacancies[0].matchEvidence.relevantSkillTerms >= 4);
 });
+
+test('job matching excludes candidates whose declared work eligibility conflicts with explicit vacancy rules', async () => {
+  const engine = engineWithVacancies([
+    {
+      vacancy_id: 'citizen-only-1', title: 'Operations Clerk', location: 'Soweto, Gauteng',
+      description: 'Office operations', posted_at: 10,
+      raw_json: JSON.stringify({ requirements: { allowedWorkEligibility: ['South African citizen', 'permanent resident'] } })
+    },
+    {
+      vacancy_id: 'sponsorship-1', title: 'Operations Clerk', location: 'Soweto, Gauteng',
+      description: 'Office operations', posted_at: 9,
+      raw_json: JSON.stringify({ requirements: { allowedWorkEligibility: ['valid work permit', 'sponsorship available'] } })
+    }
+  ]);
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'Operations Clerk',
+    locationAndTransport: 'Soweto, Gauteng',
+    workEligibility: 'I need employer sponsorship'
+  });
+  assert.deepEqual(result.vacancies.map((item) => item.vacancy_id), ['sponsorship-1']);
+});
+
+test('job matching respects declared work type and work setting only when vacancy rules specify them', async () => {
+  const engine = engineWithVacancies([
+    {
+      vacancy_id: 'onsite-1', title: 'Accounts Clerk', location: 'Johannesburg, Gauteng',
+      description: 'Accounts administration', posted_at: 10,
+      raw_json: JSON.stringify({ requirements: { allowedWorkTypes: ['permanent'], allowedWorkModes: ['on-site'] } })
+    },
+    {
+      vacancy_id: 'remote-contract-1', title: 'Accounts Clerk', location: 'Johannesburg, Gauteng',
+      description: 'Accounts administration', posted_at: 9,
+      raw_json: JSON.stringify({ requirements: { allowedWorkTypes: ['contract'], allowedWorkModes: ['remote'] } })
+    }
+  ]);
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'Accounts Clerk',
+    locationAndTransport: 'Johannesburg, Gauteng',
+    workType: 'Permanent',
+    workMode: 'On-site'
+  });
+  assert.deepEqual(result.vacancies.map((item) => item.vacancy_id), ['onsite-1']);
+});
+
+test('job matching does not invent missing candidate eligibility or credential information', async () => {
+  const engine = engineWithVacancies([
+    {
+      vacancy_id: 'unknown-profile-1', title: 'Security Officer', location: 'Soweto, Gauteng',
+      description: 'Security services', posted_at: 10,
+      raw_json: JSON.stringify({ requirements: {
+        allowedWorkEligibility: ['South African citizen'],
+        requiredCredentials: ['PSIRA']
+      } })
+    }
+  ]);
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'Security Officer',
+    locationAndTransport: 'Soweto, Gauteng'
+  });
+  assert.equal(result.vacancies.length, 1);
+});
