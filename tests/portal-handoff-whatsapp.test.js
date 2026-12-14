@@ -47,7 +47,10 @@ test('WhatsApp STATUS reports user-reported references as unverified', async () 
   };
   const db = {
     prepare() {
-      return { bind() { return { first: async () => row }; } };
+      return { bind() { return {
+        first: async () => row,
+        run: async () => ({ success: true, meta: { changes: 1 } })
+      }; } };
     }
   };
   const kv = {
