@@ -1469,8 +1469,8 @@ test('automotive, home and garden specialist paths combine with relevant technic
   assert.ok(mechanic.includes('tradeSpecialism'));
   const handyman = getWorkHistoryQuestions({ data: { targetRole: 'Home Maintenance Handyman' } }).map(item => item.field);
   assert.ok(handyman.includes('homeSector'));
-  assert.ok(handyman.includes('tradeSpecialism'));
+  assert.ok(handyman.includes('homeRole'));
   const horticulturist = getWorkHistoryQuestions({ data: { targetRole: 'Horticulturist' } }).map(item => item.field);
   assert.ok(horticulturist.includes('gardenSetting'));
-  assert.ok(horticulturist.includes('agricultureSpecialism'));
+  assert.ok(horticulturist.includes('agriMethods'));
 });
