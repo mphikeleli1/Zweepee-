@@ -123,9 +123,9 @@ export class EmploymentJourneyEngine {
     for (const key of allowed) {
       // Explicit nulls are meaningful: they clear a completed/cancelled journey.
       if (Object.prototype.hasOwnProperty.call(state, key)) durable[key] = state[key] ?? null;
-      else if (['cart', 'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId', 'activeAddress', 'step'].includes(key)) {
-        // The D1 row is a snapshot. Omitted commerce fields must clear older
-        // checkout state after it has been parked or cancelled.
+      else {
+        // This is a complete session snapshot, not a patch. Missing fields mean
+        // that journey/approval has been parked elsewhere, completed or cleared.
         durable[key] = null;
       }
     }
