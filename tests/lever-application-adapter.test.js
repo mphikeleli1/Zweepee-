@@ -566,3 +566,45 @@ test('Lever records a separate document-upload disclosure when the application P
   assert.deepEqual(result.disclosure.fields.personalInformation, []);
   assert.equal(calls.filter(call => call.url.endsWith('/uploads')).length, 1);
 });
+
+
+test('Lever records an unknown document-transfer outcome when upload acknowledgement is lost', async () => {
+  const store = { get: async () => btoa('%PDF-1.7\\ncv') };
+  const calls = [];
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'GET') {
+      return new Response(JSON.stringify({ data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{ id: 'documents', fields: [
+          { id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }
+        ] }],
+        urls: []
+      } }), { status: 200 });
+    }
+    throw new Error('Network response lost after the upload request may have reached Lever');
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': {
+            objectKey: 'approved/application-cv.pdf', fileName: 'mrAI-application-CV.pdf',
+            contentType: 'application/pdf', classification: 'CV', approved: true
+          }
+        }
+      }
+    }
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.uncertain, true);
+  assert.equal(result.status, 'CANDIDATE_DOCUMENT_UPLOAD_UNCERTAIN');
+  assert.equal(result.disclosure.disclosureStage, 'DOCUMENT_UPLOAD_OUTCOME_UNKNOWN');
+  assert.deepEqual(result.disclosure.documents, [{
+    name: 'mrAI-application-CV.pdf', category: 'CV', transferStatus: 'UNKNOWN'
+  }]);
+  assert.equal(calls.filter(call => call.url.endsWith('/uploads')).length, 1);
+});
