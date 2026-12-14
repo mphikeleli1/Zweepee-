@@ -835,11 +835,9 @@ export class EmploymentJourneyEngine {
         SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
         FROM employment_candidates
         WHERE candidate_id = ? AND application_mandate = 1
-        ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
-          application_ref=excluded.application_ref,
-          status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
-          updated_at=excluded.updated_at
-        WHERE employment_applications.status IN ('CANCELLED', 'DECLINED')
+        -- A candidate/vacancy attempt is single-use. Never recycle a terminal
+        -- application row: that could revive a revoked or invalidated approval.
+        ON CONFLICT(candidate_id, vacancy_id) DO NOTHING
       `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId).run();
       queued += Number(result.meta?.changes || 0);
     }
