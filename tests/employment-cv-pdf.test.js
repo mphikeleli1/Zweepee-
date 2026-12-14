@@ -1592,7 +1592,10 @@ test('waste-management role matching and insurance operations have dedicated evi
     { role: 'Recycling Operator', required: ['wasteSetting', 'wasteStreams', 'wasteEquipment', 'wasteSafety', 'wastePerformance'] },
     { role: 'Insurance Claims Assessor', required: ['insuranceBusiness', 'insuranceClass', 'insuranceClaims', 'insuranceSystems', 'insuranceCompliance', 'insuranceConduct', 'insuranceFraud', 'insuranceAuthority', 'financialServicesTasks'] },
     { role: 'Short-Term Insurance Broker', required: ['insuranceBusiness', 'insuranceClass', 'insuranceBrokerService', 'insuranceTargets', 'insuranceCredentials', 'insuranceAuthority', 'financialServicesClients'] },
-    { role: 'Insurance Underwriter', required: ['insuranceUnderwriting', 'insuranceProducts', 'insuranceSystems', 'insuranceCompliance', 'insuranceAuthority'] }
+    { role: 'Insurance Underwriter', required: ['insuranceUnderwriting', 'insuranceProducts', 'insuranceSystems', 'insuranceCompliance', 'insuranceAuthority'] },
+    { role: 'Hotel Receptionist', required: ['hospitalitySetting', 'hospitalityRole', 'hospitalityFunctions', 'hospitalitySystems', 'hospitalityServiceStandards'] },
+    { role: 'Housekeeping Supervisor', required: ['hospitalitySetting', 'hospitalityTeam', 'hospitalityScheduling', 'hospitalityServiceStandards'] },
+    { role: 'Food and Beverage Manager', required: ['hospitalitySetting', 'hospitalityPurchasing', 'hospitalityRevenue', 'hospitalityCostControl'] }
   ];
   for (const { role, required } of cases) {
     const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
