@@ -149,6 +149,11 @@ test('official DPSA annexure extraction stores bounded text separately from vaca
   assert.equal(updated.extractionStatus, 'EXTRACTED');
   assert.equal(updated.verificationStatus, 'DOCUMENT_ONLY_NOT_A_VACANCY');
   assert.equal(updated.extractedCharacters > 0, true);
+  assert.equal(updated.draftCount, 1);
+  assert.equal(result.draftsCreated, 1);
+  const draftKey = [...values.keys()].find((name) => name.startsWith('employment:dpsa:draft:'));
+  assert.ok(draftKey);
+  assert.equal(JSON.parse(values.get(draftKey)).status, 'PENDING_VALIDATION');
   assert.equal(values.get('employment:dpsa:text:' + documentId).includes('POST 44/01'), true);
   assert.equal(values.has('employment:dpsa:vacancy:' + documentId), false);
 });
