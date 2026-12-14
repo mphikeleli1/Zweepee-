@@ -727,10 +727,26 @@ const INTERVIEW_ANSWER_OPTIONS = {
   toolsAndSoftware: 'software; instruments; machinery; systems; technical methods; standards or codes actually used',
   achievements: 'sales targets met or exceeded; improved stock availability; reduced losses or wastage; maintained gross margin; improved customer service; improved operating efficiency; trained or developed staff; recognition or awards, with evidence where available'
 };
-function getInterviewAnswerOptions(question) {
+function getInterviewChoiceOptions(question) {
   const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
-  if (INTERVIEW_ANSWER_OPTIONS[field]) return INTERVIEW_ANSWER_OPTIONS[field];
-  return 'You can mention the main tasks you personally performed; tools or systems you used; the scale or frequency; decisions you could make; who approved the work; and any result you can support.';
+  if (INTERVIEW_ANSWER_OPTIONS[field]) {
+    return INTERVIEW_ANSWER_OPTIONS[field].split(';').map(value => value.trim()).filter(Boolean);
+  }
+  // Use yes/no only when the question itself is genuinely closed-ended.
+  if (/^(?:do|does|did|are|is|was|were|have|has|can|could|would|will)\\b/i.test(String(question?.prompt || '').trim())) {
+    return ['Yes', 'No', 'Not sure'];
+  }
+  return [];
+}
+
+function normaliseInterviewChoice(input, question) {
+  const options = getInterviewChoiceOptions(question);
+  if (!options.length) return input;
+  const parts = String(input || '').split(/[,;]\\s*/).map(value => value.trim()).filter(Boolean);
+  if (!parts.every(value => /^\\d+$/.test(value))) return input;
+  const selected = [...new Set(parts.map(value => Number(value)))];
+  if (selected.some(value => value < 1 || value > options.length)) return input;
+  return selected.map(value => options[value - 1]).join('; ');
 }
 
 export function getWorkHistoryInterviewQuestion(state = {}) {
@@ -738,9 +754,11 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   const questions = interview.questions?.length ? interview.questions : getWorkHistoryQuestions(state);
   const item = questions[interview.index];
   if (!item) return null;
-  // WhatsApp interviews are conversational: send one focused question, never
-  // append a bank of examples, answer options or instructions to every prompt.
-  return `Work experience: ${item.prompt}\n\nReply SKIP to leave this detail out, or DONE to save what we have.`;
+  const options = getInterviewChoiceOptions(item);
+  const choices = options.length
+    ? `\\n\\n${options.map((option, index) => `${index + 1}. ${option}`).join('\\n')}\\n\\nReply with the number(s), or type your own answer.`
+    : '\\n\\nYou can answer in your own words.';
+  return `Work experience: ${item.prompt}${choices}\\n\\nReply SKIP to leave this detail out, or DONE to save what we have.`;
 }
 
 
@@ -952,7 +970,8 @@ export class JobSeekerOnboardingEngine {
       }
       const question = interview.questions[interview.index];
       if (!question) return finish();
-      interview.answers[question.field] = SKIP.test(input) ? '' : input;
+      const recordedAnswer = normaliseInterviewChoice(input, question);
+      interview.answers[question.field] = SKIP.test(input) ? '' : recordedAnswer;
       if (!SKIP.test(input) && !interview.pendingAreaProbes?.length) {
         interview.pendingAreaProbes = getResponsibilityAreaProbes(question, input, interview.answers);
       }
