@@ -1263,6 +1263,12 @@ export default {
           if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
           if (s.driveManagementDraft) return { type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null };
           if (s.driveBrowseDraft) return { type: 'google-drive-browse', step: s.driveBrowseDraft.step || null };
+          if (s.driveFileResults) return { type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 };
+          if (s.googleDocDraft) return { type: 'google-doc-draft', step: s.googleDocDraft.step || null };
+          if (s.pendingUniversalExecution) return { type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null };
+          if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep };
+          if (s.pendingPublicRestaurantBrand) return { type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand };
+          if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) return { type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' };
           return null;
         })();
         // Work-history update is an explicit control command. All other natural-language
@@ -1332,6 +1338,54 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
+
+        // Park any active WhatsApp session journey before the worker routes a
+        // newly classified task (including employment, which can return before
+        // the session engine runs). The original state is preserved verbatim.
+        const interruptibleFields = [
+          'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+          'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
+          'pendingUniversalExecution', 'restaurantMenuStep', 'restaurantMenuDraft',
+          'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
+          'flow', 'heavyweightJourney', 'foodRecommendationPending',
+          'foodRecommendationAwaitingFoodType'
+        ];
+        const isApprovalControlText = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task)[.! ]*$/i.test(incomingForIntent);
+        const hasClassifiedNewTask = frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
+        const hasSessionJourney = interruptibleFields.some(field =>
+          Object.prototype.hasOwnProperty.call(savedWhatsAppSession || {}, field) &&
+          savedWhatsAppSession[field] !== null && savedWhatsAppSession[field] !== false
+        );
+        if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask &&
+            hasSessionJourney && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
+          const fields = {};
+          for (const field of interruptibleFields) {
+            if (Object.prototype.hasOwnProperty.call(savedWhatsAppSession, field)) {
+              fields[field] = savedWhatsAppSession[field];
+              delete savedWhatsAppSession[field];
+            }
+          }
+          savedWhatsAppSession.parkedSessionJourneys = Array.isArray(savedWhatsAppSession.parkedSessionJourneys)
+            ? savedWhatsAppSession.parkedSessionJourneys : [];
+          savedWhatsAppSession.parkedSessionJourneys.push({
+            fields, pausedAt: Date.now(),
+            taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
+          });
+          savedWhatsAppSession.parkedSessionJourneys = savedWhatsAppSession.parkedSessionJourneys.slice(-5);
+          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+        }
+
+
+        if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent) &&
+            Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
+          if (frontDoorInterpretation?.ok) {
+            sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
+          }
+          const resumed = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+          await transportAdapter.sendMessage(sender, { text: resumed?.text || 'Your saved task has been restored.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-resume', status: 'RESTORED' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&

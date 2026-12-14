@@ -51,6 +51,23 @@ import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND 
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
+
+const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
+  'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+  'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
+  'pendingUniversalExecution', 'restaurantMenuStep', 'restaurantMenuDraft',
+  'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
+  'flow', 'heavyweightJourney', 'foodRecommendationPending',
+  'foodRecommendationAwaitingFoodType'
+]);
+
+function hasInterruptibleSessionJourney(session) {
+  return INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.some((field) =>
+    Object.prototype.hasOwnProperty.call(session || {}, field) &&
+    session[field] !== null && session[field] !== false
+  );
+}
+
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../employment/professionalCareer.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
@@ -150,6 +167,10 @@ export class WhatsAppSessionEngine {
         'gmailInboxResults',
       'workspaceDraft',
       'pendingUniversalExecution',
+      'parkedSessionJourneys',
+      'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
+      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
       'parkedFlow',
       'flow'
       ]) {
@@ -183,7 +204,10 @@ export class WhatsAppSessionEngine {
       'universalEmailDraft',
         'gmailInboxResults',
       'workspaceDraft',
-      'pendingUniversalExecution'
+      'pendingUniversalExecution',
+      'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+      'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
       // Commit the durable checkpoint first. If D1 is unavailable, do not
@@ -2337,6 +2361,69 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, erasureSession);
         return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
       }
+    }
+
+
+    // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
+    // single front-door interpretation is authoritative; this layer only parks
+    // state and never executes the newly classified task itself.
+    const gateSession = await this.getSession(waId);
+    const gateText = String(incomingText || buttonPayload || '').trim();
+    const gateInterpretation = this._lastAiInterpretation?.text === String(incomingText || '').trim()
+      ? this._lastAiInterpretation.result : null;
+    const gateTasks = gateInterpretation?.ok
+      ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6)
+      : [];
+    if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(gateText) &&
+        Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
+      const parked = gateSession.parkedSessionJourneys.pop();
+      // If another journey is currently active, checkpoint it before restoring
+      // the older one. Resume is a switch, never a destructive overwrite.
+      if (hasInterruptibleSessionJourney(gateSession)) {
+        const currentFields = {};
+        for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
+          if (Object.prototype.hasOwnProperty.call(gateSession, field)) {
+            currentFields[field] = gateSession[field];
+            delete gateSession[field];
+          }
+        }
+        gateSession.parkedSessionJourneys.push({ fields: currentFields, pausedAt: Date.now(), taskSummary: 'Current journey paused for resume switch' });
+      }
+      for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) gateSession[field] = parked.fields[field];
+        else delete gateSession[field];
+      }
+      await this.saveSession(waId, gateSession);
+      return { text: 'Your previous task has been restored. Your saved answers and approvals are unchanged. Please continue with the question or step shown before.' };
+    }
+    const isApprovalControl = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
+    const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
+    if (!buttonPayload && !isApprovalControl && isGroundedNewTask && hasInterruptibleSessionJourney(gateSession) &&
+        gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
+      const fields = {};
+      for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(gateSession, field)) {
+          fields[field] = gateSession[field];
+          delete gateSession[field];
+        }
+      }
+      gateSession.parkedSessionJourneys = Array.isArray(gateSession.parkedSessionJourneys)
+        ? gateSession.parkedSessionJourneys : [];
+      gateSession.parkedSessionJourneys.push({ fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300) });
+      gateSession.parkedSessionJourneys = gateSession.parkedSessionJourneys.slice(-5);
+      await this.saveSession(waId, gateSession);
+    }
+    const hasAnyActiveJourney = hasInterruptibleSessionJourney(gateSession);
+    const activeJourneyResponse = gateInterpretation?.interpretation?.active_journey_response || {};
+    const hasHelpRequest = activeJourneyResponse.is_help_request === true;
+    const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
+      (gateInterpretation?.interpretation?.tasks || []).length === 0;
+    if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
+        !isGroundedNewTask && !isAnswerToCurrentStep) {
+      const clarification = String(gateInterpretation.interpretation.clarifying_question || '').trim();
+      return { text: hasHelpRequest
+        ? 'Your current task is still open and your saved information is unchanged. Please tell me which part you want explained, or answer the current question.'
+        : (clarification || 'I could not tell whether that was an answer to the current step or a new request. Nothing has been changed. Please clarify, or answer the current question.') };
     }
 
     // Route explicit Drive commands before any conversational/AI intent handling.
