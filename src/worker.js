@@ -52,7 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1333,7 +1333,7 @@ export default {
           if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep };
           if (s.pendingPublicRestaurantBrand) return { type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand };
           if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) return { type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' };
-          return null;
+          return getSessionStateJourneyContext(s);
         })();
         // Work-history update is an explicit control command. All other natural-language
         // messages must pass the front-door classifier before they can advance a journey.
@@ -1412,7 +1412,10 @@ export default {
           'pendingUniversalExecution', 'restaurantMenuStep', 'restaurantMenuDraft',
           'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
           'flow', 'heavyweightJourney', 'foodRecommendationPending',
-          'foodRecommendationAwaitingFoodType'
+          'foodRecommendationAwaitingFoodType', 'step', 'cart', 'activeAddress',
+          'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId',
+          'vagueQuery', 'businessStep', 'businessName', 'businessServices',
+          'businessLocation', 'pendingCompositeText'
         ];
         const isApprovalControlText = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task)[.! ]*$/i.test(incomingForIntent);
         const hasClassifiedNewTask = frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
