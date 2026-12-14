@@ -243,7 +243,8 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.ok(approvalUpdateSql.includes('employment_vacancies'));
   assert.ok(approvalUpdateSql.includes('employment_candidates'));
   assert.ok(approvalUpdateSql.includes('c.phone_number=?'));
-  assert.ok(!approvalUpdateSql.includes('application_mandate'), 'individual approval must not depend on a standing mandate');
+  assert.ok(approvalUpdateSql.includes('application_mandate=1'), 'the candidate must still have job-search permission');
+  assert.ok(approvalUpdateSql.includes('consent_revoked_at IS NULL'), 'revocation must win any approval race');
   assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
