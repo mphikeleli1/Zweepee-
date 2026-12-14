@@ -948,13 +948,16 @@ export class EmploymentJourneyEngine {
       const result = await this.db.prepare(`
         INSERT INTO employment_applications
           (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
-        SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
-        FROM employment_candidates
-        WHERE candidate_id = ? AND application_mandate = 1
-        -- A candidate/vacancy attempt is single-use. Never recycle a terminal
-        -- application row: that could revive a revoked or invalidated approval.
-        ON CONFLICT(candidate_id, vacancy_id) DO NOTHING
-      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId).run();
+        SELECT ?, ?, c.candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
+        FROM employment_candidates c
+        WHERE c.candidate_id = ? AND c.application_mandate = 1
+          -- Scheduled matching must not reopen a terminal attempt. Reapplication
+          -- is an explicit candidate action with a new reference and fresh approval.
+          AND NOT EXISTS (
+            SELECT 1 FROM employment_applications prior
+            WHERE prior.candidate_id = c.candidate_id AND prior.vacancy_id = ?
+          )
+      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId, vacancy.vacancy_id).run();
       queued += Number(result.meta?.changes || 0);
     }
     return { success: true, status: queued ? 'QUEUED' : 'NO_MATCHING_VACANCIES', queued, vacancies: matches.vacancies || [] };
