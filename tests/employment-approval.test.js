@@ -1021,6 +1021,8 @@ test('stale SUBMITTING applications become visible uncertainty and are never que
   assert.equal(state, 'SUBMISSION_UNCERTAIN');
   assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events') &&
     entry.args.some(value => String(value).includes('worker stopped while this application was SUBMITTING'))));
+  assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO employment_candidate_notifications') &&
+    entry.args.some(value => String(value).includes('Please do not apply again yet'))));
 });
 
 test('application dispatcher rechecks vacancy status and expires a vacancy that closes before claim', async () => {
