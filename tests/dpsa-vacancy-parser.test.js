@@ -196,6 +196,7 @@ APPLICATIONS : Apply online at https://careers.dcs.gov.za/.`, {
   assert.equal(drafts.length, 1);
   assert.equal(drafts[0].closingDate, '2026-12-21');
   assert.equal(drafts[0].closingAt, Date.UTC(2026, 11, 21, 13, 45));
+  assert.equal(drafts[0].applicationPortalUrl, 'https://careers.dcs.gov.za/');
 });
 
 
@@ -229,10 +230,12 @@ DUTIES : Manage statutory deductions and accounting compliance.`;
   assert.equal(drafts.length, 2);
   assert.equal(drafts[0].employer, 'Department of ECONOMIC DEVELOPMENT');
   assert.match(drafts[0].applicationInstructions, /jobs\.gauteng\.gpg\.gov\.za/);
+  assert.equal(drafts[0].applicationPortalUrl, 'https://jobs.gauteng.gpg.gov.za/');
   assert.equal(drafts[0].closingDate, '2026-12-21');
   assert.equal(drafts[0].readiness, 'PENDING_VALIDATION');
   assert.equal(drafts[1].employer, 'PROVINCIAL TREASURY');
   assert.match(drafts[1].applicationInstructions, /jobs\.gauteng\.gov\.za/);
+  assert.equal(drafts[1].applicationPortalUrl, 'https://jobs.gauteng.gov.za/');
   assert.equal(drafts[1].closingDate, '2026-12-22');
   assert.equal(drafts[1].closingAt, Date.UTC(2026, 11, 21, 22, 0));
 });
