@@ -657,10 +657,10 @@ export class EmploymentJourneyEngine {
 
   async findMatchingVacancies(profile = {}, { limit = 20 } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', vacancies: [] };
-    const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
-    // The first comma-delimited segment is the candidate's supplied locality.
-    // Do not use a shared province as a proxy for a commutable location.
-    const primaryLocation = normalise(locationText.split(',')[0]);
+    const rawLocation = String(profile.locationAndTransport || '').split(';')[0];
+    // Split before normalising: normalisation removes commas. The first
+    // comma-delimited segment is the candidate's locality, not their province.
+    const primaryLocation = normalise(rawLocation.split(',')[0]);
     const result = await this.db.prepare(`
       SELECT * FROM employment_vacancies
       WHERE status = 'ACTIVE' AND source_verified = 1
