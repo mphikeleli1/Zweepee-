@@ -209,7 +209,8 @@ export class LeverApplicationAdapter {
       })();
       return {
         success: false,
-        status: externalUrl ? 'EXTERNAL_APPLICATION_REQUIRED' : 'EXTERNAL_APPLICATION_LINK_MISSING',
+        status: externalUrl ? 'EXTERNAL_APPLICATION_REQUIRED' :
+          (raw?.lever?.provider === 'LEVER' ? 'LEVER_NOT_CONFIGURED_FOR_VACANCY' : 'EXTERNAL_APPLICATION_LINK_MISSING'),
         externalUrl
       };
     }
