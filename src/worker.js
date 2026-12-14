@@ -1222,16 +1222,6 @@ export default {
           isRecognizedPublicRestaurantRequest(incomingForIntent);
         const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
           isDeterministicJobSearchRequest(incomingForIntent);
-        // CV delivery is an explicit, exact candidate command. Route it
-        // deterministically just like other supported control commands so an
-        // unavailable AI classifier cannot block retrieval of a saved CV.
-        const deterministicCvDeliveryIntent = !buttonPayload && !locationObj &&
-          isCvDeliveryCommand(incomingForIntent);
-        const deterministicCvRegenerationIntent = !buttonPayload && !locationObj &&
-          isCvRegenerationCommand(incomingForIntent);
-        const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
-          /^(?:replace|update) my cv$/i.test(incomingForIntent);
-
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
@@ -1693,7 +1683,6 @@ export default {
           // from a second phrase matcher after classification.
           const cvRequestTasks = frontDoorTasks.filter(task => task.intent === 'CV_REQUEST');
           const cvOperations = cvRequestTasks.map(task => String(task.entities?.operation || '').toLowerCase());
-          const cvSections = cvRequestTasks.map(task => String(task.entities?.section || '').toLowerCase());
           const regenerateCvCommand = cvOperations.some(operation => /regenerate|rebuild|create|generate|new draft/.test(operation));
           const sendCvCommand = cvOperations.some(operation => /send|deliver|resend|copy|download/.test(operation));
           const replaceCvCommand = cvOperations.some(operation => /replace/.test(operation));
@@ -1851,7 +1840,7 @@ export default {
             } else {
               employmentReply = getJobSeekerCurrentQuestion('AWAITING_CV_PROFILE_CONFIRMATION');
             }
-          } else if (cvReviewQueueActive && isCvRegenerationCommand(incoming)) {
+          } else if (cvReviewQueueActive && regenerateCvCommand) {
             employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
           } else if (cvReviewQueueActive && (isActiveJourneyAnswer || activeJourneyHelpRequested) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
