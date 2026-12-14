@@ -1689,16 +1689,27 @@ export default {
           const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER';
           const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP';
           const startJobSearch = isJobSearchRequest;
-          const regenerateCvCommand = isCvRegenerationCommand(incoming);
-          const sendCvCommand = isCvDeliveryCommand(incoming);
-          const replaceCvCommand = deterministicCvReplacementIntent;
-          const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
+          // CV destination and operation come from the universal AI task, not
+          // from a second phrase matcher after classification.
+          const cvRequestTasks = frontDoorTasks.filter(task => task.intent === 'CV_REQUEST');
+          const cvOperations = cvRequestTasks.map(task => String(task.entities?.operation || '').toLowerCase());
+          const cvSections = cvRequestTasks.map(task => String(task.entities?.section || '').toLowerCase());
+          const regenerateCvCommand = cvOperations.some(operation => /regenerate|rebuild|create|generate|new draft/.test(operation));
+          const sendCvCommand = cvOperations.some(operation => /send|deliver|resend|copy|download/.test(operation));
+          const replaceCvCommand = cvOperations.some(operation => /replace/.test(operation));
+          const updateAcademicCvCommand = cvRequestTasks.some(task =>
+            /education|qualification|academic/.test(String(task.entities?.section || '').toLowerCase()) &&
+            /update|add|change|correct|edit|include|remove/.test(String(task.entities?.operation || '').toLowerCase())
+          );
           const workHistoryUpdateCommand = frontDoorTasks.some(task =>
             task.intent === 'CV_REQUEST' &&
             /\b(?:work experience|employment history|work history)\b/i.test(String(task.entities?.section || '')) &&
             /\b(?:update|add|change|correct|edit|include|remove)\b/i.test(String(task.entities?.operation || ''))
           );
-          const educationUpdateCommand = isEducationUpdateCommand(incoming);
+          const educationUpdateCommand = cvRequestTasks.some(task =>
+            /education|qualification|academic/.test(String(task.entities?.section || '').toLowerCase()) &&
+            /update|add|change|correct|edit|include|remove/.test(String(task.entities?.operation || '').toLowerCase())
+          );
           const savedCvReviewQueue = onboardingState.data?.cvReviewQueue;
           const cvReviewQueueActive = savedCvReviewQueue?.status === 'ACTIVE' &&
             Array.isArray(savedCvReviewQueue.items) &&
