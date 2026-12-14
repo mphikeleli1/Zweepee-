@@ -126,7 +126,13 @@ export class EmploymentJourneyEngine {
       'parkedGmailInbox',
       'gmailInboxResults',
       'selectedGmailMessage',
-      'pendingUniversalExecution'
+      'pendingUniversalExecution',
+      'googleDocDraft',
+      'pendingAgentExecution',
+      'pendingDocumentIntake',
+      'pendingCvProfileDraft',
+      'pendingPublicRestaurantBrand',
+      'pendingCompositeText'
     ];
     const durable = {};
     for (const key of allowed) {
