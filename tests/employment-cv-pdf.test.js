@@ -289,7 +289,7 @@ test('employment interview selects distinct professional paths across HR, procur
     ['HR Manager', /workforce size|employee groups/i],
     ['Procurement Specialist', /categories, materials, services/i],
     ['University Lecturer', /subject, discipline or modules/i],
-    ['Marketing Manager', /Which products, services, brands/i],
+    ['Marketing Manager', /Which products, services (?:or )?brands/i],
     ['Financial Analyst', /financial-analysis area/i],
     ['Accountant', /accounting area/i],
     ['Registered Nurse', /healthcare setting/i],
