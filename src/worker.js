@@ -52,7 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1282,6 +1282,15 @@ export default {
           }
         }
 
+
+        const savedCvReviewQueue = savedEmploymentState?.data?.cvReviewQueue;
+        const savedCvReviewIndex = Number(savedCvReviewQueue?.index || 0);
+        const savedCvReviewPrompt = savedCvReviewQueue?.awaitingEdit
+          ? 'Type the exact CV correction you want included, or reply SKIP.'
+          : (Array.isArray(savedCvReviewQueue?.items) && savedCvReviewIndex < savedCvReviewQueue.items.length
+            ? getCvClarificationQuestion(savedCvReviewQueue.items[savedCvReviewIndex]) : null);
+        const savedCvReviewQueueContext = getActiveCvReviewQueueContext(savedCvReviewQueue, savedCvReviewPrompt);
+
         const activeJourneyContext = (() => {
           if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
             return { type: 'employment', step: savedEmploymentState.step,
@@ -1289,6 +1298,7 @@ export default {
               answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
               knownFields: Object.keys(savedEmploymentState.data || {}) };
           }
+          if (savedCvReviewQueueContext) return savedCvReviewQueueContext;
           if (pendingApplicationPackQuestionContext) return {
             type: pendingApplicationPackQuestionContext.mode === 'correction'
               ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
@@ -1814,6 +1824,14 @@ export default {
                 await jobOnboarding.saveOnboardingState(sender, onboardingState);
               }
             }
+          } else if (cvReviewQueueActive && !isActiveJourneyAnswer && !activeJourneyHelpRequested &&
+              !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming) &&
+              !frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent))) {
+            employmentReply = frontDoorInterpretation?.interpretation?.clarifying_question ||
+              (savedCvReviewQueue?.awaitingEdit
+                ? 'Your CV correction is still open. Please type the exact correction or reply SKIP. Nothing has changed.'
+                : getCvClarificationQuestion(savedCvReviewQueue.items[Number(savedCvReviewQueue.index || 0)]) +
+                  '\nI could not match that message to this question. Nothing has changed; please clarify or answer the question.');
           } else if (replaceCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED' && onboardingState.data?.cvObjectKey) {
             onboardingState.step = 'AWAITING_CV_UPLOAD';
             onboardingState.isPaused = false;
