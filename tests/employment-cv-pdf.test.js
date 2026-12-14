@@ -1227,3 +1227,20 @@ test('legal assistant, lecturer and laboratory interviews use distinct focused q
     assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
   }
 });
+
+
+test('healthcare, accounting, IT and project-management interviews separate distinct evidence', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Registered Nurse', required: ['healthcareSetting', 'healthcareDiscipline', 'patientGroup', 'clinicalScope', 'clinicalCaseload', 'clinicalResponsibilities', 'clinicalStandards', 'infectionControl', 'patientSafety', 'clinicalAuthority', 'clinicalSupervision'] },
+    { role: 'Accountant', required: ['accountingScope', 'accountingEntities', 'accountingVolume', 'accountingProcesses', 'accountingClose', 'accountingStandards', 'accountingTax', 'accountingSystems', 'accountingAudit', 'accountingControls', 'accountingAuthority', 'accountingSignoff'] },
+    { role: 'IT Support Specialist', required: ['itSpecialism', 'itEnvironment', 'itUsers', 'itInfrastructure', 'itProjects', 'itProjectRole', 'itTools', 'itTicketing', 'itSecurity', 'itBackupRecovery', 'itAuthority', 'itChangeApproval'] },
+    { role: 'Project Manager', required: ['pmProjectPortfolio', 'pmIndustry', 'pmProjectScale', 'pmLifecycle', 'pmBudget', 'pmSchedule', 'pmResources', 'pmRisk', 'pmIssues', 'pmChange', 'pmTeam', 'pmVendors', 'pmAuthority', 'pmApproval'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
