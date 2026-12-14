@@ -1062,6 +1062,41 @@ test('sales interview asks each stage separately instead of bundling the sales c
   assert.doesNotMatch(first, /Examples\/options|choose any that apply/i);
 });
 
+test('work-history questions offer numbered choices while keeping free-text answers available', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const state = { data: { workHistoryInterview: {
+    index: 0,
+    answers: {},
+    questions: [{ field: 'stockManagement', prompt: 'Which stock duties did you personally handle?' }]
+  } } };
+  const prompt = getWorkHistoryInterviewQuestion(state);
+  assert.match(prompt, /1\. ordering/i);
+  assert.match(prompt, /3\. stock counts/i);
+  assert.match(prompt, /type your own answer/i);
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000159';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Retail Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'stockManagement', prompt: 'Which stock duties did you personally handle?' }]
+    } }
+  });
+  await engine.handleJobSeekerMessage(id, '1,3');
+  const saved = await engine.getOnboardingState(id);
+  assert.equal(saved.data.workHistoryInterview.answers.stockManagement, 'ordering; stock counts');
+});
+
+test('genuinely closed work-history questions show yes-no choices', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
+    index: 0, answers: {}, questions: [{ field: 'pdp', prompt: 'Do you currently hold a valid PDP?' }]
+  } } });
+  assert.match(prompt, /1\. Yes/);
+  assert.match(prompt, /2\. No/);
+  assert.match(prompt, /3\. Not sure/);
+  assert.match(prompt, /type your own answer/i);
+});
+
 test('profession-specific interviews retain relevant questions beyond the old nine-question cap', async () => {
   const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
   const retail = getWorkHistoryQuestions({ data: { targetRole: 'Retail Store Manager' } });
