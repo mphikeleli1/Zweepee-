@@ -123,16 +123,20 @@ test('sentinel gate: normalises SA numbers, single use, expiry, voice blocked, a
   assert.equal(parseSend('send quote 2 to 0821234567').no, 'QUO-0002');
   assert.equal(parseSend('send me a quote'), null);
   const p = { action: 'SEND_DOCUMENT', ref: 'INV-0001', to: '27821234567', text: 'hello' };
-  assert.equal(await decide(null, 'g1', 'yes'), null); // nothing pending
+  assert.equal(await decide(null, 'g1', 'YES INV-0001'), null); // nothing pending
   await requestApproval(null, 'g1', p, 1000);
-  assert.ok(/cannot accept an approval from a voice/.test((await decide(null, 'g1', 'yes', { viaVoice: true })).text));
-  const ok = await decide(null, 'g1', 'YES', { now: 2000 });
+  const generic = await decide(null, 'g1', 'YES', { now: 2000 });
+  assert.ok(/needs its reference/.test(generic.text));
+  const wrong = await decide(null, 'g1', 'YES QUO-0001', { now: 2000 });
+  assert.ok(/does not match/.test(wrong.text));
+  assert.ok(/cannot accept an approval from a voice/.test((await decide(null, 'g1', 'YES INV-0001', { viaVoice: true })).text));
+  const ok = await decide(null, 'g1', 'YES INV-0001', { now: 2000 });
   assert.ok(ok.approved && ok.payload.to === '27821234567');
   assert.equal(await decide(null, 'g1', 'yes'), null); // single use
   await requestApproval(null, 'g1', p, 1000);
-  assert.ok(/expired/.test((await decide(null, 'g1', 'yes', { now: 1000 + 11 * 60 * 1000 })).text));
+  assert.ok(/expired/.test((await decide(null, 'g1', 'YES INV-0001', { now: 1000 + 11 * 60 * 1000 })).text));
   await requestApproval(null, 'g1', p, 1000);
-  assert.ok(/not\* sent it/.test((await decide(null, 'g1', 'no')).text));
+  assert.ok(/not\* sent it/.test((await decide(null, 'g1', 'NO INV-0001')).text));
   assert.ok((await readAudit(null, 'g1')).some((e) => e.event === 'approved') && (await readAudit(null, 'g1')).some((e) => e.event === 'expired'));
 });
 test('send/paid commands tolerate spaces in INV numbers', () => {
@@ -272,7 +276,7 @@ test('phone-call approval: preview names the destination and purpose; typed YES 
   assert.match(preview, /place a phone call/i);
   assert.match(preview, /\+27821234567/);
   assert.match(preview, /Confirm the appointment/);
-  const approved = await decide(null, 'call-user', 'YES');
+  const approved = await decide(null, 'call-user', 'YES CALL-TEST');
   assert.equal(approved.approved, true);
   assert.equal(approved.payload.action, 'PLACE_PHONE_CALL');
   assert.equal(await decide(null, 'call-user', 'YES'), null);
