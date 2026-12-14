@@ -83,7 +83,7 @@ export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(
   } else {
     try { rec = JSON.parse((await get(kv, aKey(waId))) || 'null'); } catch { rec = null; }
   }
-  if (!rec) return null;
+  if (!rec) return command ? { text: 'There is no matching pending approval for that reference. Nothing was sent or submitted.' } : null;
 
   const expectedRef = String(rec.payload?.ref || '').toUpperCase();
   if (!command) {

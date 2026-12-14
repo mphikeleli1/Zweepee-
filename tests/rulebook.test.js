@@ -123,7 +123,7 @@ test('sentinel gate: normalises SA numbers, single use, expiry, voice blocked, a
   assert.equal(parseSend('send quote 2 to 0821234567').no, 'QUO-0002');
   assert.equal(parseSend('send me a quote'), null);
   const p = { action: 'SEND_DOCUMENT', ref: 'INV-0001', to: '27821234567', text: 'hello' };
-  assert.equal(await decide(null, 'g1', 'YES INV-0001'), null); // nothing pending
+  assert.match((await decide(null, 'g1', 'YES INV-0001')).text, /no matching pending approval/i);
   await requestApproval(null, 'g1', p, 1000);
   const generic = await decide(null, 'g1', 'YES', { now: 2000 });
   assert.ok(/needs its reference/.test(generic.text));
