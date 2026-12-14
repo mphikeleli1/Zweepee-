@@ -1412,12 +1412,18 @@ export class EmploymentJourneyEngine {
       }
       if (submitted?.success === true && submitted.submitted === true && submitted.reference) {
         const confirmedAt = now();
-        await this.db.prepare(`
+        const confirmed = await this.db.prepare(`
           UPDATE employment_applications
           SET status='SUBMITTED', submission_channel=?, provider_reference=?,
               submitted_at=?, updated_at=?
-          WHERE application_id=? AND status='SUBMITTING'
+          WHERE application_id=? AND status IN ('SUBMITTING', 'SUBMISSION_UNCERTAIN')
         `).bind(submitted.channel || null, submitted.reference, confirmedAt, confirmedAt, row.application_id).run();
+        if (Number(confirmed.meta?.changes || 0) !== 1) {
+          // Do not issue a success receipt or notification if this exact
+          // application is no longer in a state that can accept confirmation.
+          result.applicationOutcomesNotUpdated = (result.applicationOutcomesNotUpdated || 0) + 1;
+          continue;
+        }
         await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference);
         await this.reflectApplicationOutcome(row, 'VERIFIED_COMPLETION', { providerReference: submitted.reference, verified: true, status: 'SUBMITTED' });
         if (notifyCandidate) {
