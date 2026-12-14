@@ -446,6 +446,43 @@ export function buildOrchestrationPlan(interpretation) {
   return tasks.length >= 2 ? { version: 1, tasks, status: 'AWAITING_TASK_SELECTION' } : null;
 }
 
+/**
+ * Append a newly classified multi-task request without overwriting an active
+ * task list. Returns capacity failure rather than silently dropping tasks.
+ */
+export function mergeOrchestrationPlans(existingPlan, incomingPlan, now = Date.now(), maxTasks = 12) {
+  if (!Array.isArray(incomingPlan?.tasks) || incomingPlan.tasks.length < 2) {
+    return { ok: false, reason: 'NO_INCOMING_TASKS', plan: existingPlan || null, added: 0 };
+  }
+  const existingTasks = Array.isArray(existingPlan?.tasks) ? existingPlan.tasks : [];
+  const hasOpenTasks = existingTasks.some(task => ['PENDING', 'ACTIVE', 'PAUSED'].includes(task.status));
+  if (!hasOpenTasks) {
+    return {
+      ok: true,
+      replaced: true,
+      added: incomingPlan.tasks.length,
+      plan: { ...incomingPlan, createdAt: existingPlan?.createdAt || now }
+    };
+  }
+
+  const key = task => `${String(task?.intent || '').toUpperCase()}|${String(task?.evidence || '').trim().toLowerCase()}`;
+  const existingKeys = new Set(existingTasks.map(key));
+  const additions = incomingPlan.tasks.filter(task => !existingKeys.has(key(task)));
+  if (!additions.length) return { ok: true, replaced: false, added: 0, plan: existingPlan };
+  if (existingTasks.length + additions.length > maxTasks) {
+    return { ok: false, reason: 'CAPACITY', plan: existingPlan, added: 0, requested: additions.length };
+  }
+  const nextId = existingTasks.reduce((max, task) => Math.max(max, Number(task.id) || 0), 0) + 1;
+  const appended = additions.map((task, index) => ({ ...task, id: nextId + index, status: 'PENDING' }));
+  const plan = {
+    ...existingPlan,
+    tasks: [...existingTasks, ...appended],
+    updatedAt: now,
+    status: existingPlan.activeTaskId ? 'IN_PROGRESS' : 'AWAITING_TASK_SELECTION'
+  };
+  return { ok: true, replaced: false, added: appended.length, plan };
+}
+
 export function formatOrchestrationPlan(plan) {
   const lines = plan.tasks.map((task) =>
     `${task.id}. *${task.summary}*\n   Destination: ${task.destination}\n   Execution status: ${task.providerStatus || 'NO_VERIFIED_ROUTE'}${task.missing.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
