@@ -1319,3 +1319,22 @@ test('general fallback interview asks focused questions and preserves unique fie
   }
   assert.equal(new Set(fields).size, fields.length);
 });
+
+
+test('HR, financial analysis, hospitality, fitness, property and sports interviews ask focused role-specific questions', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'HR Manager', required: ['hrWorkforceScope', 'hrSites', 'hrRecruitmentStages', 'hrCaseTypes', 'hrLabourLaw', 'hrSystems', 'hrAdvisory', 'hrApproval'] },
+    { role: 'Financial Analyst', required: ['financeDomain', 'financeOutputs', 'financialModels', 'modelMethods', 'budgeting', 'forecasting', 'varianceAnalysis', 'riskMethodology', 'financeAuthority'] },
+    { role: 'Hotel Manager', required: ['hospitalitySetting', 'hospitalityRole', 'hospitalityFunctions', 'hospitalityVolume', 'hospitalityFoodSafety', 'hospitalityBudget', 'hospitalityCostControl'] },
+    { role: 'Personal Trainer', required: ['fitnessSpecialism', 'fitnessClientGroups', 'fitnessAssessment', 'fitnessAssessmentMethods', 'fitnessProgramming', 'fitnessSafety', 'fitnessReferrals', 'fitnessCredentials'] },
+    { role: 'Property Manager', required: ['propertyPortfolio', 'propertyScale', 'tenantOnboarding', 'leaseAdministration', 'propertyInspections', 'rentCollection', 'maintenanceCoordination', 'contractorSupervision', 'propertyAuthority'] },
+    { role: 'Sports Coach', required: ['sportsDiscipline', 'sportsLevel', 'sportsRole', 'sportsProgramme', 'sportsSeasonPlanning', 'sportsTactics', 'sportsSafeguarding', 'sportsAntiDoping', 'sportsFinalAuthority'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
