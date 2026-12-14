@@ -13,7 +13,7 @@ const MODELS = [
 
 const clean = (value, max = 500) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const normalise = (value) => clean(value, 4000).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-const object = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+const values = (value) => Array.isArray(value) ? value : (typeof value === 'string' ? value.split(/[,;\n]/) : []);
 
 function parseModelJson(output) {
   const raw = typeof output === 'string'
@@ -32,8 +32,16 @@ export function buildEmploymentEvidenceLedger(profile = {}) {
     const text = clean(value, 1000);
     if (text) facts.push({ id, text, source });
   };
-  (Array.isArray(profile.skills) ? profile.skills : []).forEach((v, i) => add(`skills.${i}`, v, 'candidate-declared skill'));
-  (Array.isArray(profile.coreSkills) ? profile.coreSkills : []).forEach((v, i) => add(`coreSkills.${i}`, v, 'candidate-declared skill'));
+  values(profile.skills).forEach((v, i) => add(`skills.${i}`, v, 'candidate-declared skill'));
+  values(profile.coreSkills).forEach((v, i) => add(`coreSkills.${i}`, v, 'candidate-declared skill'));
+  add('experience.summary', profile.experienceAndSkills, 'candidate-described work and practical skills');
+  add('experience.nonFormal', profile.nonFormalExperience, 'candidate-described informal or volunteer experience');
+  add('experience.nonFormalExample', profile.nonFormalExperienceExample, 'candidate-described informal or volunteer example');
+  add('education.summary', profile.highestEducation || profile.qualification, 'candidate-declared education');
+  add('credentials.tradeTest', profile.tradeTest, 'candidate-declared trade test');
+  add('credentials.driverLicence', profile.driverLicence, 'candidate-declared driving credential');
+  add('credentials.professional', profile.professionalCredentials, 'candidate-declared professional credential');
+  values(profile.languages).forEach((v, i) => add(`languages.${i}`, v, 'candidate-declared language'));
   (Array.isArray(profile.experience) ? profile.experience : []).forEach((item, i) => {
     add(`experience.${i}.title`, item?.title || item?.role, 'candidate-declared work history');
     add(`experience.${i}.description`, item?.description || item?.responsibilities, 'candidate-declared work history');
