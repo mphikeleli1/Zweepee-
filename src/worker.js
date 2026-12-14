@@ -1237,6 +1237,34 @@ export default {
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
+        // Expose every active WhatsApp journey to the same intent front door.
+        // This context is descriptive only; it never authorises a write or approval.
+        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        const activeJourneyContext = (() => {
+          if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
+            return { type: 'employment', step: savedEmploymentState.step,
+              currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step),
+              answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
+              knownFields: Object.keys(savedEmploymentState.data || {}) };
+          }
+          const s = savedWhatsAppSession || {};
+          if (s.heavyweightJourney?.destinationId) return {
+            type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
+            step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
+          };
+          if (s.flow?.rb) return { type: 'rulebook-flow', ruleBook: s.flow.rb,
+            step: s.flow.step || 0, problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {}) };
+          if (s.pendingLeverQuestions?.applicationId) {
+            const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
+            return { type: 'employer-screening-questions', vacancy: s.pendingLeverQuestions.title || null,
+              currentQuestion: q?.label || null, step: s.pendingLeverQuestions.index || 0 };
+          }
+          if (s.workspaceDraft) return { type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null };
+          if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
+          if (s.driveManagementDraft) return { type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null };
+          if (s.driveBrowseDraft) return { type: 'google-drive-browse', step: s.driveBrowseDraft.step || null };
+          return null;
+        })();
         // Work-history update is an explicit control command. All other natural-language
         // messages must pass the front-door classifier before they can advance a journey.
         const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
@@ -1282,14 +1310,14 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 &&
+            (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
+              !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
-                activeJourney: savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-                  ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
-                  : null
+                activeJourney: activeJourneyContext
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
@@ -1305,7 +1333,10 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent) {
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
+            (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
+              !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
+              !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
