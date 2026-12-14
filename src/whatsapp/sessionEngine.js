@@ -3907,16 +3907,26 @@ export class WhatsAppSessionEngine {
         savedArea: session.activeAddress || ''
       }) : null;
       if (restaurantRequest) {
+        let jobPauseNote = '';
+        if (session.jobOnboardingActive) {
+          const activeJobState = await this.jobOnboardingEngine.getOnboardingState(waId);
+          activeJobState.isPaused = true;
+          await this.jobOnboardingEngine.saveOnboardingState(waId, activeJobState);
+          session.jobOnboardingActive = false;
+          session.parkedJobOnboarding = true;
+          await this.saveSession(waId, session);
+          jobPauseNote = '\\n\\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_';
+        }
         const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
         if (restaurantRequest.needsArea) {
           session.pendingPublicRestaurantBrand = restaurantRequest.brandId;
           await this.saveSession(waId, session);
-          return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' };
+          return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' + jobPauseNote };
         }
         delete session.pendingPublicRestaurantBrand;
         await this.saveSession(waId, session);
         const adapter = this.commerce.publicClickCollect.get(restaurantRequest.brandId);
-        if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
+        if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' + jobPauseNote };
         const branch = await adapter.discover({ area: restaurantRequest.area });
         if (!branch.available) {
           if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
@@ -3925,10 +3935,10 @@ export class WhatsAppSessionEngine {
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
             ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
             : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
-          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
+          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' + jobPauseNote };
         }
         const items = await adapter.fetchCatalog({ area: restaurantRequest.area, channelUrl: branch.channelUrl });
-        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
+        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl + jobPauseNote };
         return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
       }
     }
