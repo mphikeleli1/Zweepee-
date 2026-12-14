@@ -2377,6 +2377,55 @@ export class WhatsAppSessionEngine {
     }
 
 
+    // Resolve Sentinel approvals before any active journey can consume the reply.
+    // Bare YES/NO is ambiguous when another task is open, so only the exact
+    // pending reference can approve or decline a Sentinel outbound action.
+    const sentinelReferenceDecision = /^(?:YES|APPROVE|SEND IT|NO|DECLINE|CANCEL)\\s+(?:INV|QUO|CALL)-[A-Z0-9-]+[.! ]*$/i.test(rawInboundText);
+    const sentinelGenericDecision = /^(?:YES|Y|APPROVE|SEND IT|NO|N|NOPE|DECLINE|CANCEL|STOP)[.! ]*$/i.test(rawInboundText);
+    if (!buttonPayload && (sentinelReferenceDecision || sentinelGenericDecision)) {
+      const approvalSession = await this.getSession(waId);
+      const workspaceApprovalActive = !!approvalSession.pendingUniversalExecution;
+      if (sentinelReferenceDecision || !workspaceApprovalActive) {
+        const decision = await decide(this.kvUsers, waId, rawInboundText, {
+          viaVoice: !!this.lastInputWasVoice,
+          db: this.db
+        });
+        if (decision) {
+          if (decision.approved) {
+            if (decision.payload.action === 'PLACE_PHONE_CALL') {
+              return {
+                text: 'Approval received. I am submitting your phone-call request now.',
+                phoneCall: {
+                  toNumber: decision.payload.to,
+                  purpose: decision.payload.text,
+                  actionId: decision.payload.actionId,
+                  authorized: true
+                }
+              };
+            }
+            try {
+              const ledger = await loadLedger(this.kvUsers, waId);
+              const document = ledger.docs.find((item) => item.no === decision.payload.ref);
+              if (document) {
+                document.sentTo = decision.payload.to;
+                document.sentAt = new Date().toISOString();
+                await saveLedger(this.kvUsers, waId, ledger);
+              }
+            } catch { /* the outbound action remains bound to the approved payload */ }
+            return {
+              text: decision.text,
+              outbound: [{
+                to: decision.payload.to,
+                text: decision.payload.text,
+                ref: decision.payload.ref
+              }]
+            };
+          }
+          return { text: decision.text };
+        }
+      }
+    }
+
     // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
     // single front-door interpretation is authoritative; this layer only parks
     // state and never executes the newly classified task itself.
