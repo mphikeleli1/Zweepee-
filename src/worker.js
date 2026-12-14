@@ -1765,8 +1765,12 @@ export default {
             onboardingState.isPaused = false;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              (isActiveJourneyAnswer || activeJourneyHelpRequested)) {
-            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
+              activeJourneyHelpRequested) {
+            employmentReply = 'No problem. I will keep this question open. ' + getWorkHistoryInterviewQuestion(onboardingState);
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              isActiveJourneyAnswer) {
+            const interviewAnswer = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
+            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, interviewAnswer);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
               const savedProfile = await employment.upsertCandidate({
