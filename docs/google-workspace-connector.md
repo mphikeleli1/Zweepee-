@@ -21,6 +21,8 @@ never accept arbitrary user IDs from an unauthenticated public request.
 Supported prepared actions:
 - gmail.send — new outbound email
 - gmail.reply — reply in the original Gmail thread, with RFC 822 reply headers
+- gmail.archive — remove the INBOX label from a selected message
+- gmail.trash — move a selected message to Gmail Trash
 - calendar.create
 - docs.create
 - drive.create
@@ -29,9 +31,7 @@ Gmail search and message reading are read-only retrieval operations. New emails 
 replies return an exact preview and operation; only ExecutionService approval can
 invoke Gmail send. The WhatsApp reply flow uses the selected message's sender,
 thread ID and Message-ID, then requires explicit YES approval of the exact reply.
-Provider message lookup verifies the send result. Mailbox organisation (archive,
-labels, trash and spam) must use similarly scoped prepared actions and previews before
-being exposed as user-facing commands.
+Provider message lookup verifies the send result. WhatsApp exposes archive and move-to-Trash only for the currently selected email. Both actions show the exact sender and subject, require explicit YES, and verify the resulting Gmail labels. Labels and spam management are not exposed yet.
 
 The WhatsApp connect route derives the user ID from the authenticated inbound WhatsApp sender. The public callback accepts only a short-lived, single-use state created by that route; it does not accept a user ID from the browser. Keep this invariant in place when extending OAuth. Never log OAuth codes, tokens or secrets.
 
