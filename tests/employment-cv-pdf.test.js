@@ -1583,3 +1583,20 @@ test('commercial cleaning, warehouse operations and facilities management have d
   assert.ok(domestic.includes('domesticDuties'));
   assert.equal(domestic.some(field => field.startsWith('cleaning')), false, 'domestic work should not be forced through commercial cleaning');
 });
+
+
+test('waste-management and insurance operations have dedicated evidence-led interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Waste Management Supervisor', required: ['wasteSetting', 'wasteStreams', 'wasteProcess', 'wasteScale', 'wasteRecords', 'wasteCompliance', 'wasteSafety', 'wasteEnvironmental', 'wasteTeam', 'wasteAuthority', 'wasteOutcomes'] },
+    { role: 'Recycling Operator', required: ['wasteSetting', 'wasteStreams', 'wasteEquipment', 'wasteSafety', 'wastePerformance'] },
+    { role: 'Insurance Claims Assessor', required: ['insuranceBusiness', 'insuranceClass', 'insuranceClaims', 'insuranceSystems', 'insuranceCompliance', 'insuranceConduct', 'insuranceFraud', 'insuranceAuthority', 'financialServicesTasks'] },
+    { role: 'Short-Term Insurance Broker', required: ['insuranceBusiness', 'insuranceClass', 'insuranceBrokerService', 'insuranceTargets', 'insuranceCredentials', 'insuranceAuthority', 'financialServicesClients'] },
+    { role: 'Insurance Underwriter', required: ['insuranceUnderwriting', 'insuranceProducts', 'insuranceSystems', 'insuranceCompliance', 'insuranceAuthority'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
