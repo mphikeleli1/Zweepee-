@@ -1539,3 +1539,20 @@ test('candidate disclosure history returns only recorded disclosure manifests fo
   assert.ok(calls.some(call => call.sql.includes('e.event_type = \'CANDIDATE_DATA_SHARED\'') &&
     call.args[0] === 'candidate_owner' && call.args[1] === '' && call.args[2] === ''));
 });
+
+
+test('application disclosure lookup stops when the WhatsApp number has no candidate identity', async () => {
+  let prepared = 0;
+  const db = {
+    prepare() {
+      prepared += 1;
+      return { bind: () => ({ first: async () => null }) };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.getApplicationDisclosure('27829999999');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'CANDIDATE_NOT_FOUND');
+  assert.deepEqual(result.disclosures, []);
+  assert.equal(prepared, 1, 'must not query application records for an unknown sender');
+});
