@@ -1474,3 +1474,32 @@ test('automotive, home and garden specialist paths combine with relevant technic
   assert.ok(horticulturist.includes('gardenSetting'));
   assert.ok(horticulturist.includes('agriMethods'));
 });
+
+
+test('contact-centre and BPO roles use a dedicated customer-operations interview path', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Call Centre Agent', required: ['contactCentreOperation', 'contactCentreCampaign', 'contactCentreChannels', 'contactCentreVolume', 'contactCentreSystems', 'contactCentreResolution', 'contactCentreEscalation', 'contactCentreTargets', 'contactCentreQuality', 'contactCentreCompliance'] },
+    { role: 'BPO Quality Analyst', required: ['contactCentreOperation', 'contactCentreSystems', 'contactCentreQuality', 'contactCentrePerformance'] },
+    { role: 'Contact Centre Team Leader', required: ['contactCentreSupport', 'contactCentreShift', 'contactCentreOutcomes'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('professional drivers use a dedicated transport and road-safety interview path', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Truck Driver', required: ['driverWorkType', 'driverVehicle', 'driverLicence', 'driverPdp', 'driverRoutes', 'driverDistance', 'driverLoads', 'driverInspections', 'driverSafety', 'driverRecords', 'driverIncidents'] },
+    { role: 'Delivery Driver', required: ['driverWorkType', 'driverPlanning', 'driverCustomerHandling', 'driverPerformance'] },
+    { role: 'Forklift Operator', required: ['driverVehicle', 'driverEquipment', 'driverSafety'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
