@@ -180,6 +180,8 @@ export class WhatsAppSessionEngine {
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
       'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
       'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'step', 'cart', 'activeAddress', 'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId',
+      'vagueQuery', 'businessStep', 'businessName', 'businessServices', 'businessLocation', 'pendingCompositeText',
       'parkedFlow',
       'flow'
       ]) {
@@ -216,7 +218,9 @@ export class WhatsAppSessionEngine {
       'pendingUniversalExecution',
       'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
       'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType'
+      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'step', 'cart', 'activeAddress', 'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId',
+      'vagueQuery', 'businessStep', 'businessName', 'businessServices', 'businessLocation', 'pendingCompositeText'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
       // Commit the durable checkpoint first. If D1 is unavailable, do not
