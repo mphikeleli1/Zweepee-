@@ -2343,13 +2343,14 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && ['continue email', 'resume email', 'continue workspace', 'resume workspace', 'continue google workspace', 'resume google workspace'].includes(googleDraftResumeCommand)) {
       const resumeSession = await this.getSession(waId);
       if (resumeSession.parkedGoogleWorkspaceDrafts &&
-          !resumeSession.universalEmailDraft && !resumeSession.workspaceDraft) {
+          !resumeSession.universalEmailDraft && !resumeSession.workspaceDraft && !resumeSession.googleDocDraft) {
         resumeSession.universalEmailDraft = resumeSession.parkedGoogleWorkspaceDrafts.universalEmailDraft || undefined;
         resumeSession.workspaceDraft = resumeSession.parkedGoogleWorkspaceDrafts.workspaceDraft || undefined;
+        resumeSession.googleDocDraft = resumeSession.parkedGoogleWorkspaceDrafts.googleDocDraft || undefined;
         delete resumeSession.parkedGoogleWorkspaceDrafts;
         await this.saveSession(waId, resumeSession);
-        const restored = resumeSession.universalEmailDraft || resumeSession.workspaceDraft;
-        const label = restored.kind === 'calendar' ? 'Calendar' : restored.kind === 'docs' ? 'Docs' : 'email';
+        const restored = resumeSession.universalEmailDraft || resumeSession.workspaceDraft || resumeSession.googleDocDraft;
+        const label = restored.kind === 'calendar' ? 'Calendar' : (restored.kind === 'docs' || resumeSession.googleDocDraft) ? 'Docs' : 'email';
         return { text: `Welcome back. Your Google ${label} draft is restored at the *${restored.step}* step. Your saved details are unchanged. Continue with the last question, or reply CANCEL to stop.` };
       }
     }
@@ -2441,20 +2442,21 @@ export class WhatsAppSessionEngine {
     const driveNewTasks = (driveIntent?.tasks || []).filter(task =>
       !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
     );
-    const hasGoogleWorkspaceDraft = !!(earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft);
+    const hasGoogleWorkspaceDraft = !!(earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.googleDocDraft);
     if (hasGoogleWorkspaceDraft) {
       const workspaceHelp = driveIntent?.active_journey_response?.is_help_request === true;
       const workspaceAmbiguous = !!driveIntent && !driveIntent.active_journey_response?.is_answer &&
         !workspaceHelp && driveNewTasks.length === 0;
       if (workspaceHelp) {
-        const draft = earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft;
+        const draft = earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.googleDocDraft;
         const prompt = draft.step === 'to' ? 'Send the recipient email address.' :
           draft.step === 'subject' ? 'Send the email subject.' :
           draft.step === 'body' ? 'Send the email message.' :
           draft.kind === 'calendar' && draft.step === 'title' ? 'Send the event title.' :
           draft.kind === 'calendar' && draft.step === 'start' ? 'Send the event start date and time.' :
           draft.kind === 'calendar' && draft.step === 'end' ? 'Send the event end date and time.' :
-          draft.kind === 'docs' && draft.step === 'title' ? 'Send the document title.' :
+          (draft.kind === 'docs' || earlyDriveSession.googleDocDraft) && draft.step === 'title' ? 'Send the document title.' :
+          (draft.kind === 'docs' || earlyDriveSession.googleDocDraft) && draft.step === 'body' ? 'Send the document text, or reply SKIP for a blank document.' :
           'Continue with the current Google Workspace question.';
         return { text: 'Your Google Workspace draft is still saved.\\n\\n' + prompt + ' Reply CANCEL to stop.' };
       }
@@ -2466,10 +2468,12 @@ export class WhatsAppSessionEngine {
         earlyDriveSession.parkedGoogleWorkspaceDrafts = {
           universalEmailDraft: earlyDriveSession.universalEmailDraft || null,
           workspaceDraft: earlyDriveSession.workspaceDraft || null,
+          googleDocDraft: earlyDriveSession.googleDocDraft || null,
           pausedAt: new Date().toISOString()
         };
         delete earlyDriveSession.universalEmailDraft;
         delete earlyDriveSession.workspaceDraft;
+        delete earlyDriveSession.googleDocDraft;
         await this.saveSession(waId, earlyDriveSession);
       }
     }
