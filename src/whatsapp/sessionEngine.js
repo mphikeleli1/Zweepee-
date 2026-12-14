@@ -238,9 +238,17 @@ export class WhatsAppSessionEngine {
       'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
       'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
       'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
-      'restaurantOrderId', 'activeAddress', 'step'
+      'restaurantOrderId', 'activeAddress'
     ];
-    if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
+    const hasDurableCheckpoint = durableFields.some((field) => {
+      const value = session?.[field];
+      if (value === null || value === undefined || value === false) return false;
+      if (field === 'cart') return Array.isArray(value) && value.length > 0;
+      if (field === 'parkedSessionJourneys') return Array.isArray(value) && value.length > 0;
+      if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
+      return Object.prototype.hasOwnProperty.call(session || {}, field) && !!value;
+    });
+    if (hasDurableCheckpoint && this.db) {
       // Commit the durable checkpoint first. If D1 is unavailable, do not
       // advance the short-lived session cache beyond the last safe checkpoint.
       const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
