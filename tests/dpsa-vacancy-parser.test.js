@@ -49,7 +49,7 @@ test('DPSA annexure parser creates separate evidence-backed drafts for each post
   assert.equal(first.readiness, 'PENDING_VALIDATION');
   assert.equal(first.sourceVerified, false);
   assert.equal(first.status, 'PENDING_VALIDATION');
-  assert.match(first.sourceEvidence, /POST 44\\/01/);
+  assert.equal(first.sourceEvidence.includes('POST 44/01'), true);
   assert.equal(drafts[1].title, 'CHIEF FOOD SERVICE MANAGER');
   assert.equal(drafts[1].referenceNumber, '3/3/1/112/2026');
   assert.equal(drafts[1].location, 'Eastern Cape: Middelburg');
@@ -75,5 +75,5 @@ DUTIES: Filing and reception support.\`, {
 });
 
 test('DPSA parser returns no drafts when no post heading exists', () => {
-  assert.deepEqual(parseDpsaAnnexureText('DEPARTMENT OF HEALTH\\nCLOSING DATE: 30 December 2026'), []);
+  assert.deepEqual(parseDpsaAnnexureText(`DEPARTMENT OF HEALTH\nCLOSING DATE: 30 December 2026`), []);
 });
