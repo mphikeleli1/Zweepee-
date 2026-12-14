@@ -1235,6 +1235,26 @@ export default {
         const employmentJourneyStore = employmentCandidateIdentityId
           ? new CandidateIdentityJourneyKV(env.DB)
           : env?.USERS_KV;
+        // One-time migration for existing candidates: copy the old WhatsApp-keyed
+        // onboarding record only when no identity-owned record exists. Preserve the
+        // old record if D1 is unavailable or the copy fails.
+        if (employmentCandidateIdentityId && env?.USERS_KV?.get && env?.USERS_KV?.delete) {
+          try {
+            const identityState = await env.DB.prepare(
+              'SELECT identity_id FROM employment_candidate_journey_states WHERE identity_id=? LIMIT 1'
+            ).bind(employmentCandidateIdentityId).first();
+            if (!identityState) {
+              const legacyKey = `job_onboard:${sender}`;
+              const legacyState = await env.USERS_KV.get(legacyKey);
+              if (legacyState) {
+                await employmentJourneyStore.put(`job_onboard:${employmentCandidateIdentityId}`, legacyState);
+                await env.USERS_KV.delete(legacyKey);
+              }
+            }
+          } catch (error) {
+            console.warn('[employment-identity] onboarding-state migration deferred:', error?.message || 'unknown error');
+          }
+        }
         const savedEmploymentState = employmentJourneyStore && employmentJourneyOwnerId
           ? await new JobSeekerOnboardingEngine(employmentJourneyStore).getOnboardingState(employmentJourneyOwnerId)
           : null;
@@ -2028,19 +2048,6 @@ export default {
                 const saved = await employment.upsertCandidate({
                   phone: sender, name: baseProfile.name, profile: stepResult.candidateProfile
                 });
-                // New candidates begin in the temporary WhatsApp-keyed store because
-                // no identity exists until legacy registration completes. Move their
-                // saved journey to the newly-created identity immediately afterwards.
-                if (saved.success && !employmentCandidateIdentityId) {
-                  const createdIdentityId = await findEmploymentCandidateIdentityId(env.DB, sender);
-                  const legacyStateKey = `job_onboard:${sender}`;
-                  const legacyState = await env?.USERS_KV?.get?.(legacyStateKey);
-                  if (createdIdentityId && legacyState) {
-                    const identityStore = new CandidateIdentityJourneyKV(env.DB);
-                    await identityStore.put(`job_onboard:${createdIdentityId}`, legacyState);
-                    await env.USERS_KV.delete(legacyStateKey);
-                  }
-                }
                 if (!saved.success) {
                   employmentReply = `I saved your answers, but could not register your job profile yet (${saved.status}). Please check that your target role and town/suburb are complete, then send *find jobs* again.`;
                 } else if (getCvMissingFields(stepResult.candidateProfile || {}).length) {
