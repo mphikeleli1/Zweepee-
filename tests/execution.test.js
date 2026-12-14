@@ -104,3 +104,32 @@ test('verification exceptions retain submission and a safe provider error code',
   });
   assert.equal(JSON.stringify(result).includes('sensitive provider response'), false);
 });
+
+test('declining a prepared action atomically revokes it and blocks a later YES', async () => {
+  const { service, calls } = setup();
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'email',
+    action: 'send', input: { to: 'private@example.com' }
+  });
+  const cancelled = await service.cancelPrepared({
+    executionId: item.id, userId: 'u1', previewVersion: item.previewVersion
+  });
+  assert.equal(cancelled.state, EXECUTION_STATES.FAILED);
+  assert.equal(cancelled.errorCode, 'USER_CANCELLED_BEFORE_SUBMISSION');
+  const replay = await service.approveAndExecute({
+    executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion
+  });
+  assert.equal(replay.state, EXECUTION_STATES.FAILED);
+  assert.equal(calls.execute, 0);
+});
+
+test('a different WhatsApp user cannot cancel another users prepared action', async () => {
+  const { service } = setup();
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'email',
+    action: 'send', input: { to: 'private@example.com' }
+  });
+  await assert.rejects(service.cancelPrepared({
+    executionId: item.id, userId: 'u2', previewVersion: item.previewVersion
+  }), /EXECUTION_NOT_FOUND/);
+});
