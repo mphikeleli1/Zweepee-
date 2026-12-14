@@ -1693,7 +1693,7 @@ test('dispatcher stops an approved application if mandate is revoked after claim
       return {
         all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
           ? { results: [{
-              application_id: 'app_revoke_handoff', application_ref: 'MR-REVOKE',
+              application_id: 'app_revoke_handoff', application_ref: 'MR-TEST',
               candidate_id: 'candidate_test', vacancy_id: 'vac_revoke_handoff',
               approved_snapshot_json: snapshotJsonFor('vac_revoke_handoff'),
               approved_snapshot_hash: snapshotHashFor('vac_revoke_handoff'),
@@ -1705,7 +1705,7 @@ test('dispatcher stops an approved application if mandate is revoked after claim
           return {
             all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
               ? { results: [{
-                  application_id: 'app_revoke_handoff', application_ref: 'MR-REVOKE',
+                  application_id: 'app_revoke_handoff', application_ref: 'MR-TEST',
                   candidate_id: 'candidate_test', vacancy_id: 'vac_revoke_handoff',
                   approved_snapshot_json: snapshotJsonFor('vac_revoke_handoff'),
                   approved_snapshot_hash: snapshotHashFor('vac_revoke_handoff'),
