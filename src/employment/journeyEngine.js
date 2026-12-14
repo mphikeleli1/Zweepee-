@@ -1342,11 +1342,15 @@ export class EmploymentJourneyEngine {
           await this.db.prepare(`
             INSERT INTO employment_candidate_notifications
               (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-            VALUES (?, ?, ?, 'APPLICATION_SUBMITTED', ?, 'QUEUED', ?, ?)
+            SELECT ?, ?, ?, 'APPLICATION_SUBMITTED', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_candidates
+                WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+              )
           `).bind(
             id('candidate_notification'), row.application_id, row.candidate_id,
             `✅ Your application for ${row.title} at ${row.company_name} was received by the recruitment system. Reference: ${submitted.reference}. This is not a job offer.`,
-            timestamp, timestamp
+            timestamp, timestamp, row.candidate_id
           ).run();
         }
         result.applicationsSubmitted++;
@@ -1405,11 +1409,15 @@ export class EmploymentJourneyEngine {
           await this.db.prepare(`
             INSERT INTO employment_candidate_notifications
               (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-            VALUES (?, ?, ?, 'APPLICATION_SUBMISSION_UNCERTAIN', ?, 'QUEUED', ?, ?)
+            SELECT ?, ?, ?, 'APPLICATION_SUBMISSION_UNCERTAIN', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_candidates
+                WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+              )
           `).bind(
             id('candidate_notification'), row.application_id, row.candidate_id,
             `I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not submit it again yet; that could create a duplicate. I have marked it for checking and will not retry automatically.`,
-            noticeAt, noticeAt
+            noticeAt, noticeAt, row.candidate_id
           ).run();
         }
         await this.reflectApplicationOutcome(row, 'OUTCOME_UNCERTAIN', { status: submitted?.status || 'SUBMISSION_UNCERTAIN' });
@@ -1436,11 +1444,15 @@ export class EmploymentJourneyEngine {
             await this.db.prepare(`
               INSERT INTO employment_candidate_notifications
                 (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-              VALUES (?, ?, ?, 'APPLICATION_ANSWERS_REQUIRED', ?, 'QUEUED', ?, ?)
+              SELECT ?, ?, ?, 'APPLICATION_ANSWERS_REQUIRED', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_candidates
+                WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+              )
             `).bind(
               id('candidate_notification'), row.application_id, row.candidate_id,
               `The employer needs additional answers for your approved application to ${row.title} at ${row.company_name}. No application has been submitted. Please reply in WhatsApp to answer: ${label}`,
-              timestamp, timestamp
+              timestamp, timestamp, row.candidate_id
             ).run();
           }
           if (Number(paused.meta?.changes || 0) === 1) {
@@ -1468,11 +1480,15 @@ export class EmploymentJourneyEngine {
             await this.db.prepare(`
               INSERT INTO employment_candidate_notifications
                 (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-              VALUES (?, ?, ?, 'APPLICATION_SUBMISSION_FAILED', ?, 'QUEUED', ?, ?)
+              SELECT ?, ?, ?, 'APPLICATION_SUBMISSION_FAILED', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_candidates
+                WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+              )
             `).bind(
               id('candidate_notification'), row.application_id, row.candidate_id,
               `Your application for ${row.title} at ${row.company_name} was not submitted. The employer system did not confirm receipt. No automatic retry will be made. You can check the application status in WhatsApp by sending *MY JOB APPLICATIONS*.`,
-              noticeAt, noticeAt
+              noticeAt, noticeAt, row.candidate_id
             ).run();
           }
           await this.reflectApplicationOutcome(row, 'DEFINITE_FAILURE', { status: failureStatus });
