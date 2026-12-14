@@ -54,9 +54,9 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, additionalUserKv = {}, aiResults = [] }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [] }) {
   const usersKv = makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
-  const sessionsKv = makeKv();
+  const sessionsKv = makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
   let aiCalls = 0;
   const originalFetch = globalThis.fetch;
@@ -409,6 +409,41 @@ test('real WhatsApp webhook preserves application-pack answers when a new reques
   assert.deepEqual(result.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
   assert.deepEqual(JSON.parse(result.userKvValues[recordKey]), applicationRecord,
     'application-pack question index and previously saved answers must remain unchanged');
+});
+
+test('real WhatsApp webhook preserves employer-screening index when a new request interrupts', async () => {
+  const original = originalState();
+  const pendingLeverQuestions = {
+    applicationId: 'lever-app-456',
+    title: 'Store Manager',
+    index: 1,
+    questions: [
+      { label: 'Why are you interested in this role?' },
+      { label: 'Describe your management experience.' },
+      { label: 'What is your notice period?' }
+    ],
+    answers: ['I enjoy retail leadership.']
+  };
+  const message = 'Find me a job as a drone specialist pilot';
+  const jobTask = {
+    ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+    entities: { target_role: 'drone specialist pilot' }
+  };
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: { pendingLeverQuestions },
+    aiResults: [
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null },
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
+  const savedSession = JSON.parse(result.userKvValues[`session:${sender}`]);
+  assert.deepEqual(savedSession.pendingLeverQuestions, pendingLeverQuestions,
+    'employer-screening index and previously saved answers must remain unchanged');
 });
 
 test('real WhatsApp webhook does not advance work history or an application pack on an ambiguous answer', async () => {
