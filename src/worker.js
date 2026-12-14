@@ -52,7 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, hasActiveSessionJourney, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, hasActiveSessionJourney, shouldUseJobSearchFailureFallback, isActiveSessionApprovalControl } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1417,7 +1417,7 @@ export default {
           'vagueQuery', 'businessStep', 'businessName', 'businessServices',
           'businessLocation', 'pendingCompositeText'
         ];
-        const isApprovalControlText = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task)[.! ]*$/i.test(incomingForIntent);
+        const isApprovalControlText = isActiveSessionApprovalControl(incomingForIntent, savedWhatsAppSession);
         const hasClassifiedNewTask = frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
         const hasSessionJourney = hasActiveSessionJourney(savedWhatsAppSession, interruptibleFields);
         if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask &&
