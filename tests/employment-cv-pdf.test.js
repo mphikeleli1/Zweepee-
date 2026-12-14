@@ -291,7 +291,7 @@ test('employment interview selects distinct professional paths across HR, procur
     ['University Lecturer', /subject, discipline or modules/i],
     ['Marketing Manager', /Which products, services (?:or )?brands/i],
     ['Financial Analyst', /financial-analysis area/i],
-    ['Accountant', /accounting area/i],
+    ['Accountant', /area of accounting/i],
     ['Registered Nurse', /healthcare setting/i],
     ['Attorney', /legal practice areas/i],
     ['Project Manager', /projects or programmes/i],
@@ -299,10 +299,17 @@ test('employment interview selects distinct professional paths across HR, procur
     ['Software Developer', /IT specialism/i],
     ['Electrician', /trade or technical specialisation/i],
     ['Hotel Operations Manager', /hospitality environment/i],
-    ['Renewable Energy Project Developer', /energy or environmental field/i]
+    ['Renewable Energy Project Developer', /energy or environmental field/i],
+    ['Investigative Journalist', /media format/i],
+    ['Market Research Analyst', /type of research/i],
+    ['Academic Dean', /academic appointment/i],
+    ['Factory Machine Operator', /factory or plant/i],
+    ['Production Supervisor', /factory or plant/i],
+    ['Wellness Coach', /wellness service/i],
+    ['Registered Dietitian', /healthcare setting|wellness setting/i]
   ];
   for (const [targetRole, expected] of profiles) {
-    const index = ['HR Manager','Procurement Specialist','University Lecturer','Marketing Manager','Financial Analyst','Accountant','Registered Nurse','Attorney','Project Manager','Supply Chain Manager','Software Developer','Electrician','Hotel Operations Manager','Renewable Energy Project Developer'].includes(targetRole) ? 0 : 3;
+    const index = 0;
     const state = { data: { targetRole, workHistoryInterview: { index, answers: {} } } };
     assert.match(getWorkHistoryInterviewQuestion(state), expected, targetRole);
   }
