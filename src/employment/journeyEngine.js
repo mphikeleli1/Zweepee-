@@ -535,8 +535,17 @@ export class EmploymentJourneyEngine {
     // Cancel them alongside queued applications; SUBMITTING is deliberately untouched.
     await this.db.prepare(`UPDATE employment_applications
       SET status='CANCELLED', approval_status='REVOKED', updated_at=?
-      WHERE candidate_id=? AND status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS')`)
+      WHERE candidate_id=? AND status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS', 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION')`)
       .bind(timestamp, candidate.candidate_id).run();
+    // Queued application links and prompts must not be sent after withdrawal.
+    await this.db.prepare(`
+      UPDATE employment_candidate_notifications SET status='CANCELLED', updated_at=?
+      WHERE candidate_id=? AND status='QUEUED'
+        AND application_id IN (
+          SELECT application_id FROM employment_applications
+          WHERE candidate_id=? AND status='CANCELLED'
+        )
+    `).bind(timestamp, candidate.candidate_id, candidate.candidate_id).run();
     return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
   }
 
