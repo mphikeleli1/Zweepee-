@@ -389,3 +389,27 @@ test('explicit resume restores the saved session journey without treating the co
   assert.equal(session.parkedSessionJourneys.length, 0);
   assert.match(result.text, /previous task has been restored/i);
 });
+
+
+test('resuming an older session journey checkpoints the currently active journey instead of overwriting it', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    restaurantMenuStep: 'ADDRESS',
+    restaurantMenuDraft: { restaurantName: 'Current Restaurant' },
+    parkedSessionJourneys: [{
+      fields: {
+        googleDocDraft: { step: 'body', title: 'Old document' }
+      },
+      pausedAt: Date.now()
+    }]
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  const result = await engine.handleIncomingMessage('27820000000', 'resume previous task');
+  assert.equal(session.googleDocDraft.step, 'body');
+  assert.equal(session.restaurantMenuStep, undefined);
+  assert.equal(session.parkedSessionJourneys.length, 1);
+  assert.equal(session.parkedSessionJourneys[0].fields.restaurantMenuStep, 'ADDRESS');
+  assert.equal(session.parkedSessionJourneys[0].fields.restaurantMenuDraft.restaurantName, 'Current Restaurant');
+  assert.match(result.text, /previous task has been restored/i);
+});
