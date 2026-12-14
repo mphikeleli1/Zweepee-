@@ -8,6 +8,10 @@
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 
 const now = () => Date.now();
+// Public Lever boards refresh every six hours. If the source has not been
+// successfully refreshed for 48 hours, its vacancies are no longer safe to
+// present or submit against, even when the provider omitted a closing date.
+const LEVER_SOURCE_FRESHNESS_MS = 48 * 60 * 60 * 1000;
 const id = (prefix) => `${prefix}_${now()}_${Math.random().toString(36).slice(2, 10)}`;
 const parseJson = (value, fallback = {}) => {
   try { return JSON.parse(value); } catch (_) { return fallback; }
@@ -651,9 +655,10 @@ export class EmploymentJourneyEngine {
           OR source_name LIKE 'Lever public job board — %'
         )
         AND (expires_at IS NULL OR expires_at > ?)
+        AND (source_name NOT LIKE 'Lever public job board — %' OR updated_at > ?)
       ORDER BY posted_at DESC
       LIMIT 250
-    `).bind(now()).all();
+    `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS).all();
     // Deterministic role families widen wording without inventing qualifications.
     // The original role remains mandatory evidence; synonyms only improve recall.
     const roleFamilies = [
@@ -793,8 +798,9 @@ export class EmploymentJourneyEngine {
       WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL'
         AND a.approval_status = 'PENDING' AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
+        AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
       ORDER BY a.created_at DESC LIMIT ?
-    `).bind(phoneNumber, now(), Math.max(1, Math.min(20, Number(limit) || 10))).all();
+    `).bind(phoneNumber, now(), now() - LEVER_SOURCE_FRESHNESS_MS, Math.max(1, Math.min(20, Number(limit) || 10))).all();
     return { success: true, applications: result.results || [] };
   }
 
@@ -805,7 +811,7 @@ export class EmploymentJourneyEngine {
     const row = await this.db.prepare(`
       SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
              v.status AS vacancy_status, v.source_verified, v.expires_at,
-             v.title, v.company_name, v.application_url
+             v.title, v.company_name, v.application_url, v.source_name, v.updated_at
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -814,7 +820,9 @@ export class EmploymentJourneyEngine {
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
     if (row.status !== 'AWAITING_APPROVAL') return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     if (row.vacancy_status !== 'ACTIVE' || Number(row.source_verified) !== 1 ||
-        (row.expires_at != null && Number(row.expires_at) <= now())) {
+        (row.expires_at != null && Number(row.expires_at) <= now()) ||
+        (String(row.source_name || '').startsWith('Lever public job board — ') &&
+          Number(row.updated_at || 0) <= now() - LEVER_SOURCE_FRESHNESS_MS)) {
       await this.db.prepare(`UPDATE employment_applications SET status='EXPIRED', approval_status='EXPIRED', updated_at=? WHERE application_id=?`)
         .bind(now(), row.application_id).run();
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
@@ -835,8 +843,9 @@ export class EmploymentJourneyEngine {
           WHERE v.vacancy_id=employment_applications.vacancy_id
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
+            AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
         )
-    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt).run();
+    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt, approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
@@ -1018,9 +1027,10 @@ export class EmploymentJourneyEngine {
       WHERE a.status = 'QUEUED' AND a.approval_status = 'APPROVED'
         AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
+        AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
         AND (? IS NULL OR a.application_id = ?)
       ORDER BY a.created_at ASC LIMIT ?
-    `).bind(now(), applicationId, applicationId, limit).all();
+    `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS, applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
 
@@ -1040,8 +1050,9 @@ export class EmploymentJourneyEngine {
             WHERE v.vacancy_id=employment_applications.vacancy_id
               AND v.status='ACTIVE' AND v.source_verified=1
               AND (v.expires_at IS NULL OR v.expires_at > ?)
+              AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
           )
-      `).bind(claimedAt, row.application_id, claimedAt).run();
+      `).bind(claimedAt, row.application_id, claimedAt, claimedAt - LEVER_SOURCE_FRESHNESS_MS).run();
       if (Number(claim.meta?.changes || 0) !== 1) {
         // If the vacancy went stale after selection, close this approved queue
         // item instead of leaving it silently stranded or attempting submission.
