@@ -1,9 +1,9 @@
 name: Tests
 on:
   push:
-    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding, fix/universal-journey-interruption-checkpoint, fix/employment-screening-interruption-guard, fix/application-pack-question-interruption, fix/cv-review-queue-interruption, fix/commerce-session-interruption, fix/retire-legacy-escrow-and-approval-guard, fix/revoke-cancelled-workspace-approvals, fix/action-bound-sentinel-approval-clean, fix/context-bound-worker-approval-controls, fix/prioritise-sentinel-approvals, fix/park-multi-intent-journeys, fix/preserve-parked-journey-capacity]
+    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding, fix/universal-journey-interruption-checkpoint, fix/employment-screening-interruption-guard, fix/application-pack-question-interruption, fix/cv-review-queue-interruption, fix/commerce-session-interruption, fix/retire-legacy-escrow-and-approval-guard, fix/revoke-cancelled-workspace-approvals, fix/action-bound-sentinel-approval-clean, fix/context-bound-worker-approval-controls, fix/prioritise-sentinel-approvals, fix/park-multi-intent-journeys, fix/preserve-parked-journey-capacity, fix/route-multi-task-intents-before-verticals]
   pull_request:
-    branches: [main, security/critical-hardening, employment/frozen-application-approval, employment/lever-upload-disclosure-audit, fix/revoke-cancelled-workspace-approvals, fix/action-bound-sentinel-approval-clean, fix/context-bound-worker-approval-controls, fix/prioritise-sentinel-approvals, fix/park-multi-intent-journeys]
+    branches: [main, security/critical-hardening, employment/frozen-application-approval, employment/lever-upload-disclosure-audit, fix/revoke-cancelled-workspace-approvals, fix/action-bound-sentinel-approval-clean, fix/context-bound-worker-approval-controls, fix/prioritise-sentinel-approvals, fix/park-multi-intent-journeys, fix/preserve-parked-journey-capacity]
   workflow_dispatch:
 jobs:
   test:

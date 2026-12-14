@@ -51,7 +51,7 @@ import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeli
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
-import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand, buildOrchestrationPlan, mergeOrchestrationPlans, formatOrchestrationPlan, formatOrchestrationStatus } from './intentLayer.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, hasActiveSessionJourney, shouldUseJobSearchFailureFallback, isActiveSessionApprovalControl, shouldParkForClassifiedTask, canParkSessionJourney } from './employment/activeJourneyIntent.js';
 
 
@@ -1451,6 +1451,35 @@ export default {
           const resumed = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
           await transportAdapter.sendMessage(sender, { text: resumed?.text || 'Your saved task has been restored.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-resume', status: 'RESTORED' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
+        // Capture every independently classified task before a single vertical handler
+        // (employment, food, trades, etc.) can return early and discard the others.
+        const multiTaskCandidateCount = frontDoorTasks.filter(task =>
+          !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+        ).length;
+        const multiTaskPlan = frontDoorInterpretation?.ok
+          ? buildOrchestrationPlan(frontDoorInterpretation.interpretation)
+          : null;
+        if (!buttonPayload && multiTaskCandidateCount >= 2 && !multiTaskPlan) {
+          await transportAdapter.sendMessage(sender, { text: 'I detected more than one request, but I could not separate them safely. I have not started either task. Please send them as two short separate messages.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'multi-task-clarification', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (!buttonPayload && multiTaskPlan) {
+          const merged = mergeOrchestrationPlans(savedWhatsAppSession?.pendingOrchestration, multiTaskPlan);
+          if (!merged.ok) {
+            await transportAdapter.sendMessage(sender, { text: 'Your saved task list is full. I have not dropped your existing tasks or started these new requests. Finish or clear some saved tasks, then resend this request.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'orchestration-capacity', status: 'PRESERVED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          savedWhatsAppSession.pendingOrchestration = merged.plan;
+          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          const planText = merged.replaced
+            ? formatOrchestrationPlan(merged.plan)
+            : (merged.added > 0
+              ? `Added ${merged.added} task${merged.added === 1 ? '' : 's'} to your saved list.\\n\\n${formatOrchestrationStatus(merged.plan)}`
+              : `Those requests are already on your saved task list.\\n\\n${formatOrchestrationStatus(merged.plan)}`);
+          await transportAdapter.sendMessage(sender, { text: planText });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'multi-task-plan', status: 'SAVED', taskCount: merged.plan.tasks.length }), { headers: { 'Content-Type': 'application/json' } });
         }
 
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
