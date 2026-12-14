@@ -1756,7 +1756,16 @@ export default {
                 ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
-          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              (deterministicRestaurantIntent || frontDoorTasks.length > 0)) {
+            // A separate request interrupts this interview. Preserve its exact
+            // question index and answers, then let the normal task router handle it.
+            onboardingState.data.workHistoryInterviewPausedAt = Date.now();
+            onboardingState.step = 'COMPLETED';
+            onboardingState.isPaused = false;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              (isActiveJourneyAnswer || activeJourneyHelpRequested)) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -1771,6 +1780,11 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
+            // An uncertain message is neither a CV answer nor a confirmed new task.
+            // Keep the interview untouched and ask the user to clarify.
+            employmentReply = frontDoorInterpretation?.interpretation?.clarifying_question ||
+              'I could not confidently match that to your current work-history question or another request. Your interview answer has not been saved. Please clarify what you meant.';
           } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' && onboardingState.data?.cvReplacementPending === true && /^cv$/i.test(incoming.trim())) {
             const pending = onboardingState.data?.pendingCvDocument || {};
             const pendingKey = String(pending.objectKey || '');
