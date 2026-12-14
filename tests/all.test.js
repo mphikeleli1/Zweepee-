@@ -1738,6 +1738,14 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
   await sessionEngine.handleIncomingMessage(waId, 'hi');
   await sessionEngine.handleIncomingMessage(waId, 'Sandton');
   await sessionEngine.handleIncomingMessage(waId, 'Kagiso');
+  sessionEngine.aiInterpreter = async message => ({
+    ok: true,
+    interpretation: {
+      tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'restaurant order', evidence: message, entities: { store: 'KFC' }, missing: ['area'], confidence: 0.96 }],
+      active_journey_response: { is_answer: false, evidence: '' },
+      clarifying_question: null
+    }
+  });
   const userSession = await sessionEngine.getSession(waId);
   delete userSession.activeAddress;
   await sessionEngine.saveSession(waId, userSession);
