@@ -446,7 +446,8 @@ test('matching cannot reopen a cancelled, revoked or invalidated candidate appli
   await engine.queueMatchingApplications('candidate_reuse', { targetRole: 'Cashier' });
   const insert = statements.find(({ sql }) => sql.includes('INSERT INTO employment_applications'));
   assert.ok(insert);
-  assert.ok(insert.sql.includes('ON CONFLICT(candidate_id, vacancy_id) DO NOTHING'));
+  assert.ok(insert.sql.includes('NOT EXISTS'));
+  assert.ok(insert.sql.includes('prior.candidate_id = c.candidate_id AND prior.vacancy_id = ?'));
   assert.ok(!insert.sql.includes("status IN ('CANCELLED', 'DECLINED')"));
 });
 
@@ -556,7 +557,8 @@ test('late provider confirmation resolves an uncertain submission without a dupl
               return { results: [] };
             },
             first: async () => sql.includes('SELECT application_id FROM employment_applications')
-              ? { application_id: 'app_race' } : null,
+              ? { application_id: 'app_race' }
+              : sql.includes('FROM employment_candidates') && sql.includes('application_mandate=1') ? { candidate_id: 'candidate_test' } : null,
             run: async () => {
               if (sql.includes("SET status='SUBMITTING'")) {
                 if (status !== 'QUEUED') return { meta: { changes: 0 } };
@@ -625,7 +627,8 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
               return { results: [] };
             },
             first: async () => sql.includes('SELECT application_id FROM employment_applications')
-              ? { application_id: 'app_unknown' } : null,
+              ? { application_id: 'app_unknown' }
+              : sql.includes('FROM employment_candidates') && sql.includes('application_mandate=1') ? { candidate_id: 'candidate_test' } : null,
             run: async () => {
               if (sql.includes("SET status='SUBMITTING'")) {
                 if (status !== 'QUEUED') return { meta: { changes: 0 } };
@@ -1371,7 +1374,8 @@ test('approved application without ATS access is handed to the candidate instead
           statements.push({ sql, args });
           return {
             first: async () => sql.includes('SELECT application_id FROM employment_applications')
-              ? { application_id: 'app_external_handoff' } : null,
+              ? { application_id: 'app_external_handoff' }
+              : sql.includes('FROM employment_candidates') && sql.includes('application_mandate=1') ? { candidate_id: 'candidate_test' } : null,
             all: async () => {
               if (sql.includes('SELECT candidate_id, profile_json FROM employment_candidates')) return { results: [] };
               if (sql.includes("a.status = 'QUEUED'")) return { results: status === 'QUEUED' ? [{
@@ -1626,4 +1630,114 @@ test('declining an application cannot overwrite a concurrent candidate approval'
   const update = statements.find(entry => entry.sql.includes("SET status='DECLINED'"));
   assert.ok(update.sql.includes("status='AWAITING_APPROVAL' AND approval_status='PENDING'"));
   assert.equal(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events')), false);
+});
+
+
+test('candidate can reapply to a declined vacancy with a new reference and no reused approval', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({sql,args});
+        return {
+          first: async () => sql.includes('SELECT a.candidate_id')
+            ? {
+                candidate_id: 'candidate_27820000015', vacancy_id: 'vacancy-1',
+                application_mandate: 1, vacancy_status: 'ACTIVE', source_verified: 1,
+                expires_at: null, source_name: 'Verified source', updated_at: Date.now(),
+                title: 'Electrician', company_name: 'Example Employer'
+              } : null,
+          run: async () => ({meta:{changes:1}})
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.reapplyToVacancy('27820000015', 'MR-OLD-REF');
+  assert.equal(result.success, true);
+  assert.equal(result.status, 'REAPPLICATION_CREATED');
+  assert.notEqual(result.applicationRef, 'MR-OLD-REF');
+  const insert = statements.find(item => item.sql.includes('INSERT INTO employment_applications'));
+  assert.ok(insert.sql.includes("'AWAITING_APPROVAL', 'PENDING'"));
+  assert.ok(insert.sql.includes('NOT EXISTS'));
+  assert.ok(insert.sql.includes('application_mandate=1 AND c.consent_revoked_at IS NULL'));
+  assert.equal(insert.args[2], 'vacancy-1');
+});
+
+test('reapplication refuses to create a duplicate while another attempt is active', async () => {
+  const db = {
+    prepare(sql) {
+      return { bind() { return {
+        first: async () => ({
+          candidate_id: 'candidate_27820000015', vacancy_id: 'vacancy-1',
+          application_mandate: 1, vacancy_status: 'ACTIVE', source_verified: 1,
+          expires_at: null, source_name: 'Verified source', updated_at: Date.now(),
+          title: 'Electrician', company_name: 'Example Employer'
+        }),
+        run: async () => ({meta:{changes:0}})
+      };}};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.reapplyToVacancy('27820000015', 'MR-OLD-REF');
+  assert.deepEqual(result, {success:false,status:'APPLICATION_ALREADY_IN_PROGRESS'});
+});
+
+
+test('dispatcher stops an approved application if mandate is revoked after claim but before provider handoff', async () => {
+  let status = 'QUEUED';
+  let adapterCalls = 0;
+  const events = [];
+  const db = {
+    prepare(sql) {
+      return {
+        all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
+          ? { results: [{
+              application_id: 'app_revoke_handoff', application_ref: 'MR-TEST',
+              candidate_id: 'candidate_test', vacancy_id: 'vac_revoke_handoff',
+              approved_snapshot_json: snapshotJsonFor('vac_revoke_handoff'),
+              approved_snapshot_hash: snapshotHashFor('vac_revoke_handoff'),
+              full_name: 'Candidate', phone_number: '27820000020',
+              profile_json: '{}', title: 'Test role', company_name: 'Test employer'
+            }] }
+          : { results: [] },
+        bind(...args) {
+          return {
+            all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
+              ? { results: [{
+                  application_id: 'app_revoke_handoff', application_ref: 'MR-TEST',
+                  candidate_id: 'candidate_test', vacancy_id: 'vac_revoke_handoff',
+                  approved_snapshot_json: snapshotJsonFor('vac_revoke_handoff'),
+                  approved_snapshot_hash: snapshotHashFor('vac_revoke_handoff'),
+                  full_name: 'Candidate', phone_number: '27820000020',
+                  profile_json: '{}', title: 'Test role', company_name: 'Test employer'
+                }] }
+              : { results: [] },
+            first: async () => sql.includes('SELECT application_id FROM employment_applications') ? { application_id: 'app_revoke_handoff' } : null,
+            run: async () => {
+              if (sql.includes("SET status='SUBMITTING'")) {
+                if (status !== 'QUEUED') return { meta: { changes: 0 } };
+                status = 'SUBMITTING';
+              }
+              if (sql.includes("SET status='CANCELLED', approval_status='REVOKED'")) {
+                status = 'CANCELLED';
+              }
+              if (sql.includes('employment_application_events')) events.push(args);
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: { submitApplication: async () => { adapterCalls++; return { success: true, submitted: true }; } }
+  });
+  const result = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(adapterCalls, 0);
+  assert.equal(status, 'CANCELLED');
+  assert.equal(result.applicationsCancelledAfterClaim, 1);
+  assert.equal(events.length, 1);
+  assert.equal(events[0][2], 'MANDATE_REVOKED_BEFORE_PROVIDER_HANDOFF');
+  assert.match(events[0][3], /No application request was sent/);
 });

@@ -948,16 +948,62 @@ export class EmploymentJourneyEngine {
       const result = await this.db.prepare(`
         INSERT INTO employment_applications
           (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
-        SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
-        FROM employment_candidates
-        WHERE candidate_id = ? AND application_mandate = 1
-        -- A candidate/vacancy attempt is single-use. Never recycle a terminal
-        -- application row: that could revive a revoked or invalidated approval.
-        ON CONFLICT(candidate_id, vacancy_id) DO NOTHING
-      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId).run();
+        SELECT ?, ?, c.candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
+        FROM employment_candidates c
+        WHERE c.candidate_id = ? AND c.application_mandate = 1
+          -- Scheduled matching must not reopen a terminal attempt. Reapplication
+          -- is an explicit candidate action with a new reference and fresh approval.
+          AND NOT EXISTS (
+            SELECT 1 FROM employment_applications prior
+            WHERE prior.candidate_id = c.candidate_id AND prior.vacancy_id = ?
+          )
+      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId, vacancy.vacancy_id).run();
       queued += Number(result.meta?.changes || 0);
     }
     return { success: true, status: queued ? 'QUEUED' : 'NO_MATCHING_VACANCIES', queued, vacancies: matches.vacancies || [] };
+  }
+
+  async reapplyToVacancy(phone, previousApplicationRef) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const ref = String(previousApplicationRef || '').trim().toUpperCase();
+    if (!phoneNumber || !/^MR-[A-Z0-9-]+$/.test(ref)) return { success: false, status: 'INVALID_REFERENCE' };
+    const previous = await this.db.prepare(`
+      SELECT a.candidate_id, a.vacancy_id, c.application_mandate,
+             v.status AS vacancy_status, v.source_verified, v.expires_at,
+             v.source_name, v.updated_at, v.title, v.company_name
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id=a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id=a.vacancy_id
+      WHERE c.phone_number=? AND a.application_ref=?
+    `).bind(phoneNumber, ref).first();
+    if (!previous) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    if (Number(previous.application_mandate) !== 1) return { success: false, status: 'JOB_SEARCH_PERMISSION_REQUIRED' };
+    const timestamp = now();
+    if (previous.vacancy_status !== 'ACTIVE' || Number(previous.source_verified) !== 1 ||
+        (previous.expires_at != null && Number(previous.expires_at) <= timestamp) ||
+        (['Lever public job board — ', 'Greenhouse public job board — '].some(prefix => String(previous.source_name || '').startsWith(prefix)) &&
+          Number(previous.updated_at || 0) <= timestamp - LEVER_SOURCE_FRESHNESS_MS)) {
+      return { success: false, status: 'VACANCY_STALE' };
+    }
+    const applicationRef = `MR-${timestamp.toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const inserted = await this.db.prepare(`
+      INSERT INTO employment_applications
+        (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
+      SELECT ?, ?, c.candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
+      FROM employment_candidates c
+      WHERE c.phone_number=? AND c.application_mandate=1 AND c.consent_revoked_at IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM employment_applications active
+          WHERE active.candidate_id=c.candidate_id AND active.vacancy_id=?
+            AND active.status IN ('AWAITING_APPROVAL','QUEUED','SUBMITTING','SUBMISSION_UNCERTAIN',
+              'AWAITING_CANDIDATE_ANSWERS','AWAITING_CANDIDATE_EXTERNAL_SUBMISSION')
+        )
+    `).bind(id('application'), applicationRef, previous.vacancy_id, timestamp, timestamp, phoneNumber, previous.vacancy_id).run();
+    if (Number(inserted.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'APPLICATION_ALREADY_IN_PROGRESS' };
+    }
+    return { success: true, status: 'REAPPLICATION_CREATED', applicationRef, title: previous.title, companyName: previous.company_name };
   }
 
   async getPendingApplications(phone, { limit = 10 } = {}) {
@@ -1378,6 +1424,31 @@ export class EmploymentJourneyEngine {
             null
           );
           result.applicationsExpired = (result.applicationsExpired || 0) + 1;
+        }
+        continue;
+      }
+
+      // The candidate may revoke permission after the queue read/claim.
+      // Recheck immediately before handing any payload to the external adapter.
+      const permissionAtHandoff = await this.db.prepare(`
+        SELECT candidate_id FROM employment_candidates
+        WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+      `).bind(row.candidate_id).first();
+      if (!permissionAtHandoff) {
+        const stoppedAt = now();
+        const stopped = await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='CANCELLED', approval_status='REVOKED', updated_at=?
+          WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+        `).bind(stoppedAt, row.application_id).run();
+        if (Number(stopped.meta?.changes || 0) === 1) {
+          await this.recordApplicationEvent(
+            row.application_id,
+            'MANDATE_REVOKED_BEFORE_PROVIDER_HANDOFF',
+            'Candidate revoked job-application permission after the dispatch claim but before the external adapter handoff. No application request was sent.',
+            row.application_ref
+          );
+          result.applicationsCancelledAfterClaim = (result.applicationsCancelledAfterClaim || 0) + 1;
         }
         continue;
       }
