@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 
 const approvedSnapshotFor = (vacancyId) => ({
   packVersion: 'test-v1', candidateProfile: { fullName: 'Candidate', email: 'candidate@example.com', applicationCvDocuments: { 'MR-TEST': { objectKey: 'approved/cv.pdf', approved: true } } },
+  candidateId: 'candidate_test', applicationRef: 'MR-TEST',
   vacancySnapshot: { id: vacancyId, title: 'Test role', company: 'Test employer' },
   vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', screeningAnswers: [], approvedAt: Date.now()
 });
@@ -399,7 +400,7 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
             all: async () => {
               if (sql.includes('FROM employment_applications a') && sql.includes("a.status = 'QUEUED'")) {
                 return { results: status === 'QUEUED' ? [{
-                  application_id: 'app_race', candidate_id: 'candidate_1',
+                  application_id: 'app_race', candidate_id: 'candidate_test', vacancy_id: 'vac_race', application_ref: 'MR-TEST', approved_snapshot_json: snapshotJsonFor('vac_race'), approved_snapshot_hash: snapshotHashFor('vac_race'),
                   full_name: 'Candidate', phone_number: '27820000006',
                   profile_json: '{}', title: 'Cashier', company_name: 'Example',
                   application_mandate: 1
@@ -459,7 +460,7 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
             all: async () => {
               if (sql.includes('FROM employment_applications a') && sql.includes("a.status = 'QUEUED'")) {
                 return { results: status === 'QUEUED' ? [{
-                  application_id: 'app_unknown', candidate_id: 'candidate_2',
+                  application_id: 'app_unknown', candidate_id: 'candidate_test', vacancy_id: 'vac_unknown', application_ref: 'MR-TEST', approved_snapshot_json: snapshotJsonFor('vac_unknown'), approved_snapshot_hash: snapshotHashFor('vac_unknown'),
                   full_name: 'Candidate', phone_number: '27820000007',
                   profile_json: '{}', title: 'Driver', company_name: 'Example'
                 }] : [] };
@@ -542,7 +543,7 @@ test('Lever missing answers pause an approved application outside the dispatch q
         bind() {
         return {
           all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
-            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', title: 'Administrator', company_name: 'Example Ltd' }] }
+            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_test', vacancy_id: 'vac_answers', application_ref: 'MR-TEST', approved_snapshot_json: snapshotJsonFor('vac_answers'), approved_snapshot_hash: snapshotHashFor('vac_answers'), full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', title: 'Administrator', company_name: 'Example Ltd' }] }
             : { results: [] },
           first: async () => ({ application_id: 'app_answers' }),
           run: async () => {
@@ -846,7 +847,7 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
         bind(...args) {
           return {
             all: async () => sql.includes("a.status = 'QUEUED'") ? { results: [{
-              application_id: 'app_stale_race', candidate_id: 'candidate_stale',
+              application_id: 'app_stale_race', candidate_id: 'candidate_test', vacancy_id: 'vac_stale', application_ref: 'MR-TEST', approved_snapshot_json: snapshotJsonFor('vac_stale'), approved_snapshot_hash: snapshotHashFor('vac_stale'),
               full_name: 'Candidate', phone_number: '27820000011',
               profile_json: '{}', title: 'Cashier', company_name: 'Example'
             }] } : { results: [] },
@@ -1176,8 +1177,8 @@ test('approved application without ATS access is handed to the candidate instead
             all: async () => {
               if (sql.includes('SELECT candidate_id, profile_json FROM employment_candidates')) return { results: [] };
               if (sql.includes("a.status = 'QUEUED'")) return { results: status === 'QUEUED' ? [{
-                application_id: 'app_external_handoff', application_ref: 'MR-EXT-111',
-                candidate_id: 'candidate_external', full_name: 'Candidate',
+                application_id: 'app_external_handoff', application_ref: 'MR-TEST',
+                candidate_id: 'candidate_test', vacancy_id: 'vac_external', approved_snapshot_json: snapshotJsonFor('vac_external'), approved_snapshot_hash: snapshotHashFor('vac_external'), full_name: 'Candidate',
                 phone_number: '27820000016', profile_json: JSON.stringify({ email: 'candidate@example.com' }),
                 title: 'Administrator', company_name: 'Example Employer',
                 application_url: 'https://jobs.lever.co/example/123/apply',
