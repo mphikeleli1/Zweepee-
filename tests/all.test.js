@@ -406,7 +406,7 @@ test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', async () => {
   assert.ok(rateCheck.message.includes('break'));
 });
 
-test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
+test('18. P2P trust profiles remain available while all escrow operations fail closed', () => {
   const p2pEngine = new P2PCommerceEngine();
 
   const escrowHold = p2pEngine.createP2PEscrowHold({
@@ -415,15 +415,16 @@ test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
     sellerId: 'seller_1',
     amountCents: 350000
   });
-
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
-  assert.equal(escrowHold.inspectionWindowHours, 24);
-  assert.equal('escrowPin' in escrowHold, false, 'Courier-only fulfilment must not create a face-to-face release PIN');
+  assert.equal(escrowHold.success, false);
+  assert.equal(escrowHold.status, 'ESCROW_NOT_SUPPORTED');
 
   const retiredPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', '123456');
   assert.equal(retiredPinResult.success, false);
   assert.equal(retiredPinResult.status, 'SELF_COLLECTION_RETIRED');
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
+
+  const release = p2pEngine.buyerReleaseEscrowEarly('tx_p2p_99', 'buyer_1');
+  assert.equal(release.success, false);
+  assert.equal(release.status, 'ESCROW_NOT_SUPPORTED');
 
   for (let i = 0; i < 5; i++) {
     p2pEngine.recordCompletedDeal('seller_trusted_1');
@@ -590,56 +591,38 @@ test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
   assert.equal(jobPricingSenior.jobMatchingFeeCents, 0, 'Phase 1 must not charge a senior placement fee');
 });
 
-test('27. Dynamic Affiliate Referral Commissions & Buyer Early Escrow Release Override', async () => {
-  // 1. Dynamic Per-Affiliate Referral Commission
+test('27. Dynamic Affiliate Referral Commissions remain separate from retired escrow actions', async () => {
   const defaultRef = calculatePricing({
     intentMode: 'SERVICE_REFERRAL',
-    goodsSubtotalCents: 100000 // R1,000
+    goodsSubtotalCents: 100000
   });
-  assert.equal(defaultRef.referralCommissionCents, 5000, 'Default affiliate referral must be 5% = R50 (5000 cents)');
+  assert.equal(defaultRef.referralCommissionCents, 5000);
 
   const customRef15 = calculatePricing({
     intentMode: 'SERVICE_REFERRAL',
     goodsSubtotalCents: 100000,
     customReferralCommissionPercent: 15
   });
-  assert.equal(customRef15.referralCommissionCents, 15000, 'Custom 15% affiliate deal must yield R150 (15000 cents)');
+  assert.equal(customRef15.referralCommissionCents, 15000);
 
-  // 2. Buyer Early Escrow Release Override
   const sessionEngine = new WhatsAppSessionEngine();
-  await sessionEngine.handleIncomingMessage('buyer_john', 'hi');
-  await sessionEngine.handleIncomingMessage('buyer_john', 'Sandton');
-  await sessionEngine.handleIncomingMessage('buyer_john', 'John');
-
-  sessionEngine.p2pEngine.createP2PEscrowHold({
-    transactionId: 'tx_escrow_101',
-    buyerId: 'buyer_john',
-    sellerId: 'seller_mary',
-    amountCents: 200000
+  const hold = sessionEngine.p2pEngine.createP2PEscrowHold({
+    transactionId: 'tx_escrow_102', buyerId: 'buyer_john',
+    sellerId: 'seller_mary', amountCents: 200000
   });
+  assert.equal(hold.success, false);
+  assert.equal(hold.status, 'ESCROW_NOT_SUPPORTED');
 
-  const unauthorizedRelease = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_fake');
-  assert.equal(unauthorizedRelease.success, false);
+  const release = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_102', 'buyer_john');
+  assert.equal(release.success, false);
+  assert.equal(release.status, 'ESCROW_NOT_SUPPORTED');
 
-  const authorizedRelease = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_john');
-  assert.equal(authorizedRelease.success, true);
-  assert.equal(authorizedRelease.status, 'ESCROW_RELEASED_EARLY_BY_BUYER');
-
-  // Re-create hold for session engine test
-  sessionEngine.p2pEngine.createP2PEscrowHold({
-    transactionId: 'tx_escrow_102',
-    buyerId: 'buyer_john',
-    sellerId: 'seller_mary',
-    amountCents: 200000
-  });
-
-  // Seed session with tx
   const session = await sessionEngine.getSession('buyer_john');
   session.transactionId = 'tx_escrow_102';
   await sessionEngine.saveSession('buyer_john', session);
-
   const response = await sessionEngine.handleIncomingMessage('buyer_john', 'Release escrow now');
-  assert.ok(response.text.includes('Escrow Funds Released'));
+  assert.match(response.text, /does not hold or release customer funds/i);
+  assert.doesNotMatch(response.text, /Escrow Funds Released/i);
 });
 
 test('28. Multi-Stop Tour Splitting (>3 Pickups) & Partial Fulfillment Refunds', async () => {
