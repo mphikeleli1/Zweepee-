@@ -55,7 +55,9 @@ const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
 const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
   'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
-  'pendingUniversalExecution', 'restaurantMenuStep', 'restaurantMenuDraft',
+  'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
+  'pendingOrchestration', 'pendingDestinationClarification',
+  'restaurantMenuStep', 'restaurantMenuDraft',
   'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
   'flow', 'heavyweightJourney', 'foodRecommendationPending',
   'foodRecommendationAwaitingFoodType'
