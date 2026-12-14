@@ -62,3 +62,12 @@ test('specialised paused journeys remain visible to the universal intent front d
   }).type, 'paused-rulebook-preparation');
   assert.equal(getSessionStateJourneyContext({ parkedJobOnboarding: true }).type, 'paused-employment-onboarding');
 });
+
+test('an active session step takes priority over an older paused specialist journey', () => {
+  const context = getSessionStateJourneyContext({
+    step: 'STATE_CART_REVIEW',
+    parkedFlow: { rb: 'QUOTE', step: 3 }
+  });
+  assert.equal(context.type, 'whatsapp-session-step');
+  assert.equal(context.step, 'STATE_CART_REVIEW');
+});
