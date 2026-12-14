@@ -455,7 +455,7 @@ export function mergeOrchestrationPlans(existingPlan, incomingPlan, now = Date.n
     return { ok: false, reason: 'NO_INCOMING_TASKS', plan: existingPlan || null, added: 0 };
   }
   const existingTasks = Array.isArray(existingPlan?.tasks) ? existingPlan.tasks : [];
-  const hasOpenTasks = existingTasks.some(task => ['PENDING', 'ACTIVE', 'PAUSED'].includes(task.status));
+  const hasOpenTasks = existingTasks.some(task => ['PENDING', 'ACTIVE', 'PAUSED', 'PREPARATION_READY'].includes(task.status));
   if (!hasOpenTasks) {
     return {
       ok: true,
