@@ -557,7 +557,8 @@ test('late provider confirmation resolves an uncertain submission without a dupl
               return { results: [] };
             },
             first: async () => sql.includes('SELECT application_id FROM employment_applications')
-              ? { application_id: 'app_race' } : null,
+              ? { application_id: 'app_race' }
+              : sql.includes('FROM employment_candidates') && sql.includes('application_mandate=1') ? { candidate_id: 'candidate_test' } : null,
             run: async () => {
               if (sql.includes("SET status='SUBMITTING'")) {
                 if (status !== 'QUEUED') return { meta: { changes: 0 } };
@@ -626,7 +627,8 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
               return { results: [] };
             },
             first: async () => sql.includes('SELECT application_id FROM employment_applications')
-              ? { application_id: 'app_unknown' } : null,
+              ? { application_id: 'app_unknown' }
+              : sql.includes('FROM employment_candidates') && sql.includes('application_mandate=1') ? { candidate_id: 'candidate_test' } : null,
             run: async () => {
               if (sql.includes("SET status='SUBMITTING'")) {
                 if (status !== 'QUEUED') return { meta: { changes: 0 } };
