@@ -58,13 +58,22 @@ const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'pendingUniversalExecution', 'restaurantMenuStep', 'restaurantMenuDraft',
   'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
   'flow', 'heavyweightJourney', 'foodRecommendationPending',
-  'foodRecommendationAwaitingFoodType'
+  'foodRecommendationAwaitingFoodType', 'step', 'cart', 'activeAddress',
+  'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId',
+  'vagueQuery', 'businessStep', 'businessName', 'businessServices',
+  'businessLocation', 'pendingCompositeText'
 ]);
 
 function hasInterruptibleSessionJourney(session) {
+  const state = session || {};
+  if (state.step && state.step !== 'STATE_IDLE') return true;
+  if (state.businessStep || state.pendingCompositeText) return true;
   return INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.some((field) =>
-    Object.prototype.hasOwnProperty.call(session || {}, field) &&
-    session[field] !== null && session[field] !== false
+    !['step', 'cart', 'activeAddress', 'deliveryQuote', 'pricing', 'transactionId',
+      'restaurantOrderId', 'businessStep', 'businessName', 'businessServices',
+      'businessLocation', 'pendingCompositeText'].includes(field) &&
+    Object.prototype.hasOwnProperty.call(state, field) &&
+    state[field] !== null && state[field] !== false
   );
 }
 
