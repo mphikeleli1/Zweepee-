@@ -706,14 +706,16 @@ export class EmploymentJourneyEngine {
       profile.certificates, profile.languages, ...experienceEvidence, ...educationEvidence, ...projectEvidence
     ].filter(Boolean).join(' ')).filter((term) => !roleTerms.includes(term));
     const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
-    const locationTerms = words(locationText);
+    // Match the candidate's actual locality, not a shared province. For example,
+    // Soweto and Pretoria both contain Gauteng but are not interchangeable
+    // commuting areas. The first comma-delimited segment is the supplied locality.
+    const primaryLocation = normalise(locationText.split(',')[0]);
     const scored = (result.results || []).map((vacancy) => {
       const titleText = normalise(vacancy.title);
       const descriptionText = normalise(vacancy.description || '');
       const roleText = `${titleText} ${descriptionText}`;
       const locationValue = normalise(vacancy.location);
-      const locationMatch = !locationText || containsTerm(locationValue, locationText) ||
-        locationTerms.some((term) => containsTerm(locationValue, term));
+      const locationMatch = !primaryLocation || containsTerm(locationValue, primaryLocation);
       const directPhraseMatch = [...rolePhrases].some((phrase) => phrase.length > 3 &&
         (containsTerm(titleText, phrase) || (phrase === targetRole && containsTerm(descriptionText, phrase))));
       const directTermMatches = roleTerms.filter((term) => containsTerm(roleText, term)).length;
