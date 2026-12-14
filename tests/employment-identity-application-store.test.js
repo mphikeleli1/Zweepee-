@@ -86,8 +86,9 @@ test('application approval is bound to identity, exact application and fresh can
   const db = fakeDb();
   const prepared = await prepareIdentityApplication({ db, identityId: 'identity_candidate001', vacancyId: 'vacancy_001', applicationPack: { role: 'Driver' }, now: 100 });
   const token = 'candidate-controlled-one-time-token-0001';
-  assert.equal((await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, authenticatedAt: 1, now: 100 })).status, 'INVALID_CANDIDATE_AUTHENTICATION');
-  const issued = await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, authenticatedAt: 100, now: 100 });
+  const verifier = async () => ({ verified: true, authenticatedAt: 100 });
+  assert.equal((await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, candidateAuthAssertion: { opaque: 'assertion' }, verifyCandidateAuthentication: async () => ({ verified: true, authenticatedAt: 1 }), now: 100 })).status, 'INVALID_CANDIDATE_AUTHENTICATION');
+  const issued = await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, candidateAuthAssertion: { opaque: 'assertion' }, verifyCandidateAuthentication: verifier, now: 100 });
   assert.equal(issued.status, 'CHALLENGE_ISSUED');
   const approved = await consumeIdentityApplicationApproval({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, now: 101 });
   assert.equal(approved.status, 'APPROVED_NOT_SUBMITTED');
@@ -100,6 +101,6 @@ test('a helper cannot approve by passing a boolean or by changing identity or ap
   const prepared = await prepareIdentityApplication({ db, identityId: 'identity_candidate001', vacancyId: 'vacancy_001', applicationPack: { role: 'Driver' }, now: 100 });
   assert.equal((await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, candidateConfirmed: true, now: 100 })).status, 'INVALID_CANDIDATE_AUTHENTICATION');
   const token = 'candidate-controlled-one-time-token-0002';
-  await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, authenticatedAt: 100, now: 100 });
+  await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, candidateAuthAssertion: { opaque: 'assertion' }, verifyCandidateAuthentication: async () => ({ verified: true, authenticatedAt: 100 }), now: 100 });
   assert.equal((await consumeIdentityApplicationApproval({ db, identityId: 'identity_other0001', applicationId: prepared.applicationId, challengeToken: token, now: 101 })).status, 'CANDIDATE_NOT_FOUND');
 });
