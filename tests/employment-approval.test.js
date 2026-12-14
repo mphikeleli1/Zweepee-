@@ -1108,7 +1108,8 @@ test('vacancy discovery excludes public Lever jobs whose source has not refreshe
     locationAndTransport: 'Johannesburg'
   });
   assert.equal(result.success, true);
-  assert.ok(query.includes("source_name NOT LIKE 'Lever public job board — %' OR updated_at > ?"));
+  assert.ok(query.includes("source_name NOT LIKE 'Lever public job board — %' AND source_name NOT LIKE 'Greenhouse public job board — %'"));
+  assert.ok(query.includes('OR updated_at > ?'));
   assert.equal(args.length, 2);
   assert.ok(args[1] < args[0]);
 });
