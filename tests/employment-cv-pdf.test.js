@@ -1656,3 +1656,19 @@ test('first-time job seekers are asked about practical evidence before target ro
   assert.equal(state.data.nonFormalExperience, 'Yes, I repaired phones for neighbours');
   assert.equal(state.data.nonFormalExperienceExample, 'I diagnosed faults and replaced screens for five neighbours');
 });
+
+test('first-time candidate CVs include declared practical projects without inventing employment', () => {
+  const cv = buildCv({
+    name: 'First Job Candidate',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'Junior Mobile Phone Technician',
+      nonFormalExperience: 'I repaired phones for neighbours in my community',
+      nonFormalExperienceExample: 'I diagnosed faults and replaced screens for five neighbours'
+    }
+  });
+  assert.match(cv, /PRACTICAL, VOLUNTEER & PROJECT EXPERIENCE/);
+  assert.match(cv, /repaired phones for neighbours/i);
+  assert.match(cv, /diagnosed faults and replaced screens for five neighbours/i);
+  assert.doesNotMatch(cv, /PROFESSIONAL EXPERIENCE|Employer:|Employment dates:/);
+});
