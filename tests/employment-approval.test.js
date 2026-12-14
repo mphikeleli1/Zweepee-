@@ -53,6 +53,35 @@ test('CV review metadata is durably patched without replacing the candidate prof
   assert.equal(stored.cvApproval, 'PENDING_REVIEW');
 });
 
+test('application-specific approved CV metadata is merged without erasing prior approvals', async () => {
+  let stored = {
+    applicationCvDocuments: {
+      'MR-OLD-111': { objectKey: 'old.pdf', approved: true }
+    },
+    targetRole: 'Administrator'
+  };
+  const db = {
+    prepare() {
+      return { bind(...args) {
+        return {
+          first: async () => ({ candidate_id: 'candidate_cv_map', profile_json: JSON.stringify(stored) }),
+          run: async () => { stored = JSON.parse(args[0]); return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.updateCandidateProfile('27820000016', {
+    applicationCvDocuments: {
+      'MR-NEW-222': { objectKey: 'new.pdf', approved: true }
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(stored.targetRole, 'Administrator');
+  assert.equal(stored.applicationCvDocuments['MR-OLD-111'].objectKey, 'old.pdf');
+  assert.equal(stored.applicationCvDocuments['MR-NEW-222'].objectKey, 'new.pdf');
+});
+
 test('corrupt job onboarding state is discarded instead of trapping WhatsApp messages', async () => {
   let deleted = null;
   const kv = {
