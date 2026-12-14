@@ -4927,13 +4927,12 @@ export class WhatsAppSessionEngine {
           task.intent !== 'SMALL_TALK_GREETING' && Number(task.confidence) >= 0.5
         );
       const cleanInbound = String(text).trim();
-      const hasNonEmploymentRequestVerb = /^(?:get|order|buy|find|book|search|locate|show|send|make|create|check|open|play|watch|download|deliver|collect|bring|take)\b/i.test(cleanInbound) &&
-        !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(cleanInbound);
+      const journeyControl = exitWords || /^(pause|resume|continue)[\\s!.?]*$/i.test(cleanInbound);
       const aiClarification = cachedIntent?.ok ? cachedIntent.interpretation?.clarifying_question : null;
-      const aiMarkedAnswer = cachedIntent?.ok && cachedIntent.interpretation?.active_journey_response?.is_answer === true;
-      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(cleanInbound) &&
-        (classifiedUnrelatedTask || hasNonEmploymentRequestVerb || standaloneFoodBrand ||
-          (looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text)));
+      const unrelatedNewTask = !journeyControl && classifiedUnrelatedTask;
+      if (!cachedIntent?.ok && !journeyControl && !this._parkingJobOnboarding) {
+        return { text: 'I could not confidently interpret that message, so I have not changed your work-history answers. Please rephrase what you want me to do.' };
+      }
       if (aiClarification && !classifiedUnrelatedTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
