@@ -1376,7 +1376,7 @@ export default {
         }
 
 
-        if (!buttonPayload && /^(?:resume|continue)(?: my)? (?:previous )?(?:task|journey)[.! ]*$/i.test(incomingForIntent) &&
+        if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent) &&
             Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
           if (frontDoorInterpretation?.ok) {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
