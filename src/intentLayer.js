@@ -130,12 +130,18 @@ export function normalizeInterpretation(parsed, userText, context = null) {
         if (val) entities[str(k, 30)] = val;
       }
     }
+    const cvOperationEnums = ['CREATE_DRAFT', 'REGENERATE_DRAFT', 'SEND_APPROVED', 'REPLACE_DOCUMENT', 'UPDATE_SECTION'];
+    const cvSectionEnums = ['WORK_EXPERIENCE', 'EDUCATION', 'CONTACT_DETAILS', 'PRESENTATION', 'WHOLE_CV', 'OTHER'];
+    if (intent === 'CV_REQUEST') {
+      // These fields are dispatch enums, never free text. Reject invalid values
+      // even when the words happen to appear in the user's message.
+      if (entities.operation && !cvOperationEnums.includes(entities.operation)) delete entities.operation;
+      if (entities.section && !cvSectionEnums.includes(entities.section)) delete entities.section;
+    }
     if (userText !== undefined) {
-      // Grounding: every entity value must really appear in the user's message.
+      // Grounding: every non-enum entity value must really appear in the user's message.
       for (const [k, v] of Object.entries(entities)) {
-        const cvOperationEnums = ['CREATE_DRAFT', 'REGENERATE_DRAFT', 'SEND_APPROVED', 'REPLACE_DOCUMENT', 'UPDATE_SECTION'];
-        const cvSectionEnums = ['WORK_EXPERIENCE', 'EDUCATION', 'CONTACT_DETAILS', 'PRESENTATION', 'WHOLE_CV', 'OTHER'];
-        const validStructuredCvEnum = t?.intent === 'CV_REQUEST' &&
+        const validStructuredCvEnum = intent === 'CV_REQUEST' &&
           ((k === 'operation' && cvOperationEnums.includes(v)) || (k === 'section' && cvSectionEnums.includes(v)));
         if (!validStructuredCvEnum && !inMessage(userText, v)) {
           if (k === 'store' && !ungroundedStoreCandidate) ungroundedStoreCandidate = str(v, 80);
