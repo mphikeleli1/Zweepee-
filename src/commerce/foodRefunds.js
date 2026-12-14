@@ -196,10 +196,12 @@ export class FoodRefundService {
     const result = await this.db.prepare(`UPDATE food_refunds
       SET status=?, paystack_refund_id=?, paystack_refund_reference=?, provider_updated_at=?,
           error_code=NULL, updated_at=?
-      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND status IN (${statusPlaceholders})`)
+      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND status IN (${statusPlaceholders})
+        AND (paystack_refund_id IS NULL OR paystack_refund_id=?)
+        AND (paystack_refund_reference IS NULL OR paystack_refund_reference=?)`)
       .bind(status, Number(provider.refundId), clean(provider.refundReference), Date.now(),
         Date.now(), clean(orderId), clean(provider.refundReference), Number(provider.amountCents),
-        ...allowedCurrentStatuses).run();
+        ...allowedCurrentStatuses, Number(provider.refundId), clean(provider.refundReference)).run();
     return { updated: Number(result?.meta?.changes || 0) === 1,
       reason: Number(result?.meta?.changes || 0) === 1 ? 'RECONCILED' : 'NO_STATE_CHANGE' };
   }
