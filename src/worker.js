@@ -1362,8 +1362,8 @@ export default {
             for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
             const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
             const resumeStore = getCvStorage(env);
-            await resumeStore.put(`generated-cv/${token}`, btoa(pdfBinary), { expirationTtl: 600 });
-            await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
+            await resumeStore.put(`generated-cv/${token}`, btoa(pdfBinary), { expirationTtl: 7 * 24 * 60 * 60 });
+            await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 7 * 24 * 60 * 60 });
             await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download/${token}`, request.url).toString(),
               `mrAI-${ref}-CV.pdf`, `Private tailored CV for ${application.title} at ${application.company_name}. Review draft only; not shared or submitted.`);
             await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download-docx/${token}`, request.url).toString(),
@@ -1382,6 +1382,7 @@ export default {
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
+              cvStorageKey: `generated-cv/${token}`,
               deliveredAt: Date.now(), reviewedAt: null, pack
             }), { expirationTtl: 7 * 24 * 60 * 60 });
             return { delivered: true, applicationRef: ref };
@@ -2220,10 +2221,35 @@ export default {
               if (!record?.deliveredAt || record?.pack?.readyForCandidateReview !== true || !record?.pack?.cv?.text) {
                 employmentReply = `I cannot find a delivered tailored CV draft for *${ref}*. Nothing has been approved. Refresh the application pack first.`;
               } else {
-                record.cvApprovedAt = Date.now();
-                record.cvApprovedVersion = record.pack.packVersion || ref;
-                await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
-                employmentReply = `Your tailored CV for *${ref}* is explicitly approved. This approves only that CV version. Please review the rest of the pack and reply *PACK REVIEWED ${ref}*; the application itself still needs separate approval.`;
+                const cvStore = getCvStorage(env);
+                let cvBytes = null;
+                try { cvBytes = record.cvStorageKey ? await cvStore?.get?.(record.cvStorageKey) : null; } catch {}
+                if (typeof cvBytes !== 'string' || !record.pack.candidateId) {
+                  employmentReply = `I could not retrieve the exact tailored CV file for *${ref}*. Nothing has been approved. Please refresh the application pack and review it again.`;
+                } else {
+                  const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
+                  try {
+                    await cvStore.put(durableCvKey, cvBytes);
+                    const savedCv = await employment.updateCandidateProfile(sender, {
+                      applicationCvDocuments: {
+                        [ref]: {
+                          objectKey: durableCvKey, fileName: `mrAI-${ref}-CV.pdf`,
+                          contentType: 'application/pdf', classification: 'CV',
+                          approved: true, approvedAt: Date.now(),
+                          version: record.pack.packVersion || ref
+                        }
+                      }
+                    });
+                    if (!savedCv.success) throw new Error('Candidate CV approval record could not be saved');
+                    record.cvApprovedAt = Date.now();
+                    record.cvApprovedVersion = record.pack.packVersion || ref;
+                    record.approvedCvObjectKey = durableCvKey;
+                    await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
+                    employmentReply = `Your tailored CV for *${ref}* is explicitly approved and securely saved for this application only. Please review the rest of the pack and reply *PACK REVIEWED ${ref}*; the application itself still needs separate approval.`;
+                  } catch {
+                    employmentReply = `I could not securely save the approved CV for *${ref}*. Nothing has been approved for submission. Please try again.`;
+                  }
+                }
               }
                           } else if (approveMatch) {
               const ref = approveMatch[2].toUpperCase();
