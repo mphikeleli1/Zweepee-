@@ -1365,6 +1365,12 @@ export default {
                 .filter(item => item?.question && item?.answer)
                 .map(item => [item.question, item.answer]))
             };
+            const vacancyRaw = application.raw_json ? (() => {
+              try { return JSON.parse(application.raw_json); } catch { return {}; }
+            })() : {};
+            const dpsaApplicationInstructions = vacancyRaw.source === 'OFFICIAL_DPSA'
+              ? String(vacancyRaw.applicationInstructions || '').slice(0, 3000)
+              : '';
             const pack = buildApplicationPack(candidateProfile, {
               vacancy_id: application.vacancy_id, title: application.title,
               company_name: application.company_name, location: application.location,
@@ -1411,6 +1417,9 @@ export default {
             const documents = pack.documentChecklist.length
               ? pack.documentChecklist.map(item => `${item.requirement}: ${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'available — confirmation still required' : 'not found in saved documents'}`).join('\n')
               : 'No supporting documents were specified by the vacancy.';
+            const dpsaAdvertInstructions = dpsaApplicationInstructions
+              ? `\n\n*ORIGINAL DPSA ADVERT AND APPLICATION DESTINATION*\nOfficial department annexure: ${application.application_url}\nReference number: ${application.source_reference}\nInstructions copied from the advert:\n${dpsaApplicationInstructions}\n\nThe link opens the original advert PDF, not an online application portal. Follow the destination and method above. mrAI has not emailed or submitted anything.`
+              : '';
             const z83Instructions = pack.z83Support
               ? `\n\n*SOUTH AFRICAN PUBLIC-SERVICE FORM (Z83)*\nOfficial editable form: ${pack.z83Support.formUrl}\nThis is the current Z83 form effective 1 January 2021. I will not ask you to send identity, demographic, disability or criminal-history details in WhatsApp. Complete those sections privately in the official form.\n\n${pack.z83Support.submissionInstruction}\n\nI will ask you to confirm that you have completed and signed the form before this pack can pass its review.`
               : '';
@@ -1418,7 +1427,7 @@ export default {
               ? pack.missingCandidateInput.map(item => '• ' + item).join('\n')
               : 'None';
             await transportAdapter.sendMessage(sender, { text:
-              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${z83Instructions}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n` +
+              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${dpsaAdvertInstructions}${z83Instructions}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n` +
               (pack.aiFit?.requirementMatches?.length ? `\n*AI evidence insights — please check these:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your evidence: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
               (pack.aiFit?.transferableSkills?.length ? `\n*Possible transferable strengths:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
               (pack.aiNarrativeDraft ? '\n\nAI-assisted professional wording has been prepared from your supplied information. Please check every statement.' : '') +
