@@ -47,25 +47,6 @@ export function getActiveCvReviewQueueContext(queue, currentQuestion) {
 
 export function getSessionStateJourneyContext(session) {
   if (!session || typeof session !== 'object') return null;
-  if (session.parkedHeavyweightJourney?.destinationId) {
-    return {
-      type: 'paused-rulebook-preparation',
-      destination: session.parkedHeavyweightJourney.destinationLabel || session.parkedHeavyweightJourney.destinationId,
-      step: session.parkedHeavyweightJourney.stepIndex || 0,
-      knownFields: Object.keys(session.parkedHeavyweightJourney.answers || {})
-    };
-  }
-  if (session.parkedFlow?.rb) {
-    return {
-      type: 'paused-rulebook-flow',
-      ruleBook: session.parkedFlow.rb,
-      step: session.parkedFlow.step || 0,
-      knownFields: Object.keys(session.parkedFlow.answers || {})
-    };
-  }
-  if (session.parkedJobOnboarding) {
-    return { type: 'paused-employment-onboarding', step: 'PAUSED', currentQuestion: 'A saved job-seeker profile journey is paused and must not be overwritten.' };
-  }
   if (session.step && session.step !== 'STATE_IDLE') {
     const step = String(session.step);
     const questions = {
@@ -99,6 +80,25 @@ export function getSessionStateJourneyContext(session) {
   }
   if (session.pendingCompositeText) {
     return { type: 'pending-message-composition', step: 'awaiting-continuation', currentQuestion: 'A saved message composition is awaiting its next step.' };
+  }
+  if (session.parkedHeavyweightJourney?.destinationId) {
+    return {
+      type: 'paused-rulebook-preparation',
+      destination: session.parkedHeavyweightJourney.destinationLabel || session.parkedHeavyweightJourney.destinationId,
+      step: session.parkedHeavyweightJourney.stepIndex || 0,
+      knownFields: Object.keys(session.parkedHeavyweightJourney.answers || {})
+    };
+  }
+  if (session.parkedFlow?.rb) {
+    return {
+      type: 'paused-rulebook-flow',
+      ruleBook: session.parkedFlow.rb,
+      step: session.parkedFlow.step || 0,
+      knownFields: Object.keys(session.parkedFlow.answers || {})
+    };
+  }
+  if (session.parkedJobOnboarding) {
+    return { type: 'paused-employment-onboarding', step: 'PAUSED', currentQuestion: 'A saved job-seeker profile journey is paused and must not be overwritten.' };
   }
   return null;
 }
