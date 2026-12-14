@@ -1324,7 +1324,7 @@ export default {
           type: 'rulebook-flow', ruleBook: s.flow.rb, step: s.flow.step || 0,
           problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {})
         });
-        if (s.pendingLeverQuestions?.applicationId) {
+        if (s.pendingLeverQuestions?.applicationId && !pendingEmployerQuestionContext) {
           const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
           activeJourneyContexts.push({
             type: 'employer-screening-questions', vacancy: s.pendingLeverQuestions.title || null,
