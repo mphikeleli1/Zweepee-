@@ -119,6 +119,45 @@ const noTask = {
   clarifying_question: null
 };
 
+const completedState = () => ({
+  step: 'COMPLETED',
+  seekerType: 'GENERAL',
+  isPaused: false,
+  data: { targetRole: 'Store Manager', experienceAndSkills: 'Retail management' }
+});
+
+test('a recognised restaurant phrase still requires AI classification before routing', async () => {
+  const original = completedState();
+  const result = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    aiResults: [noTask]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.aiCalls, 1, 'the universal gate must classify even a recognised restaurant phrase');
+  assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /clarify|what would you like/i);
+});
+
+test('a recognised job-search phrase cannot bypass AI classification', async () => {
+  const original = completedState();
+  const result = await sendWhatsAppMessage({
+    text: 'Find me a job as a drone specialist pilot',
+    initialState: original,
+    aiResults: [noTask]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.aiCalls, 1, 'the universal gate must classify even a recognised job-search phrase');
+  assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /looking for a job|clarify/i);
+});
+
 test('real WhatsApp webhook challenges a false interview-answer classification for an unfamiliar food request', async () => {
   const message = 'Get me kcf';
   const original = originalState();
