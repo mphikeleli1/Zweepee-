@@ -2323,6 +2323,10 @@ export class JobSeekerOnboardingEngine {
       }
       return ask('FIRST_TIME_EVIDENCE_DETAIL');
     }
+    if (state.step === 'FIRST_TIME_EVIDENCE_DETAIL') {
+      setAnswer('nonFormalExperienceExample');
+      return ask('TARGET_ROLE');
+    }
     if (state.step === 'FIRST_TIME_INTERESTS') {
       setAnswer('interests');
       return ask('FIRST_TIME_EVIDENCE');
