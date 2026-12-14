@@ -7,7 +7,7 @@ const clean = (value, max = 12000) => String(value ?? '')
 
 const FIELD_LABELS = [
   'DIRECTORATE', 'CHIEF DIRECTORATE', 'SALARY', 'CENTRE', 'REQUIREMENTS',
-  'DUTIES', 'ENQUIRIES', 'APPLICATIONS', 'NOTE', 'CONTACT'
+  'DUTIES', 'ENQUIRIES', 'APPLICATIONS', 'CLOSING DATE', 'NOTE', 'CONTACT'
 ];
 
 function field(text, name, max = 12000) {
@@ -62,15 +62,35 @@ export function parseDpsaAnnexureText(text, document = {}) {
       code: match[1],
       end: match.index + match[0].length
     }));
-  const headerDepartment = clean(source.match(/(?:^|\n)\s*DEPARTMENT\s+OF\s+([^\n(]+)/i)?.[1] || '', 180);
-  const annexureHeaderEvidence = source.slice(0, starts[0]?.index ?? source.length).slice(-4000);
-  const annexureClosing = parseClosingDate(annexureHeaderEvidence);
+  if (!starts.length) return [];
+
+  // DPSA annexures often put application instructions and closing dates
+  // before the first post in a department section. Provincial annexures can
+  // change department mid-PDF, so a post must never inherit the next
+  // department's instructions from the text following it.
+  const sectionMarkers = [...source.matchAll(
+    /(?:^|\n)\s*((?:DEPARTMENT\s+OF\s+[^\n]+|PROVINCIAL\s+(?:ADMINISTRATION|TREASURY)(?:\s*:\s*[^\n]+)?|OFFICE\s+OF\s+THE\s+PREMIER))\s*(?=\n|$)/gim
+  )].map((match) => ({
+    index: match.index + (match[0].startsWith('\n') ? 1 : 0),
+    end: match.index + match[0].length,
+    label: clean(match[1], 240)
+  }));
+  const annexureHeaderEvidence = source.slice(0, starts[0].index).slice(-5000);
   const drafts = [];
 
   for (let i = 0; i < starts.length; i++) {
     const current = starts[i];
-    const block = source.slice(current.index, starts[i + 1]?.index ?? source.length).trim();
+    const currentMarker = [...sectionMarkers].reverse().find((marker) => marker.index <= current.index);
+    const sectionStart = currentMarker?.index ?? 0;
+    const nextMarker = sectionMarkers.find((marker) => marker.index > current.index);
+    const sectionEnd = nextMarker?.index ?? source.length;
+    const sectionPosts = starts.filter((post) => post.index >= sectionStart && post.index < sectionEnd);
+    const firstPostInSection = sectionPosts[0] || current;
+    const sectionHeaderEvidence = source.slice(sectionStart, firstPostInSection.index).slice(-5000);
+    const blockEnd = Math.min(starts[i + 1]?.index ?? source.length, sectionEnd);
+    const block = source.slice(current.index, blockEnd).trim();
     if (!block) continue;
+
     const reference = block.match(/\bREF(?:ERENCE)?\s*(?:NO|NUMBER)\s*:\s*([A-Z0-9./-]{3,80})/i)?.[1] || '';
     const titleRegion = block.slice(current.end - current.index);
     const title = clean(titleRegion.split(/\bREF(?:ERENCE)?\s*(?:NO|NUMBER)\s*:/i)[0]
@@ -81,9 +101,11 @@ export function parseDpsaAnnexureText(text, document = {}) {
     const salary = field(block, 'SALARY', 500).split('\n')[0].trim();
     const requirements = field(block, 'REQUIREMENTS', 9000);
     const duties = field(block, 'DUTIES', 9000);
-    const applications = field(block, 'APPLICATIONS', 4000);
+    const applications = field(block, 'APPLICATIONS', 4000) ||
+      field(sectionHeaderEvidence, 'APPLICATIONS', 4000);
     const enquiries = field(block, 'ENQUIRIES', 1500);
-    const closing = parseClosingDate(block) || annexureClosing;
+    const closing = parseClosingDate(block) || parseClosingDate(sectionHeaderEvidence) ||
+      parseClosingDate(annexureHeaderEvidence);
     const applicationEmail = applications.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || '';
     const missing = [];
     if (!title) missing.push('TITLE');
@@ -92,6 +114,15 @@ export function parseDpsaAnnexureText(text, document = {}) {
     if (!closing) missing.push('CLOSING_DATE');
     if (!requirements && !duties) missing.push('ROLE_DETAIL');
     if (!applications) missing.push('APPLICATION_INSTRUCTIONS');
+
+    const sectionDepartment = sectionHeaderEvidence.match(/(?:^|\n)\s*DEPARTMENT\s+OF\s+([^\n(]+)/i)?.[1];
+    const provincialHeading = sectionHeaderEvidence.match(/(?:^|\n)\s*(PROVINCIAL\s+(?:ADMINISTRATION|TREASURY)(?:\s*:\s*[^\n]+)?)/i)?.[1];
+    const employer = sectionDepartment
+      ? 'Department of ' + clean(sectionDepartment, 180)
+      : provincialHeading
+        ? clean(provincialHeading, 180)
+        : document.departmentOrProvince || 'Public Service department — confirm from advert';
+
     const sourceKey = [document.documentId || document.documentUrl || 'unknown', current.code, reference || i].join('|');
     drafts.push({
       vacancyId: stableId(sourceKey),
@@ -101,7 +132,7 @@ export function parseDpsaAnnexureText(text, document = {}) {
       circularTitle: document.circularTitle || '',
       postingDate: document.postingDate || '',
       departmentOrProvince: document.departmentOrProvince || '',
-      employer: headerDepartment ? 'Department of ' + headerDepartment : (document.departmentOrProvince || 'Public Service department — confirm from advert'),
+      employer,
       title,
       postCode: current.code,
       referenceNumber: reference,
@@ -117,6 +148,7 @@ export function parseDpsaAnnexureText(text, document = {}) {
       sourceUrl: document.documentUrl || '',
       circularPageUrl: document.circularPageUrl || '',
       sourceEvidence: block.slice(0, 16000),
+      sectionHeaderEvidence,
       annexureHeaderEvidence,
       readiness: missing.length ? 'INCOMPLETE_SOURCE_EXTRACTION' : 'PENDING_VALIDATION',
       missingFields: missing,
@@ -126,7 +158,6 @@ export function parseDpsaAnnexureText(text, document = {}) {
   }
   return drafts;
 }
-
 
 const normaliseEvidence = (value) => String(value || '').toLowerCase()
   .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -189,18 +220,20 @@ export async function promoteDpsaVacancyDrafts(db, kv, { now = Date.now(), limit
     }
 
     const evidence = normaliseEvidence(draft.sourceEvidence);
-    const headerEvidence = normaliseEvidence(draft.annexureHeaderEvidence);
-    const requiredEvidence = [
-      draft.title, draft.referenceNumber, draft.location, draft.applicationInstructions
-    ].filter(Boolean).every((value) => evidence.includes(normaliseEvidence(value)));
-    const employerEvidence = headerEvidence.includes(normaliseEvidence(draft.employer));
+    const sectionEvidence = normaliseEvidence(draft.sectionHeaderEvidence || draft.annexureHeaderEvidence);
+    const postEvidence = [draft.title, draft.referenceNumber, draft.location]
+      .filter(Boolean).every((value) => evidence.includes(normaliseEvidence(value)));
+    const applicationEvidence = Boolean(draft.applicationInstructions) &&
+      (evidence.includes(normaliseEvidence(draft.applicationInstructions)) ||
+        sectionEvidence.includes(normaliseEvidence(draft.applicationInstructions)));
+    const employerEvidence = sectionEvidence.includes(normaliseEvidence(draft.employer));
     const roleDetail = Boolean(draft.requirements || draft.duties);
     const destination = Boolean(draft.applicationEmail) ||
       (/hand delivery|postal|post to|deliver to/i.test(draft.applicationInstructions || '') &&
         /\d/.test(draft.applicationInstructions || '')) ||
       (/online|e-recruitment/i.test(draft.applicationInstructions || '') &&
-        /https:\/\/[^\s]+/i.test(draft.applicationInstructions || ''));
-    const valid = validOfficialDpsaPdf(draft.sourceUrl) && requiredEvidence &&
+        /https?:\s*(?:\/\/\s*)?[a-z0-9.-]+\.[a-z]{2,}/i.test(draft.applicationInstructions || ''));
+    const valid = validOfficialDpsaPdf(draft.sourceUrl) && postEvidence && applicationEvidence &&
       employerEvidence && roleDetail && destination &&
       /^\d{1,3}\/\d{1,3}$/.test(String(draft.postCode || '')) &&
       /^[A-Z0-9./-]{3,80}$/i.test(String(draft.referenceNumber || ''));
@@ -238,6 +271,7 @@ export async function promoteDpsaVacancyDrafts(db, kv, { now = Date.now(), limit
         salary: draft.salary,
         sourceUrl: draft.sourceUrl,
         sourceEvidence: draft.sourceEvidence,
+        sectionHeaderEvidence: draft.sectionHeaderEvidence,
         annexureHeaderEvidence: draft.annexureHeaderEvidence,
         z83Required: true,
         validation: 'DETERMINISTIC_REQUIRED_FIELD_AND_SOURCE_EVIDENCE_CHECKS'
