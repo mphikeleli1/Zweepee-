@@ -1449,9 +1449,7 @@ export class EmploymentJourneyEngine {
               )
             `).bind(
               id('candidate_notification'), row.application_id, row.candidate_id,
-              `Your reviewed application for ${row.title} at ${row.company_name} is ready. This employer's portal is not connected to mrAI, so I cannot submit it directly. Please complete it here: ${submitted.externalUrl}\
-\
-When finished, reply *APPLIED ${row.application_ref}*. I will record that you reported submitting it; it will not be labelled as independently verified.`,
+              `Your reviewed application for ${row.title} at ${row.company_name} is ready. This employer's portal is not connected to mrAI, so I cannot submit it directly. Please complete it here: ${submitted.externalUrl}\\n\\nWhen finished, reply *APPLIED ${row.application_ref}*. I will record that you reported submitting it; it will not be labelled as independently verified.`,
               waitingAt, waitingAt, row.application_id
             ).run();
           }
