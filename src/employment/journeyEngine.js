@@ -869,7 +869,6 @@ export class EmploymentJourneyEngine {
 
   async approveApplication(phone, applicationRef, approvedSnapshot = null) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
-    if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
@@ -892,6 +891,7 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
       return { success: false, status: 'VACANCY_STALE' };
     }
+    if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
     if (String(approvedSnapshot.vacancySnapshot.id || '') !== String(row.vacancy_id || '') || !approvedSnapshot.cvObjectKey) return { success: false, status: 'APPROVED_SNAPSHOT_INVALID' };
     const snapshotJson = JSON.stringify(approvedSnapshot);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshotJson));
