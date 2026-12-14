@@ -1514,7 +1514,7 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && !isSentinelReferenceApprovalCommand(incomingForIntent)) {
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && !isSentinelReferenceApprovalCommand(incomingForIntent) && !isActiveSessionApprovalControl(incomingForIntent, savedWhatsAppSession)) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
