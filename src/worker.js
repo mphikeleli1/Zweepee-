@@ -50,6 +50,7 @@ import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeli
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
+import { CandidateIdentityJourneyKV } from './employment/candidateJourneyStore.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 
@@ -1225,8 +1226,17 @@ export default {
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
-        const savedEmploymentState = env?.USERS_KV && sender
-          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
+        // Once a candidate has a durable identity, onboarding progress belongs to
+        // that identity rather than whichever WhatsApp device is currently used.
+        const employmentCandidateIdentityId = env?.DB?.prepare && sender
+          ? await findEmploymentCandidateIdentityId(env.DB, sender)
+          : null;
+        const employmentJourneyOwnerId = employmentCandidateIdentityId || sender;
+        const employmentJourneyStore = employmentCandidateIdentityId
+          ? new CandidateIdentityJourneyKV(env.DB)
+          : env?.USERS_KV;
+        const savedEmploymentState = employmentJourneyStore && employmentJourneyOwnerId
+          ? await new JobSeekerOnboardingEngine(employmentJourneyStore).getOnboardingState(employmentJourneyOwnerId)
           : null;
         // The work-history interview is a deterministic, persisted sub-journey.
         // Its answers belong to the exact active question and must not be blocked
@@ -1270,7 +1280,7 @@ export default {
                   : 'TARGET_ROLE';
                 savedEmploymentState.isPaused = false;
               }
-              await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
+              await new JobSeekerOnboardingEngine(employmentJourneyStore).saveOnboardingState(employmentJourneyOwnerId, savedEmploymentState);
               console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
             }
           } catch (error) {
@@ -1310,11 +1320,11 @@ export default {
         // reclassified as an unrelated request when the employment DB is unavailable.
         if (env?.USERS_KV && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
           const consentIncoming = String(messageText).trim();
-          const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const consentState = await consentEngine.getOnboardingState(sender);
+          const consentEngine = new JobSeekerOnboardingEngine(employmentJourneyStore || env.USERS_KV);
+          const consentState = await consentEngine.getOnboardingState(employmentJourneyOwnerId);
           const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
           if (affirmativeConsent && consentState.step === 'EMPLOYMENT_MANDATE') {
-            const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
+            const consentResult = await consentEngine.handleJobSeekerMessage(employmentJourneyOwnerId, consentIncoming);
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
@@ -1443,12 +1453,12 @@ export default {
             }), { expirationTtl: 7 * 24 * 60 * 60 });
             return { delivered: true, applicationRef: ref };
           };
-          const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
+          const jobOnboarding = new JobSeekerOnboardingEngine(employmentJourneyStore || env?.USERS_KV);
           const incoming = String(messageText).trim();
           employmentStage = 'read-job-onboarding-state';
-          const onboardingState = await jobOnboarding.getOnboardingState(sender);
+          const onboardingState = await jobOnboarding.getOnboardingState(employmentJourneyOwnerId);
           employmentStage = 'check-saved-job-state';
-          const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
+          const hasSavedJobState = !!(await employmentJourneyStore?.get(`job_onboard:${employmentJourneyOwnerId}`));
           // The previous live test may already have persisted the new-user CV
           // question. If this is actually a returning candidate, restore their
           // saved profile step before routing the new job-search request.
@@ -1457,7 +1467,7 @@ export default {
               !shouldAskForExistingCv({ hasDurableCandidate: hasDurableEmploymentCandidate, state: onboardingState })) {
             onboardingState.step = getReturningCandidateStep(onboardingState);
             onboardingState.isPaused = false;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
           }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
@@ -1526,7 +1536,7 @@ export default {
               onboardingState.data?.cvReplacementPending !== true &&
               (isCvDocumentConfirmation || isNotCvDocument)) {
             if (isNotCvDocument) {
-              const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'OTHER');
+              const stepResult = await jobOnboarding.handleJobSeekerMessage(employmentJourneyOwnerId, 'OTHER');
               employmentReply = stepResult.text;
             } else {
               const pending = onboardingState.data?.pendingCvDocument || {};
@@ -2018,6 +2028,19 @@ export default {
                 const saved = await employment.upsertCandidate({
                   phone: sender, name: baseProfile.name, profile: stepResult.candidateProfile
                 });
+                // New candidates begin in the temporary WhatsApp-keyed store because
+                // no identity exists until legacy registration completes. Move their
+                // saved journey to the newly-created identity immediately afterwards.
+                if (saved.success && !employmentCandidateIdentityId) {
+                  const createdIdentityId = await findEmploymentCandidateIdentityId(env.DB, sender);
+                  const legacyStateKey = `job_onboard:${sender}`;
+                  const legacyState = await env?.USERS_KV?.get?.(legacyStateKey);
+                  if (createdIdentityId && legacyState) {
+                    const identityStore = new CandidateIdentityJourneyKV(env.DB);
+                    await identityStore.put(`job_onboard:${createdIdentityId}`, legacyState);
+                    await env.USERS_KV.delete(legacyStateKey);
+                  }
+                }
                 if (!saved.success) {
                   employmentReply = `I saved your answers, but could not register your job profile yet (${saved.status}). Please check that your target role and town/suburb are complete, then send *find jobs* again.`;
                 } else if (getCvMissingFields(stepResult.candidateProfile || {}).length) {
