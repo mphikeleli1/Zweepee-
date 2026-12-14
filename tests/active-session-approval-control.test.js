@@ -81,3 +81,13 @@ test('typed Sentinel reference decisions bypass employment answer capture', () =
   assert.equal(isSentinelReferenceApprovalCommand('YES'), false);
   assert.equal(isSentinelReferenceApprovalCommand('I have an invoice'), false);
 });
+
+import { isSentinelGenericApprovalCommand } from '../src/employment/activeJourneyIntent.js';
+
+test('generic Sentinel decisions are recognised without treating ordinary answers as approvals', () => {
+  for (const command of ['YES', 'Y', 'APPROVE', 'SEND IT', 'NO', 'N', 'NOPE', 'DECLINE', 'CANCEL', 'STOP']) {
+    assert.equal(isSentinelGenericApprovalCommand(command), true, command);
+  }
+  assert.equal(isSentinelGenericApprovalCommand('yes, I have five years of experience'), false);
+  assert.equal(isSentinelGenericApprovalCommand('I can send it tomorrow'), false);
+});
