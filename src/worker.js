@@ -1290,9 +1290,21 @@ export default {
         if (pendingApplicationPackQuestionContext) activeJourneyContexts.push({
           type: pendingApplicationPackQuestionContext.mode === 'correction'
             ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
+          applicationRef: pendingApplicationPackQuestionContext.applicationRef,
           currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
           step: pendingApplicationPackQuestionContext.step
         });
+        if (s.pendingApplicationPack?.screeningAnswers?.some(item => !item.answer) &&
+            !pendingApplicationPackQuestionContext) {
+          const pendingQuestion = s.pendingApplicationPack.screeningAnswers.find(item => !item.answer);
+          activeJourneyContexts.push({
+            type: 'application-pack-screening-questions',
+            applicationRef: String(s.pendingApplicationPack.vacancySnapshot?.applicationRef ||
+              s.pendingApplicationPack.vacancySnapshot?.vacancyId || '').toUpperCase(),
+            currentQuestion: 'Saved application pack. To answer an employer screening question, explicitly name its question number and provide the answer. A bare yes/no is not an answer to this pack. First unanswered question: ' + String(pendingQuestion?.question || 'not supplied'),
+            step: Number(pendingQuestion?.index || 0)
+          });
+        }
         if (pendingEmployerQuestionContext) activeJourneyContexts.push({
           type: 'employer-screening-questions',
           vacancy: pendingEmployerQuestionContext.vacancy,
@@ -1425,6 +1437,24 @@ export default {
           }), { headers: { 'Content-Type': 'application/json' } });
         }
 
+        // A valid OTHER classification is not permission to fall through to
+        // legacy phrase routes. Unknown or unsupported requests must clarify.
+        const hasGroundedActionableTask = frontDoorTasks.some(task =>
+          !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) &&
+          typeof task.evidence === 'string' && task.evidence.trim()
+        );
+        const hasOnlyOtherTasks = frontDoorInterpretation?.ok === true &&
+          frontDoorTasks.length > 0 && !hasGroundedActionableTask &&
+          frontDoorTasks.some(task => task.intent === 'OTHER') &&
+          frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
+          frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true;
+        if (!buttonPayload && !locationObj && hasOnlyOtherTasks && !frontDoorClarification) {
+          await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // Park any active WhatsApp session journey before the worker routes a
         // newly classified task (including employment, which can return before
         // the session engine runs). The original state is preserved verbatim.
@@ -1434,7 +1464,7 @@ export default {
           'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
           'pendingOrchestration', 'pendingDestinationClarification',
           'restaurantMenuStep', 'restaurantMenuDraft',
-          'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
+          'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
           'flow', 'heavyweightJourney', 'foodRecommendationPending',
           'foodRecommendationAwaitingFoodType',
           'cart', 'deliveryQuote', 'pricing', 'transactionId',
