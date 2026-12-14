@@ -231,15 +231,18 @@ const WORK_HISTORY_BANKS = {
     ['logisticsAuthority','What dispatch, routing, procurement or operational decisions could you make, and what needed approval?']
   ],
   sales: [
-    ['salesMarket','What products or services did you sell, and who were your customers?'],
+    ['salesProducts','What products or services did you sell?'],
+    ['salesCustomers','Who were your customers: individuals, small businesses, corporate clients, public-sector buyers or another group?'], 
     ['salesProspecting','How did you identify and approach potential customers?'],
     ['salesQualification','Once you had a potential customer, how did you establish whether they were a genuine sales opportunity?'],
     ['salesPresentations','How did you present or demonstrate the product or service to a prospective customer?'],
-    ['salesProposals','Did you prepare quotations or proposals? What information did you include?'],
+    ['salesProposals','Did you personally prepare quotations or proposals?'],
+    ['salesProposalDetails','When preparing a quotation or proposal, what information did you include?'], 
     ['salesNegotiationProcess','How did you handle customer negotiations, pricing or objections?'],
     ['salesClosing','How did you turn an interested prospect into a confirmed sale or order?'],
     ['salesAccountGrowth','After a sale, how did you look after the customer and generate repeat or additional business?'],
-    ['salesResults','What sales results can you support, and over what period?']
+    ['salesResults','What sales result or achievement can you support with figures?'],
+    ['salesResultsPeriod','Over what period was that result achieved?']
   ],
   education: [
     ['educationLevel','Which learner age groups, subjects, grades or qualification levels did you teach?'],
