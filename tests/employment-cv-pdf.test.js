@@ -1095,6 +1095,20 @@ test('compound work-history questions are not misleadingly presented as yes-no',
   assert.match(prompt, /type your own answer/i);
 });
 
+test('sales interview separates product, customer, proposal and results details', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const questions = getWorkHistoryQuestions({ data: { targetRole: 'Sales Manager' } });
+  const fields = questions.map(item => item.field);
+  for (const field of ['salesProducts', 'salesCustomers', 'salesProposals', 'salesProposalDetails', 'salesResults', 'salesResultsPeriod']) {
+    assert.ok(fields.includes(field), `missing separate sales question: ${field}`);
+  }
+  const byField = Object.fromEntries(questions.map(item => [item.field, item.prompt]));
+  assert.doesNotMatch(byField.salesProducts, /\b(and|who)\b/i);
+  assert.doesNotMatch(byField.salesCustomers, /\b(and|what)\b/i);
+  assert.doesNotMatch(byField.salesProposals, /\?/);
+  assert.doesNotMatch(byField.salesResults, /\b(and|over what period)\b/i);
+});
+
 test('sales prospecting questions offer relevant options without restricting free text', async () => {
   const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
