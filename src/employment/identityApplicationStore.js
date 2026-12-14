@@ -103,17 +103,6 @@ export async function issueIdentityApplicationApprovalChallenge({
   }
   // Authentication is verified by the trusted channel/session layer, not by
   // caller-supplied booleans, timestamps, helper claims or WhatsApp possession.
-  let authentication;
-  try {
-    authentication = await verifyCandidateAuthentication({ identityId, assertion: candidateAuthAssertion, now });
-  } catch {
-    return { success: false, status: 'INVALID_CANDIDATE_AUTHENTICATION' };
-  }
-  const authenticatedAt = Number(authentication?.authenticatedAt);
-  if (authentication?.verified !== true || !Number.isFinite(authenticatedAt) ||
-      authenticatedAt > now || now - authenticatedAt > 2 * 60 * 1000) {
-    return { success: false, status: 'INVALID_CANDIDATE_AUTHENTICATION' };
-  }
   if (!await activeIdentity(db, identityId)) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
   const application = await db.prepare(`
     SELECT a.application_id, a.identity_id, a.vacancy_id, a.status, a.approval_status, a.payload_sha256,
@@ -123,6 +112,29 @@ export async function issueIdentityApplicationApprovalChallenge({
     WHERE a.application_id=? AND a.identity_id=? LIMIT 1
   `).bind(applicationId, identityId).first();
   if (!application) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+  // The trusted verifier must attest to this exact action and immutable payload,
+  // not merely that the candidate recently authenticated.
+  let authentication;
+  try {
+    authentication = await verifyCandidateAuthentication({
+      identityId,
+      assertion: candidateAuthAssertion,
+      action: 'SUBMIT_APPLICATION',
+      applicationId,
+      vacancyId: application.vacancy_id,
+      payloadSha256: application.payload_sha256,
+      now
+    });
+  } catch {
+    return { success: false, status: 'INVALID_CANDIDATE_AUTHENTICATION' };
+  }
+  const authenticatedAt = Number(authentication?.authenticatedAt);
+  if (authentication?.verified !== true || authentication?.action !== 'SUBMIT_APPLICATION' ||
+      authentication?.applicationId !== applicationId ||
+      authentication?.payloadSha256 !== application.payload_sha256 ||
+      !Number.isFinite(authenticatedAt) || authenticatedAt > now || now - authenticatedAt > 2 * 60 * 1000) {
+    return { success: false, status: 'INVALID_CANDIDATE_AUTHENTICATION' };
+  }
   if (application.status !== 'AWAITING_APPROVAL' || application.approval_status !== 'PENDING') {
     return { success: false, status: 'APPLICATION_NOT_AWAITING_APPROVAL' };
   }
