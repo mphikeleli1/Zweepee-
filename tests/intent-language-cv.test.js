@@ -12,6 +12,36 @@ test('AI interpretation receives active journey context without changing the use
   assert.ok(INTENT_WHITELIST.includes('CV_REQUEST'));
 });
 
+
+test('unfamiliar imperative requests must not be forced into an active interview answer', () => {
+  const system = buildMessages('Get me kcf', {
+    activeJourney: { type: 'employment', step: 'EXPERIENCE_SKILLS', currentQuestion: 'What results did you achieve?' }
+  })[0].content;
+  assert.match(system, /short imperative request remains a request/);
+  assert.match(system, /preserve the unfamiliar object exactly as written/);
+  assert.match(system, /ask one concise clarification question/);
+  assert.match(system, /Apply this rule both with and without active journey context/);
+});
+
+test('a grounded unfamiliar-place request clears the active answer flag', () => {
+  const message = 'Get me kcf';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'FOOD_GROCERY_ORDER',
+      summary: 'wants to order from an unfamiliar named place',
+      evidence: message,
+      entities: { store: 'kcf' },
+      missing: ['confirm the intended place before searching'],
+      confidence: 0.72
+    }],
+    active_journey_response: { is_answer: true, evidence: message, answer_value: message }
+  }, message, { activeJourney: { type: 'employment', step: 'EXPERIENCE_SKILLS' } });
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].entities.store, 'kcf');
+  assert.equal(result.active_journey_response.is_answer, false);
+});
+
 test('CV intent output retains grounded operation and missing information for deterministic handling', () => {
   const message = 'Please change my CV and add my new job at Shoprite';
   const result = normalizeInterpretation({
