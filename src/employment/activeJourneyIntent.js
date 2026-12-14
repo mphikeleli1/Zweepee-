@@ -149,3 +149,9 @@ export function canParkSessionJourney(parkedJourneys) {
   const count = Array.isArray(parkedJourneys) ? parkedJourneys.length : 0;
   return count < MAX_PARKED_SESSION_JOURNEYS;
 }
+
+
+/** Exact, typed references are routed to Sentinel before profile-question handlers. */
+export function isSentinelReferenceApprovalCommand(text) {
+  return /^(?:yes|approve|send it|no|decline|cancel)\s+(?:MR|INV|QUO|CALL)-[A-Z0-9-]+[.! ]*$/i.test(String(text || '').trim());
+}
