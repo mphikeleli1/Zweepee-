@@ -1413,3 +1413,32 @@ test('sector and profession paths combine for hybrid public-sector, NGO and infr
   assert.ok(infrastructureEngineer.includes('infrastructureType'));
   assert.ok(infrastructureEngineer.includes('engineeringDiscipline'));
 });
+
+
+test('leisure, outdoor, lifestyle, care, entertainment and educational roles use dedicated interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Leisure Centre Manager', required: ['leisureSetting', 'leisureRole', 'leisureActivities', 'leisureSafety', 'leisureFacilities', 'leisureResults'] },
+    { role: 'Adventure Guide', required: ['outdoorEnvironment', 'outdoorRole', 'outdoorPlanning', 'outdoorRisk', 'outdoorEmergencies', 'outdoorCredentials'] },
+    { role: 'Personal Stylist', required: ['lifestyleService', 'lifestyleRole', 'lifestyleNeeds', 'lifestyleDelivery', 'lifestylePrivacy'] },
+    { role: 'Home-Based Care Worker', required: ['careSetting', 'careRole', 'careNeeds', 'careDuties', 'careSafety', 'careAuthority'] },
+    { role: 'Theatre Stage Manager', required: ['entertainmentFormat', 'entertainmentRole', 'entertainmentProduction', 'entertainmentTechnical', 'entertainmentSafety'] },
+    { role: 'Vocational Training Facilitator', required: ['educationalSetting', 'educationalRole', 'educationalProgramme', 'educationalDelivery', 'educationalAssessment'] },
+    { role: 'ECD Practitioner', required: ['educationalSetting', 'educationalRole', 'careSetting', 'careDuties'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('leisure, outdoor and entertainment roles remain separate from unrelated hospitality paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const leisure = getWorkHistoryQuestions({ data: { targetRole: 'Recreation Centre Supervisor' } }).map(item => item.field);
+  assert.ok(leisure.includes('leisureSetting'));
+  const outdoor = getWorkHistoryQuestions({ data: { targetRole: 'Wilderness Guide' } }).map(item => item.field);
+  assert.ok(outdoor.includes('outdoorEnvironment'));
+  const entertainment = getWorkHistoryQuestions({ data: { targetRole: 'Theatre Production Manager' } }).map(item => item.field);
+  assert.ok(entertainment.includes('entertainmentFormat'));
+});
