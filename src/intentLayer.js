@@ -361,10 +361,12 @@ export async function interpretMessage(env, userText, context = null) {
           const hasSeparateTask = (interpretation.tasks || []).some(task =>
             task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
           );
-          if (!hasSeparateTask) {
-            interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
+          const owner = interpretation.active_journey_response?.journey_type;
+          const ownerExists = context.activeJourneys.some(journey => journey.type === owner);
+          if (!hasSeparateTask && !ownerExists) {
+            interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '', journey_type: '' };
             interpretation.clarifying_question = interpretation.clarifying_question ||
-              'You have more than one unfinished task saved. Which one would you like to continue?';
+              'You have more than one unfinished task saved. Which one would you like to continue? Your saved progress is unchanged.';
           }
         }
         return { ok: true, interpretation, ms: Date.now() - started, model };
