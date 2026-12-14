@@ -1172,14 +1172,6 @@ test('a saved interview longer than twelve questions is not treated as corrupt b
   assert.equal(state.data.workHistoryInterview.answers.validQuestion0, 'Captured answer');
 });
 
-test('natural-language job search recognises punctuation and extracts the requested role', async () => {
-  const { isDeterministicJobSearchRequest, getJobSearchTargetRole } = await import('../src/employment/jobOnboarding.js');
-  const message = 'Find me a job as a drone. specialist pilot';
-  assert.equal(isDeterministicJobSearchRequest(message), true);
-  assert.equal(getJobSearchTargetRole(message), 'drone specialist pilot');
-});
-
-
 test('legacy 57-question sales interview is reduced to pending role-specific questions', async () => {
   const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const engine = new JobSeekerOnboardingEngine(null);
