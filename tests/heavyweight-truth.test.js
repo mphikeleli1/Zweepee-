@@ -413,3 +413,24 @@ test('resuming an older session journey checkpoints the currently active journey
   assert.equal(session.parkedSessionJourneys[0].fields.restaurantMenuDraft.restaurantName, 'Current Restaurant');
   assert.match(result.text, /previous task has been restored/i);
 });
+
+
+test('ambiguous text cannot be consumed by an active restaurant setup step', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const message = 'maybe that one';
+  const session = {
+    restaurantMenuStep: 'NAME',
+    restaurantMenuDraft: {}
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'OTHER', confidence: 0.92, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: 'Are you answering with the restaurant name?'
+  } } };
+  const result = await engine.handleIncomingMessage('27820000000', message);
+  assert.equal(session.restaurantMenuStep, 'NAME');
+  assert.deepEqual(session.restaurantMenuDraft, {});
+  assert.match(result.text, /restaurant name/i);
+});
