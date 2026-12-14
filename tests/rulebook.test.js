@@ -139,6 +139,21 @@ test('sentinel gate: normalises SA numbers, single use, expiry, voice blocked, a
   assert.ok(/not\* sent it/.test((await decide(null, 'g1', 'NO INV-0001')).text));
   assert.ok((await readAudit(null, 'g1')).some((e) => e.event === 'approved') && (await readAudit(null, 'g1')).some((e) => e.event === 'expired'));
 });
+test('Sentinel approval preflight prevents generic YES from being consumed by an active journey', async () => {
+  const { WhatsAppSessionEngine } = await import('../src/whatsapp/sessionEngine.js');
+  const engine = new WhatsAppSessionEngine();
+  engine.getSession = async () => ({ flow: { step: 3 }, pendingUniversalExecution: null });
+  await requestApproval(null, 'active-flow-user', {
+    action: 'SEND_DOCUMENT', ref: 'INV-0042', to: '27821234567', text: 'approved document'
+  });
+  const generic = await engine.handleIncomingMessage('active-flow-user', 'YES');
+  assert.match(generic.text, /needs its reference/i);
+  const wrong = await engine.handleIncomingMessage('active-flow-user', 'YES INV-0043');
+  assert.match(wrong.text, /does not match/i);
+  const decline = await engine.handleIncomingMessage('active-flow-user', 'NO INV-0042');
+  assert.match(decline.text, /not\\* sent it/i);
+});
+
 test('send/paid commands tolerate spaces in INV numbers', () => {
   assert.equal(parseSend('Send inv -0003 to 0824620180').no, 'INV-0003');
   assert.equal(parseSend('send INV 3 to 0824620180').no, 'INV-0003');
