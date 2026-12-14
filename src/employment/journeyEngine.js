@@ -326,8 +326,12 @@ export class EmploymentJourneyEngine {
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
     const profile = parseJson(candidate.profile_json, {});
     for (const [key, value] of Object.entries(patch)) {
-      if (!/^(cvObjectKey|cvFileName|cvGeneratedAt|cvApproval|cvApprovedAt)$/.test(key)) continue;
-      profile[key] = value;
+      if (!/^(cvObjectKey|cvFileName|cvGeneratedAt|cvApproval|cvApprovedAt|applicationCvDocuments)$/.test(key)) continue;
+      if (key === 'applicationCvDocuments' && value && typeof value === 'object' && !Array.isArray(value)) {
+        profile[key] = { ...(profile[key] && typeof profile[key] === 'object' && !Array.isArray(profile[key]) ? profile[key] : {}), ...value };
+      } else {
+        profile[key] = value;
+      }
     }
     await this.db.prepare(
       'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
@@ -998,7 +1002,7 @@ export class EmploymentJourneyEngine {
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      SELECT a.application_id, a.application_ref, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
