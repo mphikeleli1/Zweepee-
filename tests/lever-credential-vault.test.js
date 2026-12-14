@@ -65,11 +65,19 @@ test('Lever adapter loads encrypted employer key and never falls back across emp
     }}), { status: 200 });
     return new Response(JSON.stringify({ data: { applicationId: 'app-1' } }), { status: 201 });
   });
-  const vacancy = { employer_id: 'employer_alpha', raw_json: JSON.stringify({ lever: {
+  const vacancy = { application_ref: 'MR-VAULT-123', employer_id: 'employer_alpha', raw_json: JSON.stringify({ lever: {
     provider: 'LEVER', postingId: 'posting-1', jobUrl: 'https://jobs.lever.co/acme/posting-1'
   }}) };
   const result = await adapter.submitApplication({
-    vacancy, candidate: { fullName: 'Applicant', phone: '+27820000000', profile: { email: 'a@example.com' } }
+    vacancy, candidate: {
+      fullName: 'Applicant', phone: '+27820000000',
+      profile: {
+        email: 'a@example.com',
+        applicationCvDocuments: {
+          'MR-VAULT-123': { objectKey: 'approved/vault-cv.pdf', approved: true, classification: 'CV' }
+        }
+      }
+    }
   });
   assert.equal(result.success, true);
   assert.equal(seen[0], 'Basic ' + btoa('employer-alpha-key:'));
