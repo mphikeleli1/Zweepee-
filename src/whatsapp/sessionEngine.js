@@ -168,6 +168,9 @@ export class WhatsAppSessionEngine {
       'workspaceDraft',
       'pendingUniversalExecution',
       'parkedSessionJourneys',
+      'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
+      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
       'parkedFlow',
       'flow'
       ]) {
@@ -202,7 +205,9 @@ export class WhatsAppSessionEngine {
         'gmailInboxResults',
       'workspaceDraft',
       'pendingUniversalExecution',
-      'parkedSessionJourneys'
+      'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+      'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
       // Commit the durable checkpoint first. If D1 is unavailable, do not
@@ -2367,11 +2372,23 @@ export class WhatsAppSessionEngine {
     const gateInterpretation = this._lastAiInterpretation?.text === String(incomingText || '').trim()
       ? this._lastAiInterpretation.result : null;
     const gateTasks = gateInterpretation?.ok
-      ? buildOrchestrationTasks(gateInterpretation.interpretation).filter(task => task.confidence >= 0.6)
+      ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6)
       : [];
     if (!buttonPayload && /^(?:resume|continue)(?: my)? (?:previous )?(?:task|journey)[.! ]*$/i.test(gateText) &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
       const parked = gateSession.parkedSessionJourneys.pop();
+      // If another journey is currently active, checkpoint it before restoring
+      // the older one. Resume is a switch, never a destructive overwrite.
+      if (hasInterruptibleSessionJourney(gateSession)) {
+        const currentFields = {};
+        for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
+          if (Object.prototype.hasOwnProperty.call(gateSession, field)) {
+            currentFields[field] = gateSession[field];
+            delete gateSession[field];
+          }
+        }
+        gateSession.parkedSessionJourneys.push({ fields: currentFields, pausedAt: Date.now(), taskSummary: 'Current journey paused for resume switch' });
+      }
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
         if (Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) gateSession[field] = parked.fields[field];
         else delete gateSession[field];
