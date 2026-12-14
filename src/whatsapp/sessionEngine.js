@@ -2371,6 +2371,11 @@ export class WhatsAppSessionEngine {
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
+    if (earlyDriveSession.pendingUniversalExecution &&
+        !/^(YES|APPROVE|SEND IT|NO|CANCEL|STOP)$/i.test(String(incomingText || buttonPayload || '').trim())) {
+      const pending = earlyDriveSession.pendingUniversalExecution;
+      return { text: `Your ${pending.service || 'Google Workspace'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
+    }
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const gmailIntent = this._lastAiInterpretation?.text === String(incomingText) && this._lastAiInterpretation.result?.ok
       ? this._lastAiInterpretation.result.interpretation
