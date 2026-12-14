@@ -526,21 +526,16 @@ test('24. PersonalAgent Multi-BA Ownership & Transport Failover Escalation', asy
 test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', () => {
   const discovery = new NetworkDiscovery();
   const matchingEngine = new AgentMatchingEngine(discovery);
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_cashier_1', fullName: 'Test Candidate One', phone: '27821112222',
-    role: 'Cashier / Retail Staff', suburb: 'Midrand, Gauteng',
-    location: { lat: -25.998, lng: 28.126 }, qualifications: ['Matric', 'Code 8 Drivers License'],
-    languages: ['English', 'isiZulu'], experienceYears: 3,
-    hasPoliceClearance: true, referenceRatingStars: 4.9, salaryCents: 500000
-  });
 
+  // Legacy network hiring must not invent candidate records. All employment
+  // matches come from source-backed vacancies through EmploymentJourneyEngine.
   const jobsMatch = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
     filters: { vertical: 'JOBS' }
   });
   assert.equal(jobsMatch.vertical, 'JOBS');
-  assert.ok(jobsMatch.matched.length > 0);
-  assert.equal(jobsMatch.matched[0].salaryCents, 500000);
+  assert.deepEqual(jobsMatch.matched, []);
+  assert.equal(jobsMatch.status, 'NO_VERIFIED_MATCHES');
 
   const propMatch = matchingEngine.matchMultiDimensional({
     queryText: '2 bed flat around jhb CBD end Sep kid friendly',
