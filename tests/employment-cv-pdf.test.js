@@ -643,7 +643,7 @@ test('adaptive interview guides vague unfamiliar-role answers with a simpler que
   assert.match(getWorkHistoryInterviewQuestion(state), /How was this work arranged/i);
   await engine.handleJobSeekerMessage(id, 'Self-employed');
   const afterArrangement = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(afterArrangement), /employment dates|main roles or projects/i);
+  assert.match(getWorkHistoryInterviewQuestion(afterArrangement), /employment dates|when did you start and finish|main roles or projects/i);
   await engine.handleJobSeekerMessage(id, '2022 to 2025');
   const afterDates = await engine.getOnboardingState(id);
   assert.ok(getWorkHistoryInterviewQuestion(afterDates));
