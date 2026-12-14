@@ -1157,17 +1157,48 @@ export class EmploymentJourneyEngine {
       ORDER BY a.created_at ASC LIMIT ?
     `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS, applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
-      if (!row.approved_snapshot_json || !row.approved_snapshot_hash) { result.waitingForApplicationIntegration++; continue; }
-      let approvedSnapshot;
-      try { approvedSnapshot = JSON.parse(row.approved_snapshot_json); } catch { approvedSnapshot = null; }
-      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.approved_snapshot_json));
-      const actualHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-      if (!approvedSnapshot || actualHash !== row.approved_snapshot_hash ||
-          !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey ||
-          approvedSnapshot.candidateId !== row.candidate_id || approvedSnapshot.applicationRef !== row.application_ref ||
-          approvedSnapshot.vacancySnapshot.id !== row.vacancy_id ||
-          approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.objectKey !== approvedSnapshot.cvObjectKey ||
-          approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.approved !== true) { result.waitingForApplicationIntegration++; continue; }
+      let approvedSnapshot = null;
+      let snapshotInvalidReason = null;
+      if (!row.approved_snapshot_json || !row.approved_snapshot_hash) {
+        snapshotInvalidReason = 'The approved application snapshot or its integrity digest is missing.';
+      } else {
+        try { approvedSnapshot = JSON.parse(row.approved_snapshot_json); } catch { approvedSnapshot = null; }
+        if (!approvedSnapshot) {
+          snapshotInvalidReason = 'The approved application snapshot is not valid JSON.';
+        } else {
+          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.approved_snapshot_json));
+          const actualHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+          if (actualHash !== row.approved_snapshot_hash) snapshotInvalidReason = 'The approved application snapshot failed its integrity check.';
+          else if (!approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey ||
+              approvedSnapshot.candidateId !== row.candidate_id || approvedSnapshot.applicationRef !== row.application_ref ||
+              approvedSnapshot.vacancySnapshot.id !== row.vacancy_id ||
+              approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.objectKey !== approvedSnapshot.cvObjectKey ||
+              approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.approved !== true) {
+            snapshotInvalidReason = 'The approved snapshot does not match the candidate, vacancy, application reference or approved CV.';
+          }
+        }
+      }
+      if (snapshotInvalidReason) {
+        // A QUEUED row has not yet been handed to the external provider. Quarantine
+        // malformed approval evidence as terminal, rather than retrying it forever
+        // or ever falling back to the candidate's mutable live profile.
+        const invalidatedAt = now();
+        const invalidated = await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='CANCELLED', approval_status='INVALID', updated_at=?
+          WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
+        `).bind(invalidatedAt, row.application_id).run();
+        if (Number(invalidated.meta?.changes || 0) === 1) {
+          await this.recordApplicationEvent(
+            row.application_id,
+            'APPROVED_SNAPSHOT_INVALIDATED',
+            `No application was sent. ${snapshotInvalidReason} This approval is closed; the candidate must review and approve a fresh application pack.`,
+            null
+          );
+          result.invalidApprovalsQuarantined = (result.invalidApprovalsQuarantined || 0) + 1;
+        }
+        continue;
+      }
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
 
       // Atomically claim the approved application before any external request.
