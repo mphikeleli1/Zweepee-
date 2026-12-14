@@ -4905,11 +4905,21 @@ export class WhatsAppSessionEngine {
       const classifiedTasks = cachedIntent?.ok
         ? buildOrchestrationTasks(cachedIntent.interpretation)
         : [];
-      const classifiedUnrelatedTask = classifiedTasks.some(task =>
-        !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)
-      );
-      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
-        (classifiedUnrelatedTask ||
+      const rawClassifiedTasks = cachedIntent?.ok
+        ? (cachedIntent.interpretation?.tasks || [])
+        : [];
+      const isJobIntent = (intent) => ['JOB_SEEKING', 'CV_REQUEST'].includes(String(intent || '').toUpperCase());
+      const classifiedUnrelatedTask = classifiedTasks.some(task => !isJobIntent(task.intent)) ||
+        rawClassifiedTasks.some(task =>
+          task && !isJobIntent(task.intent) && task.intent !== 'OTHER' &&
+          task.intent !== 'SMALL_TALK_GREETING' && Number(task.confidence) >= 0.5
+        );
+      const cleanInbound = String(text).trim();
+      const hasNonEmploymentRequestVerb = /^(?:get|order|buy|find|book|search|locate|show|send|make|create|check|open|play|watch|download|deliver|collect|bring|take)\b/i.test(cleanInbound) &&
+        !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(cleanInbound);
+      const standaloneFoodBrand = /^(?:kfc|khc)[.!?]*$/i.test(cleanInbound);
+      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(cleanInbound) &&
+        (classifiedUnrelatedTask || hasNonEmploymentRequestVerb || standaloneFoodBrand ||
           (looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text)));
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
@@ -4919,7 +4929,8 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         this._parkingJobOnboarding = true;
         let otherTask;
-        try { otherTask = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj); }
+        const routedText = String(text).replace(/\bkhc\b/gi, 'KFC');
+        try { otherTask = await this.handleIncomingMessage(waId, routedText, buttonPayload, locationObj); }
         finally { this._parkingJobOnboarding = false; }
         return otherTask && typeof otherTask.text === 'string'
           ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
