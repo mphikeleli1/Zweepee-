@@ -1443,11 +1443,17 @@ export default {
         // A classifier clarification is a real response, not an empty route.
         // Return it before any journey handler can consume the message as an answer.
         // This preserves every active journey exactly as it was.
+        const incompleteFrontDoorTask = frontDoorTasks.find(task => Array.isArray(task.missing) && task.missing.length > 0);
         const frontDoorClarification = frontDoorInterpretation?.ok
-          ? String(frontDoorInterpretation.interpretation.clarifying_question || '').trim()
+          ? (String(frontDoorInterpretation.interpretation.clarifying_question || '').trim() ||
+            (incompleteFrontDoorTask
+              ? 'I can help with that. Could you clarify: ' + incompleteFrontDoorTask.missing.slice(0, 3).join(', ') + '?'
+              : ''))
           : '';
         if (!buttonPayload && !locationObj && frontDoorClarification &&
-            (frontDoorTasks.length === 0 || frontDoorInterpretation?.interpretation?.groundingClarificationRequired === true) &&
+            (frontDoorTasks.length === 0 ||
+             frontDoorInterpretation?.interpretation?.groundingClarificationRequired === true ||
+             !!incompleteFrontDoorTask) &&
             frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           await transportAdapter.sendMessage(sender, { text: frontDoorClarification });
           return await inboundResponse(JSON.stringify({
