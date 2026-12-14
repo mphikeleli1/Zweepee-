@@ -313,6 +313,7 @@ export class LeverApplicationAdapter {
       });
     }
     const uploadedByKey = new Map();
+    const uploadedDocuments = [];
     const leverFiles = { ...(candidate?.profile?.leverFiles || {}) };
     for (const field of fileFields) {
       const label = clean(field.text || field.description || field.label || field.name);
@@ -339,6 +340,10 @@ export class LeverApplicationAdapter {
           return { success: false, status: uploaded.status, httpStatus: uploaded.httpStatus, uncertain: uploaded.uncertain };
         }
         uploadedByKey.set(key, uploaded);
+        uploadedDocuments.push({
+          name: clean(matchingDoc.fileName || matchingDoc.name) || 'Candidate document',
+          category: String(matchingDoc.classification || kind || 'OTHER').toUpperCase()
+        });
       }
       if (field.id) leverFiles[field.id] = uploaded.uri;
       if (field.name) leverFiles[field.name] = uploaded.uri;
@@ -381,16 +386,27 @@ export class LeverApplicationAdapter {
     const reference = clean(result?.data?.applicationId);
     if (!reference) return { success: false, status: 'LEVER_RECEIPT_MISSING_REFERENCE', uncertain: true };
     const disclosure = {
-      destination: new URL(jobUrl).origin,
+      // The application payload is posted to Lever's API, not to the public job-board URL.
+      destination: 'https://api.lever.co',
       employer: clean(vacancy?.company_name) || null,
       vacancy: clean(vacancy?.title) || null,
       provider: 'LEVER',
       fields: {
-        personalInformation: (payload.personalInformation || []).map(field => clean(field.name)).filter(Boolean),
-        screeningQuestions: (form?.data?.customQuestions || []).flatMap(set => (set.fields || []).map(field => clean(field.text || field.label || field.name))).filter(Boolean),
-        profileLinks: (payload.urls || []).map(field => clean(field.name)).filter(Boolean)
+        personalInformation: (payload.personalInformation || [])
+          .filter(field => field.value !== null && field.value !== undefined && String(field.value).trim() !== '')
+          .map(field => clean(field.name)).filter(Boolean),
+        screeningQuestions: (form?.data?.customQuestions || []).flatMap((set, setIndex) =>
+          (set.fields || []).filter((field, fieldIndex) => {
+            const value = payload.customQuestions?.[setIndex]?.fields?.[fieldIndex]?.value;
+            return value !== null && value !== undefined && value !== '';
+          }).map(field => clean(field.text || field.label || field.name))).filter(Boolean),
+        profileLinks: (payload.urls || [])
+          .filter(field => field.value !== null && field.value !== undefined && String(field.value).trim() !== '')
+          .map(field => clean(field.name)).filter(Boolean)
       },
-      documents: ['CV'].filter(() => Boolean(applicationCv?.objectKey))
+      documents: [...new Map(uploadedDocuments.map(document => [
+        document.category + ':' + document.name, document
+      ])).values()]
     };
     return {
       success: true,
