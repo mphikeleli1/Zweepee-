@@ -44,3 +44,22 @@ export function getActiveCvReviewQueueContext(queue, currentQuestion) {
     awaitingEdit: queue.awaitingEdit === true
   };
 }
+
+export function getSessionStateJourneyContext(session) {
+  if (!session || typeof session !== 'object') return null;
+  if (session.step && session.step !== 'STATE_IDLE') {
+    return {
+      type: 'whatsapp-session-step',
+      step: String(session.step),
+      hasCart: Array.isArray(session.cart) && session.cart.length > 0,
+      hasPendingOrder: Boolean(session.restaurantOrderId)
+    };
+  }
+  if (session.businessStep) {
+    return { type: 'business-agent-setup', step: String(session.businessStep) };
+  }
+  if (session.pendingCompositeText) {
+    return { type: 'pending-message-composition', step: 'awaiting-continuation' };
+  }
+  return null;
+}
