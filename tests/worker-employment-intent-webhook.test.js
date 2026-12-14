@@ -443,8 +443,11 @@ test('real WhatsApp webhook preserves employer-screening index when a new reques
   assert.equal(result.response.status, 200);
   assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`]);
-  assert.deepEqual(savedSession.pendingLeverQuestions, pendingLeverQuestions,
-    'employer-screening index and previously saved answers must remain unchanged');
+  const parkedEmployerJourney = (savedSession.parkedSessionJourneys || [])
+    .map(journey => journey.fields?.pendingLeverQuestions)
+    .find(Boolean);
+  assert.deepEqual(parkedEmployerJourney, pendingLeverQuestions,
+    'employer-screening index and previously saved answers must remain unchanged in the parked checkpoint');
 });
 
 test('real WhatsApp webhook does not advance work history or an application pack on an ambiguous answer', async () => {
