@@ -223,6 +223,19 @@ export async function interpretMessage(env, userText, context = null) {
       const parsed = extractJson(pickText(out));
       const interpretation = normalizeInterpretation(parsed, userText, context);
       if (interpretation) {
+        // A single answer disposition cannot be assigned safely when several journeys
+        // are pending. Preserve every checkpoint and require the user to select a task;
+        // independently classified new requests are still allowed through the front door.
+        if (Array.isArray(context?.activeJourneys) && context.activeJourneys.length > 1) {
+          const actionable = (interpretation.tasks || []).filter(task =>
+            task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
+          );
+          interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
+          if (!actionable.length) {
+            interpretation.clarifying_question = 'You have more than one unfinished task. Which task are you answering or would you like to continue? Your saved progress is unchanged.';
+          }
+          interpretation.concurrentJourneyGuard = true;
+        }
         // A model can confuse a new request with an answer to an open question.
         // Independently classify the same message without journey context before
         // allowing any active journey to advance.
