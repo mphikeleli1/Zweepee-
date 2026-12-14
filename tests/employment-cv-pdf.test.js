@@ -601,7 +601,7 @@ test('employment interview covers fitness, property, sport, technology and a bro
     ['Product Manager', /technology field/i],
     ['Real Estate Agent', /property market/i],
     ['Quantity Surveyor', /construction sector/i],
-    ['Production Manager', /manufacturing sector/i],
+    ['Production Manager', /factory or plant/i],
     ['Laboratory Scientist', /scientific discipline/i],
     ['Social Worker', /social-care setting/i],
     ['Security Manager', /security environment/i],
