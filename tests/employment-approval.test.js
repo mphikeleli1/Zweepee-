@@ -446,7 +446,8 @@ test('matching cannot reopen a cancelled, revoked or invalidated candidate appli
   await engine.queueMatchingApplications('candidate_reuse', { targetRole: 'Cashier' });
   const insert = statements.find(({ sql }) => sql.includes('INSERT INTO employment_applications'));
   assert.ok(insert);
-  assert.ok(insert.sql.includes('ON CONFLICT(candidate_id, vacancy_id) DO NOTHING'));
+  assert.ok(insert.sql.includes('NOT EXISTS'));
+  assert.ok(insert.sql.includes('prior.candidate_id = c.candidate_id AND prior.vacancy_id = ?'));
   assert.ok(!insert.sql.includes("status IN ('CANCELLED', 'DECLINED')"));
 });
 
