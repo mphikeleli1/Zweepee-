@@ -207,6 +207,17 @@ export class LeverApplicationAdapter {
       return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
     }
 
+    const applicationCvMap = isObject(candidate?.profile?.applicationCvDocuments)
+      ? candidate.profile.applicationCvDocuments : {};
+    const applicationCv = applicationCvMap[clean(vacancy?.application_ref)];
+    if (!applicationCv || applicationCv.approved !== true || !clean(applicationCv.objectKey)) {
+      return {
+        success: false,
+        status: 'LEVER_APPROVED_APPLICATION_CV_MISSING',
+        missing: ['The tailored CV for this exact application must be explicitly approved']
+      };
+    }
+
     // Enforce vacancy-level document requirements even when the ATS form does
     // not expose corresponding file-upload fields. Unknown requirements fail closed.
     const requiredDocuments = Array.isArray(vacancy?.requiredDocuments)
@@ -265,9 +276,6 @@ export class LeverApplicationAdapter {
 
     const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
     const fileFields = formFields.filter((field) => String(field.type || '').toLowerCase() === 'file-upload');
-    const applicationCvMap = isObject(candidate?.profile?.applicationCvDocuments)
-      ? candidate.profile.applicationCvDocuments : {};
-    const applicationCv = applicationCvMap[clean(vacancy?.application_ref)];
     const candidateDocuments = [
       ...(applicationCv?.approved === true && clean(applicationCv.objectKey)
         ? [{ ...applicationCv, classification: 'CV' }] : []),
