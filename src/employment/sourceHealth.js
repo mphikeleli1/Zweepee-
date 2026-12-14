@@ -64,7 +64,7 @@ function freshnessState(config, latest, now, maxAgeMs) {
 export async function getEmploymentSourceHealth({ request, env, now = Date.now(), maxAgeMs = 12 * 60 * 60 * 1000 }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'SOURCE_HEALTH_ADMIN_NOT_CONFIGURED' } };
-  const supplied = clean(request?.headers?.get('authorization')).replace(/^Bearer\\s+/i, '');
+  const supplied = clean(request?.headers?.get('authorization')).replace(/^Bearer\s+/i, '');
   if (!constantTimeEqual(supplied, adminToken)) {
     return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   }
