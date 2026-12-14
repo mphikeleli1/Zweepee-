@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+
+function makeEngine(session) {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  return engine;
+}
+
+test('a classified new request parks restaurant setup without consuming the message as a menu answer', async () => {
+  const session = {
+    restaurantMenuStep: 'ADDRESS',
+    restaurantMenuDraft: { restaurantName: 'Busi Kitchen', ownerConfirmed: true }
+  };
+  const engine = makeEngine(session);
+  const message = 'Find me a job as a drone specialist pilot';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.98, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: null
+  } } };
+
+  await engine.handleIncomingMessage('27820000000', message);
+
+  assert.equal(session.restaurantMenuStep, null);
+  assert.deepEqual(session.restaurantMenuDraft, null);
+  assert.equal(session.parkedRestaurantMenu.step, 'ADDRESS');
+  assert.deepEqual(session.parkedRestaurantMenu.draft, {
+    restaurantName: 'Busi Kitchen', ownerConfirmed: true
+  });
+});
+
+test('an ambiguous message during restaurant setup leaves the saved step and draft untouched', async () => {
+  const session = {
+    restaurantMenuStep: 'ITEMS',
+    restaurantMenuDraft: { restaurantName: 'Busi Kitchen', pickupAddress: '12 Main Road, Sandton' }
+  };
+  const engine = makeEngine(session);
+  const message = 'maybe that one';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'OTHER', confidence: 0.3, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: 'Are you answering the menu question?'
+  } } };
+
+  const result = await engine.handleIncomingMessage('27820000000', message);
+
+  assert.match(result.text, /answering the menu question/i);
+  assert.equal(session.restaurantMenuStep, 'ITEMS');
+  assert.deepEqual(session.restaurantMenuDraft, {
+    restaurantName: 'Busi Kitchen', pickupAddress: '12 Main Road, Sandton'
+  });
+  assert.equal(session.parkedRestaurantMenu, undefined);
+});
