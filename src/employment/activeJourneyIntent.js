@@ -16,6 +16,7 @@ export function getPendingApplicationPackQuestionContext(record, applicationRef)
   if (!question) return null;
   return {
     applicationRef: String(applicationRef || '').toUpperCase(),
+    journeyLabel: 'application pack',
     mode: record.awaitingCorrectionIndex ? 'correction' : 'screening',
     currentQuestion: question.question || question.label || 'Employer screening question',
     step: questionNumber - 1
