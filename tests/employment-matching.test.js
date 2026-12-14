@@ -34,6 +34,20 @@ test('job matching recognises South African retail role synonyms in the candidat
   assert.equal(result.vacancies[0].matchEvidence.rolePhrase, true);
 });
 
+
+test('job matching does not treat a shared province as a locality match', async () => {
+  const engine = engineWithVacancies([
+    { vacancy_id: 'pretoria-1', title: 'Retail Assistant', location: 'Pretoria, Gauteng', description: 'Assist customers and operate tills', posted_at: 20 },
+    { vacancy_id: 'soweto-1', title: 'Retail Assistant', location: 'Soweto, Gauteng', description: 'Assist customers and operate tills', posted_at: 10 }
+  ]);
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'shop assistant',
+    locationAndTransport: 'Soweto, Gauteng; taxi',
+    experienceAndSkills: 'Customer service and till operation'
+  });
+  assert.deepEqual(result.vacancies.map((item) => item.vacancy_id), ['soweto-1']);
+});
+
 test('job matching does not treat a substring inside an unrelated word as a role match', async () => {
   const engine = engineWithVacancies([
     { vacancy_id: 'career-1', title: 'Career Adviser', location: 'Soweto, Gauteng', description: 'Career development and coaching', posted_at: 10 }
