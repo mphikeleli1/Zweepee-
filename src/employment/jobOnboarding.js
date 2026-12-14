@@ -20,12 +20,15 @@ const QUESTIONS = {
   LANGUAGES: 'Which languages can you use comfortably at work? For example isiZulu, isiXhosa, Sesotho, Afrikaans or English.',
   EMAIL: 'What email address can employers use to contact you? Reply SKIP if you do not have one.',
   CONSTRAINT_LOCATION: 'Which town or suburb do you live in, and how would you travel to work? Do not send your full home address.',
-  WORK_TYPE: 'What work arrangement are you looking for: permanent, fixed-term, contract, temporary, part-time, casual, internship, learnership, apprenticeship, graduate programme, seasonal, freelance/gig work or any? You can answer in your own words.',
+  WORK_TYPE: 'What work arrangement are you looking for: permanent, fixed-term, contract, temporary, part-time, casual, internship, SETA learnership, apprenticeship, graduate programme, seasonal, freelance/gig work or any? You can answer in your own words.',
   AVAILABILITY: 'When could you start, and are there days, shifts or travel requirements you cannot manage? You can answer in your own words.',
   SALARY_EXPECTATION: 'What monthly pay range are you hoping for? You can say negotiable or prefer not to disclose.',
   EMPLOYMENT_CONTEXT: 'Which best describes your current work situation? For example: first job/no experience; student; recent graduate; apprentice or learnership candidate; informal work; self-employed; freelance or gig work; seasonal work; currently employed; retrenched; changing careers; returning after a break. You may choose more than one, explain in your own words or reply SKIP.',
   WORK_ELIGIBILITY: 'Are you currently eligible to work in South Africa? You can say South African citizen, permanent resident, valid work permit (include expiry only if you wish), need sponsorship, unsure or prefer not to say. You may reply SKIP.',
   WORK_MODE: 'What work setting would you consider: on-site, hybrid, remote, shift-based, rotational/rostered, or any? You can choose more than one or explain in your own words.',
+  EMPLOYER_SCOPE: 'Which employer types would you consider: national or provincial government, municipality, public entity or state-owned company, private company, NGO/NPO, international employer, or any? You can choose more than one or reply in your own words.',
+  WORK_ADJUSTMENTS: 'Would any practical workplace, interview or access arrangements help you take part in recruitment or do the job? You do not need to disclose a diagnosis or medical details. Describe only the adjustment you need, or reply NO or SKIP.',
+  PROFESSIONAL_CREDENTIALS: 'Do you hold any relevant professional registrations, trade tests, licences, permits or certificates? For example SACE, ECSA, HPCSA, PSIRA, PrDP, trade test or equipment licences. List only what applies, or reply NONE or SKIP. These are recorded as candidate-declared, not independently verified.',
   EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.',
   ACADEMIC_RESEARCH_PROFILE: 'Academic CV (1/11): Describe your research focus and doctoral thesis/dissertation. Include the exact title, institution, department, supervisor, completion year and a short summary if relevant. You may reply SKIP to omit details.',
   ACADEMIC_RESEARCH_EXPERIENCE: 'Academic CV (2/11): List research appointments, postdoctoral roles, fellowships, research projects, methods, specialist equipment, software and datasets. Include institutions, titles and dates where possible. Reply SKIP if none.',
@@ -2020,7 +2023,10 @@ export class JobSeekerOnboardingEngine {
       CONSTRAINT_LOCATION: 'WORK_ELIGIBILITY',
       WORK_ELIGIBILITY: 'WORK_TYPE',
       WORK_TYPE: 'WORK_MODE',
-      WORK_MODE: 'AVAILABILITY',
+      WORK_MODE: 'EMPLOYER_SCOPE',
+      EMPLOYER_SCOPE: 'WORK_ADJUSTMENTS',
+      WORK_ADJUSTMENTS: 'PROFESSIONAL_CREDENTIALS',
+      PROFESSIONAL_CREDENTIALS: 'AVAILABILITY',
       AVAILABILITY: 'SALARY_EXPECTATION',
       SALARY_EXPECTATION: 'EMPLOYMENT_MANDATE',
       EMPLOYMENT_MANDATE: 'COMPLETED',
@@ -2219,6 +2225,18 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'WORK_MODE') {
       setAnswer('workMode');
+      return ask('EMPLOYER_SCOPE');
+    }
+    if (state.step === 'EMPLOYER_SCOPE') {
+      setAnswer('employerScope');
+      return ask('WORK_ADJUSTMENTS');
+    }
+    if (state.step === 'WORK_ADJUSTMENTS') {
+      setAnswer('workAdjustments');
+      return ask('PROFESSIONAL_CREDENTIALS');
+    }
+    if (state.step === 'PROFESSIONAL_CREDENTIALS') {
+      setAnswer('professionalCredentials');
       return ask('AVAILABILITY');
     }
     if (state.step === 'EDUCATION') {
