@@ -2458,9 +2458,9 @@ export class WhatsAppSessionEngine {
           delete gateSession[field];
         }
       }
-      gateSession.parkedSessionJourneys = Array.isArray(gateSession.parkedSessionJourneys)
-        ? gateSession.parkedSessionJourneys : [];
-      gateSession.parkedSessionJourneys.push({ fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300) });
+      gateSession.parkedSessionJourneys = appendParkedSessionJourney(gateSession, {
+        fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300)
+      });
       // Preserve every checkpoint; silently dropping an older journey is data loss.
       await this.saveSession(waId, gateSession);
     }
