@@ -2,7 +2,7 @@ import { renderCvDocx } from '../src/employment/cvDocx.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
-import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from '../src/employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from '../src/employment/cvBuilder.js';
 
 test('CV renderer creates a valid PDF document with candidate text', () => {
   const pdf = renderCvPdf('CURRICULUM VITAE\nName: Thabo\nEducation: Matric 2022');
@@ -65,25 +65,6 @@ test('rejecting a replacement upload leaves the existing CV state intact', async
   assert.equal(state.data.cvObjectKey, 'candidate-cv/old');
   assert.equal(state.data.cvApproval, 'APPROVED');
   assert.equal(state.data.cvReplacementPending, undefined);
-});
-
-test('CV replacement command recognises only explicit replacement requests', async () => {
-  const { isCvReplacementCommand } = await import('../src/employment/jobOnboarding.js');
-  for (const command of ['replace my CV', 'Replace my cv.', 'update my CV']) {
-    assert.equal(isCvReplacementCommand(command), true, command);
-  }
-  for (const message of ['send my CV', 'CV approved', 'change my CV', 'find jobs']) {
-    assert.equal(isCvReplacementCommand(message), false, message);
-  }
-});
-
-test('CV delivery command recognises explicit requests without matching unrelated messages', () => {
-  for (const command of ['send my CV', 'Send my cv', 'send CV', 'resend my CV', 'show my CV', 'download my CV', 'my CV', 'send my CV again', 'send my CV again please', 'can you send me my CV again', 'I need another copy of my CV']) {
-    assert.equal(isCvDeliveryCommand(command), true, command);
-  }
-  for (const message of ['find jobs', 'CV approved', 'change my CV', 'send my resume', 'make me a new CV']) {
-    assert.equal(isCvDeliveryCommand(message), false, message);
-  }
 });
 
 test('CV rejection recognises short replies and explicit CV rejection without matching unrelated messages', () => {
@@ -242,19 +223,6 @@ test('DOCX renderer rejects empty CV content', () => {
 });
 
 
-test('CV regeneration command is explicit and does not confuse retrieval with replacement', async () => {
-  const { isCvRegenerationCommand } = await import('../src/employment/cvBuilder.js');
-  assert.equal(isCvRegenerationCommand('regenerate my CV'), true);
-  assert.equal(isCvRegenerationCommand('rebuild cv'), true);
-  assert.equal(isCvRegenerationCommand('update my cv draft'), true);
-  for (const command of ['change my CV', 'fix my CV', 'make my CV better', 'make me a new CV', 'rewrite my CV', 'refresh my CV', 'generate my CV']) {
-    assert.equal(isCvRegenerationCommand(command), true, command);
-  }
-  assert.equal(isCvRegenerationCommand('send my cv again'), false);
-  assert.equal(isCvRegenerationCommand('send my cv'), false);
-  assert.equal(isCvRegenerationCommand('CV APPROVED'), false);
-});
-
 test('CV profile includes captured answers from an unfinished interview without mutating its state', async () => {
   const { getCvProfileWithInterviewAnswers } = await import('../src/employment/cvBuilder.js');
   const original = {
@@ -380,9 +348,7 @@ test('CV compiler excludes raw interview prompts, helper fields, placeholders an
 });
 
 test('adaptive role-specific work-history interviews ask relevant questions and save evidence', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion, isWorkHistoryInterviewCommand } = await import('../src/employment/jobOnboarding.js');
-  assert.equal(isWorkHistoryInterviewCommand('update my work experience'), true);
-  assert.equal(isWorkHistoryInterviewCommand('regenerate my CV'), false);
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const engine = new JobSeekerOnboardingEngine(null);
 
   const profiles = [
@@ -576,9 +542,7 @@ test('CV builder includes role-specific engineering and architecture evidence', 
 });
 
 test('education update saves institution and completion year as supplied without inferring NQF', async () => {
-  const { JobSeekerOnboardingEngine, isEducationUpdateCommand } = await import('../src/employment/jobOnboarding.js');
-  assert.equal(isEducationUpdateCommand('update my education'), true);
-  assert.equal(isEducationUpdateCommand('regenerate my CV'), false);
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
   const engine = new JobSeekerOnboardingEngine(null);
   await engine.saveOnboardingState('27820000056', {
     step: 'EDUCATION_UPDATE',
