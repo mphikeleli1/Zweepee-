@@ -1562,3 +1562,24 @@ test('job-seeker onboarding captures employment circumstances, work eligibility 
   state = await engine.getOnboardingState(id);
   assert.equal(state.data.professionalCredentials, 'Trade test and Code 10');
 });
+
+
+test('commercial cleaning, warehouse operations and facilities management have distinct specialist interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Commercial Cleaning Supervisor', required: ['cleaningSetting', 'cleaningScope', 'cleaningMethods', 'cleaningChemicals', 'cleaningStandards', 'cleaningSchedule', 'cleaningInspections', 'cleaningSupervision', 'cleaningSafety', 'cleaningOutcomes'] },
+    { role: 'Warehouse Inventory Controller', required: ['warehouseType', 'warehouseGoods', 'warehouseFlow', 'warehouseVolume', 'warehouseSystems', 'warehouseAccuracy', 'warehouseInventory', 'warehouseDispatch', 'warehouseSafety', 'warehouseAuthority'] },
+    { role: 'Warehouse Manager', required: ['warehouseType', 'warehouseFlow', 'warehouseVolume', 'warehouseSystems', 'warehouseTeam', 'logisticsOperation', 'logisticsKpis'] },
+    { role: 'Facilities Manager', required: ['facilitiesPortfolio', 'facilitiesAssets', 'facilitiesServices', 'facilitiesMaintenance', 'facilitiesContractors', 'facilitiesCompliance', 'facilitiesBudgets', 'facilitiesSystems', 'facilitiesPerformance', 'facilitiesAuthority', 'propertySystems'] },
+    { role: 'Maintenance Coordinator', required: ['facilitiesRole', 'facilitiesMaintenance', 'facilitiesContractors', 'facilitiesIncidents', 'facilitiesOutcomes'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+
+  const domestic = getWorkHistoryQuestions({ data: { targetRole: 'Domestic Worker' } }).map(item => item.field);
+  assert.ok(domestic.includes('domesticDuties'));
+  assert.equal(domestic.some(field => field.startsWith('cleaning')), false, 'domestic work should not be forced through commercial cleaning');
+});
