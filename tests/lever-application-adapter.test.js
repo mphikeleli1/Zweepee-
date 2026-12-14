@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 const vacancy = {
+  application_ref: 'MR-APP-123',
   raw_json: JSON.stringify({
     lever: {
       provider: 'LEVER',
@@ -179,7 +180,18 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
     vacancy,
     candidate: {
       ...candidate,
-      profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
+      profile: {
+        ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': {
+            objectKey: 'job-resumes/private-owner/cv.pdf',
+            fileName: 'candidate.pdf',
+            contentType: 'application/pdf',
+            classification: 'CV',
+            approved: true
+          }
+        }
+      }
     }
   });
   assert.equal(result.success, true, JSON.stringify(result));
@@ -187,6 +199,37 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
   assert.equal(calls.length, 3);
   assert.match(calls[1].url, /\/uploads$/);
   assert.match(calls[2].url, /\/apply\?send_confirmation_email=true$/);
+});
+
+test('Lever adapter refuses to substitute an older uploaded CV for an unapproved application-specific CV', async () => {
+  let calls = 0;
+  const store = { get: async () => { calls++; return btoa('%PDF-old'); } };
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, async (_url, options) => {
+    if (options.method === 'GET') return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{
+          id: 'documents',
+          fields: [{ id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }]
+        }],
+        urls: []
+      }
+    }), { status: 200 });
+    throw new Error('must not submit');
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        resumeObjectKey: 'old/cv.pdf',
+        documents: [{ objectKey: 'old/cv.pdf', classification: 'CV' }]
+      }
+    }
+  });
+  assert.equal(result.status, 'LEVER_APPROVED_APPLICATION_CV_MISSING');
+  assert.equal(calls, 0);
 });
 
 test('Lever adapter blocks required file upload when candidate has no saved CV', async () => {
