@@ -1,4 +1,4 @@
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, shouldUseJobSearchFailureFallback } from '../src/employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, shouldUseJobSearchFailureFallback } from '../src/employment/activeJourneyIntent.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -1831,4 +1831,30 @@ test('CV review edit mode is represented as an active answer step', () => {
   }, 'Type the exact correction');
   assert.equal(context.awaitingEdit, true);
   assert.equal(context.currentQuestion, 'Type the exact correction');
+});
+
+
+test('commerce checkout approval is exposed as an active WhatsApp session journey', () => {
+  assert.deepEqual(getSessionStateJourneyContext({
+    step: 'STATE_AWAITING_APPROVAL',
+    cart: [{ id: 'item_1' }],
+    transactionId: 'food-tx-1'
+  }), {
+    type: 'whatsapp-session-step',
+    step: 'STATE_AWAITING_APPROVAL',
+    hasCart: true,
+    hasPendingOrder: false
+  });
+  assert.equal(getSessionStateJourneyContext({ step: 'STATE_IDLE', cart: [] }), null);
+});
+
+test('business-agent setup and pending message composition are exposed as active journeys', () => {
+  assert.deepEqual(getSessionStateJourneyContext({ businessStep: 'AWAITING_BIZ_SERVICES' }), {
+    type: 'business-agent-setup',
+    step: 'AWAITING_BIZ_SERVICES'
+  });
+  assert.deepEqual(getSessionStateJourneyContext({ pendingCompositeText: 'saved draft' }), {
+    type: 'pending-message-composition',
+    step: 'awaiting-continuation'
+  });
 });
