@@ -1434,8 +1434,16 @@ export class EmploymentJourneyEngine {
           // Pause outside the dispatch queue until the candidate supplies the
           // missing answers. Re-queueing here would repeatedly call the ATS
           // every cron cycle without any new candidate input.
-          const paused = await this.db.prepare("UPDATE employment_applications SET status='AWAITING_CANDIDATE_ANSWERS', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
-            AND EXISTS (SELECT 1 FROM employment_candidates c WHERE c.candidate_id=employment_applications.candidate_id AND c.application_mandate=1 AND c.consent_revoked_at IS NULL)")
+          const paused = await this.db.prepare(`
+            UPDATE employment_applications
+            SET status='AWAITING_CANDIDATE_ANSWERS', updated_at=?
+            WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+              AND EXISTS (
+                SELECT 1 FROM employment_candidates c
+                WHERE c.candidate_id=employment_applications.candidate_id
+                  AND c.application_mandate=1 AND c.consent_revoked_at IS NULL
+              )
+          `)
             .bind(now(), row.application_id).run();
           await this.recordApplicationEvent(
             row.application_id,
