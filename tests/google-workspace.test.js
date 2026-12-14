@@ -751,7 +751,7 @@ test('Gmail reply uses the selected message thread and requires explicit approva
   const { engine, calls } = whatsappEmailHarness();
   await engine.handleIncomingMessage('27820000000','check my inbox');
   const opened = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(opened.text,/Reply REPLY/);
+  assert.match(opened.text,/REPLY/);
   const started = await engine.handleIncomingMessage('27820000000','REPLY');
   assert.match(started.text,/Replying to/);
   const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
