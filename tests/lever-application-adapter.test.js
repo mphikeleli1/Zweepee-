@@ -297,7 +297,18 @@ test('Lever adapter refuses to collect required EEO details in WhatsApp', async 
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        }
+      }
+    }
+  });
   assert.equal(result.status, 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL');
   assert.deepEqual(result.missing, ['Race']);
   assert.equal(postCount, 0);
@@ -327,6 +338,9 @@ test('Lever adapter maps candidate-supplied screening answers only by exact empl
       phone: '+27123456789',
       profile: {
         email: 'person@example.com',
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         leverAnswers: { [exactQuestion]: 'I managed warehouse dispatch for three years.' }
       }
     }
