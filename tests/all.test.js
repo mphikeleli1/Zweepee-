@@ -1309,6 +1309,17 @@ test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Re
   const exportScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', `EXPORT CONTRACT ${signRes.contractId}`);
   assert.ok(exportScreen.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
   assert.ok(exportScreen.text.includes('102.165.20.1'));
+
+  const otherEmployerSession = new WhatsAppSessionEngine();
+  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'hi');
+  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'Cape Town');
+  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'Other Employer');
+  otherEmployerSession.contractEngine.acceptedContracts.set(signRes.contractId, signRes.record);
+  const crossEmployerExport = await otherEmployerSession.handleIncomingMessage(
+    'emp_other_company', `EXPORT CONTRACT ${signRes.contractId}`
+  );
+  assert.ok(!crossEmployerExport.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
+  assert.match(crossEmployerExport.text, /not found under your employer record/i);
 });
 
 test('45. Flight concierge never fabricates payment links or booking confirmations', async () => {
