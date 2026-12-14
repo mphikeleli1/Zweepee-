@@ -677,3 +677,27 @@ test('Google Drive response reader preserves complete small text', async () => {
   const result = await readGoogleResponseTextLimited(new Response('verified document text'), 1024);
   assert.deepEqual(result, { text: 'verified document text', truncated: false });
 });
+
+
+test('Gmail inbox selection is parked for a new request and restored on explicit resume', async () => {
+  const { engine } = whatsappEmailHarness();
+  const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
+  assert.match(inbox.text,/Gmail/);
+  assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
+
+  const newRequest = 'Find me a job as a drone specialist pilot';
+  engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
+    tasks:[{intent:'JOB_SEEKING',confidence:0.98,evidence:newRequest}],
+    active_journey_response:{is_answer:false,is_help_request:false},
+    clarifying_question:null
+  }}};
+  await engine.handleIncomingMessage('27820000000',newRequest);
+
+  assert.equal(engine.session.gmailInboxResults,undefined);
+  assert.equal(engine.session.parkedGmailInbox.results.messages[0].id,'inbox-1');
+
+  const resumed = await engine.handleIncomingMessage('27820000000','continue inbox');
+  assert.match(resumed.text,/Gmail results are restored/i);
+  assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
+  assert.equal(engine.session.parkedGmailInbox,undefined);
+});
