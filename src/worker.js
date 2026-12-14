@@ -33,7 +33,7 @@ import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
-import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed } from './employment/vacancyFeeds.js';
+import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep, getJobSearchTargetRole } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
@@ -3645,9 +3645,15 @@ export default {
     tasks.push(seeker_role_rotationTask);
 
     const adzuna_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'adzuna_feed', scheduledAt, work: async () => {
-      adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms])]
-            .slice(0, 5);
-          if (!adzunaTerms.length) adzunaTerms.push('jobs');
+      const configuredCursorKey = 'employment:adzuna:configured_cursor';
+          const configuredCursor = Number(await env?.SESSIONS_KV?.get(configuredCursorKey)) || 0;
+          const selectedAdzunaTerms = selectAdzunaSearchTerms(
+            seekerRoleTerms, configuredAdzunaTerms, configuredCursor
+          );
+          adzunaTerms = selectedAdzunaTerms.terms;
+          if (configuredAdzunaTerms.length) {
+            await env?.SESSIONS_KV?.put(configuredCursorKey, String(selectedAdzunaTerms.nextConfiguredCursor));
+          }
           const adzunaCollector = new AdzunaSouthAfricaFeed();
           adzunaResult = await adzunaCollector.collect(env?.DB, {
             appId: env?.ADZUNA_APP_ID,
