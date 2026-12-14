@@ -11,7 +11,7 @@
 | Lever | Public job-board collector | Only explicitly configured `LEVER_JOB_SITES` are read. Submission requires separate employer-authorised ATS credentials; otherwise the candidate receives the original application link. |
 | Greenhouse | Read-only public Job Board API collector added in this PR | Only explicitly configured `GREENHOUSE_JOB_BOARDS` are read. Public API access is not treated as blanket redistribution permission; configure only after the board's terms or written permission allow mrAI to display its listings. |
 | GovPosts | RSS collector for all-province jobs and circulars | Disabled unless `GOVPOSTS_COMMERCIAL_PERMISSION=true`. GovPosts describes its free RSS/widget offer as non-commercial and public-interest use; commercial use needs confirmation. |
-| Official DPSA / gov.za | Not yet ingested directly | The official site publishes the Public Service Vacancy Circular weekly (except December) with national and provincial vacancy documents. Use the original department advert and closing date as authoritative evidence. |
+| Official DPSA / gov.za | Not yet ingested directly | The official site publishes the Public Service Vacancy Circular weekly (except December) with national and provincial vacancy documents. The latest circular is No. 44 dated 4 December 2026; DPSA's 2027 schedule says the first 2027 circular is due 15 January 2027. Public-service applications require the Z83 form and CV, with additional documents where the advert asks for them; applications go to the department named in the advert. Use the original department advert and closing date as authoritative evidence. |
 
 The exact Cloudflare runtime values for Adzuna credentials/permission, Lever board slugs and Greenhouse board tokens were not verifiable from repository configuration. Do not assume these feeds are active merely because their collectors exist.
 
@@ -45,6 +45,11 @@ References:
 ## Market benchmark
 
 SPANi describes a multi-source approach using employer ATS feeds, government vacancy sources and South African job sites. It retains original links, deduplicates to the most official source, applies expiry and scam checks, and respects robots.txt and request limits. This is a useful quality benchmark, not permission to copy its data.
+
+Official government references:
+- https://www.dpsa.gov.za/newsroom/psvc/
+- https://www.gov.za/nso/government-jobs-week
+- https://www.gov.za/services/services-residents/world-work/looking-employment/employment-public-service
 
 Reference: https://spani.co.za/methodology
 
