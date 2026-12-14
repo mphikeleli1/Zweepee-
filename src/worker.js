@@ -1240,6 +1240,28 @@ export default {
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        // Employer follow-up questions live in the candidate's durable D1 profile,
+        // not necessarily in the short-lived WhatsApp session. Load the exact
+        // outstanding question before intent classification so unrelated requests
+        // cannot be mistaken for its answer.
+        let pendingEmployerQuestionContext = null;
+        if (env?.DB?.prepare && sender) {
+          try {
+            const pendingEngine = new EmploymentJourneyEngine(env.DB);
+            const pendingResult = await pendingEngine.getPendingLeverQuestions(sender);
+            if (pendingResult.pending) {
+              const question = pendingResult.pending.questions[pendingResult.pending.index];
+              pendingEmployerQuestionContext = {
+                applicationId: pendingResult.pending.applicationId,
+                vacancy: pendingResult.pending.title || null,
+                currentQuestion: question?.label || question?.text || question?.fieldName || 'Employer question',
+                step: pendingResult.pending.index || 0
+              };
+            }
+          } catch (error) {
+            console.warn('[employment-screening] pending question context unavailable:', error?.message || 'unknown error');
+          }
+        }
         const activeJourneyContext = (() => {
           if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
             return { type: 'employment', step: savedEmploymentState.step,
@@ -1247,6 +1269,12 @@ export default {
               answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
               knownFields: Object.keys(savedEmploymentState.data || {}) };
           }
+          if (pendingEmployerQuestionContext) return {
+            type: 'employer-screening-questions',
+            vacancy: pendingEmployerQuestionContext.vacancy,
+            currentQuestion: pendingEmployerQuestionContext.currentQuestion,
+            step: pendingEmployerQuestionContext.step
+          };
           const s = savedWhatsAppSession || {};
           if (s.heavyweightJourney?.destinationId) return {
             type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
