@@ -225,3 +225,79 @@ export async function draftEmploymentNarrativeWithAI(env, profile = {}, vacancy 
   }
   return { success: false, status: 'AI_NARRATIVE_FAILED' };
 }
+
+
+/**
+ * One-call semantic reranking for a shortlist of current vacancies.
+ * Hard eligibility and location filters are applied by the deterministic
+ * journey engine before this function is called. AI can only rank supplied
+ * vacancy IDs and cite candidate evidence IDs; it cannot create facts.
+ */
+export async function rankEmploymentVacanciesWithAI(env, profile = {}, vacancies = []) {
+  const empty = { success: false, status: 'AI_UNAVAILABLE', rankings: [] };
+  if (!env?.AI || typeof env.AI.run !== 'function') return empty;
+  const evidence = buildEmploymentEvidenceLedger(profile);
+  if (!evidence.length) return { ...empty, status: 'NO_CANDIDATE_EVIDENCE' };
+  const candidates = (Array.isArray(vacancies) ? vacancies : []).slice(0, 50).map((vacancy) => ({
+    id: clean(vacancy.vacancy_id, 120),
+    title: clean(vacancy.title, 180),
+    company: clean(vacancy.company_name, 180),
+    location: clean(vacancy.location, 180),
+    description: clean(vacancy.description, 1800),
+    requirements: clean(vacancy.raw_json ? (() => {
+      try {
+        const raw = JSON.parse(vacancy.raw_json);
+        return JSON.stringify(raw.requirements || raw.qualifications || '');
+      } catch { return ''; }
+    })() : '', 700)
+  })).filter((item) => item.id && item.title);
+  if (!candidates.length) return { ...empty, status: 'NO_VACANCIES' };
+  const messages = [
+    {
+      role: 'system',
+      content: [
+        'You are a semantic job matching analyst for South African job seekers.',
+        'Find direct and transferable fit, including informal work, practical skills and different wording for equivalent duties.',
+        'Do not judge writing quality. Do not invent candidate facts, qualifications, licences, years, authority or experience.',
+        'Only rank vacancy IDs supplied in the input. Every ranking must cite at least one exact candidate evidence ID.',
+        'Do not decide legal eligibility or override hard requirements. Missing evidence is unknown, not proof the candidate lacks a skill.',
+        'Prefer relevant work and realistic transferable fit over title similarity alone. Exclude vacancies with no defensible evidence link.',
+        'Return JSON only: {"rankings":[{"vacancyId":"exact supplied ID","factIds":["exact evidence ID"],"kind":"direct|transferable","reason":"short evidence-based explanation","score":0}]}'
+      ].join('\n')
+    },
+    {
+      role: 'user',
+      content: JSON.stringify({ candidateEvidence: evidence, vacancies: candidates }).slice(0, 24000)
+    }
+  ];
+  const models = [...new Set([clean(env.AI_MODEL, 100) || MODELS[0], ...MODELS])];
+  for (const model of models) {
+    try {
+      const parsed = parseModelJson(await env.AI.run(model, { messages, max_tokens: 1600, temperature: 0.1 }));
+      if (!parsed || !Array.isArray(parsed.rankings)) continue;
+      const allowedVacancies = new Set(candidates.map((item) => item.id));
+      const evidenceById = new Map(evidence.map((item) => [item.id, item]));
+      const seen = new Set();
+      const rankings = parsed.rankings.slice(0, 50).map((item) => {
+        const vacancyId = clean(item?.vacancyId, 120);
+        const factIds = [...new Set((Array.isArray(item?.factIds) ? item.factIds : [])
+          .filter((factId) => evidenceById.has(factId)))];
+        if (!allowedVacancies.has(vacancyId) || !factIds.length || seen.has(vacancyId)) return null;
+        seen.add(vacancyId);
+        return {
+          vacancyId,
+          kind: item?.kind === 'direct' ? 'direct' : 'transferable',
+          reason: clean(item?.reason, 240),
+          score: Math.max(0, Math.min(100, Number(item?.score) || 0)),
+          evidence: factIds.map((factId) => ({
+            id: factId,
+            text: evidenceById.get(factId).text,
+            source: evidenceById.get(factId).source
+          }))
+        };
+      }).filter(Boolean).sort((a, b) => b.score - a.score);
+      if (rankings.length) return { success: true, status: 'AI_SEMANTIC_RANKING_READY', model, rankings };
+    } catch { /* Try the next configured Workers AI model. */ }
+  }
+  return { ...empty, status: 'AI_RANKING_FAILED' };
+}
