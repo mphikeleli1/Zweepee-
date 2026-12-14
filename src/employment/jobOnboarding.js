@@ -1578,7 +1578,7 @@ export function getWorkHistoryQuestions(state = {}) {
     ['education', /\b(teacher|educator|school principal|education|school administrator|teaching)\b/i],
     ['trades', /\b(electrician|plumber|welder|carpenter|handyman|artisan|mechanic|technician|fitter|boilermaker|maintenance technician)\b/i],
     ['travelTourism', /\b(travel consultant|travel agent|travel agency|tour operator|tourism|tour guide|tourist guide|travel coordinator|ticketing agent|reservations consultant|travel desk|destination management|inbound tourism|outbound tourism)\b/i],
-    ['hospitality', /\b(hotel|hospitality|chef|restaurant manager|waiter|event manager|front office)\b/i]
+    ['hospitality', /\b(hotel|hospitality|chef|cook|restaurant|waiter|waitress|bartender|barista|food and beverage|f&b|housekeeping|room attendant|hotel receptionist|front office|guest relations|reservations agent|banqueting|catering|event manager|conference coordinator|lodge|resort|guesthouse|accommodation manager)\b/i],
   ];
   // Hybrid roles can belong to more than one profession. Include each
   // clearly matched specialist module rather than silently dropping disciplines.
