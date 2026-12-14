@@ -729,6 +729,13 @@ export class GoogleWorkspaceAdapter {
     const token = await this.oauth.getAccessToken({userId:context.userId,email:context.accountId});
     if (operationKind === 'gmail') {
       const result = await googleFetch(token,`/gmail/v1/users/me/messages/${encodeURIComponent(operation.messageId)}?format=metadata`,{},this.fetchImpl);
+      const labels = result.labelIds || [];
+      if (operation.action === 'archive') {
+        return {verified:!!result.id && !labels.includes('INBOX'),evidence:{messageId:result.id,labels}};
+      }
+      if (operation.action === 'trash') {
+        return {verified:!!result.id && labels.includes('TRASH'),evidence:{messageId:result.id,labels}};
+      }
       return {verified:!!result.id,evidence:{messageId:result.id,threadId:result.threadId}};
     }
     if (operationKind === 'calendar') {
