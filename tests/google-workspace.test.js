@@ -21,7 +21,7 @@ function mockGoogleFetch() {
     }
     let payload = {};
     if (String(url).includes('/messages/send')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
-    else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
+    else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1', labelIds: options.testLabels || ['SENT'] };\n    else if (String(url).includes('/messages/archive-me/modify') || String(url).includes('/messages/trash-me/trash')) payload = { id:'ok' };\n    else if (String(url).includes('/messages/archive-me?') ) payload = { id:'archive-me', labelIds:['IMPORTANT'] };\n    else if (String(url).includes('/messages/trash-me?') ) payload = { id:'trash-me', labelIds:['TRASH'] };
     else if (String(url).includes('/calendar/v3/calendars/primary/events') && options.method === 'POST') payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/calendar/v3/calendars/primary/events/event-1')) payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/docs/v1/documents') && options.method === 'POST' && !String(url).includes(':batchUpdate')) payload = { documentId:'doc-1', title:'CV' };
@@ -783,4 +783,32 @@ test('Gmail reply adapter sends inside the original thread with reply headers', 
   assert.equal(JSON.parse(sendCall.options.body).threadId,'thread-1');
   const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
   assert.equal(verified.verified,true);
+});
+
+
+test('Gmail archive and trash are prepared as explicit, scoped operations and verified', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const archive = await adapter.prepare({
+    email:'b@example.com',
+    message:{messageId:'archive-me',subject:'Invoice',from:'accounts@example.com'}
+  },{userId:'27820000000',action:'gmail.archive'});
+  assert.equal(archive.preview.action,'Archive email');
+  assert.equal(calls.length,0);
+  const archived = await adapter.execute(archive.operation,{userId:'27820000000',executionId:'archive-1'});
+  assert.equal(archived.action,'archive');
+  assert.ok(calls.some(c=>c.url.includes('/messages/archive-me/modify') && JSON.parse(c.options.body).removeLabelIds.includes('INBOX')));
+  const archiveCheck = await adapter.verify({...archived,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(archiveCheck.verified,true);
+
+  const trash = await adapter.prepare({
+    email:'b@example.com',
+    message:{messageId:'trash-me',subject:'Old mail'}
+  },{userId:'27820000000',action:'gmail.trash'});
+  assert.equal(trash.preview.action,'Move email to Trash');
+  const trashed = await adapter.execute(trash.operation,{userId:'27820000000',executionId:'trash-1'});
+  assert.equal(trashed.action,'trash');
+  assert.ok(calls.some(c=>c.url.includes('/messages/trash-me/trash')));
+  const trashCheck = await adapter.verify({...trashed,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(trashCheck.verified,true);
 });
