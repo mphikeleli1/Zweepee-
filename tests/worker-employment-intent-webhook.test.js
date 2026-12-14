@@ -450,6 +450,49 @@ test('real WhatsApp webhook preserves employer-screening index when a new reques
     'employer-screening index and previously saved answers must remain unchanged in the parked checkpoint');
 });
 
+test('real WhatsApp webhook sends an explicitly owned answer only to its application pack journey', async () => {
+  const original = originalState();
+  const applicationRef = 'APP-OWNED';
+  const activeKey = 'employment_application_pack_active:27820000000';
+  const recordKey = 'employment_application_pack:27820000000:APP-OWNED';
+  const applicationRecord = {
+    awaitingQuestionIndex: 1,
+    pack: { screeningAnswers: [
+      { question: 'Why do you want this role?', answer: null },
+      { question: 'Describe your relevant experience.', answer: null }
+    ] }
+  };
+  const message = 'For the application pack: I want this role because I have retail management experience.';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    additionalUserKv: {
+      [activeKey]: applicationRef,
+      [recordKey]: JSON.stringify(applicationRecord)
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true,
+        is_help_request: false,
+        evidence: message,
+        journey_type: 'application-pack-screening-questions'
+      },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index,
+    'the employment interview must not consume an application-pack answer');
+  assert.deepEqual(result.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
+  const updatedPack = JSON.parse(result.userKvValues[recordKey]);
+  assert.equal(updatedPack.pack.screeningAnswers[0].answer,
+    'For the application pack: I want this role because I have retail management experience.');
+  assert.equal(updatedPack.awaitingQuestionIndex, 2);
+});
+
 test('real WhatsApp webhook does not advance work history or an application pack on an ambiguous answer', async () => {
   const original = originalState();
   const applicationRef = 'APP-123';
