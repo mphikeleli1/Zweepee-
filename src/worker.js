@@ -1289,6 +1289,8 @@ export default {
         // messages must pass the front-door classifier before they can advance a journey.
         const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
           isWorkHistoryInterviewCommand(incomingForIntent);
+        const deterministicGmailReplyIntent = !buttonPayload && !locationObj &&
+          /^(?:reply|respond)(?: to this email)?[.! ]*$/i.test(String(incomingForIntent || '').trim());
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1330,7 +1332,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && incomingForIntent.length > 0 &&
+        if (!buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && !deterministicGmailReplyIntent && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
               !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           const intentStartedAt = Date.now();
