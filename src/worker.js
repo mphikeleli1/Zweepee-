@@ -2407,7 +2407,7 @@ export default {
               }
                           } else if (declineMatch) {
               const result = await employment.declineApplication(sender, declineMatch[2]);
-              employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
+              employmentReply = result.success ? `Understood. That application has been declined and will not be submitted. If you change your mind later, send *REAPPLY ${declineMatch[2].toUpperCase()}* to start a completely fresh application.` : 'I could not find an application awaiting your decision with that reference.';
             } else if (/^what information did you send(?:\s+(MR-[A-Z0-9-]+))?$/i.test(incoming)) {
               const disclosureRef = incoming.match(/^what information did you send(?:\s+(MR-[A-Z0-9-]+))?$/i)?.[1] || null;
               const result = await employment.getApplicationDisclosure(sender, disclosureRef);
