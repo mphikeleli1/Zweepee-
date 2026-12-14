@@ -1375,6 +1375,17 @@ export default {
           await sessionEngine.saveSession(sender, savedWhatsAppSession);
         }
 
+
+        if (!buttonPayload && /^(?:resume|continue)(?: my)? (?:previous )?(?:task|journey)[.! ]*$/i.test(incomingForIntent) &&
+            Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
+          if (frontDoorInterpretation?.ok) {
+            sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
+          }
+          const resumed = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+          await transportAdapter.sendMessage(sender, { text: resumed?.text || 'Your saved task has been restored.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-resume', status: 'RESTORED' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
