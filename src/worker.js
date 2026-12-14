@@ -1232,7 +1232,7 @@ export default {
         // If no approval is pending, the active journey may still consume YES/NO as its answer.
         const deterministicSentinelDecision = !buttonPayload && !locationObj &&
           /^(?:yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.! ]*$/i.test(incomingForIntent);
-        const deterministicDriveSelection = !buttonPayload && !locationObj && /^\\d{1,2}$/.test(incomingForIntent) &&
+        const deterministicDriveSelection = !buttonPayload && !locationObj && /^\d{1,2}$/.test(incomingForIntent) &&
           !!(savedWhatsAppSession?.driveBrowseDraft?.step === 'folderSelect' ||
              savedWhatsAppSession?.driveManagementDraft?.step === 'select' ||
              savedWhatsAppSession?.driveManagementDraft?.step === 'folderSelect' ||
