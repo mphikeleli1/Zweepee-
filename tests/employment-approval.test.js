@@ -1722,7 +1722,7 @@ test('dispatcher stops an approved application if mandate is revoked after claim
               if (sql.includes("SET status='CANCELLED', approval_status='REVOKED'")) {
                 status = 'CANCELLED';
               }
-              if (sql.includes('INSERT INTO employment_application_events')) events.push(args);
+              if (sql.includes('employment_application_events')) events.push(args);
               return { meta: { changes: 1 } };
             }
           };
