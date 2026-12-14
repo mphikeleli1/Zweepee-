@@ -63,3 +63,25 @@ Reference: https://spani.co.za/methodology
 6. Measure coverage and quality by unique active jobs, province, role family, source freshness, duplicates, original-link validity and application availability. Do not claim comprehensive South African coverage until those measurements support it.
 
 **Non-negotiable:** no restricted scraping, no invented vacancy details, no stale or unverified job presented as current, and no application submission without the existing vacancy-specific candidate approval controls.
+
+
+## Z83 application preparation (implemented in this PR)
+
+For public-service vacancy packs, mrAI now links the official editable Z83 form effective 1 January 2021 and adds a candidate confirmation step before the pack can pass completeness review.
+
+Privacy boundary:
+- mrAI does not ask candidates to send identity/passport numbers, race, gender, disability, criminal-history or other sensitive declarations in WhatsApp.
+- Candidates complete those declarations directly in the official Z83 form.
+- The candidate must confirm that the form has been completed, checked, signed and dated before the application pack can pass review.
+- This confirmation is candidate-reported; it is not proof that a form was uploaded or received by the department.
+- The original advert remains authoritative for the department, destination, reference number, closing date and any extra attachments.
+- The candidate still separately approves the exact application. For external-only departments, they must submit the Z83, CV and advert-required documents through the destination in the advert.
+
+Official editable Z83:
+https://www.dpsa.gov.za/dpsa2g/documents/vacancies/editable%20Approved%20New%20Z83%20form%20Gazetted%206%20Nov%202020.pdf
+
+Official instructions:
+https://www.dpsa.gov.za/newsroom/psvc/
+https://www.gov.za/services/services-residents/world-work/looking-employment/employment-public-service
+
+**Remaining gap:** mrAI does not yet directly ingest and parse DPSA circular PDF annexures into individual vacancy records. The official circular index is identified, but it must not be presented as a live vacancy feed until extraction, advert-level validation, expiry and source-link preservation are implemented and tested.
