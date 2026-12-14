@@ -1228,6 +1228,8 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
     'Permanent', 'Hybrid', 'Private or public sector', 'No adjustments needed', 'None', '30 days notice', 'R22,000'
   ];
   for (const answer of gradAnswers) result = await graduate.handleJobSeekerMessage('27840002222', answer);
+  const graduateStateBeforeMandate = await graduate.getOnboardingState('27840002222');
+  assert.equal(graduateStateBeforeMandate.step, 'EMPLOYMENT_MANDATE', JSON.stringify(graduateStateBeforeMandate));
   result = await graduate.handleJobSeekerMessage('27840002222', 'NO');
   assert.equal(result.completed, true);
   assert.equal(result.seekerType, 'GRADUATE');
