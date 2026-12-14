@@ -735,6 +735,9 @@ test('candidate answers resume only their approved application after every requi
   };
   let applicationUpdateSql = '';
   let applicationUpdateArgs = [];
+  let frozenSnapshot = approvedSnapshotFor('vac_resume', 'candidate_resume');
+  let snapshotHash = createHash('sha256').update(JSON.stringify(frozenSnapshot)).digest('hex');
+  let snapshotWrites = 0;
   let auditEvents = 0;
   const db = {
     prepare(sql) {
@@ -743,11 +746,17 @@ test('candidate answers resume only their approved application after every requi
           return {
             first: async () => sql.includes('SELECT candidate_id, profile_json')
               ? { candidate_id: 'candidate_resume', profile_json: JSON.stringify(storedProfile) }
-              : sql.includes('SELECT application_id FROM employment_applications')
-                ? { application_id: 'app_answer_resume' } : null,
+              : sql.includes('SELECT approved_snapshot_json, approved_snapshot_hash')
+                ? { approved_snapshot_json: JSON.stringify(frozenSnapshot), approved_snapshot_hash: snapshotHash }
+                : null,
             run: async () => {
               if (sql.includes('UPDATE employment_candidates SET profile_json')) {
                 storedProfile = JSON.parse(args[0]);
+              }
+              if (sql.includes('SET approved_snapshot_json=?')) {
+                frozenSnapshot = JSON.parse(args[0]);
+                snapshotHash = args[1];
+                snapshotWrites++;
               }
               if (sql.includes("SET status='QUEUED'") && sql.includes("status='AWAITING_CANDIDATE_ANSWERS'")) {
                 applicationUpdateSql = sql;
@@ -782,7 +791,10 @@ test('candidate answers resume only their approved application after every requi
   assert.ok(applicationUpdateSql.includes('v.source_verified=1'));
   assert.equal(applicationUpdateArgs.length, 4);
   assert.equal(storedProfile.leverPendingApplications.app_answer_resume, undefined);
-  assert.equal(auditEvents, 1);
+  assert.equal(snapshotWrites, 2);
+  assert.equal(frozenSnapshot.candidateProfile.leverAnswers.work_history, 'Two years in retail');
+  assert.equal(frozenSnapshot.candidateProfile.leverPersonalInformation.email, 'candidate@example.com');
+  assert.equal(auditEvents, 3);
 });
 
 test('Lever answers persist by field ID, field name and exact question label across candidate reloads', async () => {
