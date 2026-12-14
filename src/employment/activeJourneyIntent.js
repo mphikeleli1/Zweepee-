@@ -128,7 +128,8 @@ export function hasActiveSessionJourney(session, fields = []) {
 export function isActiveSessionApprovalControl(text, session) {
   const command = String(text || '').trim();
   if (/^(?:cancel task|resume task \d{1,2})[.! ]*$/i.test(command)) return true;
-  return !!session?.pendingUniversalExecution &&
+  const awaitingCheckoutApproval = session?.step === 'STATE_AWAITING_APPROVAL';
+  return (!!session?.pendingUniversalExecution || awaitingCheckoutApproval) &&
     /^(?:yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(command);
 }
 

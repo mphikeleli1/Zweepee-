@@ -2419,6 +2419,10 @@ export class WhatsAppSessionEngine {
     // state and never executes the newly classified task itself.
     const gateSession = await this.getSession(waId);
     const gateText = String(incomingText || buttonPayload || '').trim();
+    if (!buttonPayload && gateSession.step === 'STATE_AWAITING_APPROVAL' &&
+        /^(?:yes|y|approve|no|n|cancel|stop)[.! ]*$/i.test(gateText)) {
+      return { text: 'Please use the *Approve* or *Cancel* button on the checkout preview. A typed YES is not accepted for this payment/order approval. Nothing has been charged or submitted.' };
+    }
     const gateInterpretation = this._lastAiInterpretation?.text === String(incomingText || '').trim()
       ? this._lastAiInterpretation.result : null;
     const gateTasks = gateInterpretation?.ok
