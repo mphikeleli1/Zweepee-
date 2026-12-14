@@ -1503,3 +1503,47 @@ test('professional drivers use a dedicated transport and road-safety interview p
     assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
   }
 });
+
+
+test('emergency, telecoms, utilities, religious, corrections, consulting and executive roles use specialist interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Firefighter', required: ['emergencyDiscipline', 'emergencyIncidents', 'emergencyProtocols', 'emergencyEquipment', 'emergencySafety', 'emergencyCredentials'] },
+    { role: 'Paramedic', required: ['emergencyIncidents', 'emergencyMedicalScope', 'emergencyProtocols', 'emergencyRecords'] },
+    { role: 'Fibre Technician', required: ['telecomNetwork', 'telecomWork', 'telecomEquipment', 'telecomFaults', 'telecomFieldSafety'] },
+    { role: 'Water Treatment Operator', required: ['utilityService', 'utilityAssets', 'utilitySystems', 'utilitySafety', 'utilityQuality'] },
+    { role: 'Pastor', required: ['religiousOrganisation', 'religiousResponsibilities', 'religiousPastoral', 'religiousGovernance'] },
+    { role: 'Correctional Officer', required: ['correctionsSetting', 'correctionsDuties', 'correctionsProcedures', 'correctionsSafety', 'correctionsAuthority'] },
+    { role: 'Management Consultant', required: ['consultingDiscipline', 'consultingProblem', 'consultingMethods', 'consultingDeliverables', 'consultingOutcomes'] },
+    { role: 'Chief Financial Officer', required: ['executiveMandate', 'executiveScale', 'executivePnl', 'executiveGovernance', 'executiveDecisions'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('job-seeker onboarding captures employment circumstances, work eligibility and work setting separately', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000181';
+
+  await engine.saveOnboardingState(id, { step: 'EMPLOYMENT_CONTEXT', seekerType: 'GENERAL', data: {} });
+  const contextPrompt = await engine.handleJobSeekerMessage(id, 'I am retrenched and now doing informal and gig work');
+  assert.match(contextPrompt.text, /highest school or college qualification/i);
+  let state = await engine.getOnboardingState(id);
+  assert.equal(state.data.employmentContext, 'I am retrenched and now doing informal and gig work');
+
+  await engine.saveOnboardingState(id, { step: 'WORK_ELIGIBILITY', data: {} });
+  const eligibilityPrompt = await engine.handleJobSeekerMessage(id, 'South African citizen');
+  assert.match(eligibilityPrompt.text, /work arrangement/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workEligibility, 'South African citizen');
+
+  await engine.saveOnboardingState(id, { step: 'WORK_MODE', data: {} });
+  const modePrompt = await engine.handleJobSeekerMessage(id, 'Remote or hybrid');
+  assert.match(modePrompt.text, /When could you start/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workMode, 'Remote or hybrid');
+});
