@@ -706,21 +706,30 @@ export class EmploymentJourneyEngine {
     ).bind(phoneNumber).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', disclosures: [] };
     const ref = String(applicationRef || '').trim().toUpperCase();
+    // Select one latest disclosure receipt per application. A direct event JOIN
+    // multiplies rows and can let many receipts for recent applications crowd
+    // older applications out of the history limit.
     const rows = await this.db.prepare(`
       SELECT a.application_ref, a.status, a.submitted_at, a.provider_reference,
-             v.title, v.company_name, e.event_detail, e.evidence_reference, e.occurred_at
+             v.title, v.company_name,
+             (SELECT e.event_detail FROM employment_application_events e
+               WHERE e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+               ORDER BY e.occurred_at DESC LIMIT 1) AS event_detail,
+             (SELECT e.evidence_reference FROM employment_application_events e
+               WHERE e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+               ORDER BY e.occurred_at DESC LIMIT 1) AS evidence_reference,
+             (SELECT e.occurred_at FROM employment_application_events e
+               WHERE e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+               ORDER BY e.occurred_at DESC LIMIT 1) AS occurred_at
       FROM employment_applications a
-      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
-      LEFT JOIN employment_application_events e
-        ON e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+      LEFT JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       WHERE a.candidate_id = ? AND (? = '' OR a.application_ref = ?)
-      ORDER BY a.created_at DESC, e.occurred_at DESC LIMIT 60
+      ORDER BY a.created_at DESC LIMIT 21
     `).bind(candidate.candidate_id, ref, ref).all();
-    const seen = new Set();
+    const selected = rows.results || [];
+    const hasMore = selected.length > 20;
     const disclosures = [];
-    for (const row of rows.results || []) {
-      if (seen.has(row.application_ref)) continue;
-      seen.add(row.application_ref);
+    for (const row of selected.slice(0, 20)) {
       let manifest = null;
       try { manifest = row.event_detail ? JSON.parse(row.event_detail) : null; } catch {}
       disclosures.push({
@@ -729,7 +738,7 @@ export class EmploymentJourneyEngine {
         evidenceReference: row.evidence_reference, occurredAt: row.occurred_at, manifest
       });
     }
-    return { success: true, disclosures };
+    return { success: true, disclosures, hasMore };
   }
 
   async recordEmployerResponse(outreachId, responseSummary, evidenceReference = null) {
