@@ -442,6 +442,10 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
   });
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-qualification');
+  assert.deepEqual(result.disclosure.fields.personalInformation, ['fullName', 'email']);
+  assert.deepEqual(result.disclosure.fields.screeningQuestions, ['Upload certified qualification']);
+  assert.deepEqual(result.disclosure.documents, ['CV']);
+  assert.equal(result.disclosure.provider, 'LEVER');
   assert.equal(calls.length, 3);
 });
 
