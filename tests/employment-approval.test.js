@@ -533,7 +533,7 @@ test('dispatcher quarantines approved applications with a missing snapshot inste
   assert.equal(eventCount, 1);
 });
 
-test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
+test('late provider confirmation resolves an uncertain submission without a duplicate attempt', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
   let submittedPayload = null;
@@ -562,7 +562,11 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
                 status = 'SUBMITTING';
                 return { meta: { changes: 1 } };
               }
-              if (sql.includes("SET status='SUBMITTED'")) status = 'SUBMITTED';
+              if (sql.includes("SET status='SUBMITTED'")) {
+                assert.ok(sql.includes("status IN ('SUBMITTING', 'SUBMISSION_UNCERTAIN')"));
+                if (!['SUBMITTING', 'SUBMISSION_UNCERTAIN'].includes(status)) return { meta: { changes: 0 } };
+                status = 'SUBMITTED';
+              }
               if (sql.includes("SET status='SUBMISSION_UNCERTAIN'")) status = 'SUBMISSION_UNCERTAIN';
               if (sql.includes("SET status='SUBMISSION_FAILED'")) status = 'SUBMISSION_FAILED';
               return { meta: { changes: 1 } };
@@ -578,6 +582,8 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
       submitApplication: async (payload) => {
         submittedPayload = payload;
         adapterCalls++;
+        // Simulate stale-submission reconciliation while the provider call is still in flight.
+        status = 'SUBMISSION_UNCERTAIN';
         return { success: true, submitted: true, reference: 'provider-123', channel: 'TEST' };
       }
     },
