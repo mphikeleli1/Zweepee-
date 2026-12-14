@@ -239,6 +239,12 @@ function whatsappEmailHarness() {
         assert.equal(input.approval,true);
         assert.equal(input.previewVersion,1);
         return { state:'SUCCEEDED', evidence:{messageId:'gmail-123'} };
+      },
+      async cancelPrepared(input) {
+        calls.cancel = (calls.cancel || 0) + 1;
+        assert.equal(input.userId,'27820000000');
+        assert.equal(input.previewVersion,1);
+        return { state:'FAILED', errorCode:'USER_CANCELLED_BEFORE_SUBMISSION' };
       }
     }
   };
