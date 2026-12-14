@@ -1965,7 +1965,10 @@ export default {
             // full state, update only an explicitly stated target role, and search.
             onboardingState.data.workHistoryInterviewPausedAt = Date.now();
             onboardingState.step = 'COMPLETED';
-            const requestedRole = getJobSearchTargetRole(incoming);
+            const jobSearchTask = frontDoorTasks.find(task => task.intent === 'JOB_SEEKING');
+            const requestedRole = String(
+              jobSearchTask?.entities?.target_role || jobSearchTask?.entities?.role || ''
+            ).trim();
             if (requestedRole) onboardingState.data.targetRole = requestedRole;
             onboardingState.isPaused = false;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
