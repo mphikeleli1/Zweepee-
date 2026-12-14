@@ -1207,6 +1207,8 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
   ];
   let result;
   for (const answer of answers) result = await onboarding.handleJobSeekerMessage('27840001111', answer);
+  const driverStateBeforeMandate = await onboarding.getOnboardingState('27840001111');
+  assert.equal(driverStateBeforeMandate.step, 'EMPLOYMENT_MANDATE', JSON.stringify(driverStateBeforeMandate));
   assert.ok(result.text.includes('separately'));
   result = await onboarding.handleJobSeekerMessage('27840001111', 'YES');
   assert.equal(result.completed, true);
