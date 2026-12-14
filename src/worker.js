@@ -1451,9 +1451,6 @@ export default {
               : ''))
           : '';
         if (!buttonPayload && !locationObj && frontDoorClarification &&
-            (frontDoorTasks.length === 0 ||
-             frontDoorInterpretation?.interpretation?.groundingClarificationRequired === true ||
-             !!incompleteFrontDoorTask) &&
             frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           await transportAdapter.sendMessage(sender, { text: frontDoorClarification });
           return await inboundResponse(JSON.stringify({
