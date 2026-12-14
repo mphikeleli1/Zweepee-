@@ -1713,7 +1713,7 @@ test('dispatcher stops an approved application if mandate is revoked after claim
                   profile_json: '{}', title: 'Test role', company_name: 'Test employer'
                 }] }
               : { results: [] },
-            first: async () => null,
+            first: async () => sql.includes('SELECT application_id FROM employment_applications') ? { application_id: 'app_revoke_handoff' } : null,
             run: async () => {
               if (sql.includes("SET status='SUBMITTING'")) {
                 if (status !== 'QUEUED') return { meta: { changes: 0 } };
