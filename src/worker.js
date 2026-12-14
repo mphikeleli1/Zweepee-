@@ -1410,11 +1410,14 @@ export default {
             const documents = pack.documentChecklist.length
               ? pack.documentChecklist.map(item => `${item.requirement}: ${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'available — confirmation still required' : 'not found in saved documents'}`).join('\n')
               : 'No supporting documents were specified by the vacancy.';
+            const z83Instructions = pack.z83Support
+              ? `\n\n*SOUTH AFRICAN PUBLIC-SERVICE FORM (Z83)*\nOfficial editable form: ${pack.z83Support.formUrl}\nThis is the current Z83 form effective 1 January 2021. I will not ask you to send identity, demographic, disability or criminal-history details in WhatsApp. Complete those sections privately in the official form.\n\n${pack.z83Support.submissionInstruction}\n\nI will ask you to confirm that you have completed and signed the form before this pack can pass its review.`
+              : '';
             const missingInput = pack.missingCandidateInput.length
               ? pack.missingCandidateInput.map(item => '• ' + item).join('\n')
               : 'None';
             await transportAdapter.sendMessage(sender, { text:
-              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n` +
+              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${z83Instructions}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n` +
               (pack.aiFit?.requirementMatches?.length ? `\n*AI evidence insights — please check these:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your evidence: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
               (pack.aiFit?.transferableSkills?.length ? `\n*Possible transferable strengths:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
               (pack.aiNarrativeDraft ? '\n\nAI-assisted professional wording has been prepared from your supplied information. Please check every statement.' : '') +
@@ -2252,7 +2255,9 @@ export default {
                   const activeKey = `employment_application_pack_active:${String(sender || '').replace(/[^0-9]/g, '')}`;
                   await env.USERS_KV.put(activeKey, ref, { expirationTtl: 7 * 24 * 60 * 60 });
                   const question = record.pack.screeningAnswers[unansweredIndex];
-                  employmentReply = `Before this application can be completed, I need your answer to one employer question.\n\n*${unansweredIndex + 1}. ${question.question}*\nPlease answer in your own words. I will not invent an answer.`;
+                  employmentReply = question.z83Confirmation
+                    ? `Before this public-service application can be completed, please finish the official Z83 form privately: ${record.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Do not send sensitive declarations in WhatsApp.\n\n*${unansweredIndex + 1}. ${question.question}*`
+                    : `Before this application can be completed, I need your answer to one employer question.\n\n*${unansweredIndex + 1}. ${question.question}*\nPlease answer in your own words. I will not invent an answer.`;
                 } else {
                   record.reviewedAt = Date.now();
                   delete record.awaitingQuestionIndex;
@@ -2407,7 +2412,10 @@ export default {
               } else if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
                 if (!savedAnswer.success) {
-                  employmentReply = 'I could not safely save that answer. Please answer the current employer question in your own words.';
+                  const currentQuestion = activePackRecord.pack.screeningAnswers[activePackRecord.awaitingQuestionIndex - 1];
+                  employmentReply = savedAnswer.reason === 'Z83_COMPLETION_REQUIRED'
+                    ? `I have not marked the Z83 as complete. Please finish and sign the official form privately first: ${activePackRecord.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Then reply YES. Do not send sensitive details in WhatsApp.`
+                    : 'I could not safely save that answer. Please answer the current employer question in your own words.';
                 } else {
                   activePackRecord.pack = savedAnswer.pack;
                   const nextIndex = activePackRecord.pack.screeningAnswers.findIndex(item => !item.answer);
@@ -2415,7 +2423,9 @@ export default {
                     activePackRecord.awaitingQuestionIndex = nextIndex + 1;
                     await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
                     const nextQuestion = activePackRecord.pack.screeningAnswers[nextIndex];
-                    employmentReply = `Thank you. Next employer question:\n\n*${nextIndex + 1}. ${nextQuestion.question}*\nPlease answer in your own words.`;
+                    employmentReply = nextQuestion.z83Confirmation
+                      ? `One final public-service form check:\n\n*${nextIndex + 1}. ${nextQuestion.question}*\nReply YES only after completing and signing the official form: ${activePackRecord.pack.z83Support?.formUrl || 'official DPSA Z83 form'}.`
+                      : `Thank you. Next employer question:\n\n*${nextIndex + 1}. ${nextQuestion.question}*\nPlease answer in your own words.`;
                   } else {
                     delete activePackRecord.awaitingQuestionIndex;
                     activePackRecord.reviewedAt = null;
