@@ -867,8 +867,9 @@ export class EmploymentJourneyEngine {
     return { success: true, applications: result.results || [] };
   }
 
-  async approveApplication(phone, applicationRef) {
+  async approveApplication(phone, applicationRef, approvedSnapshot = null) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
@@ -891,10 +892,14 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
       return { success: false, status: 'VACANCY_STALE' };
     }
+    if (String(approvedSnapshot.vacancySnapshot.id || '') !== String(row.vacancy_id || '') || !approvedSnapshot.cvObjectKey) return { success: false, status: 'APPROVED_SNAPSHOT_INVALID' };
+    const snapshotJson = JSON.stringify(approvedSnapshot);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshotJson));
+    const snapshotHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
     const approvedAt = now();
     const updated = await this.db.prepare(`
       UPDATE employment_applications
-      SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
+      SET status='QUEUED', approval_status='APPROVED', approved_snapshot_json=?, approved_snapshot_hash=?, approved_at=?, updated_at=?
       WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
@@ -909,7 +914,7 @@ export class EmploymentJourneyEngine {
             AND (v.expires_at IS NULL OR v.expires_at > ?)
             AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
         )
-    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt, approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
+    `).bind(snapshotJson, snapshotHash, approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt, approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
@@ -1130,7 +1135,7 @@ export class EmploymentJourneyEngine {
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, a.application_ref, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      SELECT a.application_id, a.application_ref, a.approved_snapshot_json, a.approved_snapshot_hash, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -1148,6 +1153,12 @@ export class EmploymentJourneyEngine {
       ORDER BY a.created_at ASC LIMIT ?
     `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS, applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
+      if (!row.approved_snapshot_json || !row.approved_snapshot_hash) { result.waitingForApplicationIntegration++; continue; }
+      let approvedSnapshot;
+      try { approvedSnapshot = JSON.parse(row.approved_snapshot_json); } catch { approvedSnapshot = null; }
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.approved_snapshot_json));
+      const actualHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      if (!approvedSnapshot || actualHash !== row.approved_snapshot_hash || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey) { result.waitingForApplicationIntegration++; continue; }
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
 
       // Atomically claim the approved application before any external request.
@@ -1201,8 +1212,8 @@ export class EmploymentJourneyEngine {
       let thrownError = false;
       try {
         submitted = await this.applicationAdapter.submitApplication({
-          vacancy: row,
-          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+          vacancy: { ...row, ...approvedSnapshot.vacancySnapshot, raw_json: approvedSnapshot.vacancyRawJson || row.raw_json },
+          candidate: { fullName: approvedSnapshot.candidateProfile.fullName || approvedSnapshot.candidateProfile.name || row.full_name, phone: row.phone_number, profile: approvedSnapshot.candidateProfile }
         });
       } catch (_) {
         // A thrown network/runtime error may occur after the provider accepted
