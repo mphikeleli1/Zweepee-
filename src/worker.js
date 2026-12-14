@@ -1417,9 +1417,10 @@ export default {
           }
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
         }
-        const frontDoorTasks = frontDoorInterpretation?.ok
-          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
+        const frontDoorRawTasks = frontDoorInterpretation?.ok
+          ? frontDoorInterpretation.interpretation.tasks
           : [];
+        const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
 
         // A classifier clarification is a real response, not an empty route.
         // Return it before any journey handler can consume the message as an answer.
@@ -1447,7 +1448,7 @@ export default {
         );
         const hasOnlyOtherTasks = frontDoorInterpretation?.ok === true &&
           frontDoorTasks.length > 0 && !hasGroundedActionableTask &&
-          frontDoorTasks.some(task => task.intent === 'OTHER') &&
+          frontDoorRawTasks.some(task => task.intent === 'OTHER') &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true;
         if (!buttonPayload && !locationObj && hasOnlyOtherTasks && !frontDoorClarification) {
