@@ -52,7 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, hasActiveSessionJourney, shouldUseJobSearchFailureFallback, isActiveSessionApprovalControl, shouldParkForClassifiedTask } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, hasActiveSessionJourney, shouldUseJobSearchFailureFallback, isActiveSessionApprovalControl, shouldParkForClassifiedTask, canParkSessionJourney } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1422,6 +1422,10 @@ export default {
         const hasSessionJourney = hasActiveSessionJourney(savedWhatsAppSession, interruptibleFields);
         if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask &&
             hasSessionJourney) {
+          if (!canParkSessionJourney(savedWhatsAppSession.parkedSessionJourneys)) {
+            await transportAdapter.sendMessage(sender, { text: 'I already have five paused tasks saved. To avoid losing any of your work, I have not started this new request. Reply *RESUME PREVIOUS TASK* to continue one of your saved tasks, then try again.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-capacity', status: 'PRESERVED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const fields = {};
           for (const field of interruptibleFields) {
             if (Object.prototype.hasOwnProperty.call(savedWhatsAppSession, field)) {
@@ -1435,7 +1439,6 @@ export default {
             fields, pausedAt: Date.now(),
             taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
           });
-          savedWhatsAppSession.parkedSessionJourneys = savedWhatsAppSession.parkedSessionJourneys.slice(-5);
           await sessionEngine.saveSession(sender, savedWhatsAppSession);
         }
 
