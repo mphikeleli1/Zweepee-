@@ -626,6 +626,22 @@ export default {
       });
     }
 
+    // Phase 1 is candidate-first. Employer-side recruitment access, candidate
+    // browsing, placement contracts and employer applicant management are deferred.
+    // Keep vacancy/ATS provider connectivity separate: it may support a candidate-
+    // approved application, but it does not grant an employer access to the database.
+    if (path === '/api/v25/employer/contracts' ||
+        path.startsWith('/api/v25/employer/recruitment/')) {
+      return new Response(JSON.stringify({
+        success: false,
+        status: 'PHASE_ONE_CANDIDATE_SERVICE_ONLY',
+        message: 'Employer recruitment services are not available in Phase 1.'
+      }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
     if (path === '/api/v25/employer/register' && method === 'POST') {
       const result = await submitEmployerRegistration({ request, env });
       return new Response(JSON.stringify(result.body), {
