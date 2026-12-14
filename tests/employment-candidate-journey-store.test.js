@@ -86,7 +86,8 @@ test('KV adapter routes existing onboarding code through identity-owned D1 state
   assert.deepEqual(JSON.parse(await kv.get(key)), { step: 'TARGET_ROLE', data: { locationAndTransport: 'Soweto' } });
   assert.equal(await kv.get('job_onboard:27820000000'), null);
   await kv.delete(key);
-  assert.equal(await kv.get(key), JSON.stringify({ step: 'AWAITING_INTENT', data: {} }));
+  // Deleted state must read as absent so the onboarding engine starts a fresh journey.
+  assert.equal(await kv.get(key), null);
 });
 
 test('KV adapter refuses to save identity state for unknown candidates or phone-number keys', async () => {
