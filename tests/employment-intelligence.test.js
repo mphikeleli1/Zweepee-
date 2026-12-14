@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyseEmploymentFitWithAI, buildEmploymentEvidenceLedger } from '../src/employment/intelligence.js';
+
+test('employment AI maps semantic vacancy requirements only to exact candidate evidence IDs', async () => {
+  let sent = '';
+  const env = {
+    AI: {
+      run: async (_model, input) => {
+        sent = input.messages[1].content;
+        return { response: JSON.stringify({
+          requirementMatches: [
+            { requirement: 'customer service', factIds: ['experience.0.description', 'made.up.fact'], kind: 'transferable', reason: 'The candidate describes direct customer interaction.' },
+            { requirement: 'advanced accounting', factIds: ['made.up.fact'], reason: 'Unsupported.' },
+            { requirement: 'forklift licence', factIds: ['skills.0'], reason: 'Not in vacancy.' }
+          ],
+          transferableSkills: [
+            { skill: 'Customer communication', factIds: ['experience.0.description', 'missing.id'], reason: 'Supported by the described duties.' }
+          ],
+          gaps: [
+            { requirement: 'forklift licence', reason: 'Not yet evidenced in the supplied profile.' },
+            { requirement: 'imaginary qualification', reason: 'Not in vacancy.' }
+          ],
+          followUpQuestions: ['Did you handle customer complaints, and what steps did you take?']
+        }) };
+      }
+    }
+  };
+  const profile = {
+    fullName: 'Private Candidate Name',
+    phone: '+27820000000',
+    email: 'private@example.com',
+    skills: ['Till operation'],
+    experience: [{ title: 'Shop assistant', description: 'Helped customers, answered product questions and handled returns.' }]
+  };
+  const vacancy = { title: 'Retail Assistant', description: 'Provide customer service and hold a valid forklift licence.' };
+  const result = await analyseEmploymentFitWithAI(env, profile, vacancy);
+  assert.equal(result.success, true);
+  assert.equal(result.requirementMatches.length, 1);
+  assert.equal(result.requirementMatches[0].requirement, 'customer service');
+  assert.deepEqual(result.requirementMatches[0].evidence.map(item => item.id), ['experience.0.description']);
+  assert.equal(result.requirementMatches[0].evidence[0].text, profile.experience[0].description);
+  assert.equal(result.transferableSkills.length, 1);
+  assert.deepEqual(result.transferableSkills[0].evidence.map(item => item.id), ['experience.0.description']);
+  assert.equal(result.gaps.length, 1);
+  assert.equal(result.gaps[0].requirement, 'forklift licence');
+  assert.match(result.followUpQuestions[0], /customer complaints/i);
+  assert.doesNotMatch(sent, /Private Candidate Name|private@example.com|\+27820000000/);
+});
+
+test('employment evidence ledger excludes personal contact details and keeps evidence traceable', () => {
+  const facts = buildEmploymentEvidenceLedger({
+    name: 'Candidate', phone: '+27820000000', email: 'candidate@example.com',
+    skills: ['Excel'],
+    experience: [{ role: 'Administrator', responsibilities: 'Captured invoices and reconciled records.' }],
+    education: [{ qualification: 'National Diploma', field: 'Accounting' }]
+  });
+  assert.deepEqual(facts.map(item => item.id), [
+    'skills.0', 'experience.0.title', 'experience.0.description',
+    'education.0.qualification', 'education.0.field'
+  ]);
+  assert.ok(facts.every(item => !item.text.includes('@') && !item.text.includes('+2782')));
+});
+
+test('employment AI degrades safely when Workers AI is unavailable', async () => {
+  const result = await analyseEmploymentFitWithAI({}, { skills: ['Excel'] }, {
+    title: 'Administrator', description: 'Excel and office administration'
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'AI_UNAVAILABLE');
+  assert.deepEqual(result.requirementMatches, []);
+});
