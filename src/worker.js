@@ -52,7 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand, buildOrchestrationPlan, mergeOrchestrationPlans, formatOrchestrationPlan, formatOrchestrationStatus } from './intentLayer.js';
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, hasActiveSessionJourney, shouldUseJobSearchFailureFallback, isActiveSessionApprovalControl, shouldParkForClassifiedTask, canParkSessionJourney, isSentinelReferenceApprovalCommand } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, hasActiveSessionJourney, shouldUseJobSearchFailureFallback, isActiveSessionApprovalControl, shouldParkForClassifiedTask, canParkSessionJourney, isSentinelReferenceApprovalCommand, isSentinelGenericApprovalCommand } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1514,7 +1514,29 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && !isSentinelReferenceApprovalCommand(incomingForIntent) && !isActiveSessionApprovalControl(incomingForIntent, savedWhatsAppSession)) {
+        const genericSentinelDecision = isSentinelGenericApprovalCommand(incomingForIntent);
+        let hasPendingSentinelApproval = false;
+        if (!buttonPayload && !locationObj && genericSentinelDecision && sender) {
+          if (env?.DB?.prepare) {
+            try {
+              const pending = await env.DB.prepare(
+                'SELECT 1 AS pending FROM sentinel_approvals WHERE user_id = ? AND expires_at > ? LIMIT 1'
+              ).bind(sender, Date.now()).first();
+              hasPendingSentinelApproval = !!pending;
+            } catch {
+              // Fail closed: do not let a possible approval be saved as a profile answer.
+              hasPendingSentinelApproval = true;
+            }
+          } else if (env?.USERS_KV?.get) {
+            try {
+              hasPendingSentinelApproval = !!(await env.USERS_KV.get(`approval:${sender}`));
+            } catch {
+              hasPendingSentinelApproval = true;
+            }
+          }
+        }
+        const isPendingSentinelDecision = genericSentinelDecision && hasPendingSentinelApproval;
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && !isSentinelReferenceApprovalCommand(incomingForIntent) && !isActiveSessionApprovalControl(incomingForIntent, savedWhatsAppSession) && !isPendingSentinelDecision) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
