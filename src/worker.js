@@ -2414,7 +2414,7 @@ export default {
                       '  Provider reference: ' + (item.providerReference || item.evidenceReference || 'Not available')
                     ];
                     return lines.join('\n');
-                  }).join('\n\n') + '\n\nThese records list the fields and document categories recorded by the submission route. They do not reproduce private answers or file contents. Where a receipt is missing, mrAI will not guess what was shared.'
+                  }).join('\n\n') + '\n\nThese records list the fields and document categories recorded by the submission route. They do not reproduce private answers or file contents. Where a receipt is missing, mrAI will not guess what was shared.' + (result.hasMore ? '\n\nShowing the 20 most recent applications. Send *WHAT INFORMATION DID YOU SEND MR-...* with an application reference to inspect a specific older application.' : '')
                 : result.success
                   ? 'You have no recorded job applications yet.'
                   : 'I could not retrieve your application disclosure history. No information has been changed.';
