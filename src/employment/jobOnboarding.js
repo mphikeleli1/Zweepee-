@@ -2315,6 +2315,14 @@ export class JobSeekerOnboardingEngine {
       setAnswer('highestEducation');
       return ask('FIRST_TIME_INTERESTS');
     }
+    if (state.step === 'FIRST_TIME_EVIDENCE') {
+      state.data.nonFormalExperience = answer || 'No examples provided';
+      if (NO.test(input) || /^(none|not yet)$/i.test(input.trim())) {
+        state.data.nonFormalExperienceExample = '';
+        return ask('TARGET_ROLE');
+      }
+      return ask('FIRST_TIME_EVIDENCE_DETAIL');
+    }
     if (state.step === 'FIRST_TIME_INTERESTS') {
       setAnswer('interests');
       return ask('TARGET_ROLE');
