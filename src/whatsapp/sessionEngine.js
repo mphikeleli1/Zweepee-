@@ -148,6 +148,7 @@ export class WhatsAppSessionEngine {
       'jobOnboardingActive',
       'universalEmailDraft',
         'gmailInboxResults',
+      'parkedGmailInbox',
       'workspaceDraft',
       'pendingUniversalExecution',
       'parkedFlow',
