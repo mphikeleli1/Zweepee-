@@ -3972,6 +3972,56 @@ export class WhatsAppSessionEngine {
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
     }
     if (!buttonPayload && session.restaurantMenuStep) {
+      const menuIntent = this._lastAiInterpretation?.text === String(text) && this._lastAiInterpretation.result?.ok
+        ? this._lastAiInterpretation.result.interpretation
+        : null;
+      const menuNewTasks = (menuIntent?.tasks || []).filter(task =>
+        !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+      );
+      if (menuIntent?.active_journey_response?.is_help_request === true) {
+        const prompts = {
+          NAME: 'What is the restaurant name?',
+          AUTH: 'Are you the owner or authorised manager? Reply YES or NO.',
+          ADDRESS: "What is the restaurant's full street address, including suburb and city?",
+          ADDRESS_ONLY: 'Send the full updated pickup address, including suburb and city.',
+          ITEMS: 'Send the menu as text (one item and price per line), or a clear menu photo.',
+          REVIEW: 'Reply YES to publish these prices, or send the corrected full menu.'
+        };
+        return { text: 'Your restaurant setup is still on this step.\\n\\n' + (prompts[session.restaurantMenuStep] || 'Please continue with the current restaurant setup step.') };
+      }
+      const menuAmbiguous = !!menuIntent && !menuIntent.active_journey_response?.is_answer &&
+        !menuIntent.active_journey_response?.is_help_request && menuNewTasks.length === 0;
+      if (menuAmbiguous) {
+        return { text: menuIntent.clarifying_question ||
+          'I have kept your restaurant setup unchanged. Are you answering the current question, or asking me to do something else?' };
+      }
+      if (menuNewTasks.length > 0) {
+        session.parkedRestaurantMenu = {
+          step: session.restaurantMenuStep,
+          draft: structuredClone(session.restaurantMenuDraft || {}),
+          pausedAt: new Date().toISOString()
+        };
+        session.restaurantMenuStep = null;
+        session.restaurantMenuDraft = null;
+        await this.saveSession(waId, session);
+      }
+    }
+    if (!buttonPayload && /^(?:continue|resume)(?: my restaurant setup)?[.! ]*$/i.test(menuText) &&
+        session.parkedRestaurantMenu && !session.restaurantMenuStep) {
+      session.restaurantMenuStep = session.parkedRestaurantMenu.step;
+      session.restaurantMenuDraft = structuredClone(session.parkedRestaurantMenu.draft || {});
+      delete session.parkedRestaurantMenu;
+      await this.saveSession(waId, session);
+      const prompts = {
+        NAME: 'What is the restaurant name?',
+        AUTH: `Are you the owner or authorised manager of *${session.restaurantMenuDraft.restaurantName || 'this restaurant'}*? Reply YES or NO.`,
+        ADDRESS: "What is the restaurant's full street address, including suburb and city?",
+        ADDRESS_ONLY: 'Send the full updated pickup address, including suburb and city.',
+        ITEMS: 'Send the menu as text (one item and price per line), or a clear menu photo.',
+        REVIEW: 'Reply YES to publish these prices, or send the corrected full menu.'
+      };
+      return { text: `Welcome back. Your restaurant setup is restored. Your saved details are unchanged.\\n\\n${prompts[session.restaurantMenuStep] || 'Please continue with your restaurant setup.'}` };
+    }
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         session.restaurantMenuStep = null;
