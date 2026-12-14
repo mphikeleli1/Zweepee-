@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
+import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
 
 function makeKv(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -156,6 +157,94 @@ test('a recognised job-search phrase cannot bypass AI classification', async () 
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
   assert.match(replies[0].body.message, /looking for a job|clarify/i);
+});
+
+test('an incomplete AI task is clarified before any service handler runs', async () => {
+  const original = completedState();
+  const result = await sendWhatsAppMessage({
+    text: 'Get me some food',
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [ {
+        intent: 'FOOD_GROCERY_ORDER',
+        summary: 'food order',
+        evidence: 'Get me some food',
+        entities: {},
+        missing: ['delivery area'],
+        confidence: 0.95
+      } ],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: 'Which area should I use for delivery?'
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original, 'an incomplete request must not mutate an unrelated saved journey');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /which area should i use/i);
+});
+
+test('the exact work-history question bank survives a role change and resume', async () => {
+  const original = {
+    step: 'WORK_HISTORY_INTERVIEW',
+    seekerType: 'GENERAL',
+    isPaused: false,
+    data: {
+      targetRole: 'Store Manager',
+      workHistoryInterview: {
+        index: 0,
+        answers: {},
+        questions: getWorkHistoryQuestions({ data: { targetRole: 'Store Manager' } })
+      }
+    }
+  };
+  const originalQuestion = getWorkHistoryInterviewQuestion(original);
+  const message = 'Find me a job as a drone specialist pilot';
+  const interrupted = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [
+      {
+        language: 'en',
+        tasks: [task('JOB_SEEKING', message, 'find drone specialist pilot jobs')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      },
+      {
+        language: 'en',
+        tasks: [task('JOB_SEEKING', message, 'find drone specialist pilot jobs')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    ]
+  });
+
+  assert.equal(interrupted.savedState.data.targetRole, 'drone specialist pilot');
+  assert.deepEqual(interrupted.savedState.data.workHistoryInterview.questions, original.data.workHistoryInterview.questions);
+
+  const resumed = await sendWhatsAppMessage({
+    text: 'update my work experience',
+    initialState: interrupted.savedState,
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'CV_REQUEST',
+        summary: 'resume work-history interview',
+        evidence: 'update my work experience',
+        entities: { operation: 'update', section: 'work experience' },
+        missing: [], confidence: 0.96
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(resumed.savedState.step, 'WORK_HISTORY_INTERVIEW');
+  const replies = resumed.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].body.message, originalQuestion, 'resume must repeat the exact original question, not a role-rebuilt prompt');
 });
 
 test('real WhatsApp webhook challenges a false interview-answer classification for an unfamiliar food request', async () => {
