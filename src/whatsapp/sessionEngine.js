@@ -3076,9 +3076,21 @@ export class WhatsAppSessionEngine {
         }
       }
       if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
-        delete intakeSession.pendingUniversalExecution;
-        await this.saveSession(waId, intakeSession);
-        return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
+        try {
+          const cancelled = await this.universalExecution.service.cancelPrepared({
+            executionId: pending.id,
+            userId: waId,
+            previewVersion: pending.previewVersion
+          });
+          if (cancelled.state !== 'FAILED' || cancelled.errorCode !== 'USER_CANCELLED_BEFORE_SUBMISSION') {
+            return { text: 'This action may already have been approved or submitted, so I cannot claim it was cancelled. I have kept its execution record for checking.' };
+          }
+          delete intakeSession.pendingUniversalExecution;
+          await this.saveSession(waId, intakeSession);
+          return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not submitted; no change was made.` };
+        } catch (_) {
+          return { text: 'I could not safely record the cancellation. The approval remains pending; no new action was taken.' };
+        }
       }
       return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
     }
