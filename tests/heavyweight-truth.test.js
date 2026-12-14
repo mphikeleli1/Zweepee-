@@ -306,3 +306,43 @@ test('a new Rule Book destination parks standalone progress and explicit continu
   });
   assert.match(resumed.text, /Your Rental Housing Tribunal preparation is restored/i);
 });
+
+
+test('a classified new intent parks a standalone Rule Book journey instead of consuming it as an answer', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const message = 'Find me a drone specialist pilot job';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.96, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: null
+  } } };
+  const session = { heavyweightJourney: {
+    destinationId: 'RENTAL_HOUSING', destinationLabel: 'Rental Housing Tribunal',
+    stepIndex: 2, answers: { province: 'Gauteng', role: 'Tenant' },
+    startedAt: '2026-12-14T10:00:00.000Z'
+  } };
+  engine.processHeavyweightRuleBookRequest('27820000000', message, session, {});
+  assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, { province: 'Gauteng', role: 'Tenant' });
+});
+
+test('an ambiguous message during a Rule Book journey leaves the question and answers untouched', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const message = 'maybe that one';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'OTHER', confidence: 0.3, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: 'Are you referring to the current housing question?'
+  } } };
+  const session = { heavyweightJourney: {
+    destinationId: 'RENTAL_HOUSING', destinationLabel: 'Rental Housing Tribunal',
+    stepIndex: 2, answers: { province: 'Gauteng', role: 'Tenant' }
+  } };
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', message, session, {});
+  assert.match(result.text, /current housing question/i);
+  assert.equal(session.heavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.heavyweightJourney.answers, { province: 'Gauteng', role: 'Tenant' });
+  assert.equal(session.parkedHeavyweightJourney, undefined);
+});
