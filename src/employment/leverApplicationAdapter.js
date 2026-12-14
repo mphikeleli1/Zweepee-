@@ -34,6 +34,7 @@ function fieldValue(profile, field, kind) {
     // Screening answers are reusable only when the employer's question wording
     // is identical. ATS IDs/names can be recycled while the question changes.
     if (kind === 'custom') {
+      if (/\\bcover letter\\b/i.test(exactLabel) && clean(profile.applicationCoverLetter)) return profile.applicationCoverLetter;
       if (exactLabel && Object.prototype.hasOwnProperty.call(map, exactLabel)) return map[exactLabel];
       continue;
     }
@@ -112,7 +113,7 @@ async function uploadStoredCandidateDocument(store, document, headers, fetchImpl
   return { success: true, uri };
 }
 
-function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
+export function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
   const profile = { ...(candidate.profile || {}), fullName: candidate.fullName, phone: candidate.phone };
   const missing = [];
   const missingFields = [];
