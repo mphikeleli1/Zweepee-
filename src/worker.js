@@ -1756,7 +1756,7 @@ export default {
             } else {
               const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
               employmentReply = matches.vacancies.length
-                ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
+                ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
@@ -1949,8 +1949,8 @@ export default {
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
                 for (const item of pending.applications || []) await deliverApplicationPack(item, onboardingState.data || {});
                 employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These application packs are ready for your review:\\n' +
-                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                  ? 'Your job-search permission is already saved. These application packs are ready for your review:\n' +
+                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                   : queued.status === 'NO_MATCHING_VACANCIES'
                     ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
                     : 'Your job-search permission is already saved. No applications are waiting for approval.';
@@ -1958,7 +1958,7 @@ export default {
                 employmentStage = 'find-matching-vacancies';
                 const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
                 employmentReply = matches.vacancies.length
-                  ? 'Your job-search permission is already saved. Current verified opportunities:\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
+                  ? 'Your job-search permission is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
                   : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
               }
             }
@@ -1981,15 +1981,15 @@ export default {
               employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
-                ? '*Current verified job matches — review the application pack before deciding:*\\n' +
-                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                ? '*Current verified job matches — review the application pack before deciding:*\n' +
+                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                 : queued.status === 'NO_MATCHING_VACANCIES'
                   ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
                   : 'Your job search is refreshed. No new applications are waiting for your approval.';
             } else {
               const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
               employmentReply = matches.vacancies.length
-                ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n') + '\\n\\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
           } else if (startJobSearch || (onboardingActive && isActiveJourneyAnswer) || resumeJobSearch) {
@@ -2384,11 +2384,11 @@ export default {
                           } else if (declineMatch) {
               const result = await employment.declineApplication(sender, declineMatch[2]);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
-            } else if (/^what information did you send(?:\\s+(MR-[A-Z0-9-]+))?$/i.test(incoming)) {
-              const disclosureRef = incoming.match(/^what information did you send(?:\\s+(MR-[A-Z0-9-]+))?$/i)?.[1] || null;
+            } else if (/^what information did you send(?:\s+(MR-[A-Z0-9-]+))?$/i.test(incoming)) {
+              const disclosureRef = incoming.match(/^what information did you send(?:\s+(MR-[A-Z0-9-]+))?$/i)?.[1] || null;
               const result = await employment.getApplicationDisclosure(sender, disclosureRef);
               employmentReply = result.success && result.disclosures.length
-                ? '*Information shared in your applications*\\n' + result.disclosures.map(item => {
+                ? '*Information shared in your applications*\n' + result.disclosures.map(item => {
                     const manifest = item.manifest || {};
                     const fields = manifest.fields || {};
                     const lines = [
@@ -2401,8 +2401,8 @@ export default {
                       '  Documents: ' + ((manifest.documents || []).join(', ') || 'None recorded'),
                       '  Provider reference: ' + (item.providerReference || item.evidenceReference || 'Not available')
                     ];
-                    return lines.join('\\n');
-                  }).join('\\n\\n') + '\\n\\nThis shows recorded field names and document categories, not the actual answers or file contents. Only confirmed provider submissions appear here.'
+                    return lines.join('\n');
+                  }).join('\n\n') + '\n\nThis shows recorded field names and document categories, not the actual answers or file contents. Only confirmed provider submissions appear here.'
                 : result.success
                   ? 'I have no recorded data-disclosure receipt for that application. This does not prove that no data was sent; some application routes do not yet provide a detailed disclosure manifest.'
                   : 'I could not retrieve your application disclosure history. No information has been changed.';
@@ -2464,13 +2464,13 @@ export default {
                 const resolved = resolveApplicationPackQuestion(activePackRecord.pack, target);
                 if (!resolved.success) {
                   employmentReply = resolved.choices?.length
-                    ? 'Which employer question do you want to correct? Reply with its number:\\n' + resolved.choices.map(item => `${item.questionNumber}. ${item.question}`).join('\\n')
+                    ? 'Which employer question do you want to correct? Reply with its number:\n' + resolved.choices.map(item => `${item.questionNumber}. ${item.question}`).join('\n')
                     : `I could not identify the employer question. Please tell me its number or quote part of the question. Nothing has changed.`;
                 } else {
                   activePackRecord.awaitingCorrectionIndex = resolved.questionNumber;
                   activePackRecord.reviewedAt = null;
                   await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
-                  employmentReply = `You want to correct this answer for application *${activePackRef}*:\\n\\n*${resolved.questionNumber}. ${resolved.question}*\\n\\nPlease send the replacement answer in your own words. I will replace only this answer. Nothing will be submitted.`;
+                  employmentReply = `You want to correct this answer for application *${activePackRef}*:\n\n*${resolved.questionNumber}. ${resolved.question}*\n\nPlease send the replacement answer in your own words. I will replace only this answer. Nothing will be submitted.`;
                 }
               } else if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
@@ -3175,7 +3175,7 @@ export default {
       const reviewer = String(body.reviewer || '').trim();
       const evidence = String(body.evidenceReference || '').trim();
       if (!orderId || orderId.length > 128 || reviewer.length < 2 || reviewer.length > 120 ||
-          evidence.length < 8 || evidence.length > 500 || /[\\r\\n<>]/.test(evidence)) {
+          evidence.length < 8 || evidence.length > 500 || /[\\r\n<>]/.test(evidence)) {
         return new Response(JSON.stringify({ error: 'Valid orderId, reviewer and evidenceReference are required' }), {
           status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
