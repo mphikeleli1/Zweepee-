@@ -161,7 +161,7 @@ test('creates deterministic tasks through the universal gate with no active jour
   assert.equal(result.outcome, 'TASKS_CREATED');
   assert.equal(result.tasks.length, 1);
   assert.match(result.tasks[0].taskId, /^task-[a-f0-9]{40}-0$/);
-  assert.equal(result.tasks[0].inboundEventId, base.eventId);
+  assert.equal(result.tasks[0].inboundEventId, base.provider + ':' + base.eventId);
 });
 
 test('parks the exact active journey only after new tasks are durably created', async () => {
