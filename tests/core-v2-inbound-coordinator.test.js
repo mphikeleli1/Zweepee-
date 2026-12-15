@@ -47,6 +47,13 @@ function memoryEventStore() {
       records.set(key, { provider, eventId, actorId, messageHash, message, eventTimestamp, token, status: 'PROCESSING', result: null });
       return { ok: true, claimed: true, token };
     },
+    async recordPreparedResult({ provider, eventId, actorId, messageHash, token, result }) {
+      const row = records.get(provider + ':' + eventId);
+      if (!row || row.token !== token || row.actorId !== actorId || row.messageHash !== messageHash ||
+          row.status !== 'PROCESSING') return { ok: false, code: 'INBOUND_EVENT_PREPARED_RESULT_NOT_RECORDED' };
+      row.result = structuredClone(result);
+      return { ok: true };
+    },
     async complete({ provider, eventId, actorId, messageHash, token, result }) {
       const row = records.get(provider + ':' + eventId);
       if (!row || row.token !== token || row.actorId !== actorId || row.messageHash !== messageHash) {
