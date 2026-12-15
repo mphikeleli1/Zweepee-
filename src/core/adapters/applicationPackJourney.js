@@ -845,12 +845,15 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
               refreshedProfile.identityId !== data.profile?.identityId) {
             return fail('APPLICATION_PROFILE_OWNER_CHANGED');
           }
+          const refreshedApplicationProfile = profileWithGeneratedDocuments(
+            refreshedProfile, data.applicationIdentity
+          );
           const exactAnswers = Object.fromEntries((pack.screeningAnswers || [])
             .filter((item) => item?.question && item?.answer)
             .map((item) => [item.question, item.answer]));
           const refreshed = buildApplicationPack({
-            ...refreshedProfile,
-            leverAnswers: { ...(refreshedProfile.leverAnswers || {}), ...exactAnswers }
+            ...refreshedApplicationProfile,
+            leverAnswers: { ...(refreshedApplicationProfile.leverAnswers || {}), ...exactAnswers }
           }, data.vacancy, {
             candidateId: clean(refreshedProfile.candidateId, 128),
             vacancyId: clean(data.vacancyReference, 160),
@@ -861,16 +864,28 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             ...item,
             answerHistory: histories.get(item.question) || []
           }));
-          data.profile = refreshedProfile;
           data.pack = refreshed;
           pack = refreshed;
           const missing = Array.isArray(pack.missingCandidateInput) ? pack.missingCandidateInput : [];
           if (pack.readyForSubmission !== true || missing.length) {
             return fail('APPLICATION_PACK_INCOMPLETE', { missing });
           }
+          const artifacts = await persistApplicationPackArtifacts({
+            resumesStore,
+            profile: refreshedApplicationProfile,
+            pack,
+            identity: data.applicationIdentity,
+            reviewedAt: now
+          });
+          if (!artifacts.ok) return artifacts;
+          data.profile = artifacts.profileSnapshot;
           const pending = await ensurePendingApplication({
-            db, actorId, candidateId: refreshedProfile.candidateId,
-            vacancyId: data.vacancyReference, taskId: journey.taskId, now
+            db,
+            candidateId: refreshedProfile.candidateId,
+            vacancyId: data.vacancyReference,
+            identity: data.applicationIdentity,
+            snapshot: artifacts.snapshot,
+            now
           });
           if (!pending.ok) return pending;
           data.reviewedAt = now;
