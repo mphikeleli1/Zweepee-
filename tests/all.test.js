@@ -24,8 +24,8 @@ import { CheckinAdapter } from '../src/commerce/checkinAdapter.js';
 import { FlightIssuer } from '../src/commerce/flightIssue.js';
 import { CheckinWorker } from '../src/commerce/checkinWorker.js';
 
-function setClassifiedIntent(engine, intent, entities = {}) {
-  engine.aiInterpreter = async (text) => ({
+function setClassifiedIntent(engine, intent, text, entities = {}) {
+  const result = {
     ok: true,
     interpretation: {
       language: 'en',
@@ -33,7 +33,9 @@ function setClassifiedIntent(engine, intent, entities = {}) {
       active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' },
       clarifying_question: null
     }
-  });
+  };
+  engine._lastAiInterpretation = { text, result };
+  engine.aiInterpreter = async () => result;
 }
 
 import { FlightChangeHandler } from '../src/commerce/changeHandler.js';
@@ -574,7 +576,7 @@ test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
   await sessionEngine.handleIncomingMessage('27888888888', 'Sandton');
   await sessionEngine.handleIncomingMessage('27888888888', 'Mpho');
 
-  setClassifiedIntent(sessionEngine, 'HEALTH_REFERRAL');
+  setClassifiedIntent(sessionEngine, 'HEALTH_REFERRAL', 'Which medicine should I take for fever?');
   const medicalQuery = await sessionEngine.handleIncomingMessage('27888888888', 'Which medicine should I take for fever?');
   assert.match(medicalQuery.text, /health regulator|practitioner register|medical-scheme complaint/i);
   assert.doesNotMatch(medicalQuery.text, /take .* medicine|dosage|diagnose you/i);
@@ -753,13 +755,13 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   await sessionEngine.handleIncomingMessage('27899999999', 'Sandton');
   await sessionEngine.handleIncomingMessage('27899999999', 'Thabo');
 
-  setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER');
+  setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Order a Zinger Burger Meal');
   const burgerResponse = await sessionEngine.handleIncomingMessage('27899999999', 'Order a Zinger Burger Meal');
   assert.ok(!burgerResponse.text.includes('R180.00'));
   assert.ok(!burgerResponse.text.includes('Business AI Employee'));
 
   // Explicit Business Management Intent launches consultative Agent Factory
-  setClassifiedIntent(sessionEngine, 'BUSINESS_HELP');
+  setClassifiedIntent(sessionEngine, 'BUSINESS_HELP', 'Help me run my small business');
   const bizPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Help me run my small business');
   assert.ok(bizPrompt.text.includes('Business AI Employee'));
   assert.ok(bizPrompt.text.includes('R180.00 / month'));
@@ -930,7 +932,7 @@ test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
   await sessionEngine.handleIncomingMessage('27826666666', 'Sandton');
   await sessionEngine.handleIncomingMessage('27826666666', 'Lindiwe');
 
-  setClassifiedIntent(sessionEngine, 'COMPLAINT_DISPUTE');
+  setClassifiedIntent(sessionEngine, 'COMPLAINT_DISPUTE', 'Meter token failed to generate');
   const disputeResponse = await sessionEngine.handleIncomingMessage('27826666666', 'Meter token failed to generate');
   assert.equal(disputeResponse.type, 'DISPUTE_RESOLUTION_SCREEN');
   assert.ok(disputeResponse.text.includes('not connected') || disputeResponse.text.includes('No provider'));
@@ -1031,7 +1033,7 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
   await sessionEngine.handleIncomingMessage('27831111111', 'Sandton');
   await sessionEngine.handleIncomingMessage('27831111111', 'Sipho');
 
-  setClassifiedIntent(sessionEngine, 'CV_REQUEST', { operation: 'CREATE_DRAFT', section: 'WHOLE_CV' });
+  setClassifiedIntent(sessionEngine, 'CV_REQUEST', 'I need a CV and z83 form for a government job', { operation: 'CREATE_DRAFT', section: 'WHOLE_CV' });
   const packScreen = await sessionEngine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
   // Z83 filling is a declared gap: the bot must say so and never invent a filled form or links
   assert.ok(packScreen.text.includes('not switched on yet'));
@@ -1268,21 +1270,22 @@ test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', asyn
   await sessionEngine.handleIncomingMessage('27843333333', 'Kagiso');
 
   // The universal AI gate separates the mixed request into independently owned tasks.
-  sessionEngine.aiInterpreter = async (text) => ({
-    ok: true,
-    interpretation: {
-      language: 'en',
-      tasks: [
-        { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC order', evidence: 'KFC', entities: { store: 'KFC' }, missing: [], confidence: 0.98 },
-        { intent: 'GIFT_OR_DELIVERY_TO_OTHER', summary: 'flowers delivery', evidence: 'flowers', entities: { item: 'flowers' }, missing: [], confidence: 0.96 },
-        { intent: 'RETAIL_SHOPPING', summary: 'beer and airtime', evidence: 'beer, airtime', entities: {}, missing: [], confidence: 0.95 },
-        { intent: 'TRAVEL_BOOKING', summary: 'rental car and hotel', evidence: 'rental car from Sep 21-24, hotel from Sep 24-27', entities: {}, missing: [], confidence: 0.97 }
-      ],
-      active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' },
-      clarifying_question: null
-    }
-  });
-  const taskPlan = await sessionEngine.handleIncomingMessage('27843333333', 'Get me KFC, flowers, beer, airtime, rental car from Sep 21-24, hotel from Sep 24-27');
+  const compositeText = 'Get me KFC, flowers, beer, airtime, rental car from Sep 21-24, hotel from Sep 24-27';
+  const compositeInterpretation = {
+    language: 'en',
+    tasks: [
+      { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC order', evidence: 'KFC', entities: { store: 'KFC' }, missing: [], confidence: 0.98 },
+      { intent: 'GIFT_OR_DELIVERY_TO_OTHER', summary: 'flowers delivery', evidence: 'flowers', entities: { item: 'flowers' }, missing: [], confidence: 0.96 },
+      { intent: 'RETAIL_SHOPPING', summary: 'beer and airtime', evidence: 'beer, airtime', entities: {}, missing: [], confidence: 0.95 },
+      { intent: 'TRAVEL_BOOKING', summary: 'rental car and hotel', evidence: 'rental car from Sep 21-24, hotel from Sep 24-27', entities: {}, missing: [], confidence: 0.97 }
+    ],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' },
+    clarifying_question: null
+  };
+  const compositeResult = { ok: true, interpretation: compositeInterpretation };
+  sessionEngine._lastAiInterpretation = { text: compositeText, result: compositeResult };
+  sessionEngine.aiInterpreter = async () => compositeResult;
+  const taskPlan = await sessionEngine.handleIncomingMessage('27843333333', compositeText);
   assert.match(taskPlan.text, /separated your request into 4 tasks/i);
   assert.match(taskPlan.text, /KFC order|flowers delivery|beer and airtime|rental car and hotel/i);
   assert.doesNotMatch(taskPlan.text, /Age Gate Verification Required|CONFIRMED|DISPATCHED|Pay R/i);
