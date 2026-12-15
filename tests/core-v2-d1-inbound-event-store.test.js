@@ -23,6 +23,16 @@ function fakeDb() {
                 return { meta: { changes: 1 } };
               }
               if (sql.includes('UPDATE core_v2_inbound_events')) {
+                if (sql.includes("SET status = 'PROCESSING'")) {
+                  const [token, updatedAt, provider, eventId, actorId, messageHash] = values;
+                  const row = rows.get(provider + ':' + eventId);
+                  if (!row || row.actor_id !== actorId || row.message_hash !== messageHash ||
+                      row.status !== 'RECOVERY_REQUIRED') return { meta: { changes: 0 } };
+                  row.status = 'PROCESSING';
+                  row.claim_token = token;
+                  row.updated_at = updatedAt;
+                  return { meta: { changes: 1 } };
+                }
                 const [resultJson, updatedAt, provider, eventId, actorId, messageHash, token] = values;
                 const row = rows.get(provider + ':' + eventId);
                 if (!row || row.actor_id !== actorId || row.message_hash !== messageHash ||
@@ -99,4 +109,21 @@ test('a stale or forged claim token cannot complete an inbound event', async () 
   await store.claim(identity);
   const result = await store.complete({ ...identity, token: 'wrong-token', result: { ok: true } });
   assert.deepEqual(result, { ok: false, code: 'INBOUND_EVENT_COMPLETION_NOT_RECORDED' });
+});
+
+
+test('reclaims a recovery-required event without rerunning interpretation', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  const claim = await store.claim(identity);
+  const previousResult = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
+  await store.markRecoveryRequired({ ...identity, token: claim.token, result: previousResult });
+  const reclaimed = await store.reclaimRecovery(identity);
+  assert.equal(reclaimed.ok, true);
+  assert.equal(reclaimed.claimed, true);
+  assert.deepEqual(reclaimed.previousResult, previousResult);
+  const recoveredResult = { ok: true, outcome: 'INBOUND_EVENT_RECOVERED' };
+  assert.equal((await store.complete({ ...identity, token: reclaimed.token, result: recoveredResult })).ok, true);
+  const replay = await store.claim(identity);
+  assert.equal(replay.replay, true);
+  assert.deepEqual(replay.result, recoveredResult);
 });
