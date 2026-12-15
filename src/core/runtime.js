@@ -146,6 +146,9 @@ export function createCoreV2Runtime({ env } = {}) {
     if (typeof previousResult !== 'object') {
       return { ok: false, code: 'INBOUND_EVENT_RECOVERY_RESULT_INVALID' };
     }
+    if (previousResult.code === 'INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED') {
+      return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
+    }
 
     let taskId = previousResult.taskId ||
       (Array.isArray(previousResult.taskIds) ? previousResult.taskIds[0] : null);
@@ -172,7 +175,7 @@ export function createCoreV2Runtime({ env } = {}) {
       } else if (journey.status !== 'PARKED' || journey.interruptedByTaskId !== taskId) {
         return { ok: false, code: 'INBOUND_EVENT_JOURNEY_RECOVERY_CONFLICT' };
       }
-    } else if (previousResult.code === 'JOURNEY_ANSWER_APPLY_PENDING') {
+    } else if (['JOURNEY_ANSWER_APPLY_PENDING', 'VALIDATED_JOURNEY_ANSWER'].includes(previousResult.code)) {
       if (!previousResult.journeyId || !previousResult.questionId ||
           !Number.isSafeInteger(previousResult.expectedJourneyVersion) ||
           typeof previousResult.inboundEventId !== 'string') {
