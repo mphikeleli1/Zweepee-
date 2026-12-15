@@ -176,6 +176,8 @@ test('SASSA heavyweight journey remembers each answer and advances one question 
   assert.match(final.text, /official starting point/i);
   assert.match(final.text, /No application, payment, booking or submission has been made/i);
   assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.orchestrationTaskId, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {});
 });
 
 test('heavyweight journey refuses sensitive identifiers without storing them', () => {
@@ -190,7 +192,7 @@ test('heavyweight journey refuses sensitive identifiers without storing them', (
   assert.equal(session.heavyweightJourney.stepIndex, 0);
 });
 
-test('heavyweight journey can be cancelled cleanly', () => {
+test('heavyweight journey can be paused cleanly without losing answers', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
   cacheTask(engine, 'Help with CIPC annual returns', 'BUSINESS_REGISTRATION');
@@ -200,8 +202,10 @@ test('heavyweight journey can be cancelled cleanly', () => {
     active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' }, clarifying_question: null
   } } };
   const response = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(response.text, /stopped this preparation journey/i);
+  assert.match(response.text, /paused this preparation journey/i);
   assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.destinationId, 'CIPC');
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {});
 });
 
 
@@ -271,7 +275,7 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
     active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' }, clarifying_question: null
   } } };
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(result.text, /task is paused/i);
+  assert.match(result.text, /paused this preparation journey/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
   assert.equal(session.pendingOrchestration.activeTaskId, null);
   assert.equal(session.heavyweightJourney, null);
