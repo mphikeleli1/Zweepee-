@@ -102,7 +102,7 @@ export class EmploymentJourneyEngine {
     const allowed = [
       'heavyweightJourney',
       'pendingOrchestration',
-      'pendingDestinationClarification',
+      'pendingDestinationClarification', 'pendingBusinessOperationClarification',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
       'parkedJobOnboarding',
@@ -115,7 +115,7 @@ export class EmploymentJourneyEngine {
       'universalEmailDraft', 'gmailInboxResults', 'workspaceDraft',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
       'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress', 'step'
     ];
