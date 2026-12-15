@@ -1370,7 +1370,7 @@ export default {
           journeyLabel: 'business document preparation',
           currentQuestion: 'What would you like to prepare: a general quote, a trades quote, an invoice, or something else?',
           step: 'BUSINESS_OPERATION',
-          answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+          answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
         });
         if (s.restaurantMenuStep) activeJourneyContexts.push({ type: 'restaurant-menu-setup', step: s.restaurantMenuStep });
         if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({ type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand });
