@@ -193,7 +193,7 @@ async function coordinateClaimedInboundMessage({
     plan,
     actorId,
     eventTimestamp,
-    { inboundEventId: eventId, inboundMessageHash, interpretationId: stableInterpretationId }
+    { inboundEventId: eventId, inboundMessageHash, interpretationId: stableInterpretationId, interruptedJourneyId: currentJourney?.journeyId || null, interruptedJourneyVersion: currentJourney?.version ?? null, journeyDisposition: disposition }
   );
   if (!persisted.ok) {
     return fail(persisted.code, {
