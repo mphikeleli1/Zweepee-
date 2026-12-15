@@ -3821,6 +3821,10 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && ownsBusinessChoice) {
       const choice = String(activeResponse.answer_value || '').toLowerCase();
       delete session.pendingBusinessOperationClarification;
+      if (choice === 'cancel') {
+        await this.saveSession(waId, session);
+        return { text: 'Business document preparation cancelled. Nothing was created or sent.' };
+      }
       if (choice === 'quote' || choice === 'trades_quote') {
         const tradesQuote = choice === 'trades_quote';
         session.orchestrationDispatch = {
