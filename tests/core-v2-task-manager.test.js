@@ -4,6 +4,7 @@ import { validateInterpretationEnvelope } from '../src/core/interpretation/valid
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { planValidatedTasks } from '../src/core/planning/planner.js';
 import { createTaskBatch, getTask, transitionTask } from '../src/core/tasks/taskManager.js';
+import { issueVerifiedCompletionEvidence } from '../src/core/execution/completionEvidence.js';
 
 function memoryStore() {
   const records = new Map();
@@ -171,4 +172,23 @@ test('persistence failure never advances task state', async () => {
   });
   assert.equal(result.code, 'TASK_PERSISTENCE_FAILED');
   assert.equal(store.records.get('wa:1:job-1').status, 'PLANNED');
+});
+
+
+test('accepts opaque task-bound evidence issued by the trusted execution boundary', async () => {
+  const store = memoryStore();
+  await createTaskBatch(store, makePlan(), 'wa:1');
+  await transitionTask(store, { actorId: 'wa:1', taskId: 'job-1', expectedVersion: 1, nextStatus: 'PREPARED' });
+  await transitionTask(store, { actorId: 'wa:1', taskId: 'job-1', expectedVersion: 2, nextStatus: 'AWAITING_APPROVAL' });
+  await transitionTask(store, { actorId: 'wa:1', taskId: 'job-1', expectedVersion: 3, nextStatus: 'EXECUTING' });
+  const completionEvidence = issueVerifiedCompletionEvidence({
+    kind: 'provider_receipt', reference: 'provider-receipt-1',
+    taskId: 'job-1', executionId: 'execution-1'
+  });
+  const completed = await transitionTask(store, {
+    actorId: 'wa:1', taskId: 'job-1', expectedVersion: 4, nextStatus: 'COMPLETED',
+    patch: { completionEvidence }
+  });
+  assert.equal(completed.ok, true);
+  assert.equal(completed.task.status, 'COMPLETED');
 });
