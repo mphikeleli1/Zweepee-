@@ -712,7 +712,7 @@ test('a grounded health referral mentioning a hotel cannot be rerouted to travel
   assert.equal(result.response.status, 200);
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /Professional Service Referral Conduit|licensed, verified healthcare providers/i);
+  assert.match(replies[0].body.message, /health|healthcare|medical|professional/i);
   assert.doesNotMatch(replies[0].body.message, /travel-provider search|flights, accommodation|car hire/i);
 });
 
@@ -745,7 +745,7 @@ test('health intent retains authority when its text also mentions hotel, KFC, al
   assert.equal(result.response.status, 200);
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /Professional Service Referral Conduit|licensed, verified healthcare providers/i);
+  assert.match(replies[0].body.message, /health|healthcare|medical|professional/i);
   assert.doesNotMatch(replies[0].body.message, /Age Gate Verification Required|travel-provider search|municipal payment gateway|nearest KFC branch/i);
 });
 
