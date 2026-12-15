@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { buildOrchestrationTasks } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
 
@@ -1053,4 +1054,54 @@ test('expired business clarification is removed before a checkout YES is interpr
   assert.deepEqual(session.cart, [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }]);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.doesNotMatch(reply, /Which task are you answering|job-search permission is already saved|What would you like to prepare/i);
+});
+
+
+test('D1 round-trip restores business clarification and food recommendation budget after KV loss', async () => {
+  let durableStateJson = null;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async run() {
+              if (sql.includes('INSERT INTO mrai_journey_state')) durableStateJson = args[1];
+              return { success: true, meta: { changes: 1 } };
+            },
+            async first() {
+              if (sql.includes('SELECT state_json, updated_at FROM mrai_journey_state')) {
+                return durableStateJson ? { state_json: durableStateJson, updated_at: Date.now() } : null;
+              }
+              return null;
+            },
+            async all() { return { results: [] }; }
+          };
+        }
+      };
+    }
+  };
+  const pending = {
+    taskId: 'durable-business-task',
+    evidence: 'Help me with my business',
+    createdAt: Date.now()
+  };
+  const initial = {
+    waId: sender,
+    step: 'STATE_IDLE',
+    cart: [],
+    pendingBusinessOperationClarification: pending,
+    foodRecommendationBudgetCents: 25000
+  };
+  const writer = new WhatsAppSessionEngine(makeKv(), makeKv(), makeKv(), db, {});
+  await writer.saveSession(sender, initial);
+  assert.ok(durableStateJson, 'the active session must be checkpointed to D1');
+  const durable = JSON.parse(durableStateJson);
+  assert.deepEqual(durable.pendingBusinessOperationClarification, pending);
+  assert.equal(durable.foodRecommendationBudgetCents, 25000);
+
+  // Simulate a restart with an empty KV cache. D1 must restore both fields.
+  const reader = new WhatsAppSessionEngine(makeKv(), makeKv(), makeKv(), db, {});
+  const restored = await reader.getSession(sender);
+  assert.deepEqual(restored.pendingBusinessOperationClarification, pending);
+  assert.equal(restored.foodRecommendationBudgetCents, 25000);
 });
