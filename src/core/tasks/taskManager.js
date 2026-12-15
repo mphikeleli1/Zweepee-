@@ -127,7 +127,7 @@ export async function transitionTask(store, {
     updatedAt: now
   };
   try {
-    const saved = await store.compareAndSwap(actorId, taskId, current.version, next);
+    const saved = await store.compareAndSwap(actorId, taskId, current.version, current.status, next);
     return saved ? { ok: true, task: next } : fail('TASK_VERSION_CONFLICT');
   } catch (_) {
     return fail('TASK_PERSISTENCE_FAILED');
