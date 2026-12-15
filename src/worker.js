@@ -203,6 +203,15 @@ export async function completeWhatsAppInboundEvent(db, provider, messageId, toke
     .bind(Date.now(), Date.now(), provider, messageId, token).run();
 }
 
+export async function markWhatsAppInboundSideEffectStarted(db, provider, messageId, token, now = Date.now()) {
+  if (!db?.prepare || !token) throw new Error('INBOUND_SIDE_EFFECT_GUARD_UNAVAILABLE');
+  const result = await db.prepare(`UPDATE whatsapp_inbound_events
+    SET side_effect_started_at=COALESCE(side_effect_started_at,?), updated_at=?
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+    .bind(now, now, provider, messageId, token).run();
+  if (Number(result?.meta?.changes || 0) !== 1) throw new Error('INBOUND_SIDE_EFFECT_GUARD_NOT_RECORDED');
+}
+
 export async function failWhatsAppInboundEvent(db, provider, messageId, token, retryable, error) {
   if (!token) return;
   await db.prepare(`UPDATE whatsapp_inbound_events SET status=?,
@@ -1035,7 +1044,8 @@ export default {
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
           const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
           if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
-            inboundPhase = 'SIDE_EFFECT';
+            await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
+        inboundPhase = 'SIDE_EFFECT';
             await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
           }
@@ -1047,7 +1057,8 @@ export default {
             } else {
               console.error(`[voice] transcription failed: ${heard.reason}`);
               try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
-              inboundPhase = 'SIDE_EFFECT';
+              await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
+        inboundPhase = 'SIDE_EFFECT';
               await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
               return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
             }
@@ -1063,6 +1074,7 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(google|gmail)\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
@@ -1086,6 +1098,7 @@ export default {
 
         // A user can link their own Google account directly from WhatsApp.
         // OAuth consent happens at Google; no password or token is requested in chat.
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(connect|link)\s+(my\s+)?(google|gmail|personal\s+gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
@@ -1111,6 +1124,7 @@ export default {
           }
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
@@ -1172,6 +1186,7 @@ export default {
           await transportAdapter.sendMessage(sender, { text: reply });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
@@ -2326,6 +2341,7 @@ undefined
             return result;
           };
         }
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
           const entries = await readInterpretations(env?.SESSIONS_KV, sender);
@@ -2333,6 +2349,7 @@ undefined
           const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
           return await inboundResponse(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
         // Carry the already-computed front-door classification into the session engine.
@@ -3212,12 +3229,12 @@ undefined
           (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
           SELECT ?, 'WHATSAPP_INBOUND', provider || ':' || message_id, status, ?, ?, ?, ?
           FROM whatsapp_inbound_events WHERE provider=? AND message_id=? AND (
-            status='UNCERTAIN' OR (status='PROCESSING' AND updated_at<?))`)
+            status='UNCERTAIN' OR (status='PROCESSING' AND updated_at<?)) AND side_effect_started_at IS NULL`)
           .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1], now - 5 * 60 * 1000);
         update = env.DB.prepare(`UPDATE whatsapp_inbound_events SET status=?,
           processing_token=NULL, updated_at=?, last_error=NULL
           WHERE provider=? AND message_id=? AND (status='UNCERTAIN' OR
-            (status='PROCESSING' AND updated_at<?))`)
+            (status='PROCESSING' AND updated_at<?)) AND side_effect_started_at IS NULL`)
           .bind(resolution, now, parts[0], parts[1], now - 5 * 60 * 1000);
       }
       const results = await env.DB.batch([audit, update]);
