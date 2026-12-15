@@ -33,12 +33,12 @@ test('D1 approval store inserts only into the isolated Core 2.0 ledger', async (
 });
 
 test('D1 approval store rejects corrupt or inconsistent records', async () => {
-  const validRow = { status: 'PENDING', version: 1, record_json: JSON.stringify(approval) };
+  const validRow = { actor_id: 'wa:1', approval_id: 'a-1', status: 'PENDING', version: 1, record_json: JSON.stringify(approval) };
   assert.deepEqual(await createD1ApprovalStore(fakeDb({ row: validRow })).get('wa:1', 'a-1'), approval);
   const badVersion = createD1ApprovalStore(fakeDb({ row: { ...validRow, version: 2 } }));
   assert.equal(await badVersion.get('wa:1', 'a-1'), null);
   const badStatus = createD1ApprovalStore(fakeDb({ row: { ...validRow, status: 'CONSUMED' } }));
-  assert.equal(await badStatus.get('wa:1', 'a-1'), null);
+  assert.equal(await badStatus.get('wa:1', 'a-1'), null);\n  const wrongOwner = createD1ApprovalStore(fakeDb({ row: { ...validRow, actor_id: 'wa:other' } }));\n  assert.equal(await wrongOwner.get('wa:1', 'a-1'), null);
 });
 
 test('D1 approval compare-and-swap only consumes a pending expected version', async () => {
