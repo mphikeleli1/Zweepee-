@@ -10,7 +10,7 @@ export function isValidatedPlan(value) {
   return value !== null && typeof value === 'object' && VALIDATED_PLANS.has(value);
 }
 
-export function planValidatedTasks(validatedInterpretation, registry) {
+export function planValidatedTasks(validatedInterpretation, registry, options = {}) {
   if (!isValidatedInterpretation(validatedInterpretation)) {
     return { ok: false, code: 'UNVALIDATED_INTERPRETATION' };
   }
@@ -30,8 +30,14 @@ export function planValidatedTasks(validatedInterpretation, registry) {
         intent: task.intent
       };
     }
+    const taskId = typeof options.taskIdFactory === 'function'
+      ? options.taskIdFactory(index, task)
+      : task.taskId;
+    if (typeof taskId !== 'string' || !taskId.trim() || taskId.length > 128) {
+      return { ok: false, code: 'INVALID_DETERMINISTIC_TASK_ID', taskIndex: index };
+    }
     planned.push(Object.freeze({
-      taskId: task.taskId,
+      taskId,
       order: index,
       intent: task.intent,
       capabilityId: capability.capabilityId,
