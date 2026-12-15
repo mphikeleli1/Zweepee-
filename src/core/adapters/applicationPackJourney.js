@@ -12,6 +12,7 @@ import {
   resolveApplicationPackQuestion
 } from '../../employment/professionalCareer.js';
 import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
+import { EmploymentJourneyEngine } from '../../employment/journeyEngine.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { createJourney, getJourney, advanceJourney, updateJourneyData } from '../journeys/journeyManager.js';
 
@@ -90,6 +91,136 @@ async function lookupVacancy(db, vacancyReference, now) {
   return { ok: true, vacancy };
 }
 
+async function applicationIdentity(taskId) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(taskId)));
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return { applicationId: 'core2_application_' + hex, applicationRef: 'MR-' + hex.slice(0, 12) };
+}
+
+async function ensurePendingApplication({ db, actorId, candidateId, vacancyId, taskId, now }) {
+  const identity = await applicationIdentity(taskId);
+  let existing;
+  try {
+    existing = await db.prepare(`
+      SELECT application_id, application_ref, candidate_id, vacancy_id, status, approval_status
+      FROM employment_applications WHERE application_id = ? LIMIT 1
+    `).bind(identity.applicationId).first();
+  } catch (_) {
+    return fail('APPLICATION_RECORD_LOOKUP_FAILED', { retrySafe: true });
+  }
+  if (!existing) {
+    try {
+      await db.prepare(`
+        INSERT OR IGNORE INTO employment_applications
+          (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
+        SELECT ?, ?, c.candidate_id, v.vacancy_id, 'AWAITING_APPROVAL', 'PENDING', ?, ?
+        FROM employment_candidates c
+        JOIN employment_vacancies v ON v.vacancy_id = ?
+        WHERE c.candidate_id = ? AND c.status = 'ACTIVE' AND c.application_mandate = 1
+          AND v.status = 'ACTIVE' AND v.source_verified = 1
+          AND (v.expires_at IS NULL OR v.expires_at > ?)
+      `).bind(
+        identity.applicationId, identity.applicationRef, now, now,
+        vacancyId, candidateId, now
+      ).run();
+      existing = await db.prepare(`
+        SELECT application_id, application_ref, candidate_id, vacancy_id, status, approval_status
+        FROM employment_applications WHERE application_id = ? LIMIT 1
+      `).bind(identity.applicationId).first();
+    } catch (_) {
+      return fail('APPLICATION_RECORD_CREATE_FAILED', { retrySafe: true });
+    }
+  }
+  if (!existing) {
+    let candidate;
+    try {
+      candidate = await db.prepare(
+        'SELECT application_mandate FROM employment_candidates WHERE candidate_id = ? AND status = \'ACTIVE\' LIMIT 1'
+      ).bind(candidateId).first();
+    } catch (_) {
+      return fail('APPLICATION_MANDATE_LOOKUP_FAILED', { retrySafe: true });
+    }
+    return candidate?.application_mandate === 1
+      ? fail('APPLICATION_VACANCY_NOT_CURRENT_AND_VERIFIED')
+      : fail('APPLICATION_MANDATE_REQUIRED');
+  }
+  if (existing.candidate_id !== candidateId || existing.vacancy_id !== vacancyId) {
+    return fail('APPLICATION_RECORD_OWNER_CONFLICT');
+  }
+  return { ok: true, applicationId: existing.application_id, applicationRef: existing.application_ref,
+    status: existing.status, approvalStatus: existing.approval_status };
+}
+
+async function reconcileApplicationDecision({ db, engine, actorId, data, answer, now }) {
+  const match = clean(answer, 100).match(/^(approve|decline)\\s+(MR-[A-Z0-9-]+)$/i);
+  if (!match || match[2].toUpperCase() !== data.applicationRef) {
+    return fail('EXACT_APPLICATION_APPROVAL_REQUIRED', { applicationReference: data.applicationRef });
+  }
+  const decision = match[1].toLowerCase();
+  let result;
+  try {
+    result = decision === 'approve'
+      ? await engine.approveApplication(actorId, data.applicationRef)
+      : await engine.declineApplication(actorId, data.applicationRef);
+  } catch (_) {
+    return fail('APPLICATION_DECISION_PENDING', { retrySafe: true });
+  }
+  if (!result?.success) {
+    let row;
+    try {
+      row = await db.prepare(`
+        SELECT application_id, candidate_id, vacancy_id, status, approval_status
+        FROM employment_applications WHERE application_ref = ? LIMIT 1
+      `).bind(data.applicationRef).first();
+    } catch (_) {
+      return fail('APPLICATION_DECISION_RECONCILIATION_PENDING', { retrySafe: true });
+    }
+    const expected = decision === 'approve'
+      ? row?.status === 'QUEUED' && row?.approval_status === 'APPROVED'
+      : row?.status === 'DECLINED' && row?.approval_status === 'DECLINED';
+    if (!expected || row?.candidate_id !== data.profile?.candidateId ||
+        row?.vacancy_id !== data.vacancyReference) {
+      return fail('APPLICATION_DECISION_NOT_ACCEPTED', {
+        reason: result?.status || 'UNKNOWN',
+        retrySafe: result?.status === 'DECLARED_GAP'
+      });
+    }
+  }
+  return {
+    ok: true,
+    decision,
+    outcome: decision === 'approve' ? 'APPLICATION_APPROVED_AND_QUEUED' : 'APPLICATION_DECLINED',
+    applicationRef: data.applicationRef
+  };
+}
+
+async function finalizeApplicationTask(taskStore, actorId, taskId, data, now) {
+  const found = await getTask(taskStore, actorId, taskId);
+  if (!found.ok) return fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: found.code, retrySafe: true });
+  const declined = data.stage === 'DECLINED';
+  const targetStatus = declined ? 'CANCELLED' : 'PREPARED';
+  if (found.task.status === targetStatus) return { ok: true, task: found.task, replay: true };
+  if (found.task.status !== 'WAITING_FOR_USER_INPUT') {
+    return fail('APPLICATION_TASK_FINALIZATION_CONFLICT', { status: found.task.status });
+  }
+  const updated = await transitionTask(taskStore, {
+    actorId, taskId, expectedVersion: found.task.version,
+    nextStatus: targetStatus,
+    patch: {
+      pendingQuestion: null,
+      preparedActionRef: {
+        kind: declined ? 'APPLICATION_DECLINED' : 'APPLICATION_APPROVED_FOR_SUBMISSION',
+        applicationRef: data.applicationRef,
+        applicationId: data.applicationId,
+        submissionStatus: declined ? 'NOT_SUBMITTED' : 'QUEUED',
+        approvedAt: declined ? null : data.approvedAt
+      }
+    }
+  }, now);
+  return updated.ok ? { ok: true, task: updated.task } :
+    fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: updated.code, retrySafe: true });
+}
+
 async function setTaskWaiting(taskStore, actorId, taskId, pendingQuestion, now) {
   const found = await getTask(taskStore, actorId, taskId);
   if (!found.ok) return found;
@@ -131,7 +262,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
-  const resolveProfile = typeof resolveCandidateProfile === 'function'
+  const applicationEngine = new EmploymentJourneyEngine(db);\n  const resolveProfile = typeof resolveCandidateProfile === 'function'
     ? resolveCandidateProfile
     : createWhatsAppCandidateProfileResolver({ db });
 
