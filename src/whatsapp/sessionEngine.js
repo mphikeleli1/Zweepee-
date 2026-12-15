@@ -336,7 +336,7 @@ export class WhatsAppSessionEngine {
       : null;
     const validatedTask = plannedTask || classifiedTask;
     const explicitJourneyControl = cached?.ok === true && (cached.interpretation?.tasks || []).some(task =>
-      task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESUME', 'RESTART'].includes(task.entities?.operation) &&
+      task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESUME'].includes(task.entities?.operation) &&
       Number(task.confidence) >= 0.6 && typeof task.evidence === 'string' && task.evidence.trim()
     );
     // Natural-language heavyweight scenarios are never available without the
