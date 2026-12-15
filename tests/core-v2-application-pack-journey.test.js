@@ -445,6 +445,7 @@ test('candidate can reapply to the same vacancy with a fresh application referen
     actorId: 'wa:27820000000', journey: firstReview.journey,
     answer: 'PACK REVIEWED ' + firstRef, now: 250
   });
+  assert.equal(firstConfirmed.ok, true, JSON.stringify(firstConfirmed));
   const declined = await adapter.advance({
     actorId: 'wa:27820000000', journey: firstConfirmed.journey,
     answer: 'DECLINE ' + firstRef, now: 300
@@ -490,6 +491,7 @@ test('application is not queued when its action-specific approval audit is unava
     actorId: 'wa:27820000000', journey: reviewed.journey,
     answer: 'PACK REVIEWED ' + reviewed.journey.data.applicationRef, now: 250
   });
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed));
   const approval = await adapter.advance({
     actorId: 'wa:27820000000', journey: confirmed.journey,
     answer: 'APPROVE ' + confirmed.journey.data.applicationRef, now: 300
