@@ -234,7 +234,10 @@ function matchExplicitChoiceAnswer(userText, allowedValues = []) {
     yes: /^(yes|y|yeah|yep|yup|i do|i have|i can|i can work weekends?(?: and public holidays)?|i am willing(?: to work weekends?(?: and public holidays)?)?|i'm willing(?: to work weekends?(?: and public holidays)?)?|weekends? (?:are )?(?:fine|okay|ok))$/,
     no: /^(no|n|nope|i don't|i do not|i have not|i cannot|i can't|i am not willing(?: to work weekends?(?: and public holidays)?)?|i'm not willing(?: to work weekends?(?: and public holidays)?)?|i cannot work weekends?(?: or public holidays)?|i can't work weekends?(?: or public holidays)?|weekends? (?:are )?not possible)$/,
     depends: /^(depends|maybe|it depends|not sure|sometimes|only sometimes)$/,
-    skip: /^(skip|none|not applicable|n\/?a|prefer not to say|prefer not to disclose)$/
+    skip: /^(skip|none|not applicable|n\/?a|prefer not to say|prefer not to disclose)$/,
+    quote: /^(?:a )?quote$/,
+    invoice: /^(?:an? )?invoice$/,
+    other: /^(?:something else|something different|other|neither)$/
   };
   return allowedValues.find(value => patterns[String(value).toLowerCase()]?.test(text)) ?? null;
 }
@@ -254,7 +257,7 @@ export async function interpretMessage(env, userText, context = null) {
           language: 'unknown',
           tasks: [],
           droppedUnsupported: [],
-          active_journey_response: { is_answer: true, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase() },
+          active_journey_response: { is_answer: true, is_help_request: false, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase(), journey_type: String(context?.activeJourney?.type || '') },
           clarifying_question: null
         },
         ms: 0,
