@@ -39,6 +39,9 @@ function stores() {
       const item = tasks.get(actorId + ':' + taskId);
       return item ? structuredClone(item) : null;
     },
+    async listByActor(actorId) {
+      return [...tasks.values()].filter(item => item.actorId === actorId).map(item => structuredClone(item));
+    },
     async compareAndSwap(actorId, taskId, version, status, next) {
       const key = actorId + ':' + taskId;
       const current = tasks.get(key);
