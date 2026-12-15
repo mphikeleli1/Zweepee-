@@ -179,6 +179,23 @@ test('application-pack journey persists screening answers, review and safe prepa
   assert.equal(reviewed.ok, true);
   assert.equal(reviewed.outcome, 'APPLICATION_PACK_REVIEWED_AWAITING_EXPLICIT_APPROVAL');
   assert.equal(reviewed.journey.data.reviewedAt, 300);
+  const applicationRow = [...db.applications.values()][0];
+  assert.equal(applicationRow.application_pack_version, 'core2-application-pack-v1');
+  assert.equal(applicationRow.application_pack_reviewed_at, 300);
+  const snapshot = JSON.parse(applicationRow.application_pack_json);
+  assert.equal(snapshot.pack.screeningAnswers[0].answer, 'Yes, I hold a valid driver licence.');
+  assert.equal(snapshot.profileSnapshot.leverAnswers['Do you have a valid driver licence?'], 'Yes, I hold a valid driver licence.');
+  assert.equal(snapshot.generatedArtifacts.length, 2);
+  assert.equal(store.documents.size, 2);
+  for (const artifact of snapshot.generatedArtifacts) {
+    const base64 = await store.resumesStore.get(artifact.objectKey);
+    assert.ok(base64);
+    const binary = atob(base64);
+    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const hex = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    assert.equal(hex, artifact.sha256);
+  }
   assert.match(reviewed.journey.currentQuestion.text, new RegExp('APPROVE ' + reviewed.journey.data.applicationRef));
   assert.equal(reviewed.journey.data.applicationRef.startsWith('MR-'), true);
 
