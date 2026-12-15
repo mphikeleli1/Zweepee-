@@ -65,6 +65,17 @@ function memoryEventStore() {
       row.result = structuredClone(result);
       return { ok: true };
     }
+    ,
+    async reclaimRecovery({ provider, eventId, actorId, messageHash }) {
+      const row = records.get(provider + ':' + eventId);
+      if (!row || row.status !== 'RECOVERY_REQUIRED' ||
+          row.actorId !== actorId || row.messageHash !== messageHash) {
+        return { ok: false, code: 'INBOUND_EVENT_RECOVERY_NOT_CLAIMED' };
+      }
+      row.status = 'PROCESSING';
+      row.token = 'reclaimed-' + eventId;
+      return { ok: true, claimed: true, token: row.token, previousResult: structuredClone(row.result) };
+    }
   };
 }
 
@@ -374,4 +385,44 @@ test('a duplicate answer event cannot advance a later onboarding question twice'
   assert.equal(replay.ok, true);
   assert.equal(replay.replayed, true);
   assert.equal(calls.length, 1);
+});
+
+
+test('recovery-required inbound events resume deterministic orchestration without a second AI interpretation', async () => {
+  const message = 'Find me a job as a drone pilot';
+  const journeys = journeyStore(activeJourney(), true);
+  const tasks = taskStore();
+  const events = memoryEventStore();
+  let modelCalls = 0;
+  const env = modelEnv(message, 'NEW_REQUEST');
+  const originalRun = env.AI.run;
+  env.AI.run = async (...args) => { modelCalls += 1; return originalRun(...args); };
+  const input = {
+    ...base,
+    eventStore: events,
+    env,
+    message,
+    journeyStore: journeys,
+    taskStore: tasks,
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' })
+  };
+  const first = await coordinateInboundMessage(input);
+  assert.equal(first.code, 'TASKS_PERSISTED_JOURNEY_PARK_PENDING');
+  assert.equal(first.retrySafe, true);
+  assert.equal(modelCalls, 1);
+
+  input.recoverInboundEvent = async ({ previousResult, actorId }) => {
+    assert.equal(previousResult.code, 'TASKS_PERSISTED_JOURNEY_PARK_PENDING');
+    assert.equal(actorId, base.actorId);
+    return { ok: true, outcome: 'INBOUND_EVENT_RECOVERED', taskId: previousResult.taskIds[0] };
+  };
+  const recovered = await coordinateInboundMessage(input);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.outcome, 'INBOUND_EVENT_RECOVERED');
+  assert.equal(modelCalls, 1);
+  const replay = await coordinateInboundMessage(input);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.outcome, 'INBOUND_EVENT_RECOVERED');
+  assert.equal(modelCalls, 1);
 });
