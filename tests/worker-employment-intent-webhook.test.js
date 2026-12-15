@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
+import { buildOrchestrationTasks } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
 
 function makeKv(initial = {}) {
@@ -684,4 +685,91 @@ test('a grounded grocery request mentioning NSFAS cannot start the NSFAS destina
   const persistedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.notEqual(persistedSession.flow?.rb, 'NSFAS');
   assert.doesNotMatch(JSON.stringify(result.sessionKvValues), /NSFAS Appeal|National Student Financial Aid|school fee exemption/i);
+});
+
+
+test('a grounded health referral mentioning a hotel cannot be rerouted to travel', async () => {
+  const userText = 'I need medical advice after my hotel stay';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'HEALTH_REFERRAL',
+        summary: 'wants a healthcare referral',
+        evidence: userText,
+        entities: {},
+        missing: [],
+        confidence: 0.97
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /Professional Service Referral Conduit|licensed, verified healthcare providers/i);
+  assert.doesNotMatch(replies[0].body.message, /travel-provider search|flights, accommodation|car hire/i);
+});
+
+test('health intent retains authority when its text also mentions hotel, KFC, alcohol and municipal words', async () => {
+  const userText = 'I need a healthcare referral after my hotel stay; KFC, beer, rates and an electricity bill were also mentioned.';
+  const interpretation = {
+    language: 'en',
+    tasks: [{
+      intent: 'HEALTH_REFERRAL',
+      summary: 'wants a healthcare referral',
+      evidence: userText,
+      entities: {},
+      missing: [],
+      confidence: 0.98
+    }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+    clarifying_question: null
+  };
+  const built = buildOrchestrationTasks(interpretation);
+  assert.equal(built.length, 1);
+  assert.equal(built[0].intent, 'HEALTH_REFERRAL');
+  assert.equal(built[0].route?.destinationId, 'HEALTH');
+
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [interpretation]
+  });
+  assert.equal(result.response.status, 200);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /Professional Service Referral Conduit|licensed, verified healthcare providers/i);
+  assert.doesNotMatch(replies[0].body.message, /Age Gate Verification Required|travel-provider search|municipal payment gateway|nearest KFC branch/i);
+});
+
+test('a grounded travel task remains travel when it mentions a clinic', async () => {
+  const userText = 'Please arrange a hotel near the clinic for my trip';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'TRAVEL_BOOKING',
+        summary: 'wants accommodation for a trip',
+        evidence: userText,
+        entities: {},
+        missing: ['travel dates', 'destination'],
+        confidence: 0.97
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: 'What are your travel dates and destination?'
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /travel dates and destination/i);
+  assert.doesNotMatch(replies[0].body.message, /Professional Service Referral Conduit/i);
 });
