@@ -159,13 +159,13 @@ async function persistApplicationPackArtifacts({ resumesStore, profile, pack, id
   let cvBytes;
   let coverLetterBytes;
   try {
-    const cvText = pack.cv.text.replace(/^CURRICULUM VITAE\\r?\\n/i, '');
+    const cvText = pack.cv.text.replace(/^CURRICULUM VITAE\r?\n/i, '');
     const coverLetterText = [
       profile.fullName || profile.name || 'Candidate',
       'Cover Letter — ' + (pack.vacancySnapshot?.title || 'Application'),
       '',
       pack.coverLetter
-    ].join('\\n');
+    ].join('\n');
     cvBytes = renderCvPdf(cvText);
     coverLetterBytes = renderCvPdf(coverLetterText);
   } catch (_) {
