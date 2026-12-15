@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildOrchestrationTasks, interpretMessage, normalizeInterpretation } from '../src/intentLayer.js';
+import { isPendingBusinessOperationClarificationFresh } from '../src/whatsapp/sessionEngine.js';
 
 function envReturning(result) {
   let calls = 0;
@@ -164,4 +165,69 @@ test('model summary cannot break a real ambiguity between grounded legal destina
     task.destinationOptions.map((item) => item.id).sort(),
     ['CCMA', 'EMPLOYMENT']
   );
+});
+
+
+const businessClarificationContext = {
+  activeJourney: {
+    type: 'business-operation-clarification',
+    currentQuestion: 'What would you like to prepare: a quote, an invoice, or something else?',
+    answerContract: { type: 'choice', values: ['quote', 'invoice', 'other'] }
+  },
+  activeJourneys: [{
+    type: 'business-operation-clarification',
+    currentQuestion: 'What would you like to prepare: a quote, an invoice, or something else?',
+    answerContract: { type: 'choice', values: ['quote', 'invoice', 'other'] }
+  }]
+};
+
+for (const [message, answerValue] of [
+  ['a quote', 'quote'],
+  ['an invoice', 'invoice'],
+  ['something else', 'other']
+]) {
+  test(`business clarification recognises the complete answer contract: ${answerValue}`, async () => {
+    const env = envReturning({
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: message,
+        answer_value: answerValue, journey_type: 'business-operation-clarification'
+      },
+      clarifying_question: null
+    });
+    const result = await interpretMessage(env, message, businessClarificationContext);
+    assert.equal(result.ok, true);
+    assert.equal(result.interpretation.active_journey_response.is_answer, true);
+    assert.equal(result.interpretation.active_journey_response.answer_value, answerValue);
+    assert.equal(result.interpretation.active_journey_response.journey_type, 'business-operation-clarification');
+  });
+}
+
+test('a separate request cannot be consumed as a business clarification answer', async () => {
+  const message = 'Find me a plumber';
+  const env = envReturning({
+    language: 'en',
+    tasks: [{
+      intent: 'TRADES_HIRE', summary: 'find a plumber', evidence: message,
+      entities: { trade: 'plumber' }, missing: [], confidence: 0.98
+    }],
+    active_journey_response: {
+      is_answer: true, is_help_request: false, evidence: message,
+      answer_value: 'quote', journey_type: 'business-operation-clarification'
+    },
+    clarifying_question: null
+  });
+  const result = await interpretMessage(env, message, businessClarificationContext);
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.equal(result.interpretation.tasks[0].intent, 'TRADES_HIRE');
+});
+
+test('business clarification expires after ten minutes and cannot remain a stale owner', () => {
+  const now = 2_000_000;
+  assert.equal(isPendingBusinessOperationClarificationFresh({ createdAt: now - 9 * 60 * 1000 }, now), true);
+  assert.equal(isPendingBusinessOperationClarificationFresh({ createdAt: now - 11 * 60 * 1000 }, now), false);
+  assert.equal(isPendingBusinessOperationClarificationFresh({ createdAt: now + 1 }, now), false);
+  assert.equal(isPendingBusinessOperationClarificationFresh({}, now), false);
 });
