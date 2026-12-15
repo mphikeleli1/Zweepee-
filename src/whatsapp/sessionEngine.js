@@ -335,7 +335,10 @@ export class WhatsAppSessionEngine {
         )
       : null;
     const validatedTask = plannedTask || classifiedTask;
-    const explicitJourneyControl = /^(?:cancel|stop|continue|resume)(?: my (?:task|journey))?[.! ]*$/i.test(String(rawText || '').trim());
+    const explicitJourneyControl = cached?.ok === true && (cached.interpretation?.tasks || []).some(task =>
+      task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESUME', 'RESTART'].includes(task.entities?.operation) &&
+      Number(task.confidence) >= 0.6 && typeof task.evidence === 'string' && task.evidence.trim()
+    );
     // Natural-language heavyweight scenarios are never available without the
     // exact cached front-door classification for this same message. Only explicit
     // controls may operate a previously saved guide without a new task.
@@ -390,6 +393,7 @@ export class WhatsAppSessionEngine {
     const cachedJourneyIntent = this._lastAiInterpretation?.text === incoming && this._lastAiInterpretation.result?.ok
       ? this._lastAiInterpretation.result.interpretation
       : null;
+    const journeyControlOperation = (cachedJourneyIntent?.tasks || []).find(task => task.intent === 'JOURNEY_CONTROL' && Number(task.confidence) >= 0.6)?.entities?.operation || null;
     const classifiedNewTasks = (cachedJourneyIntent?.tasks || []).filter(task =>
       !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6 &&
       typeof task.evidence === 'string' && task.evidence.trim()
@@ -402,7 +406,7 @@ export class WhatsAppSessionEngine {
     // Resume a parked preparation journey only on an explicit control word.
     // The saved answer map and question index remain untouched.
     if (!activeJourney?.destinationId && session?.parkedHeavyweightJourney?.destinationId &&
-        /^(?:continue|resume|continue my task|resume my task)[.! ]*$/i.test(incoming)) {
+        journeyControlOperation === 'RESUME') {
       session.heavyweightJourney = session.parkedHeavyweightJourney;
       delete session.parkedHeavyweightJourney;
       activeJourney = session.heavyweightJourney;
@@ -416,7 +420,7 @@ export class WhatsAppSessionEngine {
       }
     }
     if (activeJourney?.destinationId) {
-      if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
+      if (['CANCEL', 'PAUSE', 'RESTART'].includes(journeyControlOperation)) {
         const taskId = activeJourney.orchestrationTaskId;
         const plan = session.pendingOrchestration;
         const task = plan?.tasks?.find((item) => item.id === taskId);
@@ -2511,7 +2515,9 @@ export class WhatsAppSessionEngine {
       task.intent === 'JOB_SEEKING' &&
       typeof task.evidence === 'string' && task.evidence.trim()
     );
-    if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(gateText) &&
+    const resumeParkedJourney = gateTasks.some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME');
+    const hasJourneyControl = gateTasks.some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
+    if (!buttonPayload && resumeParkedJourney &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
       const parked = gateSession.parkedSessionJourneys.pop();
       // If another journey is currently active, checkpoint it before restoring

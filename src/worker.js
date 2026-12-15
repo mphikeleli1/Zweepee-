@@ -1427,7 +1427,8 @@ export default {
           frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
           (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
-        const isResumeControl = /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey|job search))?[.! ]*$/i.test(incomingForIntent);
+        const isJourneyControl = frontDoorTasks.some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
+        const isResumeControl = frontDoorTasks.some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME');
         if (!buttonPayload && !locationObj && !isResumeControl && hasUnresolvedIntent && !frontDoorClarification) {
           await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({
@@ -1448,8 +1449,8 @@ export default {
           if (['transactionId', 'restaurantOrderId', 'activeAddress'].includes(field)) return !!String(value || '').trim();
           return Object.prototype.hasOwnProperty.call(session || {}, field);
         };
-        const isApprovalControlText = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task)[.! ]*$/i.test(incomingForIntent);
-        const hasClassifiedNewTask = frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
+        const isApprovalControlText = /^(?:yes|y|approve|send it|no|n|decline)[.! ]*$/i.test(incomingForIntent) || isJourneyControl;
+        const hasClassifiedNewTask = frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING', 'JOURNEY_CONTROL'].includes(task.intent));
         const hasSessionJourney = interruptibleFields.some(field =>
           hasActiveSessionField(savedWhatsAppSession, field)
         );
@@ -1470,7 +1471,7 @@ export default {
         }
 
 
-        if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey|job search))?[.! ]*$/i.test(incomingForIntent) &&
+        if (!buttonPayload && isResumeControl &&
             Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
           if (frontDoorInterpretation?.ok) {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
@@ -1736,7 +1737,8 @@ export default {
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
           const resumeJobSearch = hasSavedJobState && resumeJobSearchCommand;
-          const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
+          const cancelJobSearch = frontDoorTasks.some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE'].includes(task.entities?.operation)) &&
+            activeJourneyContexts.length === 1 && activeJourneyContexts[0].type === 'employment';
           const YES_JOB_CONSENT = /^(yes|y|yeah|yep|i do|i have)$/i;
           let employmentReply = null;
 

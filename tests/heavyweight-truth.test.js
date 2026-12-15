@@ -372,7 +372,10 @@ test('a new Rule Book destination parks standalone progress and explicit continu
     province: 'Gauteng', role: 'Tenant'
   });
 
-  cacheTask(engine, 'continue', 'OTHER');
+  engine._lastAiInterpretation = { text: 'continue', result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: 'continue', entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' }, clarifying_question: null
+  } } };
   const resumed = engine.processHeavyweightRuleBookRequest(
     '27820000000', 'continue', session, {}
   );
@@ -383,6 +386,18 @@ test('a new Rule Book destination parks standalone progress and explicit continu
     province: 'Gauteng', role: 'Tenant'
   });
   assert.match(resumed.text, /Your Rental Housing Tribunal preparation is restored/i);
+});
+
+
+test('an OTHER classification cannot cancel or resume a heavyweight journey by raw control wording', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = { parkedHeavyweightJourney: { destinationId: 'RENTAL_HOUSING', destinationLabel: 'Rental Housing Tribunal', stepIndex: 2, answers: { province: 'Gauteng' } } };
+  cacheTask(engine, 'continue', 'OTHER');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'continue', session, {});
+  assert.equal(result, null);
+  assert.equal(session.heavyweightJourney, undefined);
+  assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, { province: 'Gauteng' });
 });
 
 

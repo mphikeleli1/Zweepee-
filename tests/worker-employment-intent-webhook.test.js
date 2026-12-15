@@ -1482,3 +1482,42 @@ test('a validated Google Workspace operation reaches its deterministic handler',
   assert.match(reply, /Google Docs is not configured|What should the Google Doc be called/i,
     'validated structured intent should enter the Docs handler, not generic fallback');
 });
+
+
+test('real WhatsApp webhook does not restore a parked session journey from an OTHER classification', async () => {
+  const original = completedState();
+  const parked = { restaurantMenuStep: 'ITEMS', restaurantMenuDraft: { restaurantName: 'Busi Kitchen' } };
+  const result = await sendWhatsAppMessage({
+    text: 'continue', initialState: original,
+    initialSession: { parkedSessionJourneys: [{ fields: parked, pausedAt: Date.now(), taskSummary: 'restaurant menu setup' }] },
+    aiResults: [{
+      language: 'en', tasks: [task('OTHER', 'continue', 'unclear')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: 'Which task would you like to continue?'
+    }]
+  });
+  const saved = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(saved.restaurantMenuStep, undefined);
+  assert.equal(saved.parkedSessionJourneys.length, 1);
+  assert.equal(saved.parkedSessionJourneys[0].fields.restaurantMenuStep, 'ITEMS');
+  assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 1);
+});
+
+test('real WhatsApp webhook restores a parked session journey only from a validated JOURNEY_CONTROL RESUME', async () => {
+  const original = completedState();
+  const parked = { restaurantMenuStep: 'ITEMS', restaurantMenuDraft: { restaurantName: 'Busi Kitchen' } };
+  const result = await sendWhatsAppMessage({
+    text: 'continue', initialState: original,
+    initialSession: { parkedSessionJourneys: [{ fields: parked, pausedAt: Date.now(), taskSummary: 'restaurant menu setup' }] },
+    aiResults: [{
+      language: 'en',
+      tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: 'continue', entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null
+    }]
+  });
+  const saved = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(saved.restaurantMenuStep, 'ITEMS');
+  assert.deepEqual(saved.restaurantMenuDraft, parked.restaurantMenuDraft);
+  assert.equal(saved.parkedSessionJourneys?.length || 0, 0);
+  assert.match(result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '', /previous task has been restored/i);
+});

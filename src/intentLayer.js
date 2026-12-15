@@ -26,7 +26,7 @@ export const INTENT_WHITELIST = Object.freeze([
   'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'JOB_SEEKING', 'CV_REQUEST',
   'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TRADES_HIRE', 'LEGAL_HELP', 'HEALTH_REFERRAL', 'TRAVEL_BOOKING',
   'MOVING_TRANSPORT', 'SELL_ITEM', 'BUY_USED_ITEM', 'TAX_SARS', 'BUSINESS_HELP', 'BUSINESS_REGISTRATION',
-  'WORK_ASSISTANT', 'GOOGLE_ACCOUNT_CONNECT', 'GOOGLE_ACCOUNT_STATUS', 'GOOGLE_DRIVE_SEARCH', 'GOOGLE_WORKSPACE_ACTION', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'APPLICATION_ANSWER_CORRECTION', 'APPLICATION_PACK_ANSWER', 'SMALL_TALK_GREETING', 'OTHER'
+  'WORK_ASSISTANT', 'GOOGLE_ACCOUNT_CONNECT', 'GOOGLE_ACCOUNT_STATUS', 'GOOGLE_DRIVE_SEARCH', 'GOOGLE_WORKSPACE_ACTION', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'APPLICATION_ANSWER_CORRECTION', 'APPLICATION_PACK_ANSWER', 'JOURNEY_CONTROL', 'SMALL_TALK_GREETING', 'OTHER'
 ]);
 
 /** Parse explicit task selection commands without interpreting free-form messages. */
@@ -65,6 +65,7 @@ export function buildMessages(userText, context = null) {
     `Allowed intents: ${INTENT_WHITELIST.join(', ')}.`,
     'Classify Google Workspace Docs, Calendar, Gmail and Drive requests as GOOGLE_WORKSPACE_ACTION only when the user clearly requests one of these operations. Set entities.workspace_operation to exactly one enum: DOCS_CREATE, CALENDAR_CREATE_EVENT, CALENDAR_LIST_EVENTS, GMAIL_LIST_MESSAGES, GMAIL_SEND_EMAIL, GMAIL_REPLY_MESSAGE, GMAIL_ARCHIVE_MESSAGE, GMAIL_TRASH_MESSAGE, DRIVE_CREATE_FILE, DRIVE_EDIT_FILE, DRIVE_RENAME_FILE, DRIVE_BROWSE_FOLDER, DRIVE_CREATE_FOLDER, DRIVE_SHARE_FILE, DRIVE_MOVE_FILE, DRIVE_TRASH_FILE. Preserve exact user-provided file, folder, title, and recipient details in separate entities only when explicitly stated. This intent only starts the matching deterministic workflow; it does not authorise a write. Every consequential write must still use the immutable preview and action-specific explicit approval. For Gmail search, preserve the explicit search words in entities.query. Never classify unrelated Google actions under this intent. Classify requests to connect/link accounts as GOOGLE_ACCOUNT_CONNECT, connected-account status as GOOGLE_ACCOUNT_STATUS, and read-only Drive file list/search as GOOGLE_DRIVE_SEARCH.',
     'Classify requests to connect or link a Google/Gmail/Google Workspace account as GOOGLE_ACCOUNT_CONNECT. Classify requests to check which Google/Gmail accounts are connected as GOOGLE_ACCOUNT_STATUS. Classify read-only requests to list, show, find or search the user’s Google Drive files as GOOGLE_DRIVE_SEARCH. For GOOGLE_DRIVE_SEARCH, entities.operation MUST be LIST or SEARCH; entities.query must contain only the search words supplied by the user and may be empty only for LIST. This intent authorises read-only listing/search only, never file edits, moves, sharing, deletion or other writes. These Google intents do not authorise email sending, edits, sharing, calendar changes or any other Google write.',
+    'Classify explicit controls for an existing saved journey as JOURNEY_CONTROL with entities.operation exactly RESUME, CANCEL, PAUSE or RESTART. Use RESUME only when the user clearly asks to continue a saved or paused task; use CANCEL or PAUSE only when the user clearly asks to stop or pause the current task; use RESTART only when the user clearly asks to restart it. Copy the exact control words into evidence. Never use a control intent for an interview answer, a new task, or an approval of a pending external action. If several unfinished journeys exist and the target is unclear, ask which task they mean; do not choose one.',
     'Words ending like "-ni", "esi-", "e-" in Zulu often mean "at/in" a place (esibhedlela = at the hospital): that is a place, not a person.',
     'Reply with JSON only, no other text, in exactly this shape:',
     '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"is_help_request":false,"evidence":"","answer_value":"","journey_type":null},"clarifying_question":null}',
@@ -154,6 +155,8 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     const cvOperationEnums = ['CREATE_DRAFT', 'REGENERATE_DRAFT', 'SEND_APPROVED', 'REPLACE_DOCUMENT', 'UPDATE_SECTION'];
     const cvSectionEnums = ['WORK_EXPERIENCE', 'EDUCATION', 'CONTACT_DETAILS', 'PRESENTATION', 'WHOLE_CV', 'OTHER'];
     const jobSeekingOperationEnums = ['RESUME'];
+    const journeyControlOperationEnums = ['RESUME', 'CANCEL', 'PAUSE', 'RESTART'];
+    if (intent === 'JOURNEY_CONTROL' && entities.operation && !journeyControlOperationEnums.includes(entities.operation)) delete entities.operation;
     if (intent === 'JOB_SEEKING' && entities.operation && !jobSeekingOperationEnums.includes(entities.operation)) delete entities.operation;
     const workspaceOperationEnums = ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'CALENDAR_LIST_EVENTS', 'GMAIL_LIST_MESSAGES', 'GMAIL_SEND_EMAIL', 'GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'];
     if (intent === 'BUSINESS_HELP') {
@@ -176,11 +179,12 @@ export function normalizeInterpretation(parsed, userText, context = null) {
         const validStructuredCvEnum = intent === 'CV_REQUEST' &&
           ((k === 'operation' && cvOperationEnums.includes(v)) || (k === 'section' && cvSectionEnums.includes(v)));
         const validStructuredJobEnum = intent === 'JOB_SEEKING' && k === 'operation' && jobSeekingOperationEnums.includes(v);
+        const validStructuredJourneyControlEnum = intent === 'JOURNEY_CONTROL' && k === 'operation' && journeyControlOperationEnums.includes(v);
         const validStructuredBusinessEnum = intent === 'BUSINESS_HELP' && k === 'business_operation' &&
           ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'].includes(v);
         const validStructuredWorkspaceEnum = intent === 'GOOGLE_WORKSPACE_ACTION' && k === 'workspace_operation' &&
           ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'CALENDAR_LIST_EVENTS', 'GMAIL_LIST_MESSAGES', 'GMAIL_SEND_EMAIL', 'GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(v);
-        if (!validStructuredCvEnum && !validStructuredJobEnum && !validStructuredBusinessEnum && !validStructuredWorkspaceEnum && !inMessage(userText, v)) {
+        if (!validStructuredCvEnum && !validStructuredJobEnum && !validStructuredJourneyControlEnum && !validStructuredBusinessEnum && !validStructuredWorkspaceEnum && !inMessage(userText, v)) {
           if (k === 'store' && !ungroundedStoreCandidate) ungroundedStoreCandidate = str(v, 80);
           delete entities[k];
         }
