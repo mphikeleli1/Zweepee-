@@ -283,7 +283,42 @@ export async function coordinateInboundMessage(input = {}) {
     provider, eventId, actorId, messageHash, now: now()
   });
   if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
-  if (claimed.replay) return { ...claimed.result, replayed: true, recoveryRequired: claimed.recoveryRequired === true };
+  if (claimed.replay) {
+    if (claimed.recoveryRequired === true &&
+        typeof input.recoverInboundEvent === 'function' &&
+        typeof eventStore.reclaimRecovery === 'function') {
+      const reclaimed = await eventStore.reclaimRecovery({
+        provider, eventId, actorId, messageHash, now: now()
+      });
+      if (reclaimed?.ok && reclaimed.claimed === true) {
+        let recovered;
+        try {
+          recovered = await input.recoverInboundEvent({
+            actorId, provider, eventId, messageHash,
+            previousResult: reclaimed.previousResult,
+            now: now()
+          });
+        } catch (_) {
+          recovered = fail('INBOUND_EVENT_RECOVERY_FAILED', { retrySafe: true });
+        }
+        const stillPending = recovered?.retrySafe === true;
+        const recorded = stillPending
+          ? await eventStore.markRecoveryRequired({
+              provider, eventId, actorId, messageHash, token: reclaimed.token,
+              result: recovered, now: now()
+            })
+          : await eventStore.complete({
+              provider, eventId, actorId, messageHash, token: reclaimed.token,
+              result: recovered, now: now()
+            });
+        if (!recorded?.ok) return fail('INBOUND_EVENT_RECOVERY_RESULT_PENDING', {
+          retrySafe: true, result: recovered
+        });
+        return { ...recovered, recovered: true };
+      }
+    }
+    return { ...claimed.result, replayed: true, recoveryRequired: claimed.recoveryRequired === true };
+  }
   if (claimed.claimed !== true || typeof claimed.token !== 'string') {
     return fail('INBOUND_EVENT_CLAIM_INVALID');
   }
