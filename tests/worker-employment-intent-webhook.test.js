@@ -537,7 +537,10 @@ test('a CV regeneration request interrupts and preserves an active work-history 
   });
 
   assert.equal(result.response.status, 200);
-  assert.equal(result.savedState.isPaused, true, 'the original interview must be paused, not consumed; diagnostic=' + JSON.stringify({ savedState: result.savedState, aiCalls: result.aiCalls, reply: result.outbound.filter(item => item.url.includes('/sendMessage/')).map(item => item.body.message) }));
+  assert.equal(result.savedState.step, 'COMPLETED', 'the interview is checkpointed out of the active step while CV work runs');
+  assert.ok(result.savedState.data.workHistoryInterviewPausedAt, 'the pause timestamp must be recorded');
+  assert.equal(JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}').jobOnboardingActive, false,
+    'the stale WhatsApp interview flag must be cleared');
   assert.deepEqual(
     result.savedState.data.workHistoryInterview,
     original.data.workHistoryInterview,
