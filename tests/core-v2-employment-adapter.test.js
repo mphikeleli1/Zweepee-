@@ -237,3 +237,37 @@ test('runtime employment adapter can resolve a legacy candidate through its opaq
   assert.equal(result.ok, true);
   assert.match(result.cv.text, /Thabo Example/);
 });
+
+
+test('WhatsApp onboarding provisions an opaque identity link for a new persisted candidate', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        bind() {
+          return {
+            async first() { return null; },
+            async run() { return { meta: { changes: 1 } }; },
+            async all() { return { results: [{
+              identity_id: 'identity_generated_opaque',
+              candidate_id: 'candidate_new_1',
+              full_name: 'New Candidate',
+              phone_number: '27820000000',
+              target_role: 'Driver',
+              location: 'Pretoria',
+              profile_json: JSON.stringify({ skills: ['driving'] })
+            }] }; }
+          };
+        }
+      };
+    }
+  };
+  const resolve = createWhatsAppCandidateProfileResolver({ db });
+  const result = await resolve('27820000000@c.us');
+  assert.equal(result.identityId, 'identity_generated_opaque');
+  assert.equal(result.candidateId, 'candidate_new_1');
+  assert.match(statements[1], /INSERT OR IGNORE INTO employment_candidate_identities/);
+  assert.match(statements[1], /SELECT 'identity_' \|\| lower\(hex\(randomblob\(16\)\)\)/);
+  assert.doesNotMatch(statements[1], /SELECT \?\s*,\s*candidate_id/);
+});
