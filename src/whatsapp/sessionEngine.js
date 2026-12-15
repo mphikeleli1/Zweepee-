@@ -285,7 +285,9 @@ export class WhatsAppSessionEngine {
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const hasMatchingClassification = this._lastAiInterpretation?.text === String(rawText);
     const cached = hasMatchingClassification ? this._lastAiInterpretation.result : null;
-    if (hasMatchingClassification && !cached?.ok) return null;
+    // Natural-language heavyweight scenarios are never available without the
+    // exact cached front-door classification for this same message.
+    if (!hasMatchingClassification || !cached?.ok) return null;
     // When the universal gate has classified this message, only its grounded
     // HEAVYWEIGHT_GUIDE dispatch may enter a new destination guide. Use the
     // dispatch's destination ID, never a destination guessed from raw wording.
