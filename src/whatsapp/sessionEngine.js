@@ -3730,7 +3730,6 @@ export class WhatsAppSessionEngine {
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
     const orchestrationDispatch = session.orchestrationDispatch || null;
-    if (String(text).includes('plumber') || String(text).includes('customer')) console.log('BUSINESS_DISPATCH_DEBUG', JSON.stringify(orchestrationDispatch));
     if (orchestrationDispatch) {
       delete session.orchestrationDispatch;
       await this.saveSession(waId, session);
