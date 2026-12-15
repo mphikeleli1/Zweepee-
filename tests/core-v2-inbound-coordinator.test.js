@@ -324,3 +324,54 @@ test('does not claim adapter success when the registered task adapter fails', as
   assert.equal(result.code, 'TASK_ADAPTER_START_PENDING');
   assert.equal(result.retrySafe, false);
 });
+
+
+test('a duplicate answer event cannot advance a later onboarding question twice', async () => {
+  const message = 'Thabo Example';
+  const active = activeJourney();
+  active.capability = 'employment.candidate';
+  const events = memoryEventStore();
+  const calls = [];
+  const input = {
+    ...base,
+    eventStore: events,
+    env: {
+      AI: {
+        async run() {
+          const output = {
+            schemaVersion: '2.0',
+            interpretationId: 'same-answer-event',
+            language: 'en',
+            tasks: [],
+            journey: {
+              disposition: 'ANSWER',
+              journeyId: active.journeyId,
+              questionId: active.currentQuestion.questionId,
+              stateVersion: active.version,
+              answer: { value: message, evidence: { start: 0, end: message.length, text: message } }
+            }
+          };
+          return { response: JSON.stringify(output) };
+        }
+      }
+    },
+    message,
+    journeyStore: journeyStore(active),
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' }),
+    journeyAdapters: {
+      'employment.candidate': {
+        async advance() {
+          calls.push('advanced');
+          return { ok: true, outcome: 'EMPLOYMENT_QUESTION_ADVANCED' };
+        }
+      }
+    }
+  };
+  const first = await coordinateInboundMessage(input);
+  const replay = await coordinateInboundMessage(input);
+  assert.equal(first.ok, true);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replayed, true);
+  assert.equal(calls.length, 1);
+});
