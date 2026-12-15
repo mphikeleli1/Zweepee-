@@ -3821,14 +3821,15 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && ownsBusinessChoice) {
       const choice = String(activeResponse.answer_value || '').toLowerCase();
       delete session.pendingBusinessOperationClarification;
-      if (choice === 'quote') {
+      if (choice === 'quote' || choice === 'trades_quote') {
+        const tradesQuote = choice === 'trades_quote';
         session.orchestrationDispatch = {
           taskId: pendingBusinessChoice.taskId,
           intent: 'BUSINESS_HELP',
           evidence: pendingBusinessChoice.evidence,
-          entities: { business_operation: 'CREATE_QUOTE' },
-          dispatch: 'QUOTE_FLOW',
-          destinationId: 'QUOTE'
+          entities: { business_operation: tradesQuote ? 'CREATE_TRADES_QUOTE' : 'CREATE_QUOTE' },
+          dispatch: tradesQuote ? 'TRADES_QUOTE_FLOW' : 'QUOTE_FLOW',
+          destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
         await this.saveSession(waId, session);
         return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
@@ -3859,7 +3860,7 @@ export class WhatsAppSessionEngine {
         createdAt: Date.now()
       };
       await this.saveSession(waId, session);
-      return { text: 'What would you like to prepare: a quote, an invoice, or something else?' };
+      return { text: 'What would you like to prepare: a general quote, a trades quote, an invoice, or something else?' };
     }
     if (session.pendingBusinessOperationClarification &&
         ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask?.route?.dispatch) &&
@@ -5666,7 +5667,7 @@ export class WhatsAppSessionEngine {
                 createdAt: Date.now()
               };
               await this.saveSession(waId, session);
-              return { text: 'What would you like to prepare: a quote, an invoice, or something else?' };
+              return { text: 'What would you like to prepare: a general quote, a trades quote, an invoice, or something else?' };
             }
             if (['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch) && !orchestrationDispatch) {
               session.orchestrationDispatch = {
