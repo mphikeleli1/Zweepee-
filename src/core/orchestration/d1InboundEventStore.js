@@ -56,6 +56,25 @@ export function createD1InboundEventStore(db) {
       return fail('INBOUND_EVENT_ALREADY_PROCESSING');
     },
 
+    async reclaimRecovery({ provider, eventId, actorId, messageHash, now = Date.now() } = {}) {
+      if (!validIdentity({ provider, eventId, actorId, messageHash })) return fail('INVALID_INBOUND_EVENT_IDENTITY');
+      const token = crypto.randomUUID();
+      const updated = await db.prepare(`
+        UPDATE ${TABLE}
+        SET status = 'PROCESSING', claim_token = ?, updated_at = ?
+        WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
+          AND status = 'RECOVERY_REQUIRED'
+      `).bind(token, now, provider, eventId, actorId, messageHash).run();
+      if (Number(updated?.meta?.changes || 0) !== 1) return fail('INBOUND_EVENT_RECOVERY_NOT_CLAIMED');
+      const row = await db.prepare(`
+        SELECT result_json FROM ${TABLE}
+        WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ? LIMIT 1
+      `).bind(provider, eventId, actorId, messageHash).first();
+      const previousResult = parseResult(row?.result_json);
+      if (!previousResult) return fail('INBOUND_EVENT_RESULT_CORRUPT');
+      return { ok: true, claimed: true, token, previousResult };
+    },
+
     async complete({ provider, eventId, actorId, messageHash, token, result, now = Date.now() } = {}) {
       if (!validIdentity({ provider, eventId, actorId, messageHash }) ||
           typeof token !== 'string' || !token || !result || typeof result !== 'object' || Array.isArray(result)) {
