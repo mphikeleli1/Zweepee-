@@ -157,9 +157,12 @@ test('expired recovery lease can be reclaimed using its stored recovery result',
   assert.notEqual(afterCrash.token, recovery.token);
 });
 
-test('expired initial processing without a durable result fails closed instead of reinterpreting', async () => {
+test('expired initial processing is reclaimed for durable-state inspection, never reinterpreted', async () => {
   const store = createD1InboundEventStore(fakeDb());
   await store.claim({ ...identity, now: 100 });
   const stale = await store.claim({ ...identity, now: 120101 });
-  assert.deepEqual(stale, { ok: false, code: 'INBOUND_EVENT_PROCESSING_STALE' });
+  assert.equal(stale.ok, true);
+  assert.equal(stale.recovery, true);
+  assert.equal(stale.staleInitial, true);
+  assert.equal(stale.previousResult, null);
 });
