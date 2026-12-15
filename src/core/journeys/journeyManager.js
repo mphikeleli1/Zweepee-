@@ -172,6 +172,31 @@ export async function advanceJourney(store, {
   }
 }
 
+
+export async function updateJourneyData(store, {
+  actorId,
+  journeyId,
+  expectedVersion,
+  data
+}, now = Date.now()) {
+  const found = await getJourney(store, actorId, journeyId);
+  if (!found.ok) return found;
+  const current = found.journey;
+  if (current.version !== expectedVersion) return fail('JOURNEY_VERSION_CONFLICT');
+  if (!isRecord(data)) return fail('INVALID_JOURNEY_DATA');
+  const next = {
+    ...current,
+    data: structuredClone(data),
+    version: current.version + 1,
+    updatedAt: now
+  };
+  try {
+    return await persistTransition(store, current, next);
+  } catch (_) {
+    return fail('JOURNEY_PERSISTENCE_FAILED');
+  }
+}
+
 export async function cancelJourney(store, { actorId, journeyId, expectedVersion }, now = Date.now()) {
   const found = await getJourney(store, actorId, journeyId);
   if (!found.ok) return found;
