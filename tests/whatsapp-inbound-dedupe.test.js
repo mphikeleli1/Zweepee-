@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent
+  claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent,
+  markWhatsAppInboundSideEffectStarted
 } from '../src/worker.js';
 
 function fakeDb() {
@@ -25,7 +26,7 @@ function fakeDb() {
                 const [provider, messageId, receivedAt, token, updatedAt, payloadJson] = args;
                 const key = provider + ':' + messageId;
                 if (events.has(key)) return { meta: { changes: 0 } };
-                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, updatedAt, payloadJson: payloadJson ? JSON.parse(payloadJson) : null });
+                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, updatedAt, side_effect_started_at: null, payloadJson: payloadJson ? JSON.parse(payloadJson) : null });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='PROCESSING'") && sql.includes("status='RETRYABLE'")) {
@@ -40,6 +41,14 @@ function fakeDb() {
                 const row = events.get(provider + ':' + messageId);
                 if (!row || row.status !== 'PROCESSING' || row.updatedAt >= cutoff) return { meta: { changes: 0 } };
                 Object.assign(row, { status: 'UNCERTAIN', token: null, updatedAt, last_error: 'PROCESSING_LEASE_EXPIRED' });
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('SET side_effect_started_at=')) {
+                const [startedAt, updatedAt, provider, messageId, token] = args;
+                const row = events.get(provider + ':' + messageId);
+                if (!row || row.status !== 'PROCESSING' || row.token !== token) return { meta: { changes: 0 } };
+                row.side_effect_started_at ??= startedAt;
+                row.updatedAt = updatedAt;
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='COMPLETED'")) {
@@ -148,4 +157,13 @@ test('normalized inbound payload is durably retained for later reconciliation', 
   assert.equal(saved.buttonPayload, 'CONFIRM');
   assert.equal(saved.location.latitude, -26.2);
   assert.equal(saved.location.longitude, 28.0);
+});
+
+
+test('side-effect boundary is durably recorded against the exact inbound claim', async () => {
+  const db = fakeDb();
+  const claim = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-side-effect');
+  await markWhatsAppInboundSideEffectStarted(db, 'GREEN_API', 'message-side-effect', claim.token, 12345);
+  assert.equal(db.events.get('GREEN_API:message-side-effect').side_effect_started_at, 12345);
+  await assert.rejects(() => markWhatsAppInboundSideEffectStarted(db, 'GREEN_API', 'message-side-effect', 'wrong-token', 12346), /INBOUND_SIDE_EFFECT_GUARD_NOT_RECORDED/);
 });
