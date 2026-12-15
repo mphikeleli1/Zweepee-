@@ -4710,9 +4710,10 @@ export class WhatsAppSessionEngine {
       const flowIntent = this._lastAiInterpretation?.text === String(text) && this._lastAiInterpretation.result?.ok
         ? this._lastAiInterpretation.result.interpretation
         : null;
-      const fexit = (flowIntent?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
-        !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+      const flowNewTasks = (flowIntent?.tasks || []).filter(task =>
+        !['OTHER', 'SMALL_TALK_GREETING', 'JOURNEY_CONTROL'].includes(task.intent) && Number(task.confidence) >= 0.6
       );
+      const fexit = (flowIntent?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
       const flowAmbiguous = !!flowIntent && !flowIntent.active_journey_response?.is_answer &&
         !flowIntent.active_journey_response?.is_help_request && flowNewTasks.length === 0;
       const frb = RULEBOOK_FLOWS[session.flow.rb];
