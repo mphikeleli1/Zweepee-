@@ -231,6 +231,7 @@ test('an unrelated legal request cannot be consumed by a saved food recommendati
   assert.equal(replies.length, 1);
   assert.match(replies[0].body.message, /legal pathway|what kind of help/i);
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  console.log('FOOD_INTERRUPT_DEBUG', JSON.stringify(savedSession));
   const parkedFoodJourney = (savedSession.parkedSessionJourneys || []).find(journey => journey.fields?.foodRecommendationAwaitingFoodType === true);
   assert.ok(parkedFoodJourney, 'the interrupted food recommendation must be parked, not consumed or discarded');
   assert.equal(parkedFoodJourney.fields.foodRecommendationBudgetCents, 5000);
