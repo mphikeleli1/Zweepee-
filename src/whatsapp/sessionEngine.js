@@ -1408,25 +1408,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Request 28: School Exemption Subsidy & National Student Financial Aid (NSFAS) Appeal
-    if (lower.includes('nsfas') || (lower.includes('school exemption') && lower.includes('subsidy'))) {
-      return {
-        ruleBooksLoaded: ['EDUCATION_RULE_BOOK', 'SASSA_BRIDGE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['parent_income_tax', 'student_results'], TOOLS: ['nsfas_appeals_portal', 'dept_education_subsidy'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'NSFAS bursary appeal & SASA school fee exemption application', locate: 'NSFAS Financial Aid Board, Department of Basic Education', prepare: 'NSFAS Appeals Dossier & SASA Section 39 School Fee Exemption Form', track: 'Bursary funding decision & school fee waiver' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free educational aid service)',
-        fetcherOutputOrGap: 'NSFAS Portal API (DECLARED_GAP). Exemption forms prepared.',
-        finalRenderText: `🎓 *NSFAS Appeal & School Fee Exemption Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *1. NSFAS Appeal:* Financial hardship appeal dossier pre-filled (SASA Section 39).\n` +
-          `🏫 *2. School Fee Exemption:* Full school fee waiver application ready for SGB.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
+    // NSFAS is handled only by the validated NSFAS_FLOW dispatch above.
     // Request 29: Cross-Border Remittance, SADC Customs & Mukuru Transfer
     if (lower.includes('remittance') || (lower.includes('mukuru') && lower.includes('cross-border'))) {
       return {
