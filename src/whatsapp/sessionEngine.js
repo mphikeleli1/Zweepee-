@@ -212,7 +212,7 @@ export class WhatsAppSessionEngine {
       'parkedSessionJourneys',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
       'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'pendingDocumentIntake', 'pendingCvProfileDraft', 'pendingCompositeText', 'jobSearchVacancies', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedFlow',
       'flow',
       'parkedSessionJourneys',
@@ -264,7 +264,7 @@ export class WhatsAppSessionEngine {
       'pendingAgentExecution', 'employerRegistrationDraft',
       'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
       'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'pendingDocumentIntake', 'pendingCvProfileDraft', 'pendingCompositeText', 'jobSearchVacancies', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress'
     ];
