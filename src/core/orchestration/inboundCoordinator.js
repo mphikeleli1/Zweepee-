@@ -153,7 +153,7 @@ async function coordinateClaimedInboundMessage({
           questionId: currentJourney.currentQuestion.questionId,
           answer: envelope.journey.answer.value,
           evidence: envelope.journey.answer.evidence,
-          inboundEventId: eventId,
+          inboundEventId: provider + ':' + eventId,
           details: handled
         });
       }
