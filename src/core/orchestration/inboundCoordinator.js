@@ -379,7 +379,8 @@ export async function coordinateInboundMessage(input = {}) {
       });
       // A hard isolate termination before any durable effect leaves no result
       // to replay. Re-run the original message through the same universal gate.
-      if (claimed.previousResult == null &&
+      if ((claimed.previousResult == null ||
+           claimed.previousResult?.code === 'INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED') &&
           recovered?.outcome === 'INBOUND_EVENT_NO_DURABLE_EFFECT') {
         if (typeof claimed.message !== 'string' ||
             !Number.isSafeInteger(claimed.eventTimestamp)) {
