@@ -70,7 +70,7 @@ async function coordinateClaimedInboundMessage({
   try {
     journeys = await journeyStore.listByActor(actorId);
   } catch (_) {
-    return fail('JOURNEY_PERSISTENCE_FAILED');
+    return fail('JOURNEY_PERSISTENCE_FAILED', { retrySafe: true });
   }
   const active = journeys.filter((item) => item.status === 'ACTIVE');
   if (active.length > 1) return fail('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
@@ -371,16 +371,17 @@ export async function coordinateInboundMessage(input = {}) {
       return fail('INBOUND_EVENT_RECOVERY_HANDLER_REQUIRED', { retrySafe: true });
     }
     let recovered;
+    const recoveryPayload = claimed.previousResult?.recoveryPayload ?? claimed.previousResult;
     try {
       recovered = await input.recoverInboundEvent({
         actorId, provider, eventId, messageHash,
-        previousResult: claimed.previousResult,
+        previousResult: recoveryPayload,
         now: now()
       });
       // A hard isolate termination before any durable effect leaves no result
       // to replay. Re-run the original message through the same universal gate.
-      if ((claimed.previousResult == null ||
-           claimed.previousResult?.code === 'INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED') &&
+      if ((recoveryPayload == null ||
+           recoveryPayload?.code === 'INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED') &&
           recovered?.outcome === 'INBOUND_EVENT_NO_DURABLE_EFFECT') {
         if (typeof claimed.message !== 'string' ||
             !Number.isSafeInteger(claimed.eventTimestamp)) {
@@ -399,6 +400,7 @@ export async function coordinateInboundMessage(input = {}) {
       recovered = fail('INBOUND_EVENT_RECOVERY_FAILED', { retrySafe: true });
     }
     const stillPending = recovered?.retrySafe === true;
+    if (stillPending) recovered = { ...recovered, recoveryPayload };
     const recorded = stillPending
       ? await eventStore.markRecoveryRequired({
           provider, eventId, actorId, messageHash, token: claimed.token,
@@ -426,15 +428,20 @@ export async function coordinateInboundMessage(input = {}) {
       if (reclaimed?.ok && reclaimed.claimed === true) {
         let recovered;
         try {
+          const recoveryPayload = reclaimed.previousResult?.recoveryPayload ?? reclaimed.previousResult;
           recovered = await input.recoverInboundEvent({
             actorId, provider, eventId, messageHash,
-            previousResult: reclaimed.previousResult,
+            previousResult: recoveryPayload,
             now: now()
           });
         } catch (_) {
           recovered = fail('INBOUND_EVENT_RECOVERY_FAILED', { retrySafe: true });
         }
         const stillPending = recovered?.retrySafe === true;
+        if (stillPending) {
+          const recoveryPayload = reclaimed.previousResult?.recoveryPayload ?? reclaimed.previousResult;
+          recovered = { ...recovered, recoveryPayload };
+        }
         const recorded = stillPending
           ? await eventStore.markRecoveryRequired({
               provider, eventId, actorId, messageHash, token: reclaimed.token,
