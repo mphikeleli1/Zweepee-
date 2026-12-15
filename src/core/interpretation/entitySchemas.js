@@ -1,0 +1,60 @@
+/**
+ * Intent-scoped entity vocabulary for Core 2.0.
+ * Values must be exact source text spans. Canonicalisation (dates, amounts,
+ * catalogue names, IDs) happens later in deterministic capability validators.
+ */
+export const ENTITY_SCHEMAS = Object.freeze({
+  FOOD_GROCERY_ORDER: ['item', 'store', 'quantity', 'budget', 'preference', 'delivery_location', 'recipient', 'child_age', 'dietary_requirement'],
+  RETAIL_SHOPPING: ['item', 'brand', 'model', 'quantity', 'budget', 'store'],
+  GIFT_OR_DELIVERY_TO_OTHER: ['item', 'recipient', 'recipient_relationship', 'delivery_location', 'delivery_date'],
+  JOB_SEEKING: ['role', 'location', 'employment_type', 'salary_range', 'industry', 'experience', 'qualification', 'language'],
+  CV_REQUEST: ['operation', 'section', 'change'],
+  GOV_APPLICATION: ['destination', 'service', 'application_reference'],
+  NSFAS: ['destination', 'service', 'application_reference', 'institution'],
+  SASSA: ['destination', 'service', 'application_reference'],
+  TRADES_HIRE: ['service', 'trade', 'location', 'budget'],
+  LEGAL_HELP: ['destination', 'matter', 'location'],
+  HEALTH_REFERRAL: ['destination', 'specialty', 'location', 'urgency'],
+  TRAVEL_BOOKING: ['origin', 'destination', 'date', 'time', 'traveller_count'],
+  MOVING_TRANSPORT: ['origin', 'destination', 'date', 'time', 'load_description'],
+  SELL_ITEM: ['item', 'condition', 'price', 'location'],
+  BUY_USED_ITEM: ['item', 'condition', 'budget', 'location'],
+  TAX_SARS: ['destination', 'service', 'tax_year', 'reference'],
+  BUSINESS_HELP: ['operation', 'document_type', 'business_name', 'customer', 'amount', 'currency', 'trade', 'service'],
+  BUSINESS_REGISTRATION: ['entity_type', 'business_name', 'service'],
+  WORK_ASSISTANT: ['operation', 'document_type', 'date', 'recipient'],
+  INSURANCE: ['type', 'provider', 'location'],
+  MONEY_PAYMENTS: ['operation', 'amount', 'currency', 'recipient', 'reference'],
+  COMPLAINT_DISPUTE: ['destination', 'matter', 'reference', 'date'],
+  APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference'],
+  SMALL_TALK_GREETING: [],
+  OTHER: []
+});
+
+export const CONFIDENCE_THRESHOLDS = Object.freeze({
+  FOOD_GROCERY_ORDER: 0.75,
+  RETAIL_SHOPPING: 0.75,
+  GIFT_OR_DELIVERY_TO_OTHER: 0.78,
+  JOB_SEEKING: 0.78,
+  CV_REQUEST: 0.78,
+  GOV_APPLICATION: 0.82,
+  NSFAS: 0.82,
+  SASSA: 0.82,
+  TRADES_HIRE: 0.82,
+  LEGAL_HELP: 0.85,
+  HEALTH_REFERRAL: 0.85,
+  TRAVEL_BOOKING: 0.80,
+  MOVING_TRANSPORT: 0.80,
+  SELL_ITEM: 0.78,
+  BUY_USED_ITEM: 0.78,
+  TAX_SARS: 0.85,
+  BUSINESS_HELP: 0.80,
+  BUSINESS_REGISTRATION: 0.85,
+  WORK_ASSISTANT: 0.78,
+  INSURANCE: 0.85,
+  MONEY_PAYMENTS: 0.85,
+  COMPLAINT_DISPUTE: 0.82,
+  APPLICATION_ANSWER_CORRECTION: 0.85,
+  SMALL_TALK_GREETING: 0.65,
+  OTHER: 0.65
+});
