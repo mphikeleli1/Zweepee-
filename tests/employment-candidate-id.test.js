@@ -15,7 +15,7 @@ test('candidate upsert returns the ID required by the application queue', async 
           assert.equal(values.some((value) => value === undefined), false, `undefined D1 bind in: ${sql}`);
           return {
             first: async () => {
-              if (sql.includes('SELECT profile_json')) return null;
+              if (sql.includes('SELECT profile_json') && !sql.includes('candidate_id')) return null;
               if (sql.includes('WHERE phone_number = ?')) return candidate;
               if (sql.includes('WHERE candidate_id = ?')) return candidate;
               return null;
