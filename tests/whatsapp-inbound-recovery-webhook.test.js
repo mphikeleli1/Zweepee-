@@ -306,3 +306,91 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('real webhook renews the sender lease during long processing so a second request cannot take over', async () => {
+  const db = makeRecoveryD1();
+  const sender = '27820000001';
+  const usersKv = makeKv();
+  const sessionsKv = makeKv();
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  let now = originalNow();
+  let heartbeat = null;
+  let aiEnteredResolve;
+  let releaseAi;
+  const aiEntered = new Promise(resolve => { aiEnteredResolve = resolve; });
+  const aiGate = new Promise(resolve => { releaseAi = resolve; });
+  const outbound = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    outbound.push({ url: String(url), body });
+    return Response.json({ idMessage: 'mock-outbound-message' });
+  };
+  Date.now = () => now;
+  globalThis.setInterval = (callback, delay) => {
+    if (delay === 30000) heartbeat = callback;
+    return { fakeInterval: delay };
+  };
+  globalThis.clearInterval = () => {};
+  const env = {
+    DB: db,
+    USER_PASSPORT_DO: makeSenderNamespace(),
+    USERS_KV: usersKv,
+    SESSIONS_KV: sessionsKv,
+    CATALOG_CACHE_KV: makeKv(),
+    GREEN_API_WEBHOOK_TOKEN: 'test-webhook-token-long-enough-123456',
+    GREEN_API_INSTANCE_ID: 'test-instance',
+    GREEN_API_TOKEN: 'test-api-token',
+    GREEN_API_URL: 'https://green-api.example',
+    AI: { async run() {
+      aiEnteredResolve();
+      await aiGate;
+      return { response: JSON.stringify({ language: 'en', tasks: [],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: 'Please clarify.' }) };
+    }}
+  };
+  const makeRequest = id => new Request('https://worker.example/api/v25/webhook/greenapi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-webhook-token-long-enough-123456' },
+    body: JSON.stringify({
+      typeWebhook: 'incomingMessageReceived', idMessage: id,
+      senderData: { chatId: sender + '@c.us' },
+      messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'hello mrAI' } }
+    })
+  });
+  const ctx = { waitUntil() {} };
+
+  try {
+    const firstPromise = worker.fetch(makeRequest('long-live-request-1'), env, ctx);
+    await aiEntered;
+    assert.equal(typeof heartbeat, 'function', 'the live webhook must install its 30-second lease heartbeat');
+
+    // Move beyond the original 90-second lease in three 40-second intervals.
+    // Renew after each interval; without the Worker's heartbeat, the lease expires.
+    for (let i = 0; i < 3; i++) {
+      now += 40000;
+      await heartbeat();
+    }
+
+    const second = await worker.fetch(makeRequest('long-live-request-2'), env, ctx);
+    assert.equal(second.status, 503, 'a second real webhook from the same sender must remain blocked after 120 seconds');
+    assert.match(await second.text(), /SENDER_SESSION_BUSY/);
+
+    releaseAi();
+    const first = await firstPromise;
+    assert.equal(first.status, 200);
+    assert.equal(db.events.get('GREEN_API:long-live-request-1')?.status, 'COMPLETED');
+    assert.equal(db.events.has('GREEN_API:long-live-request-2'), false,
+      'the blocked request must be rejected before it claims an inbound event');
+  } finally {
+    releaseAi?.();
+    Date.now = originalNow;
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    globalThis.fetch = originalFetch;
+  }
+});
