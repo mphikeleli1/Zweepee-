@@ -285,7 +285,17 @@ export class WhatsAppSessionEngine {
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile, validatedDispatch = null) {
     const hasMatchingClassification = this._lastAiInterpretation?.text === String(rawText);
     const cached = this._lastAiInterpretation?.result || null;
-    const validatedTask = validatedDispatch && cached?.ok
+    const plannedTask = validatedDispatch &&
+      session?.pendingOrchestration?.activeTaskId === validatedDispatch.taskId
+      ? session.pendingOrchestration.tasks?.find(task =>
+          task.id === validatedDispatch.taskId && task.status === 'ACTIVE' &&
+          task.intent === validatedDispatch.intent &&
+          task.evidence === validatedDispatch.evidence &&
+          task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
+          task.route?.destinationId === validatedDispatch.destinationId
+        )
+      : null;
+    const classifiedTask = validatedDispatch && cached?.ok
       ? buildOrchestrationTasks(cached.interpretation).find(task =>
           task.intent === validatedDispatch.intent &&
           task.evidence === validatedDispatch.evidence &&
@@ -293,6 +303,7 @@ export class WhatsAppSessionEngine {
           task.route?.destinationId === validatedDispatch.destinationId
         )
       : null;
+    const validatedTask = plannedTask || classifiedTask;
     const explicitJourneyControl = /^(?:cancel|stop|continue|resume)(?: my (?:task|journey))?[.! ]*$/i.test(String(rawText || '').trim());
     // Natural-language heavyweight scenarios are never available without the
     // exact cached front-door classification for this same message. Only explicit
