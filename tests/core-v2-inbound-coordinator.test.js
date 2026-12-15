@@ -503,3 +503,23 @@ test('delayed answer sent before the current question was issued is clarified, n
   assert.equal(result.outcome, 'STALE_MESSAGE_CLARIFICATION_REQUIRED');
   assert.equal(adapterCalls, 0);
 });
+
+
+test('temporary universal-gate failure preserves the original inbound payload for retry', async () => {
+  const events = memoryEventStore();
+  const message = 'I need a CV';
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: events,
+    env: { AI: { async run() { throw new Error('temporary AI outage'); } } },
+    message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: taskStore()
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.retrySafe, true);
+  const stored = events.records.get(base.provider + ':' + base.eventId);
+  assert.equal(stored.status, 'RECOVERY_REQUIRED');
+  assert.equal(stored.message, message);
+  assert.equal(stored.eventTimestamp, base.eventTimestamp);
+});
