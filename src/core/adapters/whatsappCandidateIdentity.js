@@ -28,6 +28,27 @@ export function createWhatsAppCandidateProfileResolver({ db } = {}) {
     const phone = phoneDigits(actorId);
     if (phone.length < 7 || phone.length > 15) return null;
 
+    // New candidates are first persisted by the existing candidate-owned
+    // onboarding store. Provision the opaque identity link from that exact row;
+    // never derive an identity ID from the phone number.
+    const linked = await db.prepare(`
+      SELECT identity_id FROM employment_candidate_identities
+      WHERE legacy_candidate_id = (
+        SELECT candidate_id FROM employment_candidates
+        WHERE phone_number = ? AND status = 'ACTIVE' LIMIT 1
+      ) AND status = 'ACTIVE' LIMIT 1
+    `).bind(phone).first();
+    if (!linked) {
+      await db.prepare(`
+        INSERT OR IGNORE INTO employment_candidate_identities
+          (identity_id, legacy_candidate_id, full_name, profile_json, status, created_at, updated_at)
+        SELECT 'identity_' || lower(hex(randomblob(16))), candidate_id,
+          full_name, profile_json, status, created_at, updated_at
+        FROM employment_candidates
+        WHERE phone_number = ? AND status = 'ACTIVE'
+      `).bind(phone).run();
+    }
+
     const result = await db.prepare(`
       SELECT i.identity_id, c.candidate_id, c.full_name, c.phone_number,
         c.target_role, c.location, c.profile_json
