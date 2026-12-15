@@ -395,3 +395,57 @@ test('application is not queued when its action-specific approval audit is unava
   const currentTask = await store.taskStore.get('wa:27820000000', task.taskId);
   assert.equal(currentTask.status, 'WAITING_FOR_USER_INPUT');
 });
+
+test('replayed question-selection event cannot be mistaken for the replacement answer', async () => {
+  const store = stores();
+  const originalTask = plannedTask();
+  store.tasks.set('wa:27820000000:task-application-1', originalTask);
+  const adapter = createApplicationPackJourneyAdapter({
+    db: makeDb(), ...store, async resolveCandidateProfile() { return profile; }
+  });
+  const started = await adapter.start({ actorId: 'wa:27820000000', task: originalTask, now: 100 });
+  const answered = await adapter.advance({
+    actorId: 'wa:27820000000', journey: started.journey,
+    answer: 'Yes, I hold a valid driver licence.', inboundEventId: 'event:screen-1', now: 200
+  });
+  const parked = await interruptJourney(store.journeyStore, {
+    actorId: 'wa:27820000000', journeyId: answered.journey.journeyId,
+    interruptingTaskId: 'task-correction-select', expectedVersion: answered.journey.version
+  }, 250);
+  const correctionTask = {
+    schemaVersion: 1, actorId: 'wa:27820000000', taskId: 'task-correction-select',
+    intent: 'APPLICATION_ANSWER_CORRECTION', capabilityId: 'employment.candidate',
+    status: 'PLANNED', version: 1, interruptedJourneyId: parked.journey.journeyId,
+    inboundEventId: 'event:correction-select',
+    entities: [{ type: 'vacancy_reference', value: 'vac-1' }],
+    pendingQuestion: null, preparedActionRef: null, createdAt: 3, updatedAt: 3
+  };
+  store.tasks.set('wa:27820000000:task-correction-select', correctionTask);
+  const correctionStarted = await adapter.start({
+    actorId: 'wa:27820000000', task: correctionTask, now: 260
+  });
+  assert.equal(correctionStarted.journey.currentQuestion.questionId, 'application-correction:target');
+  const selected = await adapter.advance({
+    actorId: 'wa:27820000000', journey: correctionStarted.journey,
+    answer: '1', inboundEventId: 'event:correction-select', now: 270
+  });
+  assert.equal(selected.outcome, 'APPLICATION_CORRECTION_TARGET_SELECTED');
+  assert.equal(selected.journey.data.stage, 'REPLACEMENT');
+
+  const replay = await adapter.advance({
+    actorId: 'wa:27820000000', journey: selected.journey,
+    answer: '1', inboundEventId: 'event:correction-select', now: 280
+  });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replay, true);
+  assert.equal(replay.journey.currentQuestion.questionId, 'application-correction:answer');
+
+  const replaced = await adapter.advance({
+    actorId: 'wa:27820000000', journey: replay.journey,
+    answer: 'No, I do not hold a valid driver licence.',
+    inboundEventId: 'event:correction-replacement', now: 290
+  });
+  assert.equal(replaced.ok, true);
+  const target = await store.journeyStore.get('wa:27820000000', parked.journey.journeyId);
+  assert.equal(target.data.pack.screeningAnswers[0].answer, 'No, I do not hold a valid driver licence.');
+});
