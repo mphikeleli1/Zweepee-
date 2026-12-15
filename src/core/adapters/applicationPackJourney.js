@@ -2,8 +2,9 @@
  * Durable Core 2.0 application-pack preparation journey.
  *
  * Keeps vacancy-specific CV/cover-letter data, employer screening answers,
- * answer corrections and candidate review inside the versioned D1 journey.
- * This adapter prepares only; it never submits or contacts an employer.
+ * answer corrections, candidate review and per-application approval inside D1.
+ * Approval queues the existing guarded submission pipeline; this adapter never
+ * reports a provider submission without the provider's confirmed receipt.
  */
 import {
   buildApplicationPack,
@@ -258,11 +259,11 @@ export function resolveApplicationPackAnswerSchema(journey) {
   });
 }
 
-export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile } = {}) {
+export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile, applicationEngine: suppliedApplicationEngine } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
-  const applicationEngine = new EmploymentJourneyEngine(db);
+  const applicationEngine = suppliedApplicationEngine || new EmploymentJourneyEngine(db);
   const resolveProfile = typeof resolveCandidateProfile === 'function'
     ? resolveCandidateProfile
     : createWhatsAppCandidateProfileResolver({ db });
