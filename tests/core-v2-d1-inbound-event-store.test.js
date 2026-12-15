@@ -38,7 +38,7 @@ function fakeDb() {
                   const [token, leaseExpiresAt, updatedAt, provider, eventId, actorId, messageHash, now] = values;
                   const row = rows.get(provider + ':' + eventId);
                   if (!row || row.actor_id !== actorId || row.message_hash !== messageHash ||
-                      row.status !== 'PROCESSING' || row.lease_expires_at > now || !row.result_json) {
+                      row.status !== 'PROCESSING' || row.lease_expires_at > now) {
                     return { meta: { changes: 0 } };
                   }
                   row.claim_token = token;
