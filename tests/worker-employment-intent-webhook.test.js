@@ -716,7 +716,7 @@ test('a grounded health referral mentioning a hotel cannot be rerouted to travel
 });
 
 test('health intent retains authority when its text also mentions hotel, KFC, alcohol and municipal words', async () => {
-  const userText = 'I need a healthcare referral after my hotel stay; KFC, beer, rates and an electricity bill were also mentioned.';
+  const userText = 'I need a healthcare referral after my hotel stay; the hotel denied check-in, and KFC, beer, rates and an electricity bill were also mentioned.';
   const interpretation = {
     language: 'en',
     tasks: [{
