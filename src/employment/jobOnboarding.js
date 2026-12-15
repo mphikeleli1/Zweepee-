@@ -51,7 +51,7 @@ const QUESTIONS = {
 const WORK_HISTORY_BANKS = {
   droneAviation: [
     ['droneEmployerAndTitle','Which company or organisation engaged you, and what was your exact drone or UAV role?'],
-    ['droneDates','When did you start and finish this work, or are you currently active?'],
+    ['dates','When did you start and finish this work, or are you currently active?'],
     ['droneAircraft','Which drone or UAV makes, models and weight classes have you operated? List only what you have actually flown.'],
     ['droneMissionTypes','What missions have you personally flown: aerial photography, surveying, mapping, inspections, agriculture, security, search and rescue, construction progress or another task?'],
     ['droneFlightExperience','Approximately how many flight hours or missions have you completed? Give an estimate only if you can support it.'],
