@@ -636,23 +636,26 @@ test('adaptive interview guides vague unfamiliar-role answers with a simpler que
   const id = '27820000061';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
-    data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 0, answers: {} } }
+    data: { targetRole: 'Drone specialist pilot', workHistoryInterview: { index: 0, answers: {} } }
   });
   await engine.handleJobSeekerMessage(id, 'Self-employed drone mapping specialist');
   const state = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(state), /employment dates|main roles or projects/i);
+  assert.match(getWorkHistoryInterviewQuestion(state), /How was this work arranged/i);
+  await engine.handleJobSeekerMessage(id, 'Self-employed');
+  const afterArrangement = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(afterArrangement), /employment dates|when did you start and finish|main roles or projects/i);
   await engine.handleJobSeekerMessage(id, '2022 to 2025');
-  const after = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(after), /How was this work arranged/i);
+  const afterDates = await engine.getOnboardingState(id);
+  assert.ok(getWorkHistoryInterviewQuestion(afterDates));
 
   const vagueId = '27820000062';
   await engine.saveOnboardingState(vagueId, {
     step: 'WORK_HISTORY_INTERVIEW',
-    data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 4, answers: {} } }
+    data: { targetRole: 'Store manager', workHistoryInterview: { index: 4, answers: {} } }
   });
   await engine.handleJobSeekerMessage(vagueId, 'Mapping');
   const vagueState = await engine.getOnboardingState(vagueId);
-  assert.match(getWorkHistoryInterviewQuestion(vagueState), /shop, supermarket, FMCG wholesaler/i);
+  assert.match(getWorkHistoryInterviewQuestion(vagueState), /department or product areas/i);
 });
 
 

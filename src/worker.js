@@ -20,7 +20,6 @@ import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/tran
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
-import { isRecognizedPublicRestaurantRequest } from './commerce/publicRestaurantIntent.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
@@ -1217,8 +1216,6 @@ export default {
         // request is already a grounded deterministic signal. Do not make the user
         // wait for a model call before the existing restaurant journey asks for area.
         const incomingForIntent = String(messageText || '').trim();
-        const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
-          isRecognizedPublicRestaurantRequest(incomingForIntent);
         const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
           isDeterministicJobSearchRequest(incomingForIntent);
         // CV delivery is an explicit, exact candidate command. Route it
@@ -1230,6 +1227,17 @@ export default {
           isCvRegenerationCommand(incomingForIntent);
         const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
           /^(?:replace|update) my cv$/i.test(incomingForIntent);
+        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        // Exact typed approval/decline words must reach the deterministic Sentinel gate first.
+        // If no approval is pending, the active journey may still consume YES/NO as its answer.
+        const deterministicSentinelDecision = !buttonPayload && !locationObj &&
+          /^(?:yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.! ]*$/i.test(incomingForIntent);
+        const deterministicDriveSelection = !buttonPayload && !locationObj && /^\d{1,2}$/.test(incomingForIntent) &&
+          !!(savedWhatsAppSession?.driveBrowseDraft?.step === 'folderSelect' ||
+             savedWhatsAppSession?.driveManagementDraft?.step === 'select' ||
+             savedWhatsAppSession?.driveManagementDraft?.step === 'folderSelect' ||
+             savedWhatsAppSession?.driveFileResults?.files?.length ||
+             savedWhatsAppSession?.gmailInboxResults?.messages?.length);
 
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
@@ -1237,10 +1245,52 @@ export default {
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
+        // Expose every active WhatsApp journey to the same intent front door.
+        // This context is descriptive only; it never authorises a write or approval.
+        const activeJourneyContext = (() => {
+          if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
+            const currentQuestion = savedEmploymentState.step === 'WORK_HISTORY_INTERVIEW'
+              ? getWorkHistoryInterviewQuestion(savedEmploymentState)
+              : getJobSeekerCurrentQuestion(savedEmploymentState.step);
+            return { type: 'employment', step: savedEmploymentState.step,
+              currentQuestion,
+              answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
+              knownFields: Object.keys(savedEmploymentState.data || {}) };
+          }
+          const s = savedWhatsAppSession || {};
+          if (s.heavyweightJourney?.destinationId) return {
+            type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
+            step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
+          };
+          if (s.flow?.rb) return { type: 'rulebook-flow', ruleBook: s.flow.rb,
+            step: s.flow.step || 0, problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {}) };
+          if (s.pendingLeverQuestions?.applicationId) {
+            const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
+            return { type: 'employer-screening-questions', vacancy: s.pendingLeverQuestions.title || null,
+              currentQuestion: q?.label || null, step: s.pendingLeverQuestions.index || 0 };
+          }
+          if (s.workspaceDraft) return { type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null };
+          if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
+          if (s.parkedGoogleWorkspaceDrafts) return { type: 'google-workspace-draft-parked', step: 'PAUSED' };
+          if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep,
+            knownFields: Object.keys(s.restaurantMenuDraft || {}) };
+          if (s.parkedRestaurantMenu) return { type: 'restaurant-menu-setup-parked', step: s.parkedRestaurantMenu.step || null };
+          if (s.parkedDriveJourney) return { type: 'google-drive-task-parked', step: 'PAUSED' };
+          if (s.parkedGmailInbox) return { type: 'gmail-inbox-selection-parked', step: 'PAUSED', account: s.parkedGmailInbox.results?.email || null };
+          if (s.driveManagementDraft) return { type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null };
+          if (s.driveBrowseDraft) return { type: 'google-drive-browse', step: s.driveBrowseDraft.step || null };
+          if (s.driveFileResults?.files?.length) return { type: 'google-drive-file-selection',
+            resultCount: s.driveFileResults.files.length, account: s.driveFileResults.email || null };
+          if (s.gmailInboxResults?.messages?.length) return { type: 'gmail-inbox-selection',
+            resultCount: s.gmailInboxResults.messages.length, account: s.gmailInboxResults.email || null };
+          return null;
+        })();
         // Work-history update is an explicit control command. All other natural-language
         // messages must pass the front-door classifier before they can advance a journey.
         const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
           isWorkHistoryInterviewCommand(incomingForIntent);
+        const deterministicGmailReplyIntent = !buttonPayload && !locationObj &&
+          /^(?:reply|respond)(?: to this email)?[.! ]*$/i.test(String(incomingForIntent || '').trim());
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1282,14 +1332,14 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent) {
+        if (!buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && !deterministicGmailReplyIntent && incomingForIntent.length > 0 &&
+            (activeJourneyContext || (!deterministicEmploymentIntent &&
+              !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
-                activeJourney: savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-                  ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
-                  : null
+                activeJourney: activeJourneyContext
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
@@ -1302,10 +1352,15 @@ export default {
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
         }
         const frontDoorTasks = frontDoorInterpretation?.ok
-          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
+          ? frontDoorInterpretation.interpretation.tasks.filter(task =>
+              task.confidence >= 0.6 && !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+            )
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent) {
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && !deterministicGmailReplyIntent && incomingForIntent.length > 0 &&
+            (activeJourneyContext || (!deterministicEmploymentIntent &&
+              !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
+              !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1757,7 +1812,13 @@ export default {
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              (deterministicRestaurantIntent || frontDoorTasks.length > 0)) {
+              !activeJourneyHelpRequested && !isActiveJourneyAnswer && frontDoorTasks.length === 0 && frontDoorInterpretation?.ok) {
+            // Low-confidence, unknown or ambiguous language is never an interview answer.
+            // Keep the exact question and all saved answers untouched until the user clarifies.
+            employmentReply = frontDoorInterpretation.interpretation.clarifying_question ||
+              'I am not confident I understood that. Are you answering the current work-history question, or asking for something different? Your saved answers are unchanged.';
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              (frontDoorTasks.length > 0)) {
             // A separate request interrupts this interview. Preserve its exact
             // question index and answers, then let the normal task router handle it.
             onboardingState.data.workHistoryInterviewPausedAt = Date.now();

@@ -51,7 +51,7 @@ export function buildMessages(userText, context = null) {
     '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"is_help_request":false,"evidence":"","answer_value":""},"clarifying_question":null}',
     'When an active journey is supplied in context, recognise natural-language requests for help, explanation, examples, simpler wording, or answer guidance even when the user does not use a fixed phrase. For a help request, set active_journey_response.is_help_request=true, copy the entire message into evidence, set is_answer=false, and return tasks=[] unless the message also contains a separate request. Do not treat the help request as an answer and do not advance the journey. The application will repeat or explain the current question using its deterministic question guidance.\nWhen an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
     'When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
-    'Do not force typos, phonetic spellings, slang or short commands into an active interview answer. Interpret likely brand names from ordinary context, but do not silently assume when uncertain: create a grounded task using the exact misspelled evidence and ask a brief confirmation. Example: with no active interview, “Get khc” is likely a request for KFC; classify it as FOOD_GROCERY_ORDER with evidence “khc”, no invented entities, and clarifying_question “Did you mean KFC?”. With an active interview, it remains a new request, never an interview answer.',
+    'Do not force typos, phonetic spellings, slang, abbreviations or short commands into an active interview answer. Infer intent from the whole conversational context, not a fixed vocabulary. If a likely meaning is not sufficiently certain, do not guess or execute: set clarifying_question to one short question that presents the most plausible interpretation and lets the user correct it. If the message may be a separate request during an active journey, it is not an answer; preserve the journey and ask for clarification rather than advancing it. Never treat an unfamiliar term as proof of a particular brand, product or service. A short imperative request remains a request even when its object is unfamiliar, misspelled, phonetic or absent from your vocabulary. Do not label it an interview answer merely because it is short or because the active question expects a free-text response. Use the verb, sentence structure and surrounding context to infer the requested outcome; preserve the unfamiliar object exactly as written. For example, a message shaped like get me [unfamiliar place or brand] is a likely request to obtain something from that named place, not a work-history answer. If the category or intended entity cannot be identified confidently, set is_answer=false and ask one concise clarification question; do not silently map the unfamiliar spelling to a known brand, execute a catalogue lookup as if confirmed, or discard the request. Apply this rule both with and without active journey context.',
     `Active journey context: ${context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
@@ -117,6 +117,7 @@ const inMessage = (message, quote) => { const q = compact(quote); return q.lengt
 export function normalizeInterpretation(parsed, userText, context = null) {
   if (!parsed || typeof parsed !== 'object') return null;
   const tasksIn = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 6) : [];
+  let ungroundedStoreCandidate = null;
   const tasks = tasksIn.map((t) => {
     const intent = INTENT_WHITELIST.includes(t?.intent) ? t.intent : 'OTHER';
     const entities = {};
@@ -128,7 +129,12 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     }
     if (userText !== undefined) {
       // Grounding: every entity value must really appear in the user's message.
-      for (const [k, v] of Object.entries(entities)) if (!inMessage(userText, v)) delete entities[k];
+      for (const [k, v] of Object.entries(entities)) {
+        if (!inMessage(userText, v)) {
+          if (k === 'store' && !ungroundedStoreCandidate) ungroundedStoreCandidate = str(v, 80);
+          delete entities[k];
+        }
+      }
     }
     const missing = Array.isArray(t?.missing) ? t.missing.map((m) => str(m, 120)).filter(Boolean).slice(0, 5) : [];
     const c = Number(t?.confidence);
@@ -160,8 +166,8 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     else journeyResponse.answer_value = value;
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
-  if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request) return null;
-  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
+  if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request && !str(parsed.clarifying_question, 200)) return null;
+  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
 }
 
 function matchExplicitChoiceAnswer(userText, allowedValues = []) {
@@ -241,7 +247,55 @@ export async function interpretMessage(env, userText, context = null) {
                 );
                 if (!duplicate) combinedTasks.push(task);
               }
-              interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'no-new-request' };
+              if (!actionable.length && interpretation.active_journey_response?.is_answer === true) {
+                // A second model that finds no known task has NOT proved this is an answer.
+                // Ask it to challenge the answer against the exact open question. Unknown
+                // requests must become clarification, never be silently consumed.
+                const challengePrompt = [
+                  'You are an independent conversation-boundary verifier.',
+                  'Decide whether the latest WhatsApp message genuinely answers the exact current question, starts a separate request, or is unclear.',
+                  'Do not assume that a message is an answer merely because another model labelled it one.',
+                  'A separate request may contain unfamiliar, misspelled, phonetic or slang words. Use sentence structure and intent, not a fixed vocabulary.',
+                  'Do not guess the meaning of an unfamiliar entity. If it looks like a request but its object is unclear, choose UNCLEAR.',
+                  'Choose ANSWER only when the message directly and plausibly answers the current question.',
+                  'Return JSON only: {"verdict":"ANSWER|NEW_REQUEST|UNCLEAR","clarifying_question":"one short question or empty","tasks":[{"intent":"allowed intent","summary":"...","evidence":"exact user words","entities":{},"missing":[],"confidence":0.0}]}',
+                  'Allowed intents: ' + INTENT_WHITELIST.join(', '),
+                  'Current question: ' + String(context.activeJourney.currentQuestion || context.activeJourney.step || 'not supplied'),
+                  'Latest user message: ' + String(userText)
+                ].join('\\n');
+                try {
+                  const challengeOut = await env.AI.run(verifierModel, {
+                    messages: [{ role: 'system', content: challengePrompt }, { role: 'user', content: String(userText) }],
+                    max_tokens: 400,
+                    temperature: 0.1
+                  });
+                  const challenge = extractJson(pickText(challengeOut));
+                  const verdict = String(challenge?.verdict || '').toUpperCase();
+                  if (verdict === 'NEW_REQUEST') {
+                    const challenged = normalizeInterpretation({ language: 'unknown', tasks: challenge.tasks || [] }, userText, null);
+                    const challengedTasks = (challenged?.tasks || []).filter(task =>
+                      task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
+                    );
+                    for (const task of challengedTasks) {
+                      if (!combinedTasks.some(existing => existing.intent === task.intent && compact(existing.evidence) === compact(task.evidence))) combinedTasks.push(task);
+                    }
+                    interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
+                    interpretation.clarifying_question = challengedTasks.length ? null :
+                      (str(challenge.clarifying_question, 200) || 'What would you like me to do? I could not identify the unfamiliar item confidently.');
+                  } else if (verdict === 'UNCLEAR') {
+                    interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
+                    interpretation.clarifying_question = str(challenge.clarifying_question, 200) ||
+                      'Are you answering the current question, or asking me to do something different? Your saved progress is unchanged.';
+                  } else if (verdict !== 'ANSWER') {
+                    throw new Error('independent answer challenge returned no valid verdict');
+                  }
+                } catch (challengeError) {
+                  errors.push(`${verifierModel} answer challenge: ${String(challengeError?.message || challengeError).slice(0, 80)}`);
+                  interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
+                  interpretation.clarifying_question = 'I could not safely tell whether that answers the current question. Please clarify; your saved progress is unchanged.';
+                }
+              }
+              interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'answer-challenged' };
               verified = true;
               break;
             } catch (verifyError) {

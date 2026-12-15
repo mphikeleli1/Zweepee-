@@ -105,6 +105,25 @@ test('AI reply: catalog lookups are real, everything else is honest and claims n
   assert.equal(unsure, null);
 });
 
+
+test('AI reply: unfamiliar store names trigger clarification instead of a guessed alias', async () => {
+  const reply = await composeReply({
+    interpretation: { tasks: [{
+      intent: 'FOOD_GROCERY_ORDER',
+      summary: 'wants something from an unfamiliar store',
+      evidence: 'Get me kcf',
+      entities: { store: 'kcf' },
+      missing: ['confirm exact store name'],
+      confidence: 0.72
+    }] },
+    searchCatalog: async () => []
+  });
+  assert.equal(reply.kind, 'TEXT');
+  assert.match(reply.text, /couldn't match the exact name "kcf"/);
+  assert.match(reply.text, /Please confirm the name/);
+  assert.match(reply.text, /won't silently correct it/);
+});
+
 import { cleanName } from '../src/whatsapp/onboarding.js';
 test('Names are capitalised nicely', () => {
   assert.equal(cleanName('my name is busani'), 'Busani');
