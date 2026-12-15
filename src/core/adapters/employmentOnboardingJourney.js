@@ -221,6 +221,23 @@ export async function advanceEmploymentOnboardingJourney({
   db,
   now = Date.now()
 } = {}) {
+  if (typeof inboundEventId === 'string' && inboundEventId.trim() &&
+      Array.isArray(journey?.confirmedAnswers) &&
+      journey.confirmedAnswers.some((item) => item?.inboundEventId === inboundEventId)) {
+    if (journey.status === 'COMPLETED' && journey.data?.candidateProfileSaved === true) {
+      return {
+        ok: true, outcome: 'CANDIDATE_PROFILE_SAVED', journey,
+        candidateId: journey.data.candidateId || null, replay: true
+      };
+    }
+    if (journey.status === 'COMPLETED') {
+      return fail('CANDIDATE_PROFILE_SAVE_PENDING', { journey, retrySafe: true, replay: true });
+    }
+    return {
+      ok: true, outcome: 'EMPLOYMENT_QUESTION_ALREADY_APPLIED',
+      journey, replay: true
+    };
+  }
   const prepared = await prepareEmploymentOnboardingAnswer({ journey, actorId, answer, db });
   if (!prepared.ok) return prepared;
   const schema = resolveEmploymentOnboardingAnswerSchema(journey);
