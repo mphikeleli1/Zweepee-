@@ -201,6 +201,13 @@ function setActiveJourneyAnswer(engine, message) {
   }}};
 }
 
+function setJourneyControl(engine, message, operation = 'RESUME') {
+  engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
+    tasks:[{intent:'JOURNEY_CONTROL',confidence:0.98,evidence:message,entities:{operation},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false}, clarifying_question:null
+  }}};
+}
+
 function setWorkspaceIntent(engine, message, operation) {
   engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
     tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',confidence:0.98,evidence:message,entities:{workspace_operation:operation},missing:[]}],
@@ -744,6 +751,7 @@ test('Gmail inbox selection is parked for a new request and restored on explicit
   const inboxCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.gmailInboxResults?.messages?.[0]?.id === 'inbox-1');
   assert.ok(inboxCheckpoint, 'Gmail inbox state must be retained in the shared interruption checkpoint');
 
+  setJourneyControl(engine, 'continue');
   const resumed = await engine.handleIncomingMessage('27820000000','continue');
   assert.match(resumed.text,/previous task has been restored/i);
   assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
