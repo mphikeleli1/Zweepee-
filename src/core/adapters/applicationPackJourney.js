@@ -320,6 +320,52 @@ async function ensurePendingApplication({
   };
 }
 
+async function markApplicationPackReviewed({ db, applicationId, candidateId, vacancyId, reviewedAt }) {
+  let row;
+  try {
+    row = await db.prepare(`
+      SELECT application_pack_json, application_pack_version, application_pack_sha256,
+             candidate_id, vacancy_id, status, approval_status
+      FROM employment_applications WHERE application_id = ? LIMIT 1
+    `).bind(applicationId).first();
+  } catch (_) {
+    return fail('APPLICATION_PACK_REVIEW_RECORD_LOOKUP_FAILED', { retrySafe: true });
+  }
+  if (!row || row.candidate_id !== candidateId || row.vacancy_id !== vacancyId ||
+      row.status !== 'AWAITING_APPROVAL' || row.approval_status !== 'PENDING' ||
+      typeof row.application_pack_json !== 'string' || !row.application_pack_json) {
+    return fail('APPLICATION_PACK_REVIEW_RECORD_INVALID');
+  }
+  let snapshot;
+  try { snapshot = JSON.parse(row.application_pack_json); } catch (_) {
+    return fail('APPLICATION_PACK_REVIEW_SNAPSHOT_INVALID');
+  }
+  if (snapshot?.candidateId !== candidateId || snapshot?.vacancyId !== vacancyId ||
+      snapshot?.packVersion !== row.application_pack_version) {
+    return fail('APPLICATION_PACK_REVIEW_SNAPSHOT_OWNER_MISMATCH');
+  }
+  snapshot.reviewedAt = reviewedAt;
+  const snapshotJson = JSON.stringify(snapshot);
+  const snapshotSha = await sha256Hex(snapshotJson);
+  try {
+    const updated = await db.prepare(`
+      UPDATE employment_applications
+      SET application_pack_json = ?, application_pack_reviewed_at = ?,
+          application_pack_sha256 = ?, updated_at = ?
+      WHERE application_id = ? AND candidate_id = ? AND vacancy_id = ?
+        AND status = 'AWAITING_APPROVAL' AND approval_status = 'PENDING'
+        AND application_pack_sha256 = ?
+    `).bind(snapshotJson, reviewedAt, snapshotSha, reviewedAt,
+      applicationId, candidateId, vacancyId, row.application_pack_sha256).run();
+    if (Number(updated?.meta?.changes || 0) !== 1) {
+      return fail('APPLICATION_PACK_REVIEW_CONCURRENT_UPDATE', { retrySafe: true });
+    }
+  } catch (_) {
+    return fail('APPLICATION_PACK_REVIEW_PERSIST_PENDING', { retrySafe: true });
+  }
+  return { ok: true, snapshot, snapshotSha };
+}
+
 async function reconcileApplicationDecision({ engine, actorId, data, answer, now }) {
   const match = clean(answer, 100).match(/^(approve|decline)\s+(MR-[A-Z0-9-]+)$/i);
   if (!match || match[2].toUpperCase() !== data.applicationRef) {
@@ -875,7 +921,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             profile: refreshedApplicationProfile,
             pack,
             identity: data.applicationIdentity,
-            reviewedAt: now
+            reviewedAt: null
           });
           if (!artifacts.ok) return artifacts;
           if (typeof deliverApplicationPack !== 'function') {
@@ -913,20 +959,38 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             now
           });
           if (!pending.ok) return pending;
-          data.reviewedAt = now;
           data.applicationId = pending.applicationId;
           data.applicationRef = pending.applicationRef;
-          data.stage = 'AWAITING_APPLICATION_APPROVAL';
+          data.stage = 'AWAITING_CANDIDATE_PACK_REVIEW';
           nextQuestion = {
-            questionId: 'application:approval:' + pending.applicationRef,
-            text: 'Your complete application pack for ' + data.vacancy.title + ' has been delivered for your review. After checking the CV, cover letter and answers, reply PACK REVIEWED ' + pending.applicationRef + '. Then you must separately approve this application.\n\nTo decline, reply DECLINE ' + pending.applicationRef + '.\n\nA plain YES is not approval. ' +
-              ' at ' + data.vacancy.company_name + '. To authorise only this application, reply APPROVE ' +
-              pending.applicationRef + '. To decline only this application, reply DECLINE ' +
-              pending.applicationRef + '. A plain YES is not approval. The application will be queued only after the exact approval is confirmed.',
+            questionId: 'application:pack-review:' + pending.applicationRef,
+            text: 'Your complete application pack for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + ' has been delivered. Please inspect the attached vacancy-specific CV, cover letter and screening answers. If everything is accurate, reply PACK REVIEWED ' + pending.applicationRef + '. This only confirms that you reviewed the pack; it does not submit an application. If anything is wrong, request a correction. Nothing has been sent to the employer.',
             answerContract: { type: 'free_text', maxLength: 100 }
           };
-          outcome = 'APPLICATION_PACK_REVIEWED_AWAITING_EXPLICIT_APPROVAL';
+          outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW';
         }
+      } else if (stage === 'AWAITING_CANDIDATE_PACK_REVIEW') {
+        const match = clean(answer, 100).match(/^PACK REVIEWED (MR-[A-Z0-9-]+)$/i);
+        if (!match || match[1].toUpperCase() !== data.applicationRef) {
+          return fail('APPLICATION_PACK_REVIEW_CONFIRMATION_REQUIRED', {
+            applicationReference: data.applicationRef
+          });
+        }
+        const reviewed = await markApplicationPackReviewed({
+          db, applicationId: data.applicationId, candidateId: data.profile?.candidateId,
+          vacancyId: data.vacancyReference, reviewedAt: now
+        });
+        if (!reviewed.ok) return reviewed;
+        data.reviewedAt = now;
+        data.stage = 'AWAITING_APPLICATION_APPROVAL';
+        nextQuestion = {
+          questionId: 'application:approval:' + data.applicationRef,
+          text: 'You confirmed that you reviewed the application pack. To authorise only this application, reply APPROVE ' +
+            data.applicationRef + '. To decline only this application, reply DECLINE ' +
+            data.applicationRef + '. A plain YES is not approval. Nothing is submitted until the exact approval is confirmed.',
+          answerContract: { type: 'free_text', maxLength: 100 }
+        };
+        outcome = 'APPLICATION_PACK_REVIEW_CONFIRMED_AWAITING_EXPLICIT_APPROVAL';
       } else if (stage === 'AWAITING_APPLICATION_APPROVAL') {
         const decision = await reconcileApplicationDecision({
           engine: applicationEngine, actorId, data, answer, now
