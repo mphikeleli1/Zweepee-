@@ -152,7 +152,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
       };
     },
 
-    async advance({ actorId, journey, answer, evidence = null, now = Date.now() } = {}) {
+    async advance({ actorId, journey, answer, evidence = null, inboundEventId = null, now = Date.now() } = {}) {
       if (!journey || journey.capability !== 'employment.candidate' ||
           journey.data?.adapter !== 'employment.job_seeker_onboarding') {
         return fail('EMPLOYMENT_JOURNEY_NOT_OWNED_BY_ADAPTER');
@@ -163,6 +163,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
         actorId,
         answer,
         evidence,
+        inboundEventId,
         db,
         now
       });
