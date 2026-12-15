@@ -5525,8 +5525,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Interpret a new request only when no task is currently active; never overwrite parked work.
-    const isCompositeRetailTravelRequest = /\b(hotel|car rental|car hire)\b/i.test(text) && /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    if (!isCompositeRetailTravelRequest && !buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
+    if (!buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
       try {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
