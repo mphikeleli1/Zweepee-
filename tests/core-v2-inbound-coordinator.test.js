@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { coordinateInboundMessage } from '../src/core/orchestration/inboundCoordinator.js';
+import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
+
+function modelEnv(message, disposition = 'NONE') {
+  const output = {
+    schemaVersion: '2.0',
+    interpretationId: 'model-generated-id',
+    language: 'en',
+    tasks: [{
+      taskId: 'model-task-id',
+      intent: 'JOB_SEEKING',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [],
+      missing: [],
+      confidence: 0.99
+    }],
+    journey: { disposition }
+  };
+  return {
+    AI: {
+      async run() {
+        return { response: JSON.stringify(output) };
+      }
+    }
+  };
+}
+
+function taskStore() {
+  const records = new Map();
+  return {
+    records,
+    async createBatch(batch) {
+      const existing = batch.map((item) => records.get(item.actorId + ':' + item.taskId));
+      if (existing.every(Boolean)) {
+        return existing.every((item, index) => JSON.stringify(item) === JSON.stringify(batch[index]));
+      }
+      if (existing.some(Boolean)) return false;
+      for (const item of batch) records.set(item.actorId + ':' + item.taskId, structuredClone(item));
+      return true;
+    }
+  };
+}
+
+function journeyStore(record, failFirstPark = false) {
+  let failPark = failFirstPark;
+  return {
+    record: structuredClone(record),
+    async listByActor(actorId) {
+      return this.record.actorId === actorId ? [structuredClone(this.record)] : [];
+    },
+    async get(actorId, journeyId) {
+      return this.record.actorId === actorId && this.record.journeyId === journeyId
+        ? structuredClone(this.record) : null;
+    },
+    async compareAndSwap(actorId, journeyId, expectedVersion, next) {
+      if (failPark) {
+        failPark = false;
+        return false;
+      }
+      if (this.record.actorId !== actorId || this.record.journeyId !== journeyId ||
+          this.record.version !== expectedVersion) return false;
+      this.record = structuredClone(next);
+      return true;
+    }
+  };
+}
+
+function activeJourney() {
+  return {
+    schemaVersion: 1,
+    actorId: 'wa:1',
+    journeyId: 'journey-cv',
+    taskId: 'existing-task',
+    capability: 'JOB_SEEKING',
+    status: 'ACTIVE',
+    version: 4,
+    currentQuestion: {
+      questionId: 'question-4',
+      text: 'Which role are you looking for?',
+      answerContract: { type: 'text', required: true }
+    },
+    confirmedAnswers: [{ questionId: 'question-3', value: 'Sandton' }],
+    pendingAction: null,
+    interruptedByTaskId: null,
+    createdAt: 1,
+    updatedAt: 2
+  };
+}
+
+const base = {
+  actorId: 'wa:1',
+  provider: 'GREEN_API',
+  eventId: 'provider-message-123',
+  eventTimestamp: 1000,
+  capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY
+};
+
+test('creates deterministic tasks through the universal gate with no active journey', async () => {
+  const message = 'Find me a job as a drone pilot';
+  const tasks = taskStore();
+  const result = await coordinateInboundMessage({
+    ...base, env: modelEnv(message), message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'TASKS_CREATED');
+  assert.equal(result.tasks.length, 1);
+  assert.match(result.tasks[0].taskId, /^task-[a-f0-9]{40}-0$/);
+  assert.equal(result.tasks[0].inboundEventId, base.eventId);
+});
+
+test('parks the exact active journey only after new tasks are durably created', async () => {
+  const message = 'Find me a job as a drone pilot';
+  const journeys = journeyStore(activeJourney());
+  const tasks = taskStore();
+  const result = await coordinateInboundMessage({
+    ...base, env: modelEnv(message, 'NEW_REQUEST'), message,
+    journeyStore: journeys, taskStore: tasks,
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' })
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'TASKS_CREATED_JOURNEY_PARKED');
+  assert.equal(journeys.record.status, 'PARKED');
+  assert.equal(journeys.record.interruptedByTaskId, result.tasks[0].taskId);
+  assert.equal(journeys.record.currentQuestion.questionId, 'question-4');
+  assert.deepEqual(journeys.record.confirmedAnswers, [{ questionId: 'question-3', value: 'Sandton' }]);
+});
+
+test('recovers safely when tasks persist but journey parking initially fails', async () => {
+  const message = 'Find me a job as a drone pilot';
+  const journeys = journeyStore(activeJourney(), true);
+  const tasks = taskStore();
+  const input = {
+    ...base, env: modelEnv(message, 'NEW_REQUEST'), message,
+    journeyStore: journeys, taskStore: tasks,
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' })
+  };
+  const first = await coordinateInboundMessage(input);
+  assert.equal(first.code, 'TASKS_PERSISTED_JOURNEY_PARK_PENDING');
+  assert.equal(first.retrySafe, true);
+  assert.equal(tasks.records.size, 1);
+  assert.equal(journeys.record.status, 'ACTIVE');
+
+  const retry = await coordinateInboundMessage(input);
+  assert.equal(retry.ok, true);
+  assert.equal(retry.outcome, 'TASKS_CREATED_JOURNEY_PARKED');
+  assert.equal(tasks.records.size, 1);
+  assert.equal(journeys.record.status, 'PARKED');
+});
