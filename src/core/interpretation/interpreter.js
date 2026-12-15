@@ -92,6 +92,41 @@ export function buildCoreInterpretationMessages(message, context = {}) {
   ];
 }
 
+function taskAgreementSignature(envelope) {
+  return envelope.tasks.map((task) => ({
+    intent: task.intent,
+    evidence: task.evidence.map(({ start, end, text }) => ({ start, end, text })),
+    entities: task.entities.map((entity) => ({
+      type: entity.type,
+      value: entity.value,
+      evidence: {
+        start: entity.evidence.start,
+        end: entity.evidence.end,
+        text: entity.evidence.text
+      }
+    })),
+    missing: [...task.missing].sort()
+  }));
+}
+
+function independentAgreement(primary, verifier) {
+  if (primary.journey.disposition !== verifier.journey.disposition) return false;
+  if (primary.tasks.length !== verifier.tasks.length) return false;
+  if (JSON.stringify(taskAgreementSignature(primary)) !== JSON.stringify(taskAgreementSignature(verifier))) return false;
+
+  const disposition = primary.journey.disposition;
+  if (['ANSWER', 'HELP', 'MIXED'].includes(disposition)) {
+    if (primary.journey.journeyId !== verifier.journey.journeyId ||
+        primary.journey.questionId !== verifier.journey.questionId ||
+        primary.journey.stateVersion !== verifier.journey.stateVersion) return false;
+  }
+  if (disposition === 'ANSWER') {
+    return primary.journey.answer?.value === verifier.journey.answer?.value &&
+      JSON.stringify(primary.journey.answer?.evidence) === JSON.stringify(verifier.journey.answer?.evidence);
+  }
+  return true;
+}
+
 function validationOptions(context, overrides = {}) {
   return {
     activeJourney: context.activeJourney ? {
@@ -135,7 +170,11 @@ export async function interpretInboundMessage(env, message, context = {}, option
     }
 
     const disposition = checked.value.journey.disposition;
-    if (context.activeJourney && (disposition === 'ANSWER' || disposition === 'HELP')) {
+    const requiresIndependentAgreement =
+      checked.value.tasks.length > 0 ||
+      (context.activeJourney && (disposition === 'ANSWER' || disposition === 'HELP'));
+
+    if (requiresIndependentAgreement) {
       let agreed = false;
       for (const verifierModel of models.filter((candidate) => candidate !== model)) {
         try {
@@ -146,12 +185,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
           });
           const verifyParsed = parseObject(verifyRaw);
           const verify = validateInterpretationEnvelope(verifyParsed, message, validation);
-          if (!verify.ok) continue;
-          const sameDisposition = verify.value.journey.disposition === disposition;
-          const sameAnswer = disposition !== 'ANSWER' ||
-            (verify.value.journey.answer?.value === checked.value.journey.answer?.value &&
-             verify.value.journey.answer?.evidence?.text === checked.value.journey.answer?.evidence?.text);
-          if (sameDisposition && sameAnswer && verify.value.tasks.length === 0) {
+          if (verify.ok && independentAgreement(checked.value, verify.value)) {
             agreed = true;
             break;
           }
@@ -160,7 +194,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
         }
       }
       if (!agreed) {
-        errors.push({ model, reason: 'ACTIVE_JOURNEY_INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED' });
+        errors.push({ model, reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED' });
         continue;
       }
     }
