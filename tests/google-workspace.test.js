@@ -707,7 +707,7 @@ test('Gmail inbox selection is parked for a new request and restored on explicit
   const resumed = await engine.handleIncomingMessage('27820000000','continue');
   assert.match(resumed.text,/previous task has been restored/i);
   assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
-  assert.equal(engine.session.parkedSessionJourneys?.length || 0, 0);
+  assert.ok((engine.session.parkedSessionJourneys || []).some(item => item.fields?.driveFileResults), 'the Drive search is preserved while the inbox is restored');
 });
 
 
@@ -732,7 +732,7 @@ test('Google email draft is parked and restored when a different task arrives', 
   const resumed = await engine.handleIncomingMessage('27820000000','continue');
   assert.match(resumed.text,/previous task has been restored/i);
   assert.equal(engine.session.universalEmailDraft.step,'to');
-  assert.equal(engine.session.parkedSessionJourneys?.length || 0, 0);
+  assert.ok((engine.session.parkedSessionJourneys || []).some(item => item.fields?.driveFileResults), 'the Drive search is preserved while the email draft is restored');
 });
 
 
@@ -763,6 +763,7 @@ test('Gmail reply uses the selected message thread and requires explicit approva
   await engine.handleIncomingMessage('27820000000','check my inbox');
   const opened = await engine.handleIncomingMessage('27820000000','1');
   assert.match(opened.text,/REPLY/);
+  console.log('GMAIL_SELECTED_DEBUG', JSON.stringify(engine.session.selectedGmailMessage));
   const started = await engine.handleIncomingMessage('27820000000','REPLY');
   assert.match(started.text,/Replying to/);
   const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
