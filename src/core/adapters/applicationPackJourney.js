@@ -339,6 +339,10 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           const correctionEventId = inboundEventId || ('task:' + journey.taskId);
           const targetData = structuredClone(targetJourney.journey.data);
           const alreadyApplied = (targetData.appliedCorrectionEvents || []).includes(correctionEventId);
+          if (!alreadyApplied && targetJourney.journey.version !== data.targetJourneyVersion) {
+            return fail('APPLICATION_CORRECTION_TARGET_VERSION_CONFLICT');
+          }
+          let refreshedQuestion = targetJourney.journey.currentQuestion;
           if (!alreadyApplied) {
             const corrected = correctApplicationPackAnswer(
               targetData.pack, data.questionNumber, answer
@@ -346,6 +350,10 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             if (!corrected.success) return fail('APPLICATION_CORRECTION_ANSWER_REJECTED', { reason: corrected.reason });
             targetData.pack = corrected.pack;
             targetData.reviewedAt = null;
+            if (targetData.stage === 'REVIEWED_NOT_SUBMITTED') {
+              targetData.stage = 'CANDIDATE_REVIEW';
+              refreshedQuestion = questionFor(targetData.pack, 'CANDIDATE_REVIEW').question;
+            }
             targetData.appliedCorrectionEvents = [
               ...(targetData.appliedCorrectionEvents || []), correctionEventId
             ].slice(-100);
@@ -353,10 +361,28 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
               actorId,
               journeyId: targetJourney.journey.journeyId,
               expectedVersion: targetJourney.journey.version,
-              data: targetData
+              data: targetData,
+              ...(refreshedQuestion !== targetJourney.journey.currentQuestion
+                ? { currentQuestion: refreshedQuestion } : {})
             }, now);
             if (!updatedTarget.ok) return fail('APPLICATION_CORRECTION_TARGET_UPDATE_PENDING', {
               reason: updatedTarget.code, retrySafe: true
+            });
+          }
+          const latestTarget = await getJourney(journeyStore, actorId, data.targetJourneyId);
+          if (!latestTarget.ok) return fail('APPLICATION_CORRECTION_TARGET_LOOKUP_PENDING', { retrySafe: true });
+          const originalTask = await getTask(taskStore, actorId, latestTarget.journey.taskId);
+          if (!originalTask.ok) return fail('APPLICATION_CORRECTION_ORIGINAL_TASK_LOOKUP_PENDING', { retrySafe: true });
+          if (originalTask.task.status === 'WAITING_FOR_USER_INPUT' &&
+              originalTask.task.pendingQuestion?.questionId !== latestTarget.journey.currentQuestion?.questionId) {
+            const synced = await transitionTask(taskStore, {
+              actorId, taskId: originalTask.task.taskId,
+              expectedVersion: originalTask.task.version,
+              nextStatus: 'WAITING_FOR_USER_INPUT',
+              patch: { pendingQuestion: latestTarget.journey.currentQuestion }
+            }, now);
+            if (!synced.ok) return fail('APPLICATION_CORRECTION_ORIGINAL_TASK_SYNC_PENDING', {
+              reason: synced.code, retrySafe: true
             });
           }
           data.stage = 'CORRECTION_COMPLETED';
