@@ -243,13 +243,25 @@ test('landlord deposit and repair wording prioritises rental disputes over incid
 });
 
 
-test('standalone ambiguous request is clarified before legacy destination handlers run', async () => {
+test('an OTHER classification cannot be overridden by raw ambiguous destination wording', async () => {
   const engine = new WhatsAppSessionEngine();
+  const text = 'I need help with SASSA or NSFAS';
   await engine.onboardingEngine.saveUserProfile('27820000001', { name: 'Test User', location: 'Sandton, Johannesburg' });
-  const result = await engine.handleIncomingMessage('27820000001', 'flight hotel');
-  assert.equal(result.type, 'DESTINATION_CLARIFICATION', JSON.stringify(result));
-  assert.match(result.text, /choose before starting anything/i);
-  assert.ok(engine.inMemorySessions.get('session:27820000001')?.pendingOrchestration?.tasks?.[0]?.route?.dispatch === 'DESTINATION_CLARIFICATION');
+  engine._lastAiInterpretation = {
+    text,
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{ intent: 'OTHER', summary: 'Unresolved request', evidence: text, confidence: 0.95, entities: {}, missing: [] }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: 'What outcome do you need help with?'
+      }
+    }
+  };
+  const result = await engine.handleIncomingMessage('27820000001', text);
+  assert.notEqual(result.type, 'DESTINATION_CLARIFICATION');
+  assert.equal(engine.inMemorySessions.get('session:27820000001')?.pendingDestinationClarification, undefined);
+  assert.doesNotMatch(result.text || '', /NSFAS Appeal|SASSA grant application/i);
 });
 
 test('every destination has an explicit guide, deterministic Rule Book, or declared session boundary', async () => {
