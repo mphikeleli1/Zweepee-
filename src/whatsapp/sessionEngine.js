@@ -3061,7 +3061,7 @@ export class WhatsAppSessionEngine {
           : '';
         return { text: '✉️ *' + message.subject + '*\nFrom: ' + message.from + '\nTo: ' + message.to + '\nDate: ' + message.date + '\n\n' +
           String(message.body || message.snippet || '').slice(0, 5000) + attachmentText +
-          '\n\nYou can ask me to prepare a reply, archive this message, or move it to Trash. I will show the exact action and ask for your approval before changing Gmail.' };
+          '\n\nSend *REPLY* to prepare a reply, or ask me to archive this message or move it to Trash. I will show the exact action and ask for your approval before changing Gmail.' };
       } catch (_) {
         return { text: 'I could not open that Gmail message. Your mailbox has not been changed.' };
       }
@@ -3069,7 +3069,9 @@ export class WhatsAppSessionEngine {
 
     const gmailActionResult = this._lastAiInterpretation?.text === String(incomingText || '').trim()
       ? this._lastAiInterpretation.result : null;
-    const gmailActionTask = gmailActionResult?.ok
+    const gmailActionTask = gmailActionResult?.ok &&
+      gmailActionResult.interpretation.active_journey_response?.is_answer !== true &&
+      gmailActionResult.interpretation.active_journey_response?.is_help_request !== true
       ? (gmailActionResult.interpretation.tasks || []).find(task =>
           ['GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'].includes(task.intent) &&
           Number(task.confidence) >= 0.6 &&

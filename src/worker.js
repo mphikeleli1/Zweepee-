@@ -1474,7 +1474,9 @@ export default {
         // Google account operations are dispatched only from a grounded universal-gate task.
         // They cannot bypass classification or consume an unrelated active-journey answer.
         const googleAccountTask = frontDoorTasks.length === 1 ? frontDoorTasks[0] : null;
-        const googleAccountEvidenceMatches = googleAccountTask?.evidence === incomingForIntent;
+        const googleAccountEvidenceMatches = googleAccountTask?.evidence === incomingForIntent &&
+          frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true &&
+          frontDoorInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
         if (!buttonPayload && !locationObj && googleAccountEvidenceMatches &&
             googleAccountTask.intent === 'GOOGLE_ACCOUNT_STATUS') {
           inboundPhase = 'SIDE_EFFECT';
