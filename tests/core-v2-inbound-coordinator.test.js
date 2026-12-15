@@ -64,8 +64,7 @@ function memoryEventStore() {
       row.status = 'RECOVERY_REQUIRED';
       row.result = structuredClone(result);
       return { ok: true };
-    }
-    ,
+    },
     async reclaimRecovery({ provider, eventId, actorId, messageHash }) {
       const row = records.get(provider + ':' + eventId);
       if (!row || row.status !== 'RECOVERY_REQUIRED' ||
