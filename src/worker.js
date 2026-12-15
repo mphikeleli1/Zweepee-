@@ -18,7 +18,7 @@ import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
-import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
+import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
@@ -1469,18 +1469,7 @@ export default {
         // Park any active WhatsApp session journey before the worker routes a
         // newly classified task (including employment, which can return before
         // the session engine runs). The original state is preserved verbatim.
-        const interruptibleFields = [
-          'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
-          'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
-          'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
-          'pendingOrchestration', 'pendingDestinationClarification', 'cvAwaiting',
-          'restaurantMenuStep', 'restaurantMenuDraft',
-          'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
-          'flow', 'heavyweightJourney', 'foodRecommendationPending',
-          'foodRecommendationAwaitingFoodType',
-          'cart', 'deliveryQuote', 'pricing', 'transactionId',
-          'restaurantOrderId', 'activeAddress', 'step'
-        ];
+        const interruptibleFields = INTERRUPTIBLE_SESSION_JOURNEY_FIELDS;
         const hasActiveSessionField = (session, field) => {
           const value = session?.[field];
           if (value === null || value === undefined || value === false) return false;
@@ -1531,24 +1520,9 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        // Consent is a deterministic WhatsApp control, not a general-assistant intent.
-        // Handle it from KV before database-dependent job matching so YES cannot be
-        // reclassified as an unrelated request when the employment DB is unavailable.
-        if (env?.USERS_KV && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
-          const consentIncoming = String(messageText).trim();
-          const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const consentState = await consentEngine.getOnboardingState(sender);
-          const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && consentState.step === 'EMPLOYMENT_MANDATE') {
-            const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
-            await transportAdapter.sendMessage(sender, { text: consentResult.text });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          if (affirmativeConsent && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
-            await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-        }
+        // Employment-mandate replies are handled only by the owning onboarding journey
+        // after the universal gate has established answer ownership. Never intercept a
+        // bare YES here: another active journey or approval may own that response.
         if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
