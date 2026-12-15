@@ -217,6 +217,7 @@ test('events that exceed the replay attempt cap are quarantined and ask the send
 test('Green-API recovery uses the same legacy no-token authorization policy as live inbound webhooks', async () => {
   assert.equal(await verifyGreenApiWebhookAuthorization('', undefined), true);
   assert.equal(await verifyGreenApiWebhookAuthorization('', 'Bearer unexpected-token'), false);
-  assert.equal(await verifyGreenApiWebhookAuthorization('configured-secret', undefined), false);
-  assert.equal(await verifyGreenApiWebhookAuthorization('configured-secret', 'Bearer configured-secret'), true);
+  const configuredSecret = 'configured-webhook-secret-32-chars';
+  assert.equal(await verifyGreenApiWebhookAuthorization(configuredSecret, undefined), false);
+  assert.equal(await verifyGreenApiWebhookAuthorization(configuredSecret, `Bearer ${configuredSecret}`), true);
 });
