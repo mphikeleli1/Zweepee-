@@ -170,25 +170,10 @@ async function reconcileApplicationDecision({ db, engine, actorId, data, answer,
     if (['APPROVAL_AUDIT_PENDING', 'APPLICATION_APPROVAL_TRANSACTION_FAILED', 'DECLINE_AUDIT_PENDING', 'APPLICATION_DECLINE_TRANSACTION_FAILED'].includes(result?.status)) {
       return fail('APPLICATION_DECISION_AUDIT_PENDING', { retrySafe: true });
     }
-    let row;
-    try {
-      row = await db.prepare(`
-        SELECT application_id, candidate_id, vacancy_id, status, approval_status
-        FROM employment_applications WHERE application_ref = ? LIMIT 1
-      `).bind(data.applicationRef).first();
-    } catch (_) {
-      return fail('APPLICATION_DECISION_RECONCILIATION_PENDING', { retrySafe: true });
-    }
-    const expected = decision === 'approve'
-      ? row?.status === 'QUEUED' && row?.approval_status === 'APPROVED'
-      : row?.status === 'DECLINED' && row?.approval_status === 'DECLINED';
-    if (!expected || row?.candidate_id !== data.profile?.candidateId ||
-        row?.vacancy_id !== data.vacancyReference) {
-      return fail('APPLICATION_DECISION_NOT_ACCEPTED', {
-        reason: result?.status || 'UNKNOWN',
-        retrySafe: result?.status === 'DECLARED_GAP'
-      });
-    }
+    return fail('APPLICATION_DECISION_NOT_ACCEPTED', {
+      reason: result?.status || 'UNKNOWN',
+      retrySafe: result?.status === 'DECLARED_GAP'
+    });
   }
   return {
     ok: true,
