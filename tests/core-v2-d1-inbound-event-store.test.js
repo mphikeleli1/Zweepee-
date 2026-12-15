@@ -24,6 +24,17 @@ function fakeDb() {
                 return { meta: { changes: 1 } };
               }
               if (sql.includes('UPDATE core_v2_inbound_events')) {
+                if (sql.includes('SET result_json = ?')) {
+                  const [resultJson, updatedAt, provider, eventId, actorId, messageHash, token] = values;
+                  const row = rows.get(provider + ':' + eventId);
+                  if (!row || row.actor_id !== actorId || row.message_hash !== messageHash ||
+                      row.status !== 'PROCESSING' || row.claim_token !== token) {
+                    return { meta: { changes: 0 } };
+                  }
+                  row.result_json = resultJson;
+                  row.updated_at = updatedAt;
+                  return { meta: { changes: 1 } };
+                }
                 if (sql.includes("SET status = 'PROCESSING'")) {
                   const [token, leaseExpiresAt, updatedAt, provider, eventId, actorId, messageHash] = values;
                   const row = rows.get(provider + ':' + eventId);
@@ -173,4 +184,30 @@ test('expired initial processing returns the original message payload for univer
   assert.equal(stale.previousResult, null);
   assert.equal(stale.message, identity.message);
   assert.equal(stale.eventTimestamp, identity.eventTimestamp);
+});
+
+
+test('write-ahead validated answers survive an isolate crash and are returned for exact replay', async () => {
+  const db = fakeDb();
+  const store = createD1InboundEventStore(db);
+  const claim = await store.claim({ ...identity, now: 100 });
+  const preparedAnswer = {
+    code: 'VALIDATED_JOURNEY_ANSWER',
+    journeyId: 'journey-1',
+    questionId: 'question-7',
+    expectedJourneyVersion: 7,
+    answer: 'Thabo Example',
+    evidence: { start: 0, end: 12, text: 'Thabo Example' },
+    inboundEventId: 'GREEN_API:message-1'
+  };
+  assert.equal((await store.recordPreparedResult({
+    ...identity, token: claim.token, result: preparedAnswer, now: 101
+  })).ok, true);
+
+  const reclaimed = await store.claim({ ...identity, now: 120101 });
+  assert.equal(reclaimed.ok, true);
+  assert.equal(reclaimed.recovery, true);
+  assert.deepEqual(reclaimed.previousResult, preparedAnswer);
+  assert.equal(reclaimed.message, identity.message);
+  assert.equal(reclaimed.eventTimestamp, identity.eventTimestamp);
 });
