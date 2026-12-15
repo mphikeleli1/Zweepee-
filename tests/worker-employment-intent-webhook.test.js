@@ -36,7 +36,7 @@ function makeSenderNamespace() {
         instances.set(id, new UserPassportDO(state, {}));
       }
       const instance = instances.get(id);
-      return { fetch: (...args) => instance.fetch(...args) };
+      return { fetch: (input, init) => instance.fetch(input instanceof Request ? input : new Request(input, init)) };
     }
   };
 }
