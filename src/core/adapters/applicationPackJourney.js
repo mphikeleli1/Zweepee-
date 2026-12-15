@@ -578,7 +578,9 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
       const vacancyResult = await lookupVacancy(db, vacancyReference, now);
       if (!vacancyResult.ok) return vacancyResult;
       const vacancy = vacancyResult.vacancy;
-      const pack = buildApplicationPack(profile, vacancy, {
+      const identity = await applicationIdentity(task.taskId);
+      const applicationProfile = profileWithGeneratedDocuments(profile, identity);
+      const pack = buildApplicationPack(applicationProfile, vacancy, {
         candidateId: clean(profile.candidateId, 128),
         vacancyId: clean(vacancy.vacancy_id, 160),
         version: '1'
@@ -601,7 +603,8 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           stage: next.stage,
           screeningQuestionNumber: next.index,
           vacancyReference: clean(vacancy.vacancy_id, 160),
-          profile,
+          profile: applicationProfile,
+          applicationIdentity: identity,
           vacancy,
           pack,
           reviewedAt: null,
