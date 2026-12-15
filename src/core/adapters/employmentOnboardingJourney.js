@@ -203,8 +203,15 @@ export async function prepareEmploymentOnboardingAnswer({
     text,
     answerContract: answerContract(nextState)
   };
+  // The legacy engine also handles greetings, pause commands and invalid
+  // answers by returning the same pending question. Those are not accepted
+  // answers in Core 2.0: do not record evidence or advance the durable journey.
+  if (nextQuestion.questionId === journey.currentQuestion?.questionId) {
+    return { ok: true, accepted: false, completed: false, nextQuestion };
+  }
   return {
     ok: true,
+    accepted: true,
     completed: false,
     nextQuestion,
     nextData: { adapter: ADAPTER, onboardingState: nextState }
@@ -240,6 +247,15 @@ export async function advanceEmploymentOnboardingJourney({
   }
   const prepared = await prepareEmploymentOnboardingAnswer({ journey, actorId, answer, db });
   if (!prepared.ok) return prepared;
+  if (prepared.accepted === false) {
+    return {
+      ok: true,
+      outcome: 'EMPLOYMENT_ANSWER_NOT_ACCEPTED',
+      journey,
+      nextQuestion: prepared.nextQuestion,
+      message: prepared.nextQuestion?.text || journey.currentQuestion?.text
+    };
+  }
   const schema = resolveEmploymentOnboardingAnswerSchema(journey);
   const advanced = await advanceJourney(journeyStore, {
     actorId,
