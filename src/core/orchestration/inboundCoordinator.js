@@ -160,6 +160,7 @@ export async function coordinateInboundMessage({
   const eventFingerprint = await digest(JSON.stringify({
     actorId, provider, eventId
   }));
+  const inboundMessageHash = await digest(message);
   const stableInterpretationId = 'event-' + eventFingerprint.slice(0, 48);
   const plan = planValidatedTasks(envelope, capabilityRegistry, {
     taskIdFactory: (index) => 'task-' + eventFingerprint.slice(0, 40) + '-' + index
@@ -171,7 +172,7 @@ export async function coordinateInboundMessage({
     plan,
     actorId,
     eventTimestamp,
-    { inboundEventId: eventId, interpretationId: stableInterpretationId }
+    { inboundEventId: eventId, inboundMessageHash, interpretationId: stableInterpretationId }
   );
   if (!persisted.ok) {
     return fail(persisted.code, {
