@@ -4724,7 +4724,7 @@ export class WhatsAppSessionEngine {
       if (flowIntent?.active_journey_response?.is_help_request === true && frb) {
         return { text: reask(frb, session.flow) };
       }
-      if (flowAmbiguous) {
+      if (flowAmbiguous && !fexit) {
         return { text: flowIntent.clarifying_question ||
           'I have kept your current task unchanged. Are you answering its question, or asking me to start something different?' };
       }

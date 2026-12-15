@@ -11,6 +11,13 @@ function cacheResume(engine, text) {
   } } };
 }
 
+function cacheCancel(engine, text) {
+  engine._lastAiInterpretation = { text, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'cancel current task', evidence: text, entities: { operation: 'CANCEL' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null
+  } } };
+}
+
 function makeEngine(session) {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   engine.getSession = async () => session;
@@ -267,4 +274,16 @@ test('parked Rule Book flow resumes only with a validated JOURNEY_CONTROL intent
   assert.equal(session.flow.rb, 'QUOTE');
   assert.equal(session.parkedFlow, null);
   assert.match(result.text, /carry on/i);
+});
+
+
+test('an active Rule Book flow cancels only after a validated JOURNEY_CONTROL CANCEL', async () => {
+  const started = startFlow(QUOTE, 'I need a quote for a roof repair');
+  const session = { flow: started.state };
+  const engine = makeEngine(session);
+  engine.onboardingEngine.getUserProfile = async () => ({ name: 'Test User' });
+  cacheCancel(engine, 'cancel');
+  const result = await engine.handleIncomingMessage('27820000000', 'cancel');
+  assert.equal(session.flow, null);
+  assert.match(result.text, /stopped that/i);
 });
