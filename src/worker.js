@@ -1892,6 +1892,25 @@ const worker = {
           const isEmploymentJourneyHelp = activeJourneyHelpRequested && activeJourneyAnswerOwner === 'employment';
           const isCvReviewJourneyHelp = activeJourneyHelpRequested && /^cv-review-/.test(activeJourneyAnswerOwner);
           const startJobSearch = isJobSearchRequest;
+          // Park the legacy work-history interview as one atomic journey transition.
+          // Keep its exact question bank, index and answers; clear the session flag so
+          // the next unrelated message cannot fall back into the old interview handler.
+          const parkActiveWorkHistoryInterview = async () => {
+            if (onboardingState.step !== 'WORK_HISTORY_INTERVIEW') return false;
+            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
+            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
+            onboardingState.data.workHistoryInterviewPausedAt ||= Date.now();
+            onboardingState.step = 'COMPLETED';
+            onboardingState.isPaused = false;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            const activeSession = await sessionEngine.getSession(sender);
+            if (activeSession.jobOnboardingActive || activeSession.parkedJobOnboarding) {
+              activeSession.jobOnboardingActive = false;
+              activeSession.parkedJobOnboarding = false;
+              await sessionEngine.saveSession(sender, activeSession);
+            }
+            return true;
+          };
           // CV destination and operation come from the universal AI task, not
           // from a second phrase matcher after classification.
           const cvRequestTasks = frontDoorTasks.filter(task => task.intent === 'CV_REQUEST');
@@ -2167,18 +2186,14 @@ const worker = {
           } else if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
             // Snapshot a legacy interview's role-specific question bank BEFORE
             // changing the target role, so resume cannot silently rebuild it.
-            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
-            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
             // The new request is not an answer to the old interview. Preserve its
             // full state, update only an explicitly stated target role, and search.
-            onboardingState.data.workHistoryInterviewPausedAt = Date.now();
-            onboardingState.step = 'COMPLETED';
+            await parkActiveWorkHistoryInterview();
             const jobSearchTask = frontDoorTasks.find(task => task.intent === 'JOB_SEEKING');
             const requestedRole = String(
               jobSearchTask?.entities?.target_role || jobSearchTask?.entities?.role || ''
             ).trim();
             if (requestedRole) onboardingState.data.targetRole = requestedRole;
-            onboardingState.isPaused = false;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             const saved = await employment.upsertCandidate({
@@ -2196,14 +2211,9 @@ const worker = {
               frontDoorTasks.length > 0) {
             // Snapshot legacy question banks before any other task can alter the
             // profile context used to generate role-specific questions.
-            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
-            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
             // A separate request interrupts this interview. Preserve its exact
             // question index and answers, then let the normal task router handle it.
-            onboardingState.data.workHistoryInterviewPausedAt = Date.now();
-            onboardingState.step = 'COMPLETED';
-            onboardingState.isPaused = false;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await parkActiveWorkHistoryInterview();
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
               isEmploymentJourneyHelp) {
             employmentReply = 'No problem. I will keep this question open. ' + getWorkHistoryInterviewQuestion(onboardingState);
@@ -2290,6 +2300,9 @@ const worker = {
               ? `Your saved job title is: *${String(savedTitle).slice(0, 300)}*.`
               : 'I do not have a job title saved in your profile yet.';
           } else if (regenerateCvCommand && hasSavedJobState) {
+            // CV generation is a separate task: checkpoint an active interview before
+            // building the draft, while retaining its exact question bank and answers.
+            await parkActiveWorkHistoryInterview();
             // Explicit CV regeneration interrupts (but does not complete or erase) an active
             // interview. Include captured answers in a read-only CV profile snapshot.
             // Build a separate pending review draft; never overwrite the saved/approved CV.
