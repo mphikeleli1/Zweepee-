@@ -30,7 +30,12 @@ function decode(row) {
     const record = JSON.parse(row.record_json);
     if (record?.schemaVersion !== 1 || record.actorId !== row.actor_id ||
         record.taskId !== row.task_id || record.status !== row.status ||
-        record.version !== row.version || record.interpretationId !== row.interpretation_id) return null;
+        record.version !== row.version || record.interpretationId !== row.interpretation_id ||
+        (record.inboundEventId || null) !== (row.inbound_event_id || null) ||
+        (record.inboundMessageHash || null) !== (row.inbound_message_hash || null) ||
+        (record.interruptedJourneyId || null) !== (row.interrupted_journey_id || null) ||
+        (record.interruptedJourneyVersion ?? null) !== (row.interrupted_journey_version ?? null) ||
+        (record.journeyDisposition || 'NONE') !== (row.journey_disposition || 'NONE')) return null;
     return record;
   } catch (_) {
     return null;
@@ -57,12 +62,15 @@ export function createD1TaskStore(db) {
       if (found !== 0) return false;
       const statements = records.map((record) => db.prepare(
         `INSERT INTO ${TABLE}
-         (task_id, actor_id, interpretation_id, capability_id, intent, task_order, status, version, record_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (task_id, actor_id, interpretation_id, inbound_event_id, inbound_message_hash,
+          interrupted_journey_id, interrupted_journey_version, journey_disposition,
+          capability_id, intent, task_order, status, version, record_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
-        record.taskId, record.actorId, record.interpretationId, record.capabilityId,
-        record.intent, record.order, record.status, record.version,
-        JSON.stringify(record), record.createdAt, record.updatedAt
+        record.taskId, record.actorId, record.interpretationId, record.inboundEventId,
+        record.inboundMessageHash, record.interruptedJourneyId, record.interruptedJourneyVersion,
+        record.journeyDisposition, record.capabilityId, record.intent, record.order,
+        record.status, record.version, JSON.stringify(record), record.createdAt, record.updatedAt
       ));
       try {
         const results = await db.batch(statements);
@@ -79,7 +87,9 @@ export function createD1TaskStore(db) {
 
     async get(actorId, taskId) {
       const row = await db.prepare(
-        `SELECT task_id, actor_id, interpretation_id, status, version, record_json
+        `SELECT task_id, actor_id, interpretation_id, inbound_event_id, inbound_message_hash,
+           interrupted_journey_id, interrupted_journey_version, journey_disposition,
+           status, version, record_json
          FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
       ).bind(actorId, taskId).first();
       return decode(row);
@@ -87,7 +97,9 @@ export function createD1TaskStore(db) {
 
     async listByInboundEvent(actorId, inboundEventId) {
       const result = await db.prepare(
-        `SELECT task_id, actor_id, interpretation_id, status, version, record_json
+        `SELECT task_id, actor_id, interpretation_id, inbound_event_id, inbound_message_hash,
+           interrupted_journey_id, interrupted_journey_version, journey_disposition,
+           status, version, record_json
          FROM ${TABLE}
          WHERE actor_id = ? AND inbound_event_id = ?
          ORDER BY task_order ASC`
