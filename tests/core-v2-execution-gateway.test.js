@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { prepareCoreAction, executeCoreAction } from '../src/core/execution/executionGateway.js';
+
+function memoryApprovalStore() {
+  const records = new Map();
+  return {
+    async insert(record) {
+      const key = record.actorId + ':' + record.approvalId;
+      if (records.has(key)) return false;
+      records.set(key, structuredClone(record));
+      return true;
+    },
+    async get(actorId, approvalId) {
+      const item = records.get(actorId + ':' + approvalId);
+      return item ? structuredClone(item) : null;
+    },
+    async compareAndSwap(actorId, approvalId, version, next) {
+      const key = actorId + ':' + approvalId;
+      const current = records.get(key);
+      if (!current || current.version !== version || current.status !== 'PENDING') return false;
+      records.set(key, structuredClone(next));
+      return true;
+    }
+  };
+}
+
+function executionService(overrides = {}) {
+  const items = new Map();
+  let executes = 0;
+  const service = {
+    items,
+    get executes() { return executes; },
+    store: {
+      async get(id) { return items.has(id) ? structuredClone(items.get(id)) : null; }
+    },
+    async prepare(input) {
+      const item = {
+        id: 'execution-1',
+        userId: input.userId,
+        provider: input.provider,
+        domain: input.domain,
+        action: input.action,
+        accountId: input.accountId || 'account-1',
+        state: 'PREPARED',
+        previewVersion: 1,
+        preview: { to: 'client@example.com', subject: 'Quote', body: 'Approved quote' },
+        operation: { recipient: 'client@example.com', documentId: 'doc-1', send: true }
+      };
+      items.set(item.id, structuredClone(item));
+      return { id: item.id, state: item.state, previewVersion: item.previewVersion, preview: item.preview };
+    },
+    async approveAndExecute({ executionId, userId, approval, previewVersion }) {
+      executes += 1;
+      if (overrides.throwOnExecute) throw new Error('provider timeout');
+      const item = items.get(executionId);
+      assert.equal(item.userId, userId);
+      assert.equal(approval, true);
+      assert.equal(previewVersion, item.previewVersion);
+      const result = { ...item, state: overrides.state || 'SUCCEEDED' };
+      items.set(executionId, structuredClone(result));
+      return result;
+    }
+  };
+  return service;
+}
+
+test('prepares an action without executing and creates an approval bound to exact preview and payload', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  const result = await prepareCoreAction({
+    executionService: service,
+    approvalStore,
+    actorId: 'wa:1',
+    taskId: 'task-1',
+    approvalId: 'approval-1',
+    expiresAt: 500,
+    provider: 'google-workspace',
+    domain: 'email',
+    action: 'send',
+    input: { email: 'client@example.com' },
+    now: 100
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.execution.state, 'PREPARED');
+  assert.equal(service.executes, 0);
+  assert.equal(result.approval.actionId, 'google-workspace:email:send');
+  assert.equal(result.approval.payloadHash.length, 64);
+  assert.equal(result.approval.previewHash.length, 64);
+});
+
+test('executes only after consuming the exact task/action/target/payload approval', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  const prepared = await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
+    approvalId: 'approval-1', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, now: 100
+  });
+  const wrongTask = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-2',
+    executionId: 'execution-1', approvalId: 'approval-1', now: 200
+  });
+  assert.equal(wrongTask.code, 'APPROVAL_BINDING_MISMATCH');
+  assert.equal(service.executes, 0);
+
+  const sent = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
+    executionId: 'execution-1', approvalId: 'approval-1', now: 200
+  });
+  assert.equal(sent.ok, true);
+  assert.equal(sent.outcome, 'VERIFIED_SUCCESS');
+  assert.equal(service.executes, 1);
+});
+
+test('changed provider payload after preview invalidates the approval', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
+    approvalId: 'approval-1', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, now: 100
+  });
+  const item = service.items.get('execution-1');
+  item.operation.recipient = 'attacker@example.com';
+  service.items.set('execution-1', item);
+  const result = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
+    executionId: 'execution-1', approvalId: 'approval-1', now: 200
+  });
+  assert.equal(result.code, 'APPROVAL_BINDING_MISMATCH');
+  assert.equal(service.executes, 0);
+});
+
+test('uncertain execution is not retried after the approval is consumed', async () => {
+  const service = executionService({ throwOnExecute: true });
+  const approvalStore = memoryApprovalStore();
+  await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
+    approvalId: 'approval-1', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, now: 100
+  });
+  const result = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
+    executionId: 'execution-1', approvalId: 'approval-1', now: 200
+  });
+  assert.equal(result.code, 'EXECUTION_OUTCOME_UNCERTAIN');
+  assert.equal(result.retryAllowed, false);
+  const replay = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
+    executionId: 'execution-1', approvalId: 'approval-1', now: 201
+  });
+  assert.equal(replay.code, 'APPROVAL_NOT_PENDING');
+  assert.equal(service.executes, 1);
+});
+
+test('never executes if preparation or approval persistence is unavailable', async () => {
+  const service = executionService();
+  const result = await prepareCoreAction({
+    executionService: service, approvalStore: null, actorId: 'wa:1', taskId: 'task-1',
+    approvalId: 'approval-1', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, now: 100
+  });
+  assert.equal(result.ok, false);
+  assert.equal(service.executes, 0);
+});
