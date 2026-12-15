@@ -24,7 +24,8 @@ function validJourneyInput(input) {
     typeof input.journeyId === 'string' && input.journeyId.trim() &&
     typeof input.taskId === 'string' && input.taskId.trim() &&
     typeof input.capability === 'string' && input.capability.trim() &&
-    validQuestion(input.currentQuestion);
+    validQuestion(input.currentQuestion) &&
+    (input.data === undefined || isRecord(input.data));
 }
 
 async function persistTransition(store, current, next) {
@@ -50,6 +51,7 @@ export async function createJourney(store, input, now = Date.now()) {
     status: ACTIVE,
     version: 1,
     currentQuestion: structuredClone(input.currentQuestion),
+    data: input.data === undefined ? {} : structuredClone(input.data),
     confirmedAnswers: [],
     pendingAction: input.pendingAction ? structuredClone(input.pendingAction) : null,
     interruptedByTaskId: null,
@@ -129,7 +131,8 @@ export async function advanceJourney(store, {
   questionId,
   answer,
   validateAnswer,
-  nextQuestion = null
+  nextQuestion = null,
+  nextData = undefined
 }, now = Date.now()) {
   const found = await getJourney(store, actorId, journeyId);
   if (!found.ok) return found;
@@ -143,11 +146,13 @@ export async function advanceJourney(store, {
   try { valid = validateAnswer(answer, current.currentQuestion.answerContract) === true; } catch (_) {}
   if (!valid) return fail('ANSWER_SCHEMA_REJECTED');
   if (nextQuestion !== null && !validQuestion(nextQuestion)) return fail('INVALID_NEXT_QUESTION');
+  if (nextData !== undefined && !isRecord(nextData)) return fail('INVALID_JOURNEY_DATA');
 
   const next = {
     ...current,
     status: nextQuestion ? ACTIVE : COMPLETED,
     currentQuestion: nextQuestion ? structuredClone(nextQuestion) : null,
+    data: nextData === undefined ? current.data : structuredClone(nextData),
     confirmedAnswers: [
       ...current.confirmedAnswers,
       {
