@@ -461,3 +461,45 @@ test('expired initial event claim re-enters the universal gate with the persiste
   assert.equal(recoveredCalls, 1);
   assert.equal(completed.token, 'stale-claim');
 });
+
+
+test('delayed answer sent before the current question was issued is clarified, never applied', async () => {
+  const active = activeJourney();
+  active.capability = 'employment.candidate';
+  active.updatedAt = 2000000;
+  let adapterCalls = 0;
+  const result = await coordinateInboundMessage({
+    ...base,
+    message: 'Old answer',
+    env: {
+      AI: {
+        async run() {
+          return { response: JSON.stringify({
+            schemaVersion: '2.0',
+            interpretationId: 'delayed-answer',
+            language: 'en',
+            tasks: [],
+            journey: {
+              disposition: 'ANSWER',
+              journeyId: active.journeyId,
+              questionId: active.currentQuestion.questionId,
+              stateVersion: active.version,
+              answer: { value: 'Old answer', evidence: { start: 0, end: 10, text: 'Old answer' } }
+            }
+          }) };
+        }
+      }
+    },
+    journeyStore: journeyStore(active),
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: () => true }),
+    journeyAdapters: {
+      'employment.candidate': {
+        async advance() { adapterCalls += 1; return { ok: true }; }
+      }
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'STALE_MESSAGE_CLARIFICATION_REQUIRED');
+  assert.equal(adapterCalls, 0);
+});
