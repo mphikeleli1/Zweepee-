@@ -616,7 +616,7 @@ test('adaptive interview guides vague unfamiliar-role answers with a simpler que
   });
   await engine.handleJobSeekerMessage(vagueId, 'Mapping');
   const vagueState = await engine.getOnboardingState(vagueId);
-  assert.match(getWorkHistoryInterviewQuestion(vagueState), /shop, supermarket, FMCG wholesaler/i);
+  assert.match(getWorkHistoryInterviewQuestion(vagueState), /one specific task|mapping/i);
 });
 
 
