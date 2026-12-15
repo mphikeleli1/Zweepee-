@@ -14,6 +14,7 @@ import {
 } from '../../employment/professionalCareer.js';
 import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
 import { EmploymentJourneyEngine } from '../../employment/journeyEngine.js';
+import { renderCvPdf } from '../../employment/cvPdf.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { createJourney, getJourney, advanceJourney, updateJourneyData } from '../journeys/journeyManager.js';
 
@@ -95,15 +96,154 @@ async function lookupVacancy(db, vacancyReference, now) {
 async function applicationIdentity(taskId) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(taskId)));
   const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
-  return { applicationId: 'core2_application_' + hex, applicationRef: 'MR-' + hex.slice(0, 12) };
+  const root = 'employment/application-packs/' + hex;
+  return {
+    applicationId: 'core2_application_' + hex,
+    applicationRef: 'MR-' + hex.slice(0, 12),
+    cvObjectKey: root + '/candidate-cv.pdf',
+    coverLetterObjectKey: root + '/cover-letter.pdf'
+  };
 }
 
-async function ensurePendingApplication({ db, actorId, candidateId, vacancyId, taskId, now }) {
-  const identity = await applicationIdentity(taskId);
+function profileWithGeneratedDocuments(profile, identity) {
+  const documents = [
+    ...(Array.isArray(profile?.documents) ? profile.documents : []),
+    ...(Array.isArray(profile?.pendingDocuments) ? profile.pendingDocuments : [])
+  ].filter((item) => item && item.objectKey !== identity.cvObjectKey &&
+    item.objectKey !== identity.coverLetterObjectKey);
+  documents.push(
+    {
+      objectKey: identity.cvObjectKey, fileName: 'application-cv.pdf',
+      contentType: 'application/pdf', classification: 'CV',
+      classificationConfirmed: true, source: 'MRAI_GENERATED'
+    },
+    {
+      objectKey: identity.coverLetterObjectKey, fileName: 'application-cover-letter.pdf',
+      contentType: 'application/pdf', classification: 'COVER_LETTER',
+      classificationConfirmed: true, source: 'MRAI_GENERATED'
+    }
+  );
+  return {
+    ...profile,
+    documents,
+    resumeObjectKey: identity.cvObjectKey,
+    resumeFileName: 'application-cv.pdf',
+    resumeContentType: 'application/pdf'
+  };
+}
+
+function bytesToBase64(value) {
+  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function sha256Hex(value) {
+  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function persistApplicationPackArtifacts({ resumesStore, profile, pack, identity, reviewedAt }) {
+  if (!resumesStore || typeof resumesStore.put !== 'function') {
+    return fail('APPLICATION_DOCUMENT_STORAGE_UNAVAILABLE');
+  }
+  if (typeof pack?.cv?.text !== 'string' || !pack.cv.text.trim() ||
+      typeof pack?.coverLetter !== 'string' || !pack.coverLetter.trim()) {
+    return fail('APPLICATION_PACK_DOCUMENTS_INCOMPLETE');
+  }
+  let cvBytes;
+  let coverLetterBytes;
+  try {
+    const cvText = pack.cv.text.replace(/^CURRICULUM VITAE\\r?\\n/i, '');
+    const coverLetterText = [
+      profile.fullName || profile.name || 'Candidate',
+      'Cover Letter — ' + (pack.vacancySnapshot?.title || 'Application'),
+      '',
+      pack.coverLetter
+    ].join('\\n');
+    cvBytes = renderCvPdf(cvText);
+    coverLetterBytes = renderCvPdf(coverLetterText);
+  } catch (_) {
+    return fail('APPLICATION_DOCUMENT_RENDER_FAILED');
+  }
+  const cvSha = await sha256Hex(cvBytes);
+  const coverLetterSha = await sha256Hex(coverLetterBytes);
+  const generatedArtifacts = [
+    {
+      objectKey: identity.cvObjectKey, fileName: 'application-cv.pdf',
+      contentType: 'application/pdf', classification: 'CV',
+      classificationConfirmed: true, sha256: cvSha, sizeBytes: cvBytes.length
+    },
+    {
+      objectKey: identity.coverLetterObjectKey, fileName: 'application-cover-letter.pdf',
+      contentType: 'application/pdf', classification: 'COVER_LETTER',
+      classificationConfirmed: true, sha256: coverLetterSha, sizeBytes: coverLetterBytes.length
+    }
+  ];
+  try {
+    await resumesStore.put(identity.cvObjectKey, bytesToBase64(cvBytes), { expirationTtl: 15552000 });
+    await resumesStore.put(identity.coverLetterObjectKey, bytesToBase64(coverLetterBytes), { expirationTtl: 15552000 });
+  } catch (_) {
+    return fail('APPLICATION_DOCUMENT_STORAGE_PENDING', { retrySafe: true });
+  }
+  const answers = Object.fromEntries((pack.screeningAnswers || [])
+    .filter((item) => item?.question && item?.answer)
+    .map((item) => [item.question, item.answer]));
+  const profileSnapshot = {
+    candidateId: profile.candidateId,
+    identityId: profile.identityId || null,
+    fullName: profile.fullName || profile.name || null,
+    name: profile.name || profile.fullName || null,
+    email: profile.email || null,
+    phone: profile.phone || null,
+    currentCompany: profile.currentCompany || null,
+    additionalInformation: profile.additionalInformation || pack.coverLetter,
+    applicationPackCoverLetter: pack.coverLetter,
+    leverPersonalInformation: profile.leverPersonalInformation || {},
+    applicationPersonalInformation: profile.applicationPersonalInformation || {},
+    leverUrls: profile.leverUrls || {},
+    applicationUrls: profile.applicationUrls || {},
+    leverAnswers: { ...(profile.leverAnswers || {}), ...answers },
+    applicationAnswers: { ...(profile.applicationAnswers || {}), ...answers },
+    leverFiles: profile.leverFiles || {},
+    documents: generatedArtifacts.concat(profile.documents || []),
+    pendingDocuments: profile.pendingDocuments || [],
+    resumeObjectKey: identity.cvObjectKey,
+    resumeFileName: 'application-cv.pdf',
+    resumeContentType: 'application/pdf'
+  };
+  return {
+    ok: true,
+    profileSnapshot,
+    generatedArtifacts,
+    snapshot: {
+      schemaVersion: 1,
+      packVersion: 'core2-application-pack-v1',
+      candidateId: profile.candidateId,
+      vacancyId: pack.vacancyId,
+      reviewedAt,
+      pack,
+      profileSnapshot,
+      generatedArtifacts
+    }
+  };
+}
+
+async function ensurePendingApplication({
+  db, candidateId, vacancyId, identity, snapshot, now
+}) {
+  const snapshotJson = JSON.stringify(snapshot);
+  const snapshotSha = await sha256Hex(snapshotJson);
   let existing;
   try {
     existing = await db.prepare(`
-      SELECT application_id, application_ref, candidate_id, vacancy_id, status, approval_status
+      SELECT application_id, application_ref, candidate_id, vacancy_id,
+             status, approval_status
       FROM employment_applications WHERE application_id = ? LIMIT 1
     `).bind(identity.applicationId).first();
   } catch (_) {
@@ -113,8 +253,11 @@ async function ensurePendingApplication({ db, actorId, candidateId, vacancyId, t
     try {
       await db.prepare(`
         INSERT OR IGNORE INTO employment_applications
-          (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
-        SELECT ?, ?, c.candidate_id, v.vacancy_id, 'AWAITING_APPROVAL', 'PENDING', ?, ?
+          (application_id, application_ref, candidate_id, vacancy_id, status, approval_status,
+           created_at, updated_at, application_pack_json, application_pack_version,
+           application_pack_reviewed_at, application_pack_sha256)
+        SELECT ?, ?, c.candidate_id, v.vacancy_id, 'AWAITING_APPROVAL', 'PENDING',
+          ?, ?, ?, ?, ?, ?
         FROM employment_candidates c
         JOIN employment_vacancies v ON v.vacancy_id = ?
         WHERE c.candidate_id = ? AND c.status = 'ACTIVE' AND c.application_mandate = 1
@@ -122,10 +265,12 @@ async function ensurePendingApplication({ db, actorId, candidateId, vacancyId, t
           AND (v.expires_at IS NULL OR v.expires_at > ?)
       `).bind(
         identity.applicationId, identity.applicationRef, now, now,
-        vacancyId, candidateId, now
+        snapshotJson, snapshot.packVersion, snapshot.reviewedAt,
+        snapshotSha, vacancyId, candidateId, now
       ).run();
       existing = await db.prepare(`
-        SELECT application_id, application_ref, candidate_id, vacancy_id, status, approval_status
+        SELECT application_id, application_ref, candidate_id, vacancy_id,
+               status, approval_status
         FROM employment_applications WHERE application_id = ? LIMIT 1
       `).bind(identity.applicationId).first();
     } catch (_) {
@@ -148,8 +293,29 @@ async function ensurePendingApplication({ db, actorId, candidateId, vacancyId, t
   if (existing.candidate_id !== candidateId || existing.vacancy_id !== vacancyId) {
     return fail('APPLICATION_RECORD_OWNER_CONFLICT');
   }
-  return { ok: true, applicationId: existing.application_id, applicationRef: existing.application_ref,
-    status: existing.status, approvalStatus: existing.approval_status };
+  if (existing.status !== 'AWAITING_APPROVAL' || existing.approval_status !== 'PENDING') {
+    return fail('APPLICATION_RECORD_NOT_PENDING');
+  }
+  try {
+    const updated = await db.prepare(`
+      UPDATE employment_applications
+      SET application_pack_json = ?, application_pack_version = ?,
+          application_pack_reviewed_at = ?, application_pack_sha256 = ?, updated_at = ?
+      WHERE application_id = ? AND status = 'AWAITING_APPROVAL' AND approval_status = 'PENDING'
+    `).bind(
+      snapshotJson, snapshot.packVersion, snapshot.reviewedAt, snapshotSha,
+      now, identity.applicationId
+    ).run();
+    if (Number(updated?.meta?.changes || 0) !== 1) {
+      return fail('APPLICATION_PACK_SNAPSHOT_UPDATE_PENDING', { retrySafe: true });
+    }
+  } catch (_) {
+    return fail('APPLICATION_PACK_SNAPSHOT_UPDATE_PENDING', { retrySafe: true });
+  }
+  return {
+    ok: true, applicationId: existing.application_id, applicationRef: existing.application_ref,
+    status: existing.status, approvalStatus: existing.approval_status, snapshotSha
+  };
 }
 
 async function reconcileApplicationDecision({ engine, actorId, data, answer, now }) {
