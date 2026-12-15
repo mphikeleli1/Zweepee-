@@ -4206,9 +4206,14 @@ const worker = {
           let replayPath;
           const headers = new Headers({ 'Content-Type': 'application/json', 'x-mrai-inbound-replay-token': token,
             'x-mrai-sender-lock-token': senderLock.token, 'x-mrai-sender-lock-fence': String(senderLock.fence) });
-          if (provider === 'GREEN_API' && env?.GREEN_API_WEBHOOK_TOKEN) {
+          if (provider === 'GREEN_API') {
+            // Green-API deployments created before webhookUrlToken was configured
+            // legitimately run in the documented no-token mode. The normal webhook
+            // verifier accepts an absent Authorization header only in that mode.
             replayPath = '/api/v25/webhook/greenapi';
-            headers.set('Authorization', `Bearer ${env.GREEN_API_WEBHOOK_TOKEN}`);
+            if (env?.GREEN_API_WEBHOOK_TOKEN) {
+              headers.set('Authorization', `Bearer ${env.GREEN_API_WEBHOOK_TOKEN}`);
+            }
             replayBody = {
               typeWebhook: 'incomingMessageReceived', idMessage: messageId,
               senderData: { chatId: `${payload.sender}@c.us` },
