@@ -195,7 +195,7 @@ export class WhatsAppSessionEngine {
       'parkedSessionJourneys',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
       'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'pendingApplicationPack', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
       'parkedFlow',
       'flow',
       'parkedSessionJourneys',
@@ -237,7 +237,7 @@ export class WhatsAppSessionEngine {
       'pendingAgentExecution', 'employerRegistrationDraft',
       'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
       'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'pendingApplicationPack', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
       'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress'
     ];
@@ -4590,7 +4590,7 @@ export class WhatsAppSessionEngine {
       }
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
-      const otherIntent = hasGroundedJobSeekingTask || (/\bnsfas\b/i.test(text) && session.flow.rb !== 'NSFAS') || /\b(flights?|fly(ing)? to)\b/i.test(text);
+      const otherIntent = hasGroundedJobSeekingTask || /\\b(flights?|fly(ing)? to)\\b/i.test(text);
       if (!fexit && !isGreeting && frb && (flowNewTasks.length > 0 || looksLikeNewRequest(text) || otherIntent) && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
@@ -4631,42 +4631,19 @@ export class WhatsAppSessionEngine {
         return { text: fres.text };
       }
     }
-    // Resolve tied standalone destinations before any legacy vertical can claim the message.
-    const earlyDestinationMatch = !buttonPayload ? resolveDestination(text) : null;
-    if (earlyDestinationMatch?.ambiguous) {
-      const existingTasks = session.pendingOrchestration?.tasks || [];
-      if (existingTasks.some((item) => ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) {
-        return { text: 'You already have saved tasks. Finish or review those first, or use *add request: ...* to add this request without losing your list.' };
-      }
-      const clarificationTask = {
-        id: 1,
-        intent: 'OTHER',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: earlyDestinationMatch.alternatives || [],
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: { handler: 'DESTINATION_CLARIFICATION', dispatch: 'DESTINATION_CLARIFICATION', candidates: earlyDestinationMatch.alternatives || [], capability: 'clarification-required', availability: 'AWAITING_USER_CHOICE' },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = { version: 1, tasks: [clarificationTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
-      await this.saveSession(waId, session);
-      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\n\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
-    }
-
-    const directDestination = resolveDestination(text);
-    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(directDestination?.id) ? directDestination.id : null);
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
+    // Rule-book destinations are started only by a one-shot dispatch produced
+    // from the universal intent gate. Raw message text never selects a destination.
+    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || null;
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive &&
+        requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
       const ruleBook = RULEBOOK_FLOWS[requestedRuleBookId];
       const fstart = startFlow(ruleBook, text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text, type: 'RULEBOOK_FLOW', ruleBookId: requestedRuleBookId };
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (/\bnsfas\b/i.test(text) || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive &&
+        orchestrationDispatch?.dispatch === 'NSFAS_FLOW') {
       const fstart = startFlow(NSFAS, text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
