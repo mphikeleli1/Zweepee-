@@ -65,10 +65,11 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
     capabilityId: 'employment.candidate',
 
     async start({ actorId, task } = {}) {
+      const expectedCapability = task?.intent === 'CV_REQUEST' ? 'employment.cv' : 'employment.candidate';
       if (typeof actorId !== 'string' || !actorId.trim() ||
           !task || task.actorId !== actorId || !task.taskId ||
           !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent) ||
-          task.capabilityId !== 'employment.candidate') {
+          task.capabilityId !== expectedCapability) {
         return fail('INVALID_EMPLOYMENT_TASK');
       }
 
