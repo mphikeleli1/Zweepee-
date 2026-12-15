@@ -426,3 +426,37 @@ test('recovery-required inbound events resume deterministic orchestration withou
   assert.equal(replay.outcome, 'INBOUND_EVENT_RECOVERED');
   assert.equal(modelCalls, 2);
 });
+
+
+test('expired initial event claim recovers from durable state without invoking the interpreter', async () => {
+  let recoveredCalls = 0;
+  let completed = null;
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: {
+      async claim() {
+        return { ok: true, claimed: true, recovery: true, staleInitial: true, token: 'stale-claim', previousResult: null };
+      },
+      async complete(input) { completed = input; return { ok: true }; },
+      async markRecoveryRequired() { return { ok: true }; }
+    },
+    env: {
+      AI: {
+        async run() { throw new Error('Interpreter must not run for stale recovery'); }
+      }
+    },
+    message: 'Find me a job as a drone pilot',
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: taskStore(),
+    async recoverInboundEvent(input) {
+      recoveredCalls += 1;
+      assert.equal(input.previousResult, null);
+      assert.equal(input.provider, base.provider);
+      return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.recovered, true);
+  assert.equal(recoveredCalls, 1);
+  assert.equal(completed.token, 'stale-claim');
+});
