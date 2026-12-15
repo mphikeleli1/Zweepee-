@@ -100,7 +100,7 @@ function makeDb({ verified = 1, questions = ['Do you have a valid driver licence
                 });
                 return { meta: { changes: 1 } };
               }
-              if (/UPDATE employment_applications/.test(sql) && sql.includes('application_pack_reviewed_at = ?')) {
+              if (/UPDATE employment_applications/.test(sql) && sql.includes('application_pack_reviewed_at = ?') && !sql.includes('application_pack_version = ?')) {
                 const [snapshotJson, reviewedAt, snapshotSha, updatedAt, applicationId, candidateId, vacancyId, oldSha] = values;
                 const row = applications.get(applicationId);
                 const changed = row && row.candidate_id === candidateId && row.vacancy_id === vacancyId &&
@@ -146,6 +146,7 @@ test('application-pack journey persists screening answers, review and safe prepa
   const db = makeDb();
   const approvalCalls = [];
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db, ...store,
     applicationEngine: {
       async approveApplication(actorId, ref) {
