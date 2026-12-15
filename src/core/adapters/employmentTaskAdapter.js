@@ -63,7 +63,8 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env }
     throw new TypeError('D1, journey store and task store are required');
   }
   const resolveCandidateProfile = createWhatsAppCandidateProfileResolver({ db });
-  const applicationPacks = createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile });
+  const applicationPacks = createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile,
+    resumesStore: env?.RESUMES_KV || env?.USERS_KV });
 
   return Object.freeze({
     capabilityId: 'employment.candidate',
