@@ -28,7 +28,7 @@ export function createCoreV2Runtime({ env } = {}) {
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
   const eventStore = createD1InboundEventStore(db);
-  const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore });
+  const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env });
 
   const taskAdapters = Object.freeze({
     'employment.candidate': employment,
