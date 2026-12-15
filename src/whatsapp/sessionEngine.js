@@ -3796,6 +3796,47 @@ export class WhatsAppSessionEngine {
       : [];
     const frontDoorTasks = buildOrchestrationTasks(frontDoorInterpretation);
     const singleFrontDoorTask = frontDoorTasks.length === 1 ? frontDoorTasks[0] : null;
+
+    // The saved clarification owns only a validated answer from its explicit
+    // choice contract. Separate requests are left for the normal interruption
+    // path, which parks this pending state instead of consuming it.
+    const pendingBusinessChoice = session.pendingBusinessOperationClarification;
+    const activeResponse = frontDoorInterpretation?.active_journey_response;
+    const ownsBusinessChoice = pendingBusinessChoice &&
+      activeResponse?.is_answer === true &&
+      activeResponse?.journey_type === 'business-operation-clarification' &&
+      activeResponse?.evidence &&
+      String(activeResponse.evidence).trim() === String(text || '').trim();
+    if (!buttonPayload && pendingBusinessChoice && /^(?:cancel|stop)[.! ]*$/i.test(String(text || '').trim())) {
+      delete session.pendingBusinessOperationClarification;
+      await this.saveSession(waId, session);
+      return { text: 'Business document preparation cancelled. Nothing was created or sent.' };
+    }
+    if (!buttonPayload && ownsBusinessChoice) {
+      const choice = String(activeResponse.answer_value || '').toLowerCase();
+      delete session.pendingBusinessOperationClarification;
+      if (choice === 'quote') {
+        session.orchestrationDispatch = {
+          taskId: pendingBusinessChoice.taskId,
+          intent: 'BUSINESS_HELP',
+          evidence: pendingBusinessChoice.evidence,
+          entities: { business_operation: 'CREATE_QUOTE' },
+          dispatch: 'QUOTE_FLOW',
+          destinationId: 'QUOTE'
+        };
+        await this.saveSession(waId, session);
+        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
+      }
+      await this.saveSession(waId, session);
+      if (choice === 'invoice') {
+        return { text: 'Invoice preparation is not connected to this guided business flow yet. Your request has been cleared safely; nothing has been created or sent. Tell me what you need for the invoice and I can clarify the next available step.' };
+      }
+      if (choice === 'other') {
+        return { text: 'No problem. What would you like to prepare or do for your business?' };
+      }
+      return { text: 'I could not validate that choice, so I have cleared the old question. What would you like help with?' };
+    }
+
     if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.route?.dispatch === 'DESTINATION_CLARIFICATION' && !session.pendingOrchestration?.tasks?.some(item => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
       const candidates = singleFrontDoorTask.route.candidates || [];
       session.pendingOrchestration = { version: 1, tasks: [singleFrontDoorTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
