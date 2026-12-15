@@ -59,4 +59,6 @@ test('feature lookup is stable and intent lookup returns all mapped capabilities
   const applicationLodging = getFeatureById('employment.application_lodging');
   assert.ok(applicationLodging.sourceModules.includes('src/employment/professionalCareer.js'));
   assert.ok(applicationLodging.regressionTests.includes('tests/employment-professional-career.test.js'));
+  assert.ok(applicationLodging.sourceModules.includes('src/core/adapters/applicationPackJourney.js'));
+  assert.ok(applicationLodging.regressionTests.includes('tests/core-v2-application-pack-journey.test.js'));
 });
