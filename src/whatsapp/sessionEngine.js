@@ -2562,10 +2562,18 @@ export class WhatsAppSessionEngine {
         : (clarification || 'I could not tell whether that was an answer to the current step or a new request. Nothing has been changed. Please clarify, or answer the current question.') };
     }
 
-    // Route explicit Drive commands before any conversational/AI intent handling.
-    // This is deterministic and must never fall through to the generic assistant.
+    // Drive search/list is dispatched only from the validated universal intent.
+    // Raw message phrases are evidence, never authority to enter a service handler.
     const earlyDriveSession = await this.getSession(waId);
-    const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const driveSearchTask = gateTasks.find(task =>
+      task.intent === 'GOOGLE_DRIVE_SEARCH' &&
+      typeof task.evidence === 'string' && task.evidence.trim() &&
+      ['LIST', 'SEARCH'].includes(task.entities?.operation) &&
+      (task.entities.operation === 'LIST' || (typeof task.entities?.query === 'string' && task.entities.query.trim()))
+    );
+    const explicitDriveCommand = driveSearchTask
+      ? `${driveSearchTask.entities.operation === 'LIST' ? 'list' : 'search'} drive ${String(driveSearchTask.entities.query || '').trim()}`.trim().toLowerCase()
+      : '';
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
@@ -2672,21 +2680,16 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
     }
-    if (explicitDriveCommand === 'show my drive' || explicitDriveCommand === 'list my drive' ||
-        explicitDriveCommand === 'check my drive' || explicitDriveCommand.startsWith('search drive ') ||
-        explicitDriveCommand.startsWith('find file ') || explicitDriveCommand.startsWith('find document ')) {
+    if (driveSearchTask) {
       const session = await this.getSession(waId);
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = explicitDriveCommand.startsWith('search drive ')
-        ? explicitDriveCommand.slice('search drive '.length).replace(/^for\s+/i, '').trim()
-        : explicitDriveCommand.startsWith('find file ')
-          ? explicitDriveCommand.slice('find file '.length).trim()
-          : explicitDriveCommand.startsWith('find document ')
-            ? explicitDriveCommand.slice('find document '.length).trim() : '';
+      const query = driveSearchTask.entities.operation === 'SEARCH'
+        ? String(driveSearchTask.entities.query || '').trim()
+        : '';
       try {
         const result = await oauth.listDriveFiles({ userId: waId, email: accounts[0].email, query, maxResults: 10 });
         session.driveFileResults = { email: accounts[0].email, files: result.files || [] };

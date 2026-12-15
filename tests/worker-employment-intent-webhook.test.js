@@ -1368,3 +1368,28 @@ test('real WhatsApp webhook parks an active heavyweight destination guide for a 
   assert.ok(checkpoint,'the destination guide must be preserved before employment routing');
   assert.deepEqual(checkpoint.fields.heavyweightJourney,journey);
 });
+
+
+test('real WhatsApp webhook pauses a Store Manager interview before an early Google status response', async () => {
+  const original = originalState();
+  const message = 'Check which Google account is connected';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [task('GOOGLE_ACCOUNT_STATUS', message, 'check connected Google account')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.isPaused, true, 'Google status must pause employment state before its early return');
+  assert.equal(result.savedState.step, original.step);
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
+  assert.deepEqual(result.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
+  assert.equal(result.savedState.data.pausedForUniversalTask.intent, 'GOOGLE_ACCOUNT_STATUS');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+});

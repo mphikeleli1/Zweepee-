@@ -1425,7 +1425,7 @@ export default {
           frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
           (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
-        const isResumeControl = /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent);
+        const isResumeControl = /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey|job search))?[.! ]*$/i.test(incomingForIntent);
         if (!buttonPayload && !locationObj && !isResumeControl && hasUnresolvedIntent && !frontDoorClarification) {
           await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({
@@ -1468,7 +1468,7 @@ export default {
         }
 
 
-        if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent) &&
+        if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey|job search))?[.! ]*$/i.test(incomingForIntent) &&
             Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
           if (frontDoorInterpretation?.ok) {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
@@ -1491,6 +1491,30 @@ export default {
         const googleAccountTask = frontDoorTasks.find(task => task.intent === 'GOOGLE_ACCOUNT_STATUS' || task.intent === 'GOOGLE_ACCOUNT_CONNECT');
         const approvalOwnsReply = !!(savedWhatsAppSession.pendingUniversalExecution || savedWhatsAppSession.pendingAgentExecution);
         if (!buttonPayload && !locationObj && googleAccountTask && !approvalOwnsReply) {
+          // Employment onboarding lives in USERS_KV rather than the WhatsApp session.
+          // Park it explicitly before returning from this early Google handler so the
+          // next message cannot be consumed as an interview answer.
+          const employmentStateKey = `job_onboard:${sender}`;
+          try {
+            const employmentStateRaw = await env?.USERS_KV?.get?.(employmentStateKey);
+            if (employmentStateRaw) {
+              const employmentState = JSON.parse(employmentStateRaw);
+              if (employmentState && typeof employmentState === 'object' &&
+                  employmentState.step !== 'COMPLETED' && employmentState.isPaused !== true) {
+                employmentState.isPaused = true;
+                employmentState.data ||= {};
+                employmentState.data.pausedForUniversalTask = {
+                  intent: googleAccountTask.intent,
+                  pausedAt: Date.now()
+                };
+                await env.USERS_KV.put(employmentStateKey, JSON.stringify(employmentState));
+              }
+            }
+          } catch (error) {
+            console.error('[employment-whatsapp] could not checkpoint interview before Google task:', error?.message || 'unknown error');
+            await transportAdapter.sendMessage(sender, { text: 'I could not safely pause your saved job interview, so I have not started the Google request. Please try again shortly.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'google-interruption-checkpoint-failed', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+          }
           if (googleAccountTask.intent === 'GOOGLE_ACCOUNT_STATUS') {
             try {
               const oauth = sessionEngine.universalExecution?.googleOAuth;

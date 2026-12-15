@@ -176,3 +176,55 @@ test('the explicit SUBMIT, STATUS, CANCEL and user-reported reference commands r
     assert.doesNotMatch(result.text, /prepared submission is still awaiting your decision/i, command);
   }
 });
+
+
+test('raw Drive search wording cannot dispatch Drive without a validated universal Drive task', async () => {
+  const session = { waId: '27820000000', step: 'STATE_IDLE', cart: [] };
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  let driveSearches = 0;
+  engine.universalExecution = {
+    googleOAuth: {
+      async listAccounts() { return [{ email: 'owner@example.com' }]; },
+      async listDriveFiles() { driveSearches += 1; return { files: [] }; }
+    }
+  };
+  const message = 'search drive client contracts';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'OTHER', confidence: 0.96, evidence: message, entities: {}, missing: [] }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: 'Do you want me to search Google Drive?'
+  } } };
+
+  const result = await engine.handleIncomingMessage('27820000000', message);
+
+  assert.match(result.text, /search google drive/i);
+  assert.equal(driveSearches, 0, 'raw phrase must not authorise Drive access');
+});
+
+test('a validated Google Drive search task uses only its structured query', async () => {
+  const session = { waId: '27820000000', step: 'STATE_IDLE', cart: [] };
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  let searchedQuery = null;
+  engine.universalExecution = {
+    googleOAuth: {
+      async listAccounts() { return [{ email: 'owner@example.com' }]; },
+      async listDriveFiles(args) { searchedQuery = args.query; return { files: [] }; }
+    }
+  };
+  const message = 'Find the client contracts in my Google Drive';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'GOOGLE_DRIVE_SEARCH', confidence: 0.96, evidence: message,
+      entities: { operation: 'SEARCH', query: 'client contracts' }, missing: [] }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: null
+  } } };
+
+  const result = await engine.handleIncomingMessage('27820000000', message);
+
+  assert.match(result.text, /no drive files matched/i);
+  assert.equal(searchedQuery, 'client contracts');
+});
