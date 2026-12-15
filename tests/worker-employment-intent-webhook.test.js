@@ -459,6 +459,7 @@ test('the exact work-history question bank survives a role change and resume', a
   const interrupted = await sendWhatsAppMessage({
     text: message,
     initialState: original,
+    initialSession: { jobOnboardingActive: true },
     aiResults: [
       {
         language: 'en',
