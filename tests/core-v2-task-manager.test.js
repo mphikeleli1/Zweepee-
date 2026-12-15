@@ -123,7 +123,7 @@ test('requires exact version and status for every transition', async () => {
   assert.equal(moved.ok, true);
 });
 
-test('requires provider-backed completion evidence before marking a task completed', async () => {
+test('rejects caller-forged completion evidence before marking a task completed', async () => {
   const store = memoryStore();
   await createTaskBatch(store, makePlan(), 'wa:1');
   await transitionTask(store, { actorId: 'wa:1', taskId: 'job-1', expectedVersion: 1, nextStatus: 'PREPARED' });
@@ -133,11 +133,12 @@ test('requires provider-backed completion evidence before marking a task complet
     actorId: 'wa:1', taskId: 'job-1', expectedVersion: 4, nextStatus: 'COMPLETED'
   });
   assert.equal(noEvidence.code, 'VERIFIED_COMPLETION_EVIDENCE_REQUIRED');
-  const complete = await transitionTask(store, {
+  const forged = await transitionTask(store, {
     actorId: 'wa:1', taskId: 'job-1', expectedVersion: 4, nextStatus: 'COMPLETED',
-    patch: { completionEvidence: { kind: 'provider_receipt', reference: 'receipt-123' } }
+    patch: { completionEvidence: { kind: 'provider_receipt', reference: 'receipt-123', taskId: 'job-1' } }
   });
-  assert.equal(complete.task.status, 'COMPLETED');
+  assert.equal(forged.code, 'VERIFIED_COMPLETION_EVIDENCE_REQUIRED');
+  assert.equal((await getTask(store, 'wa:1', 'job-1')).task.status, 'EXECUTING');
 });
 
 test('uncertain outcomes can only be resolved by reconciliation', async () => {
@@ -151,12 +152,13 @@ test('uncertain outcomes can only be resolved by reconciliation', async () => {
     actorId: 'wa:1', taskId: 'job-1', expectedVersion: 5, nextStatus: 'FAILED'
   });
   assert.equal(blocked.code, 'UNCERTAIN_TASK_REQUIRES_RECONCILIATION');
-  const resolved = await transitionTask(store, {
+  const forgedResolution = await transitionTask(store, {
     actorId: 'wa:1', taskId: 'job-1', expectedVersion: 5, nextStatus: 'COMPLETED',
     source: 'RECONCILIATION',
-    patch: { completionEvidence: { kind: 'provider_lookup', reference: 'receipt-verified' } }
+    patch: { completionEvidence: { kind: 'provider_lookup', reference: 'receipt-verified', taskId: 'job-1' } }
   });
-  assert.equal(resolved.task.status, 'COMPLETED');
+  assert.equal(forgedResolution.code, 'VERIFIED_COMPLETION_EVIDENCE_REQUIRED');
+  assert.equal((await getTask(store, 'wa:1', 'job-1')).task.status, 'UNCERTAIN');
 });
 
 test('persistence failure never advances task state', async () => {
