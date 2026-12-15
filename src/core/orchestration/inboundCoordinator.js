@@ -121,13 +121,13 @@ export async function coordinateInboundMessage({
       let handled;
       try {
         handled = await adapter.advance({
+          ...adapterContext,
           actorId,
           journey: currentJourney,
           answer: envelope.journey.answer.value,
           evidence: envelope.journey.answer.evidence,
           expectedVersion: currentJourney.version,
-          now: now(),
-          ...adapterContext
+          now: now()
         });
       } catch (_) {
         return fail('JOURNEY_ADAPTER_FAILED', { retrySafe: true });
@@ -212,10 +212,10 @@ export async function coordinateInboundMessage({
   if (taskAdapter && typeof taskAdapter.start === 'function') {
     try {
       startedTask = await taskAdapter.start({
+        ...adapterContext,
         actorId,
         task: firstTask,
-        now: now(),
-        ...adapterContext
+        now: now()
       });
     } catch (_) {
       return fail('TASK_ADAPTER_START_PENDING', {
