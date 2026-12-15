@@ -104,9 +104,41 @@ export function createCoreV2Runtime({ env } = {}) {
         journey.confirmedAnswers.some((answer) => answer?.inboundEventId === inboundEventKey)
       );
       if (answered) {
+        const applied = answered.confirmedAnswers.find((answer) =>
+          answer?.inboundEventId === inboundEventKey
+        );
+        const adapter = journeyAdapters[answered.capability];
+        if (!adapter) return {
+          ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE', retrySafe: true
+        };
+        let reconciled;
+        if (answered.status === 'COMPLETED' &&
+            answered.data?.candidateProfileSaved !== true &&
+            typeof adapter.reconcile === 'function') {
+          reconciled = await adapter.reconcile({
+            actorId, journeyId: answered.journeyId, now
+          });
+        } else if (typeof adapter.advance === 'function') {
+          reconciled = await adapter.advance({
+            actorId,
+            journey: answered,
+            answer: applied?.value,
+            evidence: applied?.evidence || null,
+            inboundEventId: inboundEventKey,
+            now
+          });
+        } else {
+          return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE', retrySafe: true };
+        }
+        if (!reconciled?.ok) return {
+          ok: false,
+          code: 'INBOUND_EVENT_ANSWER_RECONCILIATION_PENDING',
+          reason: reconciled?.code || 'ADAPTER_FAILED',
+          retrySafe: reconciled?.retrySafe === true
+        };
         return {
-          ok: true, outcome: 'INBOUND_EVENT_ANSWER_ALREADY_APPLIED',
-          journeyId: answered.journeyId
+          ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECONCILED',
+          journeyId: answered.journeyId, result: reconciled
         };
       }
       return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
