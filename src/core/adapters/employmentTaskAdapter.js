@@ -94,7 +94,9 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
 
       let profile = null;
       try { profile = await resolveCandidateProfile(actorId); }
-      catch (_) { return fail('CANDIDATE_IDENTITY_LOOKUP_FAILED'); }
+      catch (_) {
+        return fail('CANDIDATE_IDENTITY_LOOKUP_FAILED', { retrySafe: true });
+      }
 
       const role = taskEntity(task, 'role') || text(profile?.targetRole, 120);
       const location = taskEntity(task, 'location') || text(profile?.location, 120);
