@@ -326,7 +326,7 @@ async function coordinateClaimedInboundMessage({
     taskStore,
     plan,
     actorId,
-    eventTimestamp,
+    now(),
     { inboundEventId: provider + ':' + eventId, inboundMessageHash, interpretationId: stableInterpretationId, interruptedJourneyId: currentJourney?.journeyId || null, interruptedJourneyVersion: currentJourney?.version ?? null, journeyDisposition: disposition }
   );
   if (!persisted.ok) {
