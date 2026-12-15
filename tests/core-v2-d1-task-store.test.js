@@ -82,3 +82,48 @@ test('D1 task store treats an exact full-batch retry as idempotent', async () =>
   assert.equal(await createD1TaskStore(db).createBatch([task]), true);
   assert.equal(db.calls.some((call) => call.batch), false);
 });
+
+
+test('D1 task replay remains idempotent after the task has advanced', async () => {
+  const advanced = {
+    ...task,
+    inboundEventId: 'event-1',
+    inboundMessageHash: 'message-hash-1',
+    status: 'WAITING_FOR_USER_INPUT',
+    version: 3,
+    pendingQuestion: { questionId: 'q-2', text: 'Where?', answerContract: { type: 'free_text' } }
+  };
+  const db = fakeDb({ row: { record_json: JSON.stringify(advanced) } });
+  assert.equal(await createD1TaskStore(db).createBatch([{
+    ...task, inboundEventId: 'event-1', inboundMessageHash: 'message-hash-1'
+  }]), true);
+  assert.equal(db.calls.some((call) => call.batch), false);
+});
+
+test('D1 task replay rejects the same event ID when inbound message content changes', async () => {
+  const existing = {
+    ...task,
+    inboundEventId: 'event-1',
+    inboundMessageHash: 'original-message-hash'
+  };
+  const db = fakeDb({ row: { record_json: JSON.stringify(existing) } });
+  assert.equal(await createD1TaskStore(db).createBatch([{
+    ...task,
+    inboundEventId: 'event-1',
+    inboundMessageHash: 'changed-message-hash'
+  }]), false);
+  assert.equal(db.calls.some((call) => call.batch), false);
+});
+
+test('D1 task replay rejects changed intent evidence even when task ID is unchanged', async () => {
+  const existing = {
+    ...task,
+    inboundEventId: 'event-1',
+    inboundMessageHash: 'message-hash-1'
+  };
+  const db = fakeDb({ row: { record_json: JSON.stringify(existing) } });
+  assert.equal(await createD1TaskStore(db).createBatch([{
+    ...existing,
+    evidence: [{ start: 0, end: 5, text: 'other' }]
+  }]), false);
+});
