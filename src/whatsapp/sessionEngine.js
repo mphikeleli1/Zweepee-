@@ -29,7 +29,7 @@ import { resolveDestination, getDestination } from '../lib/destinationRegistry.j
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
-import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { submitEmployerRegistration } from '../employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.js';
@@ -4497,12 +4497,37 @@ export class WhatsAppSessionEngine {
       );
       return { text: `🔎 *Your latest verified matches*\n\n${opportunities.length ? opportunities.join('\n\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\n\nYou approve each application separately. Nothing is sent automatically.` };
     }
-    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
-      session.parkedJobOnboarding = false;
-      session.jobOnboardingActive = true;
-      await this.saveSession(waId, session);
-      const resumed = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, 'RESUME');
-      return { text: resumed.text };
+    const isJobOnboardingContinue = !buttonPayload &&
+      /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim());
+    if (isJobOnboardingContinue && !session.flow && !session.parkedFlow) {
+      const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
+      const interview = seekerState?.data?.workHistoryInterview;
+      const hasParkedInterviewCheckpoint = !!seekerState?.data?.workHistoryInterviewPausedAt &&
+        interview && typeof interview === 'object' && !Array.isArray(interview);
+
+      if (hasParkedInterviewCheckpoint) {
+        // Restore only a checkpoint explicitly written by the Worker. Preserve
+        // the exact question bank, answer map and index; never create a fresh interview.
+        interview.questions ||= getWorkHistoryQuestions(seekerState);
+        seekerState.step = 'WORK_HISTORY_INTERVIEW';
+        seekerState.isPaused = false;
+        delete seekerState.data.workHistoryInterviewPausedAt;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, seekerState);
+        session.parkedJobOnboarding = false;
+        session.jobOnboardingActive = true;
+        await this.saveSession(waId, session);
+        return { text: getWorkHistoryInterviewQuestion(seekerState) };
+      }
+
+      // Retain the existing SessionEngine-level pause/resume path for checkpoints
+      // that were not created by the Worker's work-history parking helper.
+      if (session.parkedJobOnboarding) {
+        session.parkedJobOnboarding = false;
+        session.jobOnboardingActive = true;
+        await this.saveSession(waId, session);
+        const resumed = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, 'RESUME');
+        return { text: resumed.text };
+      }
     }
 
     // Flight search retry command
@@ -4935,6 +4960,13 @@ export class WhatsAppSessionEngine {
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
       const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      if (!exitWords && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim()) &&
+          jstate?.step === 'WORK_HISTORY_INTERVIEW' &&
+          !jstate?.data?.workHistoryInterviewPausedAt) {
+        // During an already-active interview, "continue" repeats the current
+        // question; it must not be recorded as an answer or reset interview data.
+        return { text: getWorkHistoryInterviewQuestion(jstate) };
+      }
       const cachedIntent = this._lastAiInterpretation?.text === String(text)
         ? this._lastAiInterpretation.result
         : null;
