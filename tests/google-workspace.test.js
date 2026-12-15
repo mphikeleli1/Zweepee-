@@ -416,6 +416,7 @@ test('WhatsApp Gmail inbox flow lists messages and opens a selected message read
   assert.match(inbox.text,/Gmail/);
   assert.match(inbox.text,/Invoice/);
   assert.equal(calls.inboxArgs.email,'b@example.com');
+  setActiveJourneyAnswer(engine, '1');
   const opened = await engine.handleIncomingMessage('27820000000','1');
   assert.match(opened.text,/Please review the invoice/);
   assert.equal(calls.readArgs.messageId,'inbox-1');
