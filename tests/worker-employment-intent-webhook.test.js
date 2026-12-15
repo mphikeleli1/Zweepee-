@@ -1146,3 +1146,109 @@ test('D1 round-trip restores business clarification and food recommendation budg
   assert.deepEqual(restored.pendingBusinessOperationClarification, pending);
   assert.equal(restored.foodRecommendationBudgetCents, 25000);
 });
+
+test('exact misspelling "Get khc" during Store Manager interview is clarified without consuming the answer', async () => {
+  const message = 'Get khc';
+  const original = originalState();
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'FOOD_GROCERY_ORDER',
+        summary: 'possible KFC order',
+        evidence: 'Get khc',
+        entities: { store: 'khc' },
+        missing: ['confirm whether khc means KFC'],
+        confidence: 0.82
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: 'Did you mean KFC by “khc”?'
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original,
+    'the exact Store Manager question index and all saved answers must remain unchanged');
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /did you mean kfc/i);
+  assert.doesNotMatch(reply, /work experience \\(57\\//i);
+});
+
+test('a new job request parks a pending Google write approval without approving or executing it', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const original = originalState();
+  const approval = {
+    service: 'google-drive',
+    action: 'CREATE_FILE',
+    executionId: 'google-write-approval-keep-001',
+    payloadHash: 'payload-hash-001',
+    expiresAt: Date.now() + 5 * 60 * 1000
+  };
+  const jobTask = {
+    ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+    entities: { target_role: 'drone specialist pilot' }
+  };
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: {
+      workspaceDraft: { kind: 'google-doc', step: 'REVIEW', documentTitle: 'Client contract' },
+      pendingUniversalExecution: approval
+    },
+    aiResults: [
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null },
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
+  assert.deepEqual(result.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.pendingUniversalExecution, undefined,
+    'the approval must be parked outside the active session, not left available to a later YES');
+  const parked = session.parkedSessionJourneys || [];
+  const checkpoint = parked.find(item => item.fields?.pendingUniversalExecution?.executionId === approval.executionId);
+  assert.ok(checkpoint, 'the exact Google approval must remain in a parked checkpoint');
+  assert.deepEqual(checkpoint.fields.pendingUniversalExecution, approval);
+  assert.deepEqual(checkpoint.fields.workspaceDraft, { kind: 'google-doc', step: 'REVIEW', documentTitle: 'Client contract' });
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.doesNotMatch(replies[0].body.message, /approved|created in google drive|file has been created/i);
+});
+
+test('a new job request parks an active Rule Book flow without consuming its saved answers', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const original = originalState();
+  const flow = {
+    rb: 'QUOTE',
+    step: 'CUSTOMER_DETAILS',
+    problem: 'Prepare a customer quote',
+    answers: { customerName: 'Test Customer', customerPhone: '0820000000' }
+  };
+  const jobTask = {
+    ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+    entities: { target_role: 'drone specialist pilot' }
+  };
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: { flow },
+    aiResults: [
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null },
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
+  assert.deepEqual(result.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.flow, undefined, 'the Rule Book flow must be parked before job onboarding starts');
+  const checkpoint = (session.parkedSessionJourneys || []).find(item => item.fields?.flow?.rb === 'QUOTE');
+  assert.ok(checkpoint, 'the Rule Book flow must remain resumable');
+  assert.deepEqual(checkpoint.fields.flow, flow);
+});
+
