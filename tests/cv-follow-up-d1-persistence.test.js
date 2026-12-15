@@ -11,11 +11,13 @@ function makeJourneyDb() {
         bind(...values) {
           return {
             async run() {
-              row = { state_json: values[1], updated_at: values[2] };
+              if (/INSERT INTO mrai_journey_state/i.test(sql)) {
+                row = { state_json: values[1], updated_at: values[2] };
+              }
               return { success: true };
             },
             async first() {
-              return row;
+              return /SELECT state_json, updated_at FROM mrai_journey_state/i.test(sql) ? row : null;
             }
           };
         }
