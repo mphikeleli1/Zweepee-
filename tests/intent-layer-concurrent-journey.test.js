@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpretMessage, normalizeInterpretation } from '../src/intentLayer.js';
+import { buildOrchestrationTasks, interpretMessage, normalizeInterpretation } from '../src/intentLayer.js';
 
 function envReturning(result) {
   let calls = 0;
@@ -85,4 +85,45 @@ test('CV operation and section enums survive entity grounding without phrase mat
 
   assert.equal(result.tasks[0].entities.operation, 'UPDATE_SECTION');
   assert.equal(result.tasks[0].entities.section, 'WORK_EXPERIENCE');
+});
+
+
+test('model summary cannot invent a legal destination absent from user evidence', () => {
+  const [task] = buildOrchestrationTasks({
+    tasks: [{
+      intent: 'LEGAL_HELP',
+      summary: 'CCMA unfair dismissal case',
+      evidence: 'I need help',
+      entities: {},
+      missing: [],
+      confidence: 0.98
+    }]
+  });
+
+  assert.equal(task.route.dispatch, 'DESTINATION_CLARIFICATION');
+  assert.equal(task.destinationId, null);
+  assert.deepEqual(task.destinationOptions, []);
+  assert.equal(task.summary, 'CCMA unfair dismissal case', 'summary remains display-only');
+  assert.equal(task.providerStatus, 'DESTINATION_NEEDS_CLARIFICATION');
+});
+
+test('model summary cannot break a real ambiguity between grounded legal destinations', () => {
+  const [task] = buildOrchestrationTasks({
+    tasks: [{
+      intent: 'LEGAL_HELP',
+      summary: 'CCMA unfair dismissal case',
+      evidence: 'CCMA unfair dismissal and my landlord is keeping my rental deposit',
+      entities: {},
+      missing: [],
+      confidence: 0.98
+    }]
+  });
+
+  assert.equal(task.route.dispatch, 'DESTINATION_CLARIFICATION');
+  assert.equal(task.destinationId, null);
+  assert.ok(task.destinationOptions.length > 1);
+  assert.deepEqual(
+    task.destinationOptions.map((item) => item.id).sort(),
+    ['CCMA', 'RENTAL_HOUSING']
+  );
 });
