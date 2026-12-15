@@ -257,7 +257,7 @@ export async function interpretMessage(env, userText, context = null) {
           language: 'unknown',
           tasks: [],
           droppedUnsupported: [],
-          active_journey_response: { is_answer: true, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase(), ...(context?.activeJourney?.type ? { journey_type: String(context.activeJourney.type) } : {}) },
+          active_journey_response: { is_answer: true, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase(), ...(context?.activeJourney?.type === 'business-operation-clarification' ? { journey_type: 'business-operation-clarification' } : {}) },
           clarifying_question: null
         },
         ms: 0,
