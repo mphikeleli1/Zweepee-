@@ -55,7 +55,8 @@ test('creates a versioned durable journey with a single exact pending question a
   assert.equal(result.journey.version, 1);
   assert.equal(result.journey.status, 'ACTIVE');
   assert.equal(result.journey.currentQuestion.questionId, 'q-1');
-  assert.deepEqual(result.journey.confirmedAnswers, []);\n  assert.deepEqual(result.journey.data, { adapter: 'employment', step: 'AWAITING_INTENT' });
+  assert.deepEqual(result.journey.confirmedAnswers, []);
+  assert.deepEqual(result.journey.data, { adapter: 'employment', step: 'AWAITING_INTENT' });
 });
 
 test('does not overwrite an existing journey ID', async () => {
