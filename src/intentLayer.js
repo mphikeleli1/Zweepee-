@@ -236,6 +236,7 @@ function matchExplicitChoiceAnswer(userText, allowedValues = []) {
     depends: /^(depends|maybe|it depends|not sure|sometimes|only sometimes)$/,
     skip: /^(skip|none|not applicable|n\/?a|prefer not to say|prefer not to disclose)$/,
     quote: /^(?:a )?quote$/,
+    trades_quote: /^(?:(?:a )?trades? quote|quote for (?:a )?trades?)$/,
     invoice: /^(?:an? )?invoice$/,
     other: /^(?:something else|something different|other|neither)$/
   };
