@@ -96,7 +96,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   };
   const env = {
     DB: makeDb(),
-    USER_PASSPORT_DO: senderNamespace,
+    USER_PASSPORT_DO: senderNamespace || makeSenderNamespace(),
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
     CATALOG_CACHE_KV: makeKv(),

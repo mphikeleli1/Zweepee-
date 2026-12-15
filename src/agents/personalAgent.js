@@ -21,7 +21,7 @@ export class UserPassportDO {
           const current = await txn.get(lockKey);
           if (url.pathname.endsWith('/acquire')) {
             if (current && Number(current.expiresAt) > now) return 'BUSY';
-            await txn.put(lockKey, { token, expiresAt: now + 10 * 60 * 1000 });
+            await txn.put(lockKey, { token, expiresAt: now + 30 * 60 * 1000 });
             return 'ACQUIRED';
           }
           if (!current || current.token !== token) return 'NOT_OWNER';
