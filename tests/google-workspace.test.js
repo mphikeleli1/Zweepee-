@@ -705,7 +705,7 @@ test('Gmail inbox selection is parked for a new request and restored on explicit
   assert.ok(inboxCheckpoint, 'Gmail inbox state must be retained in the shared interruption checkpoint');
 
   const resumed = await engine.handleIncomingMessage('27820000000','continue');
-  assert.match(resumed.text,/Gmail results are restored/i);
+  assert.match(resumed.text,/previous task has been restored/i);
   assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
   assert.equal(engine.session.parkedSessionJourneys?.length || 0, 0);
 });
@@ -730,7 +730,7 @@ test('Google email draft is parked and restored when a different task arrives', 
   assert.ok(emailCheckpoint, 'the exact email draft must be retained in the shared interruption checkpoint');
 
   const resumed = await engine.handleIncomingMessage('27820000000','continue');
-  assert.match(resumed.text,/email draft is restored/i);
+  assert.match(resumed.text,/previous task has been restored/i);
   assert.equal(engine.session.universalEmailDraft.step,'to');
   assert.equal(engine.session.parkedSessionJourneys?.length || 0, 0);
 });
@@ -743,8 +743,13 @@ test('pending Google approval cannot be displaced by a new request', async () =>
   await engine.handleIncomingMessage('27820000000','Partnership enquiry');
   await engine.handleIncomingMessage('27820000000','Hello from mrAI.');
   const pendingBefore = { ...engine.session.pendingUniversalExecution };
+  const newRequest = 'search drive budget';
+  engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest}],
+    active_journey_response:{is_answer:false,is_help_request:false}, clarifying_question:null
+  }}};
 
-  const interrupted = await engine.handleIncomingMessage('27820000000','search drive budget');
+  const interrupted = await engine.handleIncomingMessage('27820000000',newRequest);
 
   assert.equal(calls.execute,0);
   const approvalCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.pendingUniversalExecution?.id === pendingBefore.id);
