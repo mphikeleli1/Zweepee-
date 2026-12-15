@@ -271,6 +271,13 @@ async function coordinateClaimedInboundMessage({
           details: handled
         });
       }
+      if (handled?.outcome === 'CANDIDATE_PROFILE_SAVED' || handled?.journey?.status === 'COMPLETED') {
+        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, now });
+        if (!followOn.ok) return fail('FOLLOW_ON_TASK_DISPATCH_PENDING', {
+          retrySafe: true, reason: followOn.code, completedJourneyId: currentJourney.journeyId
+        });
+        return { ...handled, ok: true, followOnDispatch: followOn };
+      }
       return { ...handled, ok: true };
     }
     return {
