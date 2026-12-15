@@ -280,13 +280,22 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           item.data?.adapter === ADAPTER &&
           (item.data?.vacancyReference === vacancyReference || item.data?.applicationRef === vacancyReference) &&
           item.status === 'PARKED' &&
-          item.interruptedByTaskId === task.taskId
+          task.interruptedJourneyId === item.journeyId
         );
         if (targets.length !== 1) return fail(
           targets.length ? 'APPLICATION_CORRECTION_TARGET_AMBIGUOUS' : 'APPLICATION_CORRECTION_TARGET_NOT_OWNED',
           { retrySafe: false }
         );
         const targetJourney = targets[0];
+        if (targetJourney.interruptedByTaskId !== task.taskId) {
+          const interruptOwner = await getTask(taskStore, actorId, targetJourney.interruptedByTaskId);
+          const sameInboundBatch = interruptOwner.ok &&
+            Boolean(task.inboundEventId) &&
+            task.inboundEventId === interruptOwner.task.inboundEventId &&
+            task.interruptedJourneyId === targetJourney.journeyId &&
+            interruptOwner.task.interruptedJourneyId === targetJourney.journeyId;
+          if (!sameInboundBatch) return fail('APPLICATION_CORRECTION_TARGET_NOT_OWNED');
+        }
         const questionTarget = taskEntity(task, 'question_number') || taskEntity(task, 'question_target');
         const resolved = questionTarget
           ? resolveApplicationPackQuestion(targetJourney.data.pack, questionTarget)
