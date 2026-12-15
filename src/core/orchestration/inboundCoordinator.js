@@ -16,6 +16,56 @@ import { interruptJourney } from '../journeys/journeyManager.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
+/**
+ * Start queued actor tasks in FIFO order. A task that asks the user a question
+ * owns the conversation until it completes; immediately prepared tasks may be
+ * followed by the next planned task. The task store remains the source of truth.
+ */
+export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext = {}, now = () => Date.now() } = {}) {
+  if (!taskStore || typeof taskStore.listByActor !== 'function') {
+    return fail('TASK_DISPATCH_STORE_UNAVAILABLE', { retrySafe: true });
+  }
+  let records;
+  try { records = await taskStore.listByActor(actorId); }
+  catch (_) { return fail('TASK_DISPATCH_LIST_FAILED', { retrySafe: true }); }
+  const planned = records.filter((task) => task.status === 'PLANNED')
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0) || Number(a.order || 0) - Number(b.order || 0));
+  const started = [];
+  for (const task of planned) {
+    const adapter = taskAdapters && taskAdapters[task.capabilityId];
+    if (!adapter || typeof adapter.start !== 'function') {
+      return fail('CAPABILITY_ADAPTER_UNAVAILABLE', {
+        capabilityId: task.capabilityId, intent: task.intent, taskId: task.taskId,
+        startedTasks: started
+      });
+    }
+    let result;
+    try { result = await adapter.start({ ...adapterContext, actorId, task, now: now() }); }
+    catch (_) {
+      return fail('TASK_ADAPTER_START_PENDING', { retrySafe: true, taskId: task.taskId, startedTasks: started });
+    }
+    if (!result?.ok) return fail('TASK_ADAPTER_START_PENDING', {
+      retrySafe: result?.retrySafe === true, taskId: task.taskId,
+      reason: result?.code || 'ADAPTER_REJECTED', startedTasks: started
+    });
+    let latest;
+    try { latest = await taskStore.listByActor(actorId); }
+    catch (_) { return fail('TASK_DISPATCH_STATE_LOOKUP_PENDING', { retrySafe: true, taskId: task.taskId, startedTasks: started }); }
+    const saved = latest.find((item) => item.taskId === task.taskId);
+    if (!saved || saved.status === 'PLANNED') {
+      return fail('TASK_ADAPTER_DID_NOT_ADVANCE', { retrySafe: true, taskId: task.taskId, startedTasks: started });
+    }
+    started.push({ taskId: task.taskId, outcome: result.outcome || null, status: saved.status });
+    if (saved.status === 'WAITING_FOR_USER_INPUT') {
+      return { ok: true, startedTasks: started, waitingForUser: true, queuedTaskIds: latest.filter((item) => item.status === 'PLANNED').map((item) => item.taskId) };
+    }
+  }
+  let latest;
+  try { latest = await taskStore.listByActor(actorId); }
+  catch (_) { return fail('TASK_DISPATCH_STATE_LOOKUP_PENDING', { retrySafe: true, startedTasks: started }); }
+  return { ok: true, startedTasks: started, waitingForUser: false, queuedTaskIds: latest.filter((item) => item.status === 'PLANNED').map((item) => item.taskId) };
+}
+
 async function digest(value) {
   const bytes = new TextEncoder().encode(String(value));
   const hash = await crypto.subtle.digest('SHA-256', bytes);
@@ -251,12 +301,7 @@ async function coordinateClaimedInboundMessage({
   });
   if (!plan.ok) return fail(plan.code, { taskId: plan.taskId || null, intent: plan.intent || null });
 
-  // The runtime currently has no durable queue consumer. Refuse to persist work
-  // that it cannot start, or batches that would leave later tasks stranded.
   if (taskAdapters) {
-    if (plan.tasks.length > 1) {
-      return fail('MULTI_TASK_DISPATCH_NOT_CONFIGURED', { taskCount: plan.tasks.length });
-    }
     const unsupported = plan.tasks.find((task) =>
       typeof taskAdapters[task.capabilityId]?.start !== 'function'
     );
@@ -310,43 +355,26 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
-  let startedTask = null;
-  const firstTask = persisted.tasks[0];
-  const taskAdapter = firstTask && taskAdapters && taskAdapters[firstTask.capabilityId];
-  if (taskAdapter && typeof taskAdapter.start === 'function') {
-    try {
-      startedTask = await taskAdapter.start({
-        ...adapterContext,
-        actorId,
-        task: firstTask,
-        now: now()
-      });
-    } catch (_) {
-      return fail('TASK_ADAPTER_START_PENDING', {
-        retrySafe: true,
-        taskId: firstTask.taskId,
-        taskIds: persisted.tasks.map((task) => task.taskId),
-        interruptedJourneyId: currentJourney?.journeyId || null
-      });
-    }
-    if (!startedTask?.ok) {
-      return fail('TASK_ADAPTER_START_PENDING', {
-        retrySafe: startedTask?.retrySafe === true,
-        taskId: firstTask.taskId,
-        taskIds: persisted.tasks.map((task) => task.taskId),
-        interruptedJourneyId: currentJourney?.journeyId || null,
-        reason: startedTask?.code || 'ADAPTER_REJECTED'
-      });
-    }
-  }
-
+  const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, now });
+  if (!dispatch.ok) return fail(dispatch.code, {
+    retrySafe: dispatch.retrySafe === true,
+    taskId: dispatch.taskId || null,
+    taskIds: persisted.tasks.map((task) => task.taskId),
+    reason: dispatch.reason || null,
+    interruptedJourneyId: currentJourney?.journeyId || null
+  });
+  const firstStarted = dispatch.startedTasks[0] || null;
+  const startedTask = firstStarted
+    ? { ok: true, outcome: firstStarted.outcome, taskId: firstStarted.taskId, status: firstStarted.status }
+    : null;
   return {
     ok: true,
     outcome: startedTask?.outcome || (currentJourney ? 'TASKS_CREATED_JOURNEY_PARKED' : 'TASKS_CREATED'),
     interpretationId: stableInterpretationId,
     tasks: persisted.tasks,
     startedTask,
-    queuedTaskIds: persisted.tasks.slice(1).map((task) => task.taskId),
+    startedTasks: dispatch.startedTasks,
+    queuedTaskIds: dispatch.queuedTaskIds,
     interruptedJourneyId: currentJourney?.journeyId || null
   };
 }
