@@ -9,7 +9,7 @@ import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
 import { createD1TaskStore } from './tasks/d1TaskStore.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
-import { coordinateInboundMessage } from './orchestration/inboundCoordinator.js';
+import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
@@ -77,23 +77,15 @@ export function createCoreV2Runtime({ env } = {}) {
               activeJourneyId: otherActiveJourney.journeyId
             };
           }
-          const adapter = taskAdapters[firstTask.capabilityId];
-          if (!adapter || typeof adapter.start !== 'function') {
-            return {
-              ok: true, outcome: 'INBOUND_EVENT_TASKS_RECOVERED',
-              taskIds: tasks.map((task) => task.taskId)
-            };
-          }
-          const started = await adapter.start({ actorId, task: firstTask, now });
-          if (!started?.ok) return {
-            ok: false,
-            code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
-            reason: started?.code || 'ADAPTER_FAILED',
-            retrySafe: started?.retrySafe === true
+          const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+          if (!dispatch.ok) return {
+            ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
+            reason: dispatch.code, retrySafe: dispatch.retrySafe === true
           };
           return {
             ok: true, outcome: 'INBOUND_EVENT_RECOVERED_FROM_DURABLE_TASKS',
-            taskIds: tasks.map((task) => task.taskId), startedTask: started
+            taskIds: tasks.map((task) => task.taskId), startedTasks: dispatch.startedTasks,
+            queuedTaskIds: dispatch.queuedTaskIds
           };
         }
       }
@@ -136,9 +128,17 @@ export function createCoreV2Runtime({ env } = {}) {
           reason: reconciled?.code || 'ADAPTER_FAILED',
           retrySafe: reconciled?.retrySafe === true
         };
+        let followOnDispatch = null;
+        if (reconciled.outcome === 'CANDIDATE_PROFILE_SAVED' || answered.status === 'COMPLETED') {
+          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+          if (!followOnDispatch.ok) return {
+            ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
+            reason: followOnDispatch.code, retrySafe: true
+          };
+        }
         return {
           ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECONCILED',
-          journeyId: answered.journeyId, result: reconciled
+          journeyId: answered.journeyId, result: reconciled, followOnDispatch
         };
       }
       return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
@@ -224,7 +224,15 @@ export function createCoreV2Runtime({ env } = {}) {
         reason: advanced?.code || 'ADAPTER_FAILED',
         retrySafe: advanced?.retrySafe === true
       };
-      return { ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECOVERED', result: advanced };
+      let followOnDispatch = null;
+      if (advanced.outcome === 'CANDIDATE_PROFILE_SAVED') {
+        followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+        if (!followOnDispatch.ok) return {
+          ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
+          reason: followOnDispatch.code, retrySafe: true
+        };
+      }
+      return { ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECOVERED', result: advanced, followOnDispatch };
     } else if (previousResult.code !== 'TASK_ADAPTER_START_PENDING') {
       return { ok: false, code: 'INBOUND_EVENT_RECOVERY_NOT_SUPPORTED', retrySafe: true };
     }
@@ -232,24 +240,20 @@ export function createCoreV2Runtime({ env } = {}) {
     if (!taskId) return { ok: false, code: 'INBOUND_EVENT_TASK_ID_MISSING' };
     const foundTask = await getTask(taskStore, actorId, taskId);
     if (!foundTask.ok) return { ok: false, code: 'INBOUND_EVENT_TASK_RECOVERY_PENDING', retrySafe: true };
-    const adapter = taskAdapters[foundTask.task.capabilityId];
-    if (!adapter || typeof adapter.start !== 'function') {
-      return { ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_UNAVAILABLE' };
-    }
-    const started = await adapter.start({ actorId, task: foundTask.task, now });
-    if (!started?.ok) {
-      return {
-        ok: false,
-        code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
-        reason: started?.code || 'ADAPTER_FAILED',
-        retrySafe: started?.retrySafe === true
-      };
-    }
+    const actorJourneys = await journeyStore.listByActor(actorId);
+    const activeJourney = actorJourneys.find((journey) => journey.status === 'ACTIVE');
+    if (activeJourney) return {
+      ok: true, outcome: 'INBOUND_EVENT_TASK_QUEUED', taskId,
+      activeJourneyId: activeJourney.journeyId
+    };
+    const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+    if (!dispatch.ok) return {
+      ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
+      reason: dispatch.code, retrySafe: dispatch.retrySafe === true
+    };
     return {
-      ok: true,
-      outcome: 'INBOUND_EVENT_RECOVERED',
-      taskId,
-      startedTask: started,
+      ok: true, outcome: 'INBOUND_EVENT_RECOVERED', taskId,
+      startedTasks: dispatch.startedTasks, queuedTaskIds: dispatch.queuedTaskIds,
       interruptedJourneyId: previousResult.journeyId || previousResult.interruptedJourneyId || null
     };
   }
