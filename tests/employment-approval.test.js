@@ -1008,3 +1008,48 @@ test('deterministic job-search shortcut accepts common apostrophe and spelling v
   assert.equal(isDeterministicJobSearchRequest("I'm looking for a job and find me a plumber"), false);
   assert.equal(isDeterministicJobSearchRequest("Find me a plumber"), false);
 });
+
+test('application decline and its audit event are atomic and replay-safe', async () => {
+  let status = 'AWAITING_APPROVAL';
+  let approvalStatus = 'PENDING';
+  const eventIds = new Set();
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => ({
+              application_id: 'app_decline', status, approval_status: approvalStatus
+            }),
+            run: async () => {
+              if (sql.includes("SET status='DECLINED'")) {
+                if (status !== 'AWAITING_APPROVAL') return { meta: { changes: 0 } };
+                status = 'DECLINED'; approvalStatus = 'DECLINED';
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('INSERT OR IGNORE INTO employment_application_events')) {
+                const before = eventIds.size;
+                eventIds.add(args[0]);
+                return { meta: { changes: eventIds.size > before ? 1 : 0 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const first = await engine.declineApplication('27820000010', 'MR-DECLINE');
+  const second = await engine.declineApplication('27820000010', 'MR-DECLINE');
+  assert.equal(first.success, true);
+  assert.equal(second.success, true);
+  assert.equal(second.replay, true);
+  assert.equal(status, 'DECLINED');
+  assert.equal(eventIds.size, 1);
+});
