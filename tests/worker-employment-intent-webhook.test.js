@@ -1392,4 +1392,17 @@ test('real WhatsApp webhook pauses a Store Manager interview before an early Goo
   assert.equal(result.savedState.data.pausedForUniversalTask.intent, 'GOOGLE_ACCOUNT_STATUS');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
+
+  const resumed = await sendWhatsAppMessage({
+    text: 'resume job search',
+    initialState: result.savedState,
+    usersKv: result.usersKv,
+    sessionsKv: result.sessionsKv,
+    aiResults: [noTask]
+  });
+  assert.equal(resumed.response.status, 200);
+  assert.equal(resumed.savedState.isPaused, false, 'explicit resume must reopen the saved employment interview');
+  assert.equal(resumed.savedState.step, original.step);
+  assert.equal(resumed.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
+  assert.deepEqual(resumed.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
 });
