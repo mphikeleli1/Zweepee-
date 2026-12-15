@@ -89,6 +89,9 @@ function taskStore() {
   const records = new Map();
   return {
     records,
+    async listByActor(actorId) {
+      return [...records.values()].filter(item => item.actorId === actorId).map(item => structuredClone(item));
+    },
     async createBatch(batch) {
       const existing = batch.map((item) => records.get(item.actorId + ':' + item.taskId));
       if (existing.every(Boolean)) {
@@ -261,6 +264,9 @@ test('dispatches the first persisted task only through its registered typed adap
       'employment.candidate': {
         async start(input) {
           calls.push(input);
+          const key = input.actorId + ':' + input.task.taskId;
+          const saved = tasks.records.get(key);
+          tasks.records.set(key, { ...saved, status: 'WAITING_FOR_USER_INPUT', version: saved.version + 1 });
           return { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED', journeyId: 'journey-1' };
         }
       }
