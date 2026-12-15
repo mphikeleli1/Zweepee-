@@ -288,7 +288,9 @@ export async function coordinateInboundMessage(input = {}) {
         typeof input.recoverInboundEvent === 'function' &&
         typeof eventStore.reclaimRecovery === 'function') {
       const reclaimed = await eventStore.reclaimRecovery({
-        provider, eventId, actorId, messageHash, now: now()
+        provider, eventId, actorId, messageHash,
+        previousResult: claimed.result,
+        now: now()
       });
       if (reclaimed?.ok && reclaimed.claimed === true) {
         let recovered;
