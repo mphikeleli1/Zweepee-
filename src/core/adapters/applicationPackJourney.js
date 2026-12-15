@@ -93,8 +93,8 @@ async function lookupVacancy(db, vacancyReference, now) {
   return { ok: true, vacancy };
 }
 
-async function applicationIdentity(taskId) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(taskId)));
+async function applicationIdentity(actorId, taskId) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(actorId) + ':' + String(taskId)));
   const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
   const root = 'employment/application-packs/' + hex;
   return {
@@ -578,7 +578,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
       const vacancyResult = await lookupVacancy(db, vacancyReference, now);
       if (!vacancyResult.ok) return vacancyResult;
       const vacancy = vacancyResult.vacancy;
-      const identity = await applicationIdentity(task.taskId);
+      const identity = await applicationIdentity(actorId, task.taskId);
       const applicationProfile = profileWithGeneratedDocuments(profile, identity);
       const pack = buildApplicationPack(applicationProfile, vacancy, {
         candidateId: clean(profile.candidateId, 128),
