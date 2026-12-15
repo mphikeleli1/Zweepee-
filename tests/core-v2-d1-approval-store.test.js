@@ -38,7 +38,9 @@ test('D1 approval store rejects corrupt or inconsistent records', async () => {
   const badVersion = createD1ApprovalStore(fakeDb({ row: { ...validRow, version: 2 } }));
   assert.equal(await badVersion.get('wa:1', 'a-1'), null);
   const badStatus = createD1ApprovalStore(fakeDb({ row: { ...validRow, status: 'CONSUMED' } }));
-  assert.equal(await badStatus.get('wa:1', 'a-1'), null);\n  const wrongOwner = createD1ApprovalStore(fakeDb({ row: { ...validRow, actor_id: 'wa:other' } }));\n  assert.equal(await wrongOwner.get('wa:1', 'a-1'), null);
+  assert.equal(await badStatus.get('wa:1', 'a-1'), null);
+  const wrongOwner = createD1ApprovalStore(fakeDb({ row: { ...validRow, actor_id: 'wa:other' } }));
+  assert.equal(await wrongOwner.get('wa:1', 'a-1'), null);
 });
 
 test('D1 approval compare-and-swap only consumes a pending expected version', async () => {
