@@ -168,7 +168,7 @@ test('WhatsApp identity resolver uses an active opaque identity-to-candidate lin
       return {
         bind(...values) {
           bound = values;
-          return { async all() { return { results: [{
+          return { async first() { return { identity_id: 'identity_opaque_1' }; }, async all() { return { results: [{
             identity_id: 'identity_opaque_1',
             candidate_id: 'candidate_legacy_1',
             full_name: 'Thabo Example',
@@ -200,7 +200,11 @@ test('WhatsApp identity resolver fails closed on duplicate identity mappings and
     phone_number: '27123456789', target_role: 'Driver', location: 'Joburg',
     profile_json: '{}'
   }];
-  const makeDb = (results) => ({ prepare() { return { bind() { return { async all() { return { results }; } }; } }; } });
+  const makeDb = (results) => ({ prepare() { return { bind() { return {
+    async first() { return { identity_id: 'identity_existing' }; },
+    async run() { return { meta: { changes: 0 } }; },
+    async all() { return { results }; }
+  }; } }; } });
   const resolveAmbiguous = createWhatsAppCandidateProfileResolver({ db: makeDb([rows[0], rows[0]]) });
   await assert.rejects(() => resolveAmbiguous('27123456789'), /AMBIGUOUS/);
   const malformed = createWhatsAppCandidateProfileResolver({
@@ -213,7 +217,7 @@ test('runtime employment adapter can resolve a legacy candidate through its opaq
   const db = {
     prepare(sql) {
       if (sql.includes('employment_candidate_identities')) {
-        return { bind() { return { async all() { return { results: [{
+        return { bind() { return { async first() { return { identity_id: 'identity_opaque_2' }; }, async all() { return { results: [{
           identity_id: 'identity_opaque_2',
           candidate_id: 'candidate_legacy_2',
           full_name: profile.fullName,
