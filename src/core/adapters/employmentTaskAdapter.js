@@ -7,6 +7,7 @@ import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdent
 import { prepareCandidateCv, searchCandidateVacancies } from './employmentAdapter.js';
 import {
   advanceEmploymentOnboardingJourney,
+  reconcileEmploymentCandidateProfileSave,
   startEmploymentOnboardingJourney
 } from './employmentOnboardingJourney.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
@@ -172,6 +173,30 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
         });
       }
       return { ...advanced, task: updated.task };
+    },
+
+    async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
+      const reconciled = await reconcileEmploymentCandidateProfileSave({
+        journeyStore, actorId, journeyId, db, now
+      });
+      if (!reconciled.ok) return reconciled;
+      const task = await getTask(taskStore, actorId, reconciled.journey.taskId);
+      if (!task.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
+      if (task.task.status === 'PREPARED') return { ...reconciled, task: task.task, replay: true };
+      const updated = await transitionTask(taskStore, {
+        actorId,
+        taskId: reconciled.journey.taskId,
+        expectedVersion: task.task.version,
+        nextStatus: 'PREPARED',
+        patch: {
+          pendingQuestion: null,
+          preparedActionRef: { kind: 'CANDIDATE_PROFILE_SAVED', candidateId: reconciled.candidateId }
+        }
+      }, now);
+      if (!updated.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', {
+        reason: updated.code, retrySafe: true
+      });
+      return { ...reconciled, task: updated.task };
     }
   });
 }
