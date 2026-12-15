@@ -5,6 +5,7 @@ import sqlite3
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "0052_employment_reapplication_history.sql"
+PACK_MIGRATION = ROOT / "migrations" / "0053_employment_application_pack_snapshot.sql"
 
 BASE_SCHEMA = """
 CREATE TABLE employment_candidates (candidate_id TEXT PRIMARY KEY);
@@ -100,6 +101,9 @@ def main():
     )
 
     connection.executescript(MIGRATION.read_text(encoding="utf-8"))
+    connection.executescript(PACK_MIGRATION.read_text(encoding="utf-8"))
+    pack_columns = {row[1] for row in connection.execute("PRAGMA table_info('employment_applications')")}
+    assert {"application_pack_json", "application_pack_version", "application_pack_reviewed_at", "application_pack_sha256"} <= pack_columns
 
     connection.execute(
         """INSERT INTO employment_applications
