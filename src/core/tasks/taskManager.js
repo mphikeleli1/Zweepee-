@@ -3,6 +3,7 @@
  * All transitions use optimistic version checks and an explicit state graph.
  */
 import { isValidatedPlan } from '../planning/planner.js';
+import { isVerifiedCompletionEvidence } from '../execution/completionEvidence.js';
 
 const TRANSITIONS = Object.freeze({
   PLANNED: ['NEEDS_CLARIFICATION', 'WAITING_FOR_USER_INPUT', 'PREPARED', 'CANCELLED'],
@@ -109,8 +110,7 @@ export async function transitionTask(store, {
     return fail('UNCERTAIN_TASK_REQUIRES_RECONCILIATION');
   }
   if (nextStatus === 'COMPLETED' &&
-      (!isRecord(patch.completionEvidence) || typeof patch.completionEvidence.kind !== 'string' ||
-       typeof patch.completionEvidence.reference !== 'string')) {
+      !isVerifiedCompletionEvidence(patch.completionEvidence, taskId)) {
     return fail('VERIFIED_COMPLETION_EVIDENCE_REQUIRED');
   }
   if (nextStatus === 'WAITING_FOR_USER_INPUT' &&
