@@ -4677,9 +4677,7 @@ export class WhatsAppSessionEngine {
         return { text: flowIntent.clarifying_question ||
           'I have kept your current task unchanged. Are you answering its question, or asking me to start something different?' };
       }
-      // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
-      // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
-      const otherIntent = hasGroundedJobSeekingTask || /\\b(flights?|fly(ing)? to)\\b/i.test(text);
+      // Only the universal AI classification may interrupt an active Rule Book journey.
       if (!fexit && !isGreeting && frb && flowNewTasks.length > 0 && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);

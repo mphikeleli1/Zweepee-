@@ -1512,7 +1512,7 @@ export default {
               }));
               const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
               await transportAdapter.sendMessage(sender, {
-                text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\\n\\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
+                text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
               });
             }
           } catch (error) {

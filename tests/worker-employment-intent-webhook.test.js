@@ -1180,6 +1180,39 @@ test('grounded Google account status task reaches the approved status handler', 
   assert.match(reply, /Google account linking is not configured yet/i);
 });
 
+test('Google account connection cannot bypass the universal intent gate', async () => {
+  const message = 'Connect my Google account';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.ok(result.aiCalls >= 1, 'Google connection must pass through universal classification');
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /cannot identify the request reliably/i);
+  assert.doesNotMatch(reply, /Connect your Google account|Google connection is not configured/i);
+});
+
+test('grounded Google account connection task reaches the OAuth handoff handler', async () => {
+  const message = 'Connect my Google account';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en', tasks: [task('GOOGLE_ACCOUNT_CONNECT', message, 'connect Google account')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.ok(result.aiCalls >= 1);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Google connection is not configured yet/i);
+});
+
 test('exact misspelling "Get khc" during Store Manager interview is clarified without consuming the answer', async () => {
   const message = 'Get khc';
   const original = originalState();
