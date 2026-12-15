@@ -101,9 +101,9 @@ function makeDb({ verified = 1, questions = ['Do you have a valid driver licence
   };
 }
 
-function plannedTask() {
+function plannedTask(taskId = 'task-application-1') {
   return {
-    schemaVersion: 1, actorId: 'wa:27820000000', taskId: 'task-application-1',
+    schemaVersion: 1, actorId: 'wa:27820000000', taskId,
     intent: 'JOB_SEEKING', capabilityId: 'employment.candidate', status: 'PLANNED',
     version: 1, entities: [{ type: 'vacancy_reference', value: 'vac-1' }],
     pendingQuestion: null, preparedActionRef: null, createdAt: 1, updatedAt: 1
@@ -323,4 +323,46 @@ test('application answer correction is vacancy-bound, replay-safe and resumes th
   assert.equal(dispatched.ok, true);
   assert.equal(dispatched.resumedJourney.status, 'ACTIVE');
   assert.equal(dispatched.resumedJourney.currentQuestion.questionId, 'application:review');
+});
+
+test('candidate can reapply to the same vacancy with a fresh application reference after declining', async () => {
+  const store = stores();
+  const db = makeDb({ questions: [] });
+  store.tasks.set('wa:27820000000:task-application-1', plannedTask());
+  const adapter = createApplicationPackJourneyAdapter({
+    db, ...store,
+    applicationEngine: {
+      async declineApplication(actorId, ref) {
+        const row = [...db.applications.values()].find(item => item.application_ref === ref);
+        row.status = 'DECLINED'; row.approval_status = 'DECLINED';
+        return { success: true, applicationRef: ref };
+      }
+    },
+    async resolveCandidateProfile() { return profile; }
+  });
+  const firstStart = await adapter.start({
+    actorId: 'wa:27820000000', task: plannedTask(), now: 100
+  });
+  const firstReview = await adapter.advance({
+    actorId: 'wa:27820000000', journey: firstStart.journey, answer: 'yes', now: 200
+  });
+  const firstRef = firstReview.journey.data.applicationRef;
+  const declined = await adapter.advance({
+    actorId: 'wa:27820000000', journey: firstReview.journey,
+    answer: 'DECLINE ' + firstRef, now: 300
+  });
+  assert.equal(declined.ok, true);
+  assert.equal(declined.task.status, 'CANCELLED');
+
+  const secondTask = plannedTask('task-application-2');
+  store.tasks.set('wa:27820000000:task-application-2', secondTask);
+  const secondStart = await adapter.start({
+    actorId: 'wa:27820000000', task: secondTask, now: 400
+  });
+  const secondReview = await adapter.advance({
+    actorId: 'wa:27820000000', journey: secondStart.journey, answer: 'yes', now: 500
+  });
+  assert.equal(db.applications.size, 2);
+  assert.notEqual(secondReview.journey.data.applicationRef, firstRef);
+  assert.equal(secondReview.journey.data.applicationId === firstReview.journey.data.applicationId, false);
 });
