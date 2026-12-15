@@ -535,10 +535,21 @@ function resolveDestinationWithinIntent(intent, evidence) {
 
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
-  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] ||
-    (String(evidence || '').trim() ? ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null);
+  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] || null;
   const matchedDestination = resolveDestinationWithinIntent(intent, evidence) ||
     (intentDestinationId ? getDestination(intentDestinationId) : null);
+  // Legal help has no safe single destination default: a generic request must be
+  // clarified rather than silently starting a specific legal/employment guide.
+  if (intent === 'LEGAL_HELP' && !matchedDestination) {
+    return {
+      handler: 'DESTINATION_CLARIFICATION',
+      dispatch: 'DESTINATION_CLARIFICATION',
+      destinationId: null,
+      candidates: [],
+      capability: 'clarification-required',
+      availability: 'AWAITING_USER_CHOICE'
+    };
+  }
   if (matchedDestination?.ambiguous) {
     return {
       handler: 'DESTINATION_CLARIFICATION',
@@ -595,7 +606,8 @@ export function buildOrchestrationTasks(interpretation) {
     .map((task, index) => {
       const evidence = str(task.evidence, 200);
       const summary = str(task.summary, 160) || task.intent;
-      const route = resolveOrchestrationRoute(task.intent, `${evidence} ${summary}`);
+      // Only user-grounded evidence may nominate a destination. The model summary is display-only.
+      const route = resolveOrchestrationRoute(task.intent, evidence);
       // A task's destination is derived from its intent-scoped route. Never let
       // unrelated words in its evidence (for example "hotel" in a health request)
       // replace the destination selected for that intent.
