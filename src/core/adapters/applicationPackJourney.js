@@ -13,9 +13,10 @@ import {
 } from '../../employment/professionalCareer.js';
 import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
-import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
+import { createJourney, getJourney, advanceJourney, updateJourneyData } from '../journeys/journeyManager.js';
 
 const ADAPTER = 'employment.application_pack';
+const CORRECTION_ADAPTER = 'employment.application_pack_correction';
 const clean = (value, max = 500) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -108,7 +109,8 @@ async function setTaskWaiting(taskStore, actorId, taskId, pendingQuestion, now) 
 
 export function resolveApplicationPackAnswerSchema(journey) {
   if (!journey || journey.capability !== 'employment.candidate' ||
-      journey.data?.adapter !== ADAPTER || !isRecord(journey.data.pack)) return null;
+      ![ADAPTER, CORRECTION_ADAPTER].includes(journey.data?.adapter)) return null;
+  if (journey.data.adapter === ADAPTER && !isRecord(journey.data.pack)) return null;
   const question = journey.currentQuestion;
   const contract = question?.answerContract;
   return Object.freeze({
@@ -120,7 +122,7 @@ export function resolveApplicationPackAnswerSchema(journey) {
       if (contract?.type === 'choice') {
         return Array.isArray(contract.values) && contract.values.includes(answer.toLowerCase());
       }
-      return contract?.type === 'free_text' && answer.length <= 2000;
+      return contract?.type === 'free_text' && answer.length <= (Number(contract.maxLength) || 2000);
     }
   });
 }
@@ -135,6 +137,78 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
 
   return Object.freeze({
     async start({ actorId, task, now = Date.now() } = {}) {
+      if (task?.intent === 'APPLICATION_ANSWER_CORRECTION') {
+        const vacancyReference = taskEntity(task, 'vacancy_reference') || taskEntity(task, 'application_reference');
+        if (!task || task.actorId !== actorId || task.capabilityId !== 'employment.candidate' || !vacancyReference) {
+          return fail('APPLICATION_CORRECTION_REFERENCE_REQUIRED');
+        }
+        const records = await journeyStore.listByActor(actorId);
+        const targets = records.filter((item) =>
+          item.data?.adapter === ADAPTER &&
+          item.data?.vacancyReference === vacancyReference &&
+          item.status === 'PARKED' &&
+          item.interruptedByTaskId === task.taskId
+        );
+        if (targets.length !== 1) return fail(
+          targets.length ? 'APPLICATION_CORRECTION_TARGET_AMBIGUOUS' : 'APPLICATION_CORRECTION_TARGET_NOT_OWNED',
+          { retrySafe: false }
+        );
+        const targetJourney = targets[0];
+        const questionTarget = taskEntity(task, 'question_number') || taskEntity(task, 'question_target');
+        const resolved = questionTarget
+          ? resolveApplicationPackQuestion(targetJourney.data.pack, questionTarget)
+          : null;
+        if (resolved && !resolved.success) return fail(resolved.reason, { choices: resolved.choices || [] });
+        const selected = resolved?.success ? resolved : null;
+        const correctionQuestion = selected
+          ? {
+              questionId: 'application-correction:answer',
+              text: 'Please send the replacement answer for employer question ' + selected.questionNumber + ': ' + selected.question,
+              answerContract: { type: 'free_text', maxLength: 2000 }
+            }
+          : {
+              questionId: 'application-correction:target',
+              text: 'Which employer screening question number do you want to correct? Reply with its number.',
+              answerContract: { type: 'free_text', maxLength: 12 }
+            };
+        const correctionJourneyId = 'application-correction-' + task.taskId;
+        const created = await createJourney(journeyStore, {
+          actorId,
+          journeyId: correctionJourneyId,
+          taskId: task.taskId,
+          capability: 'employment.candidate',
+          currentQuestion: correctionQuestion,
+          data: {
+            adapter: CORRECTION_ADAPTER,
+            stage: selected ? 'REPLACEMENT' : 'SELECT_QUESTION',
+            targetJourneyId: targetJourney.journeyId,
+            targetJourneyVersion: targetJourney.version,
+            vacancyReference,
+            questionNumber: selected?.questionNumber || null,
+            questionText: selected?.question || null
+          }
+        }, now);
+        if (!created.ok) {
+          const raced = await getJourney(journeyStore, actorId, correctionJourneyId);
+          if (!raced.ok || raced.journey.taskId !== task.taskId ||
+              raced.journey.data?.adapter !== CORRECTION_ADAPTER) {
+            return fail('APPLICATION_CORRECTION_CREATE_PENDING', { retrySafe: true });
+          }
+          const linked = await setTaskWaiting(taskStore, actorId, task.taskId, raced.journey.currentQuestion, now);
+          return linked.ok ? { ok: true, outcome: 'APPLICATION_CORRECTION_RESUMED', journey: raced.journey, task: linked.task, replay: true } : linked;
+        }
+        const linked = await setTaskWaiting(taskStore, actorId, task.taskId, created.journey.currentQuestion, now);
+        if (!linked.ok) return fail('APPLICATION_CORRECTION_TASK_LINK_PENDING', { reason: linked.code, retrySafe: true });
+        return {
+          ok: true,
+          outcome: selected ? 'APPLICATION_CORRECTION_ANSWER_REQUESTED' : 'APPLICATION_CORRECTION_QUESTION_SELECTION_REQUIRED',
+          journey: created.journey,
+          task: linked.task,
+          choices: targetJourney.data.pack.screeningAnswers.map((item, index) => ({
+            questionNumber: index + 1, question: item.question
+          }))
+        };
+      }
       const vacancyReference = taskEntity(task, 'vacancy_reference');
       if (!task || task.actorId !== actorId || task.intent !== 'JOB_SEEKING' ||
           task.capabilityId !== 'employment.candidate' || !vacancyReference) {
@@ -219,6 +293,116 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
     },
 
     async advance({ actorId, journey, answer, inboundEventId = null, now = Date.now() } = {}) {
+      if (journey?.data?.adapter === CORRECTION_ADAPTER) {
+        const data = structuredClone(journey.data);
+        if (data.stage === 'CORRECTION_COMPLETED') {
+          const existingTask = await getTask(taskStore, actorId, journey.taskId);
+          if (!existingTask.ok) return fail('APPLICATION_CORRECTION_TASK_SYNC_PENDING', { retrySafe: true });
+          if (existingTask.task.status === 'PREPARED') return {
+            ok: true, replay: true, outcome: 'APPLICATION_ANSWER_CORRECTION_ALREADY_SAVED',
+            journey, task: existingTask.task
+          };
+          const prepared = await transitionTask(taskStore, {
+            actorId, taskId: journey.taskId, expectedVersion: existingTask.task.version,
+            nextStatus: 'PREPARED',
+            patch: { pendingQuestion: null, preparedActionRef: {
+              kind: 'APPLICATION_ANSWER_CORRECTED',
+              vacancyReference: data.vacancyReference,
+              submissionStatus: 'NOT_SUBMITTED'
+            } }
+          }, now);
+          return prepared.ok ? { ok: true, replay: true, outcome: 'APPLICATION_ANSWER_CORRECTION_SAVED', journey, task: prepared.task } :
+            fail('APPLICATION_CORRECTION_TASK_SYNC_PENDING', { reason: prepared.code, retrySafe: true });
+        }
+        let targetJourney = await getJourney(journeyStore, actorId, data.targetJourneyId);
+        if (!targetJourney.ok || targetJourney.journey.status !== 'PARKED' ||
+            targetJourney.journey.interruptedByTaskId !== journey.taskId ||
+            targetJourney.journey.data?.adapter !== ADAPTER ||
+            targetJourney.journey.data?.vacancyReference !== data.vacancyReference) {
+          return fail('APPLICATION_CORRECTION_TARGET_STATE_CHANGED');
+        }
+        let nextQuestion = null;
+        let outcome;
+        if (data.stage === 'SELECT_QUESTION') {
+          const resolved = resolveApplicationPackQuestion(targetJourney.journey.data.pack, answer);
+          if (!resolved.success) return fail(resolved.reason, { choices: resolved.choices || [] });
+          data.stage = 'REPLACEMENT';
+          data.questionNumber = resolved.questionNumber;
+          data.questionText = resolved.question;
+          nextQuestion = {
+            questionId: 'application-correction:answer',
+            text: 'Please send the replacement answer for employer question ' + resolved.questionNumber + ': ' + resolved.question,
+            answerContract: { type: 'free_text', maxLength: 2000 }
+          };
+          outcome = 'APPLICATION_CORRECTION_TARGET_SELECTED';
+        } else if (data.stage === 'REPLACEMENT') {
+          const correctionEventId = inboundEventId || ('task:' + journey.taskId);
+          const targetData = structuredClone(targetJourney.journey.data);
+          const alreadyApplied = (targetData.appliedCorrectionEvents || []).includes(correctionEventId);
+          if (!alreadyApplied) {
+            const corrected = correctApplicationPackAnswer(
+              targetData.pack, data.questionNumber, answer
+            );
+            if (!corrected.success) return fail('APPLICATION_CORRECTION_ANSWER_REJECTED', { reason: corrected.reason });
+            targetData.pack = corrected.pack;
+            targetData.reviewedAt = null;
+            targetData.appliedCorrectionEvents = [
+              ...(targetData.appliedCorrectionEvents || []), correctionEventId
+            ].slice(-100);
+            const updatedTarget = await updateJourneyData(journeyStore, {
+              actorId,
+              journeyId: targetJourney.journey.journeyId,
+              expectedVersion: targetJourney.journey.version,
+              data: targetData
+            }, now);
+            if (!updatedTarget.ok) return fail('APPLICATION_CORRECTION_TARGET_UPDATE_PENDING', {
+              reason: updatedTarget.code, retrySafe: true
+            });
+          }
+          data.stage = 'CORRECTION_COMPLETED';
+          outcome = 'APPLICATION_ANSWER_CORRECTION_SAVED';
+        } else {
+          return fail('APPLICATION_CORRECTION_STAGE_INVALID');
+        }
+        const advanced = await advanceJourney(journeyStore, {
+          actorId,
+          journeyId: journey.journeyId,
+          expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId,
+          answer,
+          inboundEventId,
+          validateAnswer: (value, contract) => typeof value === 'string' &&
+            value.trim().length > 0 && value.length <= (Number(contract?.maxLength) || 2000),
+          nextQuestion,
+          nextData: data
+        }, now);
+        if (!advanced.ok) return advanced;
+        if (advanced.replay) return { ok: true, replay: true, outcome: 'APPLICATION_ANSWER_CORRECTION_ALREADY_SAVED', journey: advanced.journey };
+        if (data.stage === 'CORRECTION_COMPLETED') {
+          const correctionTask = await getTask(taskStore, actorId, journey.taskId);
+          if (!correctionTask.ok) return fail('APPLICATION_CORRECTION_TASK_SYNC_PENDING', { retrySafe: true });
+          const prepared = await transitionTask(taskStore, {
+            actorId, taskId: journey.taskId, expectedVersion: correctionTask.task.version,
+            nextStatus: 'PREPARED',
+            patch: { pendingQuestion: null, preparedActionRef: {
+              kind: 'APPLICATION_ANSWER_CORRECTED',
+              vacancyReference: data.vacancyReference,
+              submissionStatus: 'NOT_SUBMITTED'
+            } }
+          }, now);
+          if (!prepared.ok) return fail('APPLICATION_CORRECTION_TASK_SYNC_PENDING', { reason: prepared.code, retrySafe: true });
+          return { ok: true, outcome, journey: advanced.journey, task: prepared.task, submitted: false };
+        }
+        const correctionTask = await getTask(taskStore, actorId, journey.taskId);
+        if (!correctionTask.ok) return fail('APPLICATION_CORRECTION_TASK_SYNC_PENDING', { retrySafe: true });
+        const waiting = await transitionTask(taskStore, {
+          actorId, taskId: journey.taskId, expectedVersion: correctionTask.task.version,
+          nextStatus: 'WAITING_FOR_USER_INPUT',
+          patch: { pendingQuestion: nextQuestion }
+        }, now);
+        if (!waiting.ok) return fail('APPLICATION_CORRECTION_TASK_SYNC_PENDING', { reason: waiting.code, retrySafe: true });
+        return { ok: true, outcome, journey: advanced.journey, task: waiting.task };
+      }
       if (!journey || journey.capability !== 'employment.candidate' ||
           journey.data?.adapter !== ADAPTER || !isRecord(journey.data.pack)) {
         return fail('APPLICATION_JOURNEY_NOT_OWNED_BY_ADAPTER');
