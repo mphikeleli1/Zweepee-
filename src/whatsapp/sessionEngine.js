@@ -435,6 +435,11 @@ export class WhatsAppSessionEngine {
         const task = plan?.tasks?.find((item) => item.id === taskId);
         if (task) {
           task.status = 'PAUSED';
+          task.preparationProgress = {
+            destinationId: activeJourney.destinationId,
+            stepIndex: activeJourney.stepIndex || 0,
+            answers: { ...(activeJourney.answers || {}) }
+          };
           task.updatedAt = Date.now();
           if (plan.activeTaskId === taskId) plan.activeTaskId = null;
           plan.status = 'AWAITING_TASK_SELECTION';
