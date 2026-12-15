@@ -316,7 +316,8 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             stage: selected ? 'REPLACEMENT' : 'SELECT_QUESTION',
             targetJourneyId: targetJourney.journeyId,
             targetJourneyVersion: targetJourney.version,
-            vacancyReference,
+            vacancyReference: targetJourney.data.vacancyReference,
+            applicationReference: targetJourney.data.applicationRef || null,
             questionNumber: selected?.questionNumber || null,
             questionText: selected?.question || null
           }
