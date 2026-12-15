@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { processRound2RuleBookRequest } from '../src/whatsapp/round2Handlers.js';
 import { hashExecutionPayload } from '../src/lib/executionEngine.js';
+import { buildOrchestrationTasks } from '../src/intentLayer.js';
 
 function cacheTask(engine, text, intent) {
   engine._lastAiInterpretation = { text, result: { ok: true, interpretation: {
@@ -31,26 +32,25 @@ test('housing intake never claims a filing or invented attorney match', () => {
   assert.doesNotMatch(result.finalRenderText, /matched with \d+ verified|complaint.*prepared against landlord/i);
 });
 
-test('DHA critical-skills visa flow does not invent applicant facts or claim submission', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+test('DHA critical-skills visa uses the validated Home Affairs flow, not the heavyweight text router', () => {
   const request = 'I need a critical skills work visa';
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'GOV_APPLICATION', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HOME_AFFAIRS_FLOW');
+  assert.equal(task.route.ruleBookId, 'HOME_AFFAIRS');
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   cacheTask(engine, request, 'GOV_APPLICATION');
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
-  assert.ok(result);
-  assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
-  assert.doesNotMatch(result.finalRenderText, /Software Engineer|NQF Level 8 evaluation pre-filled/i);
+  assert.equal(engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {}), null);
 });
 
-test('DHA birth-record correction does not claim DNA evidence or a filed amendment', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+test('DHA birth-record correction stays on the validated Home Affairs flow', () => {
   const request = 'I need a birth certificate amendment for paternity';
-  cacheTask(engine, request, 'GOV_APPLICATION');
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
-  assert.ok(result);
-  assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
-  assert.doesNotMatch(result.finalRenderText, /DNA test.*completed|amendment.*lodged/i);
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'GOV_APPLICATION', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HOME_AFFAIRS_FLOW');
+  assert.equal(task.route.ruleBookId, 'HOME_AFFAIRS');
 });
 
 test('DHA deceased-estate flow does not claim official forms were generated or lodged', () => {
@@ -61,14 +61,13 @@ test('DHA deceased-estate flow does not claim official forms were generated or l
 });
 
 
-test('Home Affairs intake asks a service-specific question without collecting identity numbers', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+test('Home Affairs passport requests select the validated Home Affairs flow', () => {
   const request = 'I need to renew my passport';
-  cacheTask(engine, request, 'GOV_APPLICATION');
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
-  assert.match(result.finalRenderText, /passport, smart ID, birth certificate/i);
-  assert.match(result.finalRenderText, /town or province/i);
-  assert.doesNotMatch(result.finalRenderText, /send.*passport number/i);
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'GOV_APPLICATION', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HOME_AFFAIRS_FLOW');
+  assert.equal(task.route.ruleBookId, 'HOME_AFFAIRS');
 });
 
 test('Housing dispute intake gathers province, facts and evidence without claiming filing', () => {
