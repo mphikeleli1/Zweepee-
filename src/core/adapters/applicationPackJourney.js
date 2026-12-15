@@ -152,7 +152,7 @@ async function ensurePendingApplication({ db, actorId, candidateId, vacancyId, t
 }
 
 async function reconcileApplicationDecision({ db, engine, actorId, data, answer, now }) {
-  const match = clean(answer, 100).match(/^(approve|decline)\\s+(MR-[A-Z0-9-]+)$/i);
+  const match = clean(answer, 100).match(/^(approve|decline)\s+(MR-[A-Z0-9-]+)$/i);
   if (!match || match[2].toUpperCase() !== data.applicationRef) {
     return fail('EXACT_APPLICATION_APPROVAL_REQUIRED', { applicationReference: data.applicationRef });
   }
@@ -262,7 +262,8 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
-  const applicationEngine = new EmploymentJourneyEngine(db);\n  const resolveProfile = typeof resolveCandidateProfile === 'function'
+  const applicationEngine = new EmploymentJourneyEngine(db);
+  const resolveProfile = typeof resolveCandidateProfile === 'function'
     ? resolveCandidateProfile
     : createWhatsAppCandidateProfileResolver({ db });
 
