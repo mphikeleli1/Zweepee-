@@ -53,6 +53,12 @@ import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND 
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
 
+export function isPendingBusinessOperationClarificationFresh(pending, now = Date.now()) {
+  const createdAt = Number(pending?.createdAt || 0);
+  return Number.isFinite(createdAt) && createdAt > 0 && now >= createdAt &&
+    now - createdAt <= 10 * 60 * 1000;
+}
+
 export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
   'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
