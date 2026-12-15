@@ -227,6 +227,26 @@ async function setTaskWaiting(taskStore, actorId, taskId, pendingQuestion, now) 
   }, now);
 }
 
+async function syncWaitingTaskQuestion(taskStore, actorId, taskId, journey, now) {
+  const found = await getTask(taskStore, actorId, taskId);
+  if (!found.ok) return fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: found.code, retrySafe: true });
+  if (journey.status !== 'ACTIVE' || found.task.status !== 'WAITING_FOR_USER_INPUT') {
+    return fail('APPLICATION_TASK_STATE_SYNC_CONFLICT', {
+      journeyStatus: journey.status, taskStatus: found.task.status
+    });
+  }
+  if (found.task.pendingQuestion?.questionId === journey.currentQuestion?.questionId) {
+    return { ok: true, task: found.task };
+  }
+  const updated = await transitionTask(taskStore, {
+    actorId, taskId, expectedVersion: found.task.version,
+    nextStatus: 'WAITING_FOR_USER_INPUT',
+    patch: { pendingQuestion: journey.currentQuestion }
+  }, now);
+  return updated.ok ? { ok: true, task: updated.task } :
+    fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: updated.code, retrySafe: true });
+}
+
 export function resolveApplicationPackAnswerSchema(journey) {
   if (!journey || journey.capability !== 'employment.candidate' ||
       ![ADAPTER, CORRECTION_ADAPTER].includes(journey.data?.adapter)) return null;
@@ -435,6 +455,17 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           queued: journey.data.stage === 'APPROVED_QUEUED'
         };
       }
+      if (inboundEventId && Array.isArray(journey?.confirmedAnswers) &&
+          journey.confirmedAnswers.some((item) => item?.inboundEventId === inboundEventId)) {
+        const latest = await getJourney(journeyStore, actorId, journey.journeyId);
+        if (!latest.ok) return fail('APPLICATION_REPLAY_LOOKUP_PENDING', { retrySafe: true });
+        const synced = await syncWaitingTaskQuestion(taskStore, actorId, journey.taskId, latest.journey, now);
+        if (!synced.ok) return synced;
+        return {
+          ok: true, replay: true, outcome: 'APPLICATION_ANSWER_ALREADY_RECORDED',
+          journey: latest.journey, task: synced.task, submitted: false
+        };
+      }
       if (journey?.data?.adapter === CORRECTION_ADAPTER) {
         const data = structuredClone(journey.data);
         if (data.stage === 'CORRECTION_COMPLETED') {
@@ -545,7 +576,14 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           nextData: data
         }, now);
         if (!advanced.ok) return advanced;
-        if (advanced.replay) return { ok: true, replay: true, outcome: 'APPLICATION_ANSWER_CORRECTION_ALREADY_SAVED', journey: advanced.journey };
+        if (advanced.replay) {
+          const latest = await getJourney(journeyStore, actorId, journey.journeyId);
+          if (!latest.ok) return fail('APPLICATION_CORRECTION_REPLAY_LOOKUP_PENDING', { retrySafe: true });
+          const synced = await syncWaitingTaskQuestion(taskStore, actorId, journey.taskId, latest.journey, now);
+          if (!synced.ok) return synced;
+          return { ok: true, replay: true, outcome: 'APPLICATION_CORRECTION_STEP_ALREADY_RECORDED',
+            journey: latest.journey, task: synced.task };
+        }
         if (data.stage === 'CORRECTION_COMPLETED') {
           const correctionTask = await getTask(taskStore, actorId, journey.taskId);
           if (!correctionTask.ok) return fail('APPLICATION_CORRECTION_TASK_SYNC_PENDING', { retrySafe: true });
@@ -684,7 +722,22 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         nextData: data
       }, now);
       if (!advanced.ok) return advanced;
-      if (advanced.replay) return { ok: true, replay: true, outcome: 'APPLICATION_ANSWER_ALREADY_RECORDED', journey: advanced.journey };
+      if (advanced.replay) {
+        const latest = await getJourney(journeyStore, actorId, journey.journeyId);
+        if (!latest.ok) return fail('APPLICATION_REPLAY_LOOKUP_PENDING', { retrySafe: true });
+        if (['APPROVED_QUEUED', 'DECLINED'].includes(latest.journey.data?.stage)) {
+          const finalized = await finalizeApplicationTask(taskStore, actorId, journey.taskId, latest.journey.data, now);
+          if (!finalized.ok) return finalized;
+          return { ok: true, replay: true, outcome: latest.journey.data.stage === 'DECLINED'
+            ? 'APPLICATION_DECLINED' : 'APPLICATION_APPROVED_AND_QUEUED',
+            journey: latest.journey, task: finalized.task, submitted: false,
+            queued: latest.journey.data.stage === 'APPROVED_QUEUED' };
+        }
+        const synced = await syncWaitingTaskQuestion(taskStore, actorId, journey.taskId, latest.journey, now);
+        if (!synced.ok) return synced;
+        return { ok: true, replay: true, outcome: 'APPLICATION_ANSWER_ALREADY_RECORDED',
+          journey: latest.journey, task: synced.task, submitted: false };
+      }
       const task = await getTask(taskStore, actorId, journey.taskId);
       if (!task.ok) return fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
       if (['APPROVED_QUEUED', 'DECLINED'].includes(data.stage)) {
