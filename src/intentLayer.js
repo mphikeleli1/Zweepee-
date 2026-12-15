@@ -1,6 +1,6 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
-import { getDestination, resolveDestination } from './lib/destinationRegistry.js';
+import { getDestination, listDestinations, resolveDestination } from './lib/destinationRegistry.js';
 /**
  * AI intent layer (SHADOW MODE).
  *
@@ -75,6 +75,7 @@ export function buildMessages(userText, context = null) {
     'For JOB_SEEKING, preserve an explicitly requested occupation or role exactly as the user stated it in entities.target_role. Do not infer a role from their past profile when the new request does not state one; leave target_role absent and ask what kind of work they want if it is necessary.',
     'When a candidate asks to update, add, correct, or change work experience or employment history in their saved job profile, classify it as CV_REQUEST. Preserve the user-stated operation in entities.operation and the exact work-history section in entities.section. This is a request to resume or edit the candidate work-history profile, not an answer to an old interview question.',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
+    'For BUSINESS_HELP, set entities.business_operation only when clear: CREATE_QUOTE means prepare a general customer quotation; CREATE_TRADES_QUOTE means prepare a quotation for a clearly identified trade service. Preserve a user-stated trade in entities.trade. If the user wants to find or hire a tradesperson, classify TRADES_HIRE instead. If it is unclear whether they want to hire a tradesperson or prepare a quote themselves, leave business_operation absent and ask one clarification question. Never choose this operation from keywords alone or infer it from a broad BUSINESS_HELP label.',
     'For CV_REQUEST, entities.operation MUST be exactly one enum: CREATE_DRAFT, REGENERATE_DRAFT, SEND_APPROVED, REPLACE_DOCUMENT, UPDATE_SECTION. entities.section MUST be exactly one enum: WORK_EXPERIENCE, EDUCATION, CONTACT_DETAILS, PRESENTATION, WHOLE_CV, OTHER. These are structured labels, not copied quotations, so do not paraphrase them. Choose UPDATE_SECTION for edits to a named section; choose SEND_APPROVED only to deliver an existing approved CV; choose REGENERATE_DRAFT or CREATE_DRAFT only for a fresh review draft; choose REPLACE_DOCUMENT only when the user explicitly wants to replace an existing document. Ask only for information needed. Never invent work history, qualifications, skills, dates, or contact details. Show the revised CV for user review and explicit approval before treating it as final or sharing it.',
     'Distinguish CV delivery from CV editing and CV rebuilding. "Send my CV again", "resend my CV", "I need another copy" or equivalent means retrieve and send the existing approved CV; it does NOT mean edit or regenerate it. "Change my CV", "fix my CV", "make my CV better", "rewrite my CV" or equivalent means a requested update and must NOT be treated as a delivery request. "Make me a new CV", "rebuild my CV" or "regenerate my CV" means create a fresh review draft from the saved candidate profile. Preserve this operation distinction in entities.operation; never infer that a new draft is approved or may be shared.',
     'If the user asks to send a CV but there is no approved CV available, explain that and offer to prepare a new review draft; do not silently generate and send one.',
@@ -150,6 +151,11 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     }
     const cvOperationEnums = ['CREATE_DRAFT', 'REGENERATE_DRAFT', 'SEND_APPROVED', 'REPLACE_DOCUMENT', 'UPDATE_SECTION'];
     const cvSectionEnums = ['WORK_EXPERIENCE', 'EDUCATION', 'CONTACT_DETAILS', 'PRESENTATION', 'WHOLE_CV', 'OTHER'];
+    if (intent === 'BUSINESS_HELP') {
+      const businessOperations = ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'];
+      if (entities.business_operation && !businessOperations.includes(entities.business_operation)) delete entities.business_operation;
+      if (entities.business_operation === 'CREATE_TRADES_QUOTE' && !entities.trade) delete entities.business_operation;
+    }
     if (intent === 'CV_REQUEST') {
       // These fields are dispatch enums, never free text. Reject invalid values
       // even when the words happen to appear in the user's message.
@@ -161,7 +167,9 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       for (const [k, v] of Object.entries(entities)) {
         const validStructuredCvEnum = intent === 'CV_REQUEST' &&
           ((k === 'operation' && cvOperationEnums.includes(v)) || (k === 'section' && cvSectionEnums.includes(v)));
-        if (!validStructuredCvEnum && !inMessage(userText, v)) {
+        const validStructuredBusinessEnum = intent === 'BUSINESS_HELP' && k === 'business_operation' &&
+          ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'].includes(v);
+        if (!validStructuredCvEnum && !validStructuredBusinessEnum && !inMessage(userText, v)) {
           if (k === 'store' && !ungroundedStoreCandidate) ungroundedStoreCandidate = str(v, 80);
           delete entities[k];
         }
@@ -533,9 +541,15 @@ function resolveDestinationWithinIntent(intent, evidence) {
   return categories.includes(match.category) ? match : null;
 }
 
-export function resolveOrchestrationRoute(intent, evidence = '') {
+export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const legalEvidence = String(evidence || '').trim();
+  if (intent === 'BUSINESS_HELP' && entities?.business_operation === 'CREATE_QUOTE') {
+    return { handler: 'BACK_OFFICE_QUOTE', dispatch: 'QUOTE_FLOW', destinationId: 'QUOTE', capability: 'quote-preparation', availability: 'CONNECTED' };
+  }
+  if (intent === 'BUSINESS_HELP' && entities?.business_operation === 'CREATE_TRADES_QUOTE' && entities?.trade) {
+    return { handler: 'BACK_OFFICE_TRADES', dispatch: 'TRADES_QUOTE_FLOW', destinationId: 'TRADES', capability: 'trades-quote-preparation', availability: 'CONNECTED' };
+  }
   const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] ||
     (intent === 'LEGAL_HELP' && (/\blegal\b/i.test(legalEvidence)) ? 'LEGAL' : null);
   const matchedDestination = resolveDestinationWithinIntent(intent, evidence) ||
@@ -543,11 +557,14 @@ export function resolveOrchestrationRoute(intent, evidence = '') {
   // Legal help has no safe single destination default: a generic request must be
   // clarified rather than silently starting a specific legal/employment guide.
   if (intent === 'LEGAL_HELP' && legalEvidence && !matchedDestination) {
+    const candidates = listDestinations().filter(item =>
+      ['LEGAL', 'CCMA', 'RENTAL_HOUSING', 'ACCOMMODATION'].includes(item.id)
+    );
     return {
       handler: 'DESTINATION_CLARIFICATION',
       dispatch: 'DESTINATION_CLARIFICATION',
       destinationId: null,
-      candidates: [],
+      candidates,
       capability: 'clarification-required',
       availability: 'AWAITING_USER_CHOICE'
     };
@@ -609,7 +626,7 @@ export function buildOrchestrationTasks(interpretation) {
       const evidence = str(task.evidence, 200);
       const summary = str(task.summary, 160) || task.intent;
       // Only user-grounded evidence may nominate a destination. The model summary is display-only.
-      const route = resolveOrchestrationRoute(task.intent, evidence);
+      const route = resolveOrchestrationRoute(task.intent, evidence, task.entities || {});
       // A task's destination is derived from its intent-scoped route. Never let
       // unrelated words in its evidence (for example "hotel" in a health request)
       // replace the destination selected for that intent.
@@ -620,6 +637,7 @@ export function buildOrchestrationTasks(interpretation) {
         intent: task.intent,
         summary,
         evidence,
+        entities: task.entities || {},
         destination: route?.dispatch === 'DESTINATION_CLARIFICATION' ? 'Needs destination clarification' : (destination?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination'),
         destinationId,
         destinationOptions: route?.candidates || [],
