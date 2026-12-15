@@ -1023,6 +1023,41 @@ test('business clarification answer "something else" clears the question and ask
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
 });
 
+test('business clarification cancellation clears only its own pending journey', async () => {
+  const pending = { taskId: 'cancel-business-task', evidence: 'Make me a quote', createdAt: Date.now() };
+  const result = await sendWhatsAppMessage({
+    text: 'cancel',
+    initialState: completedState(),
+    initialSession: { pendingBusinessOperationClarification: pending },
+    aiResults: [noTask]
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Business document preparation cancelled/i);
+});
+
+test('an unrelated food request parks the unanswered business clarification without consuming it', async () => {
+  const pending = { taskId: 'park-business-task', evidence: 'Help with my business', createdAt: Date.now() };
+  const message = 'Get me KFC';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    initialSession: { pendingBusinessOperationClarification: pending },
+    aiResults: [{
+      language: 'en',
+      tasks: [task('FOOD_GROCERY_ORDER', message, 'order KFC')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: message },
+      clarifying_question: null
+    }]
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.pendingBusinessOperationClarification, undefined,
+    'the business clarification should be parked, not left competing with the food task');
+  assert.ok(session.parkedSessionJourneys?.some(item =>
+    item.fields?.pendingBusinessOperationClarification?.taskId === pending.taskId));
+});
+
 test('expired business clarification is removed before a checkout YES is interpreted', async () => {
   const message = 'Yes';
   const result = await sendWhatsAppMessage({
