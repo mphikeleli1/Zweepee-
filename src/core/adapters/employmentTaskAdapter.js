@@ -58,13 +58,13 @@ async function setTaskPrepared(taskStore, actorId, taskId, preparedActionRef) {
   });
 }
 
-export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env } = {}) {
+export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
   const resolveCandidateProfile = createWhatsAppCandidateProfileResolver({ db });
   const applicationPacks = createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile,
-    resumesStore: env?.RESUMES_KV || env?.USERS_KV });
+    resumesStore: env?.RESUMES_KV || env?.USERS_KV, deliverApplicationPack });
 
   return Object.freeze({
     capabilityId: 'employment.candidate',
