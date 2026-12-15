@@ -190,7 +190,15 @@ export function createCoreV2Runtime({ env } = {}) {
           (journey.version !== previousResult.expectedJourneyVersion ||
            journey.currentQuestion?.questionId !== previousResult.questionId ||
            journey.status !== 'ACTIVE')) {
-        return { ok: false, code: 'INBOUND_EVENT_ANSWER_RECOVERY_CONFLICT' };
+        return {
+          ok: true,
+          outcome: 'ANSWER_ARRIVED_AFTER_QUESTION_CHANGED',
+          journeyId: journey.journeyId,
+          currentQuestion: journey.currentQuestion || null,
+          message: journey.currentQuestion?.text
+            ? 'I received that answer, but the question has moved on. Please answer this current question: ' + journey.currentQuestion.text
+            : 'I received that answer, but this journey has already moved on. Please tell me what you would like to do next.'
+        };
       }
       const adapter = journeyAdapters[journey.capability];
       if (!adapter) return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE' };
