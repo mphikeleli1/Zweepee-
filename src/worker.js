@@ -1032,6 +1032,30 @@ export default {
             buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
           }
+          // Serialize all inbound messages for this WhatsApp sender across Worker isolates.
+          // Event-ID deduplication remains a separate protection inside the critical section.
+          let senderLock = null;
+          if (sender) {
+            const lockNamespace = env?.USER_PASSPORT_DO;
+            if (!lockNamespace) {
+              return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_LOCK_UNAVAILABLE' }), {
+                status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
+              });
+            }
+            const lockToken = crypto.randomUUID();
+            const lockId = lockNamespace.idFromName('whatsapp:' + String(sender).replace(/[^0-9]/g, ''));
+            const lockStub = lockNamespace.get(lockId);
+            const lockResponse = await lockStub.fetch('https://user-passport-do/inbound-lock/acquire', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: lockToken })
+            });
+            if (!lockResponse.ok) {
+              return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_SESSION_BUSY' }), {
+                status: 503, headers: { 'Retry-After': '2', 'Content-Type': 'application/json' }
+              });
+            }
+            senderLock = { stub: lockStub, token: lockToken };
+          }
           const messageResult = await (async () => {
             try {
         // Claim the provider's stable message ID before transcription, state changes,
@@ -3029,6 +3053,16 @@ export default {
             return new Response(JSON.stringify({ success: false, error: 'Webhook processing failed' }), { status: 500 });
           }
             })();
+          if (senderLock) {
+            try {
+              await senderLock.stub.fetch('https://user-passport-do/inbound-lock/release', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: senderLock.token })
+              });
+            } catch (releaseError) {
+              console.error('[whatsapp-inbound-lock] release failed; lease will expire:', releaseError?.message || 'unknown');
+            }
+          }
           if (messageResult?.status === 503) return messageResult;
           if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
           else processed++;
