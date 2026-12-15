@@ -192,3 +192,23 @@ test('accepts opaque task-bound evidence issued by the trusted execution boundar
   assert.equal(completed.ok, true);
   assert.equal(completed.task.status, 'COMPLETED');
 });
+
+
+test('refreshes the single pending question without leaving the waiting state', async () => {
+  const store = memoryStore();
+  await createTaskBatch(store, makePlan(), 'wa:1');
+  await transitionTask(store, {
+    actorId: 'wa:1', taskId: 'job-1', expectedVersion: 1,
+    nextStatus: 'WAITING_FOR_USER_INPUT',
+    patch: { pendingQuestion: { questionId: 'q-1', text: 'What role?', answerContract: { type: 'free_text' } } }
+  });
+  const refreshed = await transitionTask(store, {
+    actorId: 'wa:1', taskId: 'job-1', expectedVersion: 2,
+    nextStatus: 'WAITING_FOR_USER_INPUT',
+    patch: { pendingQuestion: { questionId: 'q-2', text: 'Where are you based?', answerContract: { type: 'free_text' } } }
+  });
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.task.status, 'WAITING_FOR_USER_INPUT');
+  assert.equal(refreshed.task.version, 3);
+  assert.equal(refreshed.task.pendingQuestion.questionId, 'q-2');
+});
