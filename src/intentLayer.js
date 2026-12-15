@@ -494,12 +494,44 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   COMPLAINT_DISPUTE: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'complaint-and-dispute', availability: 'RULEBOOK_REQUIRED' }
 });
 
+const DESTINATION_CATEGORIES_BY_INTENT = Object.freeze({
+  GOV_APPLICATION: ['GOVERNMENT', 'TRANSPORT', 'AGRICULTURE', 'BUSINESS', 'EDUCATION'],
+  LEGAL_HELP: ['LEGAL', 'EMPLOYMENT', 'HOUSING'],
+  HEALTH_REFERRAL: ['HEALTH'],
+  INSURANCE: ['FINANCE'],
+  BUSINESS_REGISTRATION: ['BUSINESS'],
+  BUSINESS_HELP: ['BUSINESS', 'FINANCE', 'PROPERTY'],
+  TRAVEL_BOOKING: ['TRAVEL'],
+  COMPLAINT_DISPUTE: ['CONSUMER_SERVICES', 'HOUSING', 'TRAVEL', 'FINANCE', 'GOVERNMENT', 'EMPLOYMENT', 'LOGISTICS', 'TRANSPORT', 'PAYMENTS', 'HEALTH', 'LEGAL', 'BUSINESS'],
+  TRADES_HIRE: ['TRADES'],
+  MOVING_TRANSPORT: ['TRANSPORT', 'LOGISTICS'],
+  FOOD_GROCERY_ORDER: ['COMMERCE'],
+  RETAIL_SHOPPING: ['COMMERCE'],
+  GIFT_OR_DELIVERY_TO_OTHER: ['COMMERCE', 'LOGISTICS'],
+  MONEY_PAYMENTS: ['PAYMENTS', 'FINANCE', 'GOVERNMENT'],
+  WORK_ASSISTANT: ['BUSINESS', 'PROPERTY']
+});
+
+function resolveDestinationWithinIntent(intent, evidence) {
+  const categories = DESTINATION_CATEGORIES_BY_INTENT[intent] || [];
+  if (!categories.length) return null;
+  const match = resolveDestination(evidence);
+  if (!match) return null;
+  if (match.ambiguous) {
+    const alternatives = (match.alternatives || []).filter(item => categories.includes(item.category));
+    if (alternatives.length > 1) return { ...match, alternatives, ambiguous: true };
+    if (alternatives.length === 1) return getDestination(alternatives[0].id);
+    return null;
+  }
+  return categories.includes(match.category) ? match : null;
+}
+
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
-  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] || (String(evidence || '').trim() ? ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null);
-  const matchedDestination = intentDestinationId
-    ? getDestination(intentDestinationId)
-    : (intent === 'GOV_APPLICATION' ? resolveDestination(evidence) : null);
+  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] ||
+    (String(evidence || '').trim() ? ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null);
+  const matchedDestination = resolveDestinationWithinIntent(intent, evidence) ||
+    (intentDestinationId ? getDestination(intentDestinationId) : null);
   if (matchedDestination?.ambiguous) {
     return {
       handler: 'DESTINATION_CLARIFICATION',
