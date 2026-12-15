@@ -1327,12 +1327,52 @@ const worker = {
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
-        const savedEmploymentState = env?.USERS_KV && sender
-          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
+        const savedEmploymentEngine = env?.USERS_KV
+          ? new JobSeekerOnboardingEngine(env.USERS_KV)
+          : null;
+        const savedEmploymentState = savedEmploymentEngine && sender
+          ? await savedEmploymentEngine.getOnboardingState(sender)
           : null;
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+
+        // "Continue" is a safe control command, not an interview answer or a
+        // new external task. Handle it before the AI gate so a temporary
+        // classifier outage cannot strand a saved work-history checkpoint.
+        const isWorkHistoryContinue = !buttonPayload &&
+          /^(continue|resume|carry on)[\\s!.?]*$/i.test(incomingForIntent);
+        if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
+            savedEmploymentState?.data?.workHistoryInterviewPausedAt &&
+            savedEmploymentState.data.workHistoryInterview &&
+            typeof savedEmploymentState.data.workHistoryInterview === 'object' &&
+            !Array.isArray(savedEmploymentState.data.workHistoryInterview)) {
+          const interview = savedEmploymentState.data.workHistoryInterview;
+          interview.questions ||= getWorkHistoryQuestions(savedEmploymentState);
+          savedEmploymentState.step = 'WORK_HISTORY_INTERVIEW';
+          savedEmploymentState.isPaused = false;
+          delete savedEmploymentState.data.workHistoryInterviewPausedAt;
+          await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
+          savedWhatsAppSession.parkedJobOnboarding = false;
+          savedWhatsAppSession.jobOnboardingActive = true;
+          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          await transportAdapter.sendMessage(sender, {
+            text: getWorkHistoryInterviewQuestion(savedEmploymentState)
+          });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'work-history-interview-resume', status: 'RESTORED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
+            savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
+            !savedEmploymentState?.data?.workHistoryInterviewPausedAt) {
+          await transportAdapter.sendMessage(sender, {
+            text: getWorkHistoryInterviewQuestion(savedEmploymentState)
+          });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'work-history-interview-continue', status: 'UNCHANGED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
         // outstanding question before intent classification so unrelated requests
