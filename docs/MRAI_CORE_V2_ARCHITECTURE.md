@@ -278,7 +278,7 @@ Copilot and Claude review the architecture and implementation read-only at defin
 1. Freeze the product contract and create the capability/data preservation register.
 2. Implement the core contracts and pure validators first, with no external actions.
 3. Build exhaustive adversarial tests for interpretation, multi-intent, ambiguity, journey interruption, state ownership, approval binding, and replay.
-4. Implement durable journey/task/approval stores and transition invariants.
+4. Implement durable journey/task/approval stores and transition invariants. The first journey store now uses a separate `core_v2_journeys` D1 table with actor-scoped IDs, optimistic version checks, and isolated migration `0047`; it is not yet wired to inbound traffic.
 5. Implement the typed dispatcher and capability registry.
 6. Wrap existing capability modules one by one; do not rewrite sound feature logic without evidence.
 7. Route a local/test Worker path through Core 2.0 while the old path remains available for comparison.
