@@ -188,15 +188,21 @@ export async function updateJourneyData(store, {
   actorId,
   journeyId,
   expectedVersion,
-  data
+  data,
+  currentQuestion = undefined
 }, now = Date.now()) {
   const found = await getJourney(store, actorId, journeyId);
   if (!found.ok) return found;
   const current = found.journey;
   if (current.version !== expectedVersion) return fail('JOURNEY_VERSION_CONFLICT');
   if (!isRecord(data)) return fail('INVALID_JOURNEY_DATA');
+  if (currentQuestion !== undefined && !validQuestion(currentQuestion)) return fail('INVALID_CURRENT_QUESTION');
   const next = {
     ...current,
+    ...(currentQuestion !== undefined ? {
+      currentQuestion: structuredClone(currentQuestion),
+      questionIssuedAt: now
+    } : {}),
     data: structuredClone(data),
     version: current.version + 1,
     updatedAt: now
