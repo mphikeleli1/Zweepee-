@@ -127,3 +127,37 @@ test('D1 task replay rejects changed intent evidence even when task ID is unchan
     evidence: [{ start: 0, end: 5, text: 'other' }]
   }]), false);
 });
+
+
+test('D1 task store can recover every actor-owned task from one provider-scoped inbound event', async () => {
+  const record = {
+    ...task,
+    inboundEventId: 'GREEN_API:event-1',
+    inboundMessageHash: 'a'.repeat(64),
+    interruptedJourneyId: 'journey-old',
+    interruptedJourneyVersion: 4,
+    journeyDisposition: 'NEW_REQUEST'
+  };
+  let sql = '';
+  const db = {
+    prepare(value) {
+      sql = value;
+      return {
+        bind(actorId, eventId) {
+          assert.equal(actorId, 'wa:1');
+          assert.equal(eventId, 'GREEN_API:event-1');
+          return { async all() {
+            return { results: [{
+              task_id: record.taskId, actor_id: record.actorId,
+              interpretation_id: record.interpretationId, status: record.status,
+              version: record.version, record_json: JSON.stringify(record)
+            }] };
+          } };
+        }
+      };
+    }
+  };
+  const records = await createD1TaskStore(db).listByInboundEvent('wa:1', 'GREEN_API:event-1');
+  assert.deepEqual(records, [record]);
+  assert.match(sql, /ORDER BY task_order ASC/);
+});
