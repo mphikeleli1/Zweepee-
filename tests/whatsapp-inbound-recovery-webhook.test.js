@@ -13,7 +13,7 @@ function makeKv() {
   };
 }
 
-function makeSenderNamespace() {
+function makeSenderNamespace({ failFirstAcquire = false } = {}) {
   const instances = new Map();
   return {
     idFromName(name) { return name; },
@@ -33,7 +33,15 @@ function makeSenderNamespace() {
         instances.set(id, new UserPassportDO(state, {}));
       }
       const instance = instances.get(id);
-      return { fetch: (input, init) => instance.fetch(input instanceof Request ? input : new Request(input, init)) };
+      let shouldFailAcquire = failFirstAcquire;
+      return { fetch: (input, init) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        if (shouldFailAcquire && new URL(request.url).pathname.endsWith('/inbound-lock/acquire')) {
+          shouldFailAcquire = false;
+          return Promise.resolve(Response.json({ success: false, error: 'SIMULATED_INTERRUPTED_REQUEST' }, { status: 503 }));
+        }
+        return instance.fetch(request);
+      }};
     }
   };
 }
@@ -250,7 +258,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
   };
   const env = {
     DB: db,
-    USER_PASSPORT_DO: makeSenderNamespace(),
+    USER_PASSPORT_DO: makeSenderNamespace({ failFirstAcquire: true }),
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
     CATALOG_CACHE_KV: makeKv(),
@@ -260,7 +268,6 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     // Deliberately no GREEN_API_WEBHOOK_TOKEN: this reproduces legacy live configuration.
     AI: { async run() {
       aiCalls++;
-      if (aiCalls === 1) throw new Error('simulated isolate crash during safe preparation');
       return { response: JSON.stringify({ language: 'en', tasks: [],
         active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
         clarifying_question: 'Please clarify.' }) };
@@ -281,7 +288,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     assert.equal(first.status, 503, 'the interrupted live webhook must not be acknowledged as complete');
     const event = db.events.get('GREEN_API:' + messageId);
     assert.ok(event, 'the real webhook must durably claim the inbound event');
-    assert.equal(event.status, 'RETRYABLE', 'failure during safe preparation must be marked retryable');
+    assert.equal(event.status, 'PROCESSING', 'interruption after durable claim must leave a stale PROCESSING lease for reconciliation');
     assert.equal(JSON.parse(event.payload_json).messageText, 'hello mrAI');
 
     // Simulate passage beyond the five-minute stale threshold without changing the
@@ -290,7 +297,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     const scheduledCtx = { waitUntil() {} };
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 12345 }, env, scheduledCtx);
 
-    assert.equal(aiCalls, 2, 'recovery must re-enter the actual webhook and rerun classification');
+    assert.equal(aiCalls, 1, 'recovery must re-enter the actual webhook and run classification');
     assert.equal(event.status, 'COMPLETED', 'the recovered webhook must persist completion');
     assert.equal(event.recovery_attempts, 1);
     assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
@@ -298,7 +305,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     assert.match(outbound.find(item => item.url.includes('/sendMessage/')).body.message, /please clarify/i);
 
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 23456 }, env, scheduledCtx);
-    assert.equal(aiCalls, 2, 'a later scheduled pass must not replay the completed event');
+    assert.equal(aiCalls, 1, 'a later scheduled pass must not replay the completed event');
     assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
       'a later scheduled pass must not duplicate the reply');
   } finally {
