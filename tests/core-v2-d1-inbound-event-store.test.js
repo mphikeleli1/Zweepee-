@@ -54,6 +54,7 @@ function fakeDb() {
                   return { meta: { changes: 0 } };
                 }
                 row.status = sql.includes("status = 'COMPLETED'") ? 'COMPLETED' : 'RECOVERY_REQUIRED';
+                if (sql.includes('message_text = NULL')) row.message_text = null;
                 row.result_json = resultJson;
                 row.claim_token = null;
                 row.lease_expires_at = null;
@@ -92,10 +93,12 @@ test('claims a new inbound event once and blocks concurrent duplicate processing
 });
 
 test('completed inbound events replay the recorded result without reprocessing', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const storeDb = fakeDb();
+  const store = createD1InboundEventStore(storeDb);
   const claim = await store.claim(identity);
   const result = { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED', journeyId: 'journey-1' };
   assert.equal((await store.complete({ ...identity, token: claim.token, result })).ok, true);
+  assert.equal([...storeDb.rows.values()][0].message_text, null);
   const replay = await store.claim(identity);
   assert.equal(replay.ok, true);
   assert.equal(replay.replay, true);
