@@ -763,8 +763,8 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   // Explicit Business Management Intent launches consultative Agent Factory
   setClassifiedIntent(sessionEngine, 'BUSINESS_HELP', 'Help me run my small business');
   const bizPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Help me run my small business');
-  assert.ok(bizPrompt.text.includes('Business AI Employee'));
-  assert.ok(bizPrompt.text.includes('R180.00 / month'));
+  assert.match(bizPrompt.text, /What would you like to prepare: a quote, an invoice, or something else\?/i);
+  assert.doesNotMatch(bizPrompt.text, /Business AI Employee/);
   sessionEngine.aiInterpreter = null;
 
   const bizNamePrompt = await sessionEngine.handleIncomingMessage('27899999999', '', 'start_business_bot');
