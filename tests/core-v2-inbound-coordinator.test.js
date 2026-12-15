@@ -186,3 +186,97 @@ test('same inbound event identity with changed message content fails closed', as
   assert.equal(changed.code, 'TASK_BATCH_PERSISTENCE_FAILED');
   assert.equal(tasks.records.size, 1);
 });
+
+
+test('dispatches the first persisted task only through its registered typed adapter', async () => {
+  const message = 'Find me a job as a drone pilot';
+  const tasks = taskStore();
+  const calls = [];
+  const result = await coordinateInboundMessage({
+    ...base, env: modelEnv(message), message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks,
+    taskAdapters: {
+      'employment.candidate': {
+        async start(input) {
+          calls.push(input);
+          return { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED', journeyId: 'journey-1' };
+        }
+      }
+    },
+    adapterContext: { marker: 'trusted-runtime-context' }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'EMPLOYMENT_ONBOARDING_STARTED');
+  assert.equal(result.startedTask.journeyId, 'journey-1');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].actorId, base.actorId);
+  assert.equal(calls[0].task.taskId, result.tasks[0].taskId);
+  assert.equal(calls[0].marker, 'trusted-runtime-context');
+});
+
+test('routes a validated answer only to the adapter owning the exact active journey', async () => {
+  const message = 'Thabo Example';
+  const active = activeJourney();
+  active.capability = 'employment.candidate';
+  const calls = [];
+  const result = await coordinateInboundMessage({
+    ...base,
+    env: {
+      AI: {
+        async run() {
+          const output = {
+            schemaVersion: '2.0',
+            interpretationId: 'answer-interpretation',
+            language: 'en',
+            tasks: [],
+            journey: {
+              disposition: 'ANSWER',
+              journeyId: active.journeyId,
+              questionId: active.currentQuestion.questionId,
+              stateVersion: active.version,
+              answer: { value: message, evidence: { start: 0, end: message.length, text: message } }
+            }
+          };
+          return { response: JSON.stringify(output) };
+        }
+      }
+    },
+    message,
+    journeyStore: journeyStore(active),
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' }),
+    journeyAdapters: {
+      'employment.candidate': {
+        async advance(input) {
+          calls.push(input);
+          return { ok: true, outcome: 'EMPLOYMENT_QUESTION_ADVANCED', journeyId: input.journey.journeyId };
+        }
+      }
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'EMPLOYMENT_QUESTION_ADVANCED');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].actorId, base.actorId);
+  assert.equal(calls[0].journey.journeyId, active.journeyId);
+  assert.equal(calls[0].answer, message);
+  assert.equal(calls[0].expectedVersion, active.version);
+});
+
+test('does not claim adapter success when the registered task adapter fails', async () => {
+  const message = 'Find me a job as a drone pilot';
+  const result = await coordinateInboundMessage({
+    ...base, env: modelEnv(message), message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: taskStore(),
+    taskAdapters: {
+      'employment.candidate': {
+        async start() { return { ok: false, code: 'CANDIDATE_PROFILE_LOOKUP_FAILED' }; }
+      }
+    }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'TASK_ADAPTER_START_PENDING');
+  assert.equal(result.retrySafe, false);
+});
