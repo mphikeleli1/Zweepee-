@@ -14,6 +14,11 @@ const profile = {
 function stores() {
   const journeys = new Map();
   const tasks = new Map();
+  const documents = new Map();
+  const resumesStore = {
+    async put(key, value) { documents.set(key, value); },
+    async get(key) { return documents.get(key) || null; }
+  };
   const journeyStore = {
     async insert(record) {
       const key = record.actorId + ':' + record.journeyId;
@@ -49,7 +54,7 @@ function stores() {
       tasks.set(key, structuredClone(next)); return true;
     }
   };
-  return { journeyStore, taskStore, journeys, tasks };
+  return { journeyStore, taskStore, journeys, tasks, resumesStore, documents };
 }
 
 function makeDb({ verified = 1, questions = ['Do you have a valid driver licence?'], documents = [] } = {}) {
@@ -83,14 +88,27 @@ function makeDb({ verified = 1, questions = ['Do you have a valid driver licence
             },
             async run() {
               if (/INSERT OR IGNORE INTO employment_applications/.test(sql)) {
-                const [applicationId, applicationRef, createdAt, updatedAt, vacancyId, candidateId] = values;
+                const [applicationId, applicationRef, createdAt, updatedAt,
+                  snapshotJson, snapshotVersion, reviewedAt, snapshotSha, vacancyId, candidateId] = values;
                 applications.set(applicationId, {
                   application_id: applicationId, application_ref: applicationRef,
                   candidate_id: candidateId, vacancy_id: vacancyId,
                   status: 'AWAITING_APPROVAL', approval_status: 'PENDING',
+                  application_pack_json: snapshotJson, application_pack_version: snapshotVersion,
+                  application_pack_reviewed_at: reviewedAt, application_pack_sha256: snapshotSha,
                   created_at: createdAt, updated_at: updatedAt
                 });
                 return { meta: { changes: 1 } };
+              }
+              if (/UPDATE employment_applications/.test(sql) && sql.includes('application_pack_json')) {
+                const [snapshotJson, snapshotVersion, reviewedAt, snapshotSha, updatedAt, applicationId] = values;
+                const row = applications.get(applicationId);
+                if (row) Object.assign(row, {
+                  application_pack_json: snapshotJson, application_pack_version: snapshotVersion,
+                  application_pack_reviewed_at: reviewedAt, application_pack_sha256: snapshotSha,
+                  updated_at: updatedAt
+                });
+                return { meta: { changes: row ? 1 : 0 } };
               }
               return { meta: { changes: 1 } };
             }
