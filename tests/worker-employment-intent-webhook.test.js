@@ -1283,3 +1283,88 @@ test('a new job request parks an active Rule Book flow without consuming its sav
   assert.deepEqual(checkpoint.fields.flow, flow);
 });
 
+
+test('Google account status is routed only after universal intent classification', async () => {
+  const message = 'Please show my connected Google accounts';
+  const result = await sendWhatsAppMessage({text:message,initialState:completedState(),aiResults:[{
+    language:'en',tasks:[task('GOOGLE_ACCOUNT_STATUS',message,'check connected Google accounts')],
+    active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
+  }]});
+  assert.equal(result.response.status,200);
+  assert.equal(result.result.handled,'google-status');
+  assert.ok(result.aiCalls>=1,'Google status must pass through the universal classifier');
+  assert.match(result.outbound.find(item=>item.url.includes('/sendMessage/'))?.body.message||'',/Google account linking is not configured|connected Google account/i);
+});
+
+test('Google connect natural language is not a phrase bypass when the universal gate says OTHER', async () => {
+  const message='Connect my Google account';
+  const result=await sendWhatsAppMessage({text:message,initialState:completedState(),aiResults:[{
+    language:'en',tasks:[{...task('OTHER',message,'unclear request'),confidence:0.95}],
+    active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
+  }]});
+  assert.equal(result.response.status,200);
+  assert.notEqual(result.result.handled,'google-connect');
+  assert.ok(result.aiCalls>=1);
+  assert.match(result.outbound.find(item=>item.url.includes('/sendMessage/'))?.body.message||'',/cannot identify the request reliably|clarify/i);
+});
+
+test('a validated Google connect request reaches OAuth handling after the universal gate', async () => {
+  const message='Please link my work Google account';
+  const result=await sendWhatsAppMessage({text:message,initialState:completedState(),aiResults:[{
+    language:'en',tasks:[task('GOOGLE_ACCOUNT_CONNECT',message,'connect Google account')],
+    active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
+  }]});
+  assert.equal(result.response.status,200);
+  assert.equal(result.result.handled,'google-connect');
+  assert.ok(result.aiCalls>=1);
+  assert.match(result.outbound.find(item=>item.url.includes('/sendMessage/'))?.body.message||'',/Google connection is not configured|secure Google sign-in link/i);
+});
+
+test('real WhatsApp webhook parks Gmail inbox results and selected message for a new job request', async () => {
+  const initial=completedState();
+  const inbox={email:'owner@example.com',messages:[{id:'gmail-message-77',threadId:'gmail-thread-77',subject:'Invoice'}]};
+  const selected={id:'gmail-message-77',threadId:'gmail-thread-77',senderAddress:'accounts@example.com',subject:'Invoice',email:'owner@example.com'};
+  const message='Find me a job as a drone specialist pilot';
+  const result=await sendWhatsAppMessage({text:message,initialState:initial,initialSession:{gmailInboxResults:inbox,selectedGmailMessage:selected},aiResults:[{
+    language:'en',tasks:[task('JOB_SEEKING',message,'drone specialist pilot jobs')],
+    active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
+  }]});
+  const savedSession=JSON.parse(result.sessionKvValues[`session:${sender}`]||'{}');
+  assert.equal(savedSession.gmailInboxResults,undefined);
+  assert.equal(savedSession.selectedGmailMessage,undefined);
+  const checkpoint=(savedSession.parkedSessionJourneys||[]).find(item=>item.fields?.gmailInboxResults?.messages?.[0]?.id==='gmail-message-77');
+  assert.ok(checkpoint,'Gmail inbox and selected-message state must be parked, not discarded');
+  assert.deepEqual(checkpoint.fields.selectedGmailMessage,selected);
+});
+
+test('real WhatsApp webhook parks an active Google Drive management journey for a new request', async () => {
+  const initial=completedState();
+  const draft={step:'query',mode:'rename',accountEmail:'owner@example.com'};
+  const results={email:'owner@example.com',files:[{id:'drive-file-9',name:'Budget.docx'}]};
+  const message='Find me a job as a drone specialist pilot';
+  const result=await sendWhatsAppMessage({text:message,initialState:initial,initialSession:{driveManagementDraft:draft,driveFileResults:results},aiResults:[{
+    language:'en',tasks:[task('JOB_SEEKING',message,'drone specialist pilot jobs')],
+    active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
+  }]});
+  const savedSession=JSON.parse(result.sessionKvValues[`session:${sender}`]||'{}');
+  assert.equal(savedSession.driveManagementDraft,undefined);
+  assert.equal(savedSession.driveFileResults,undefined);
+  const checkpoint=(savedSession.parkedSessionJourneys||[]).find(item=>item.fields?.driveManagementDraft?.step==='query');
+  assert.ok(checkpoint,'Drive draft and result selection must remain resumable');
+  assert.deepEqual(checkpoint.fields.driveFileResults,results);
+});
+
+test('real WhatsApp webhook parks an active heavyweight destination guide for a new request', async () => {
+  const initial=completedState();
+  const journey={destinationId:'NSFAS',destinationLabel:'NSFAS',stepIndex:2,answers:{studentNumber:'candidate-declared'}};
+  const message='Find me a job as a drone specialist pilot';
+  const result=await sendWhatsAppMessage({text:message,initialState:initial,initialSession:{heavyweightJourney:journey},aiResults:[{
+    language:'en',tasks:[task('JOB_SEEKING',message,'drone specialist pilot jobs')],
+    active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
+  }]});
+  const savedSession=JSON.parse(result.sessionKvValues[`session:${sender}`]||'{}');
+  assert.equal(savedSession.heavyweightJourney,undefined);
+  const checkpoint=(savedSession.parkedSessionJourneys||[]).find(item=>item.fields?.heavyweightJourney?.destinationId==='NSFAS');
+  assert.ok(checkpoint,'the destination guide must be preserved before employment routing');
+  assert.deepEqual(checkpoint.fields.heavyweightJourney,journey);
+});
