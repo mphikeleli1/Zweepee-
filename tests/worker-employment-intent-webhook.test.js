@@ -1173,6 +1173,38 @@ test('exact misspelling "Get khc" during Store Manager interview is clarified wi
     'the exact Store Manager question index and all saved answers must remain unchanged');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /did you mean kfc/i);
+  assert.doesNotMatch(reply, /work experience|work history interview/i, 'the old Store Manager interview prompt must not return');
+  assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 1, 'one inbound message must produce one clarification reply');
+});
+
+test('real WhatsApp webhook preserves an active restaurant menu journey when intent is ambiguous', async () => {
+  const initial = completedState();
+  const initialSession = { restaurantMenuStep:'ITEMS', restaurantMenuDraft:{restaurantName:'Busi Kitchen',pickupAddress:'12 Main Road, Sandton'} };
+  const result = await sendWhatsAppMessage({text:'maybe that one',initialState:initial,initialSession,aiResults:[{
+    language:'en',tasks:[],active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:'Are you answering the menu question?'
+  }]});
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.restaurantMenuStep,'ITEMS');
+  assert.deepEqual(savedSession.restaurantMenuDraft,initialSession.restaurantMenuDraft);
+  assert.equal(savedSession.parkedSessionJourneys?.length || 0,0);
+  const replies=result.outbound.filter(item=>item.url.includes('/sendMessage/'));
+  assert.equal(replies.length,1);
+  assert.match(replies[0].body.message,/answering the menu question/i);
+});
+
+test('real WhatsApp webhook parks an active Google Docs draft for a classified new request', async () => {
+  const initial=completedState();
+  const initialSession={googleDocDraft:{step:'body',title:'Quarterly report',accountEmail:'owner@example.com'}};
+  const message='Find me a job as a drone specialist pilot';
+  const result=await sendWhatsAppMessage({text:message,initialState:initial,initialSession,aiResults:[{
+    language:'en',tasks:[task('JOB_SEEKING',message,'drone specialist pilot jobs')],
+    active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
+  }]});
+  const savedSession=JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.googleDocDraft,undefined);
+  assert.equal(savedSession.parkedSessionJourneys?.length,1);
+  assert.deepEqual(savedSession.parkedSessionJourneys[0].fields.googleDocDraft,initialSession.googleDocDraft);
+  assert.equal(result.savedState.step,'COMPLETED');
 });
 
 test('a new job request parks a pending Google write approval without approving or executing it', async () => {
