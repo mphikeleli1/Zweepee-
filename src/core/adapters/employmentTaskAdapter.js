@@ -92,6 +92,21 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
       }
       if (existingTask.task.status !== 'PLANNED') return fail('EMPLOYMENT_TASK_NOT_STARTABLE');
 
+      // A previous isolate may have created the deterministic journey but died
+      // before linking the task. Reuse that exact actor/task-owned journey.
+      const deterministicJourneyId = 'employment-' + task.taskId;
+      const existingJourney = await getJourney(journeyStore, actorId, deterministicJourneyId);
+      if (existingJourney.ok && existingJourney.journey.status === 'ACTIVE' &&
+          existingJourney.journey.taskId === task.taskId) {
+        const waiting = await setTaskWaiting(taskStore, actorId, task.taskId, existingJourney.journey.currentQuestion);
+        if (!waiting.ok) return fail('EMPLOYMENT_JOURNEY_TASK_LINK_PENDING', {
+          journeyId: deterministicJourneyId, reason: waiting.code, retrySafe: true
+        });
+        return { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_ALREADY_ACTIVE',
+          journey: existingJourney.journey, task: waiting.task, replay: true };
+      }
+      if (existingJourney.ok) return fail('EMPLOYMENT_JOURNEY_STATE_REQUIRES_RECONCILIATION', { retrySafe: true });
+
       let profile = null;
       try { profile = await resolveCandidateProfile(actorId); }
       catch (_) {
@@ -136,7 +151,20 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
         initialRole: role,
         candidateProfile: profile
       });
-      if (!started.ok) return started;
+      if (!started.ok) {
+        // A concurrent duplicate dispatcher may have won the unique journey
+        // insert. Re-read by the deterministic ID and adopt only the exact task.
+        const raced = await getJourney(journeyStore, actorId, deterministicJourneyId);
+        if (raced.ok && raced.journey.status === 'ACTIVE' && raced.journey.taskId === task.taskId) {
+          const waiting = await setTaskWaiting(taskStore, actorId, task.taskId, raced.journey.currentQuestion);
+          if (!waiting.ok) return fail('EMPLOYMENT_JOURNEY_TASK_LINK_PENDING', {
+            journeyId: deterministicJourneyId, reason: waiting.code, retrySafe: true
+          });
+          return { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_ALREADY_ACTIVE',
+            journey: raced.journey, task: waiting.task, replay: true };
+        }
+        return started;
+      }
       const waiting = await setTaskWaiting(taskStore, actorId, task.taskId, started.journey.currentQuestion);
       if (!waiting.ok) {
         return fail('EMPLOYMENT_JOURNEY_TASK_LINK_PENDING', {
