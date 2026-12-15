@@ -202,6 +202,7 @@ async function coordinateClaimedInboundMessage({
           retrySafe: true,
           taskIds: persisted.tasks.map((task) => task.taskId),
           journeyId: currentJourney.journeyId,
+          expectedJourneyVersion: currentJourney.version,
           reason: parked.code
         });
       }
