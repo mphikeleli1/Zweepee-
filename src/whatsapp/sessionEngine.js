@@ -310,7 +310,8 @@ export class WhatsAppSessionEngine {
       ? this._lastAiInterpretation.result.interpretation
       : null;
     const classifiedNewTasks = (cachedJourneyIntent?.tasks || []).filter(task =>
-      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6 &&
+      typeof task.evidence === 'string' && task.evidence.trim()
     );
     const ambiguousJourneyMessage = !!cachedJourneyIntent &&
       !cachedJourneyIntent.active_journey_response?.is_answer &&
@@ -374,6 +375,7 @@ export class WhatsAppSessionEngine {
           pausedAt: new Date().toISOString()
         };
         session.heavyweightJourney = null;
+        return null;
       } else {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
         const steps = guide?.steps || [];
@@ -417,8 +419,89 @@ export class WhatsAppSessionEngine {
         }
       }
     }
-    // New destination work must arrive through a validated universal dispatch.
-    // The legacy text-to-destination resolver is intentionally not a routing fallback.
+    // Central destination gate: recognised services without a verified execution
+    // adapter receive an honest preparation-only response, never legacy mock success.
+    const destinationMatch = resolveDestination(rawText);
+    const destination = destinationMatch
+      ? (destinationMatch.ambiguous ? null : destinationMatch)
+      : (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
+    const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
+    const legacyEmploymentMock = destination?.id === 'EMPLOYMENT' && /\b(code 14|permanent job)\b/i.test(String(rawText || ''));
+    if (destination && (!executableLegacyFlows.has(destination.id) || legacyEmploymentMock)) {
+      // Let the universal multi-intent conductor and safety intercepts handle compound requests;
+      // never fall through to legacy single-scenario mock responses.
+      if (/[,;]/.test(String(rawText || ''))) return null;
+      const complaint = String(rawText || '').trim();
+      const card = {
+        COMPLAINT: complaint,
+        TRIGGER: 'guided_destination_match',
+        MEMORY: [],
+        TOOLS: ['destination_intake', 'evidence_checklist'],
+        UNTIL: 'user_cancels_or_destination_changes'
+      };
+      const guide = getHeavyweightGuide(destination.id);
+      if (guide?.steps?.length) {
+        session.heavyweightJourney = {
+          destinationId: destination.id,
+          destinationLabel: destination.label,
+          stepIndex: 0,
+          answers: {},
+          orchestrationTaskId: session.activeOrchestrationTaskId || null,
+          startedAt: new Date().toISOString()
+        };
+        delete session.activeOrchestrationTaskId;
+        return {
+          type: 'HEAVYWEIGHT_GUIDE',
+          ruleBooksLoaded: [destination.id],
+          destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
+          compilerCard: card,
+          sentinelPause: 'Y',
+          fourVerbs: {
+            understand: `${destination.label} request identified from the user message`,
+            locate: `Official channel identified: ${guide.officialUrl}`,
+            prepare: 'Gather answers and prepare a checklist from user-provided information',
+            track: 'Track only a genuine reference or status supplied by the official provider'
+          },
+          fetcherOutputOrGap: `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.`,
+          finalRenderText: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live yet. No external action has been taken. No application or payment has been sent from this chat.`,
+          text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live. Nothing will be submitted or paid from this chat.`,
+          matchesDeclaredShape: true,
+          defaultCartFallback: 'N'
+        };
+      }
+      const destinationPrompt = guide?.prompt || (destination.id === 'HOME_AFFAIRS'
+        ? (/visa|immigration|permit/i.test(complaint)
+          ? 'Which visa or permit do you need, what is your current country of residence, and when does your current status expire (if applicable)? Please do not send passport numbers or copies yet.'
+          : /birth|paternity|amendment/i.test(complaint)
+            ? 'Is this a correction to a birth record, late registration, or a parent-detail change? Which province are you in, and what documents do you already have? Do not send ID or certificate numbers here.'
+            : /death|deceased|estate/i.test(complaint)
+              ? 'Has the death already been registered, and do you have a death-notification document? Which province will handle the matter? Do not send identity or account numbers.'
+              : 'Is this for a passport, smart ID, birth certificate, death registration, or another DHA service? Which town or province are you in?')
+        : destination.id === 'ACCOMMODATION'
+          ? (/landlord|tenant|deposit|geyser|eviction|rental housing|repair/i.test(complaint)
+            ? 'For a housing dispute: which province and municipality is the property in, what happened, when did it happen, and what outcome do you want? Keep copies of the lease, messages, payment proof and dated photos. Please do not send bank or ID numbers.'
+            : 'Are you looking for a place to stay, or do you need help with a rental/landlord dispute? If you need a place, tell me the area, dates, number of guests and your budget. I cannot check live availability yet.')
+          : destination.id === 'ACCOMMODATION_BOOKING'
+            ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. Live property availability and booking are not connected yet, so I will not invent prices or confirm a room.'
+            : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official provider.');
+      return {
+        ruleBooksLoaded: [destination.id],
+        destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
+        compilerCard: card,
+        fourVerbs: {
+          understand: destination.label + ' request identified from the user message',
+          locate: 'Official channel identified as the next verified destination; no account access claimed',
+          prepare: 'Collect user-provided facts and supporting documents before preparing a checklist or draft',
+          track: 'Track only a real reference or status supplied by the official provider'
+        },
+        sentinelPause: 'Y',
+        sentinelPauseLocation: 'Before lodging any application or document with the official authority',
+        fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
+        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nThe official provider connection is not live yet. I cannot access your account or submit, pay, book, lodge or confirm an outcome from this chat. No external action has been taken.`,
+        matchesDeclaredShape: true,
+        defaultCartFallback: 'N'
+      };
+    }
 
     const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
     if (r2Result) {
@@ -3606,7 +3689,10 @@ export class WhatsAppSessionEngine {
     }
     if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
       session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
-      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
+      const authorisedDestination = orchestrationDispatch.destinationId ? getDestination(orchestrationDispatch.destinationId) : null;
+      const guided = authorisedDestination
+        ? this.processHeavyweightRuleBookRequest(waId, authorisedDestination.label, session, null)
+        : null;
       if (guided?.text) {
         await this.saveSession(waId, session);
         return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
