@@ -5,7 +5,7 @@ const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 async function readProviderJsonLimited(response, maxBytes = MAX_PROVIDER_RESPONSE_BYTES) {
   const declared = response?.headers?.get?.('content-length');
   if (declared !== null && declared !== undefined &&
-      (!/^\\d+$/.test(declared) || Number(declared) > maxBytes)) {
+      (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
     try { await response.body?.cancel?.(); } catch {}
     throw new Error('Green-API response exceeded the permitted size.');
   }
