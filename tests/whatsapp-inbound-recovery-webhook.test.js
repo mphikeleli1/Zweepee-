@@ -290,7 +290,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
   try {
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 12345 }, env, scheduledCtx);
 
-    assert.equal(aiCalls, 1, 'recovery must re-enter the actual webhook and run classification');
+    assert.ok(aiCalls >= 2, 'recovery must re-enter the actual webhook and run the intent and active-journey classifiers');
     assert.equal(event.status, 'COMPLETED', 'the recovered webhook must persist completion');
     assert.equal(event.recovery_attempts, 1);
     assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
