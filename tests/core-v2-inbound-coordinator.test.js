@@ -761,3 +761,45 @@ test('an answer received even one second before the current question was issued 
   assert.equal(result.outcome, 'STALE_MESSAGE_CLARIFICATION_REQUIRED');
   assert.equal(advances, 0);
 });
+
+
+test('completing an active journey automatically starts the next durable queued task', async () => {
+  const message = 'Thabo Example';
+  const active = activeJourney();
+  active.capability = 'employment.candidate';
+  const tasks = taskStore();
+  tasks.records.set(base.actorId + ':queued-cv-task', {
+    schemaVersion: 1, taskId: 'queued-cv-task', actorId: base.actorId,
+    capabilityId: 'employment.cv', intent: 'CV_REQUEST', status: 'PLANNED',
+    version: 1, order: 1, createdAt: 1000
+  });
+  let followOnStarts = 0;
+  const result = await coordinateInboundMessage({
+    ...base,
+    env: { AI: { async run() { return { response: JSON.stringify({
+      schemaVersion: '2.0', interpretationId: 'final-answer', language: 'en', tasks: [],
+      journey: { disposition: 'ANSWER', journeyId: active.journeyId,
+        questionId: active.currentQuestion.questionId, stateVersion: active.version,
+        answer: { value: message, evidence: { start: 0, end: message.length, text: message } } }
+    }) }; } } },
+    message,
+    journeyStore: journeyStore(active),
+    taskStore: tasks,
+    resolveAnswerSchema: () => ({ validate: value => typeof value === 'string' }),
+    journeyAdapters: { 'employment.candidate': { async advance() {
+      return { ok: true, outcome: 'CANDIDATE_PROFILE_SAVED', journey: { status: 'COMPLETED' } };
+    } } },
+    taskAdapters: { 'employment.cv': { async start({ actorId, task }) {
+      followOnStarts += 1;
+      const key = actorId + ':' + task.taskId;
+      const saved = tasks.records.get(key);
+      tasks.records.set(key, { ...saved, status: 'PREPARED', version: saved.version + 1 });
+      return { ok: true, outcome: 'CV_DRAFT_PREPARED' };
+    } } }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'CANDIDATE_PROFILE_SAVED');
+  assert.equal(followOnStarts, 1);
+  assert.equal(tasks.records.get(base.actorId + ':queued-cv-task').status, 'PREPARED');
+  assert.equal(result.followOnDispatch.startedTasks[0].taskId, 'queued-cv-task');
+});
