@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   advanceEmploymentOnboardingJourney,
+  getMissingCandidateProfileStep,
   prepareEmploymentOnboardingAnswer,
   resolveEmploymentOnboardingAnswerSchema,
   startEmploymentOnboardingJourney
@@ -196,4 +197,14 @@ test('greetings and pause commands do not consume or advance the pending onboard
     assert.equal(result.journey.currentQuestion.questionId, started.journey.currentQuestion.questionId);
     assert.equal(result.journey.confirmedAnswers.length, 0);
   }
+});
+
+
+test('candidate onboarding cannot complete without the same fields required by profile persistence', () => {
+  assert.equal(getMissingCandidateProfileStep({ name: 'Thabo' }), 'AWAITING_INTENT');
+  assert.equal(getMissingCandidateProfileStep({ name: 'Thabo', targetRole: 'Driver' }), 'CONSTRAINT_LOCATION');
+  assert.equal(getMissingCandidateProfileStep({ targetRole: 'Driver', locationAndTransport: 'Sandton' }), 'CORE_AWAITING_NAME');
+  assert.equal(getMissingCandidateProfileStep({
+    name: 'Thabo', targetRole: 'Driver', locationAndTransport: 'Sandton; public transport'
+  }), null);
 });
