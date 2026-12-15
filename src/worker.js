@@ -3229,13 +3229,15 @@ undefined
           (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
           SELECT ?, 'WHATSAPP_INBOUND', provider || ':' || message_id, status, ?, ?, ?, ?
           FROM whatsapp_inbound_events WHERE provider=? AND message_id=? AND (
-            status='UNCERTAIN' OR (status='PROCESSING' AND updated_at<?)) AND side_effect_started_at IS NULL`)
-          .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1], now - 5 * 60 * 1000);
+            status='UNCERTAIN' OR (status='PROCESSING' AND updated_at<?))
+            AND (? != 'RETRYABLE' OR side_effect_started_at IS NULL)`)
+          .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1], now - 5 * 60 * 1000, resolution);
         update = env.DB.prepare(`UPDATE whatsapp_inbound_events SET status=?,
           processing_token=NULL, updated_at=?, last_error=NULL
           WHERE provider=? AND message_id=? AND (status='UNCERTAIN' OR
-            (status='PROCESSING' AND updated_at<?)) AND side_effect_started_at IS NULL`)
-          .bind(resolution, now, parts[0], parts[1], now - 5 * 60 * 1000);
+            (status='PROCESSING' AND updated_at<?))
+            AND (? != 'RETRYABLE' OR side_effect_started_at IS NULL)`)
+          .bind(resolution, now, parts[0], parts[1], now - 5 * 60 * 1000, resolution);
       }
       const results = await env.DB.batch([audit, update]);
       const changed = Number(results?.[1]?.meta?.changes || 0);
