@@ -1398,7 +1398,10 @@ test('real WhatsApp webhook pauses a Store Manager interview before an early Goo
     initialState: result.savedState,
     usersKv: result.usersKv,
     sessionsKv: result.sessionsKv,
-    aiResults: [noTask]
+    aiResults: [{
+      ...noTask,
+      tasks: [task('JOB_SEEKING', 'resume job search', 'resume the saved job-search interview')]
+    }]
   });
   assert.equal(resumed.response.status, 200);
   assert.equal(resumed.savedState.isPaused, false, 'explicit resume must reopen the saved employment interview');
