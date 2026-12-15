@@ -16,7 +16,7 @@ import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 
-export function createCoreV2Runtime({ env } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack } = {}) {
   const db = env?.DB;
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
@@ -28,7 +28,7 @@ export function createCoreV2Runtime({ env } = {}) {
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
   const eventStore = createD1InboundEventStore(db);
-  const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env });
+  const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
 
   const taskAdapters = Object.freeze({
     'employment.candidate': employment,
