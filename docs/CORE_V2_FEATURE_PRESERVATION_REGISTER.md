@@ -71,3 +71,8 @@ Unknowns must be marked `NOT YET VERIFIED`, never guessed. No feature may be mar
 - Do not run production D1 migrations, change provider credentials, or deploy the new core without explicit owner approval.
 - Before cutover, run every existing test, every new Core 2.0 test, Worker dry-run, migration compatibility checks, security/replay tests, and independent Copilot + Claude review against the exact commit.
 - Cut over only behind a reversible feature flag with an immediate rollback path.
+
+
+## Core 2.0 migration catalogue
+
+A machine-readable capability catalogue now exists at `src/core/planning/featureCatalog.js`. It enumerates the retained feature families, their existing source modules, regression tests, intent associations, and explicit `NOT_YET_VERIFIED` / `NOT_STARTED` migration statuses. `tests/core-v2-feature-catalog.test.js` checks that every listed source module and regression test still exists. Passing that inventory test proves repository preservation only; it does not prove a capability has been connected to Core 2.0.
