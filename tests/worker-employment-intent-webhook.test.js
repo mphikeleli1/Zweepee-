@@ -1449,8 +1449,11 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
     }
     if (/archive|trash|delete|reply/i.test(message)) {
       const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-      const checkpoint = (savedSession.parkedSessionJourneys || []).find(item => item.fields?.selectedGmailMessage?.id === 'msg-raw');
-      assert.ok(checkpoint, `${message} must park, not consume or discard, the selected Gmail message without a validated action`);
+      assert.equal(savedSession.selectedGmailMessage?.id, 'msg-raw',
+        `${message} is classified OTHER, so it must leave the selected Gmail message active and untouched`);
+      assert.equal((savedSession.parkedSessionJourneys || []).some(item =>
+        item.fields?.selectedGmailMessage?.id === 'msg-raw'), false,
+        'an unclassified request must not interrupt or park the active Gmail journey');
     }
     const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
     assert.equal(replies.length, 1, `${message} should receive one safe response`);
