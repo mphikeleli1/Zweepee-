@@ -49,6 +49,8 @@ async function coordinateClaimedInboundMessage({
   journeyAdapters = null,
   adapterContext = {},
   resolveAnswerSchema = null,
+  eventStore = null,
+  eventClaimToken = null,
   messageHash = null,
   now = () => Date.now()
 }) {
@@ -138,6 +140,28 @@ async function coordinateClaimedInboundMessage({
   if (disposition === 'ANSWER') {
     const adapter = journeyAdapters && journeyAdapters[currentJourney.capability];
     if (adapter && typeof adapter.advance === 'function') {
+      if (!eventStore || typeof eventStore.recordPreparedResult !== 'function' ||
+          typeof eventClaimToken !== 'string' || !eventClaimToken || !messageHash) {
+        return fail('INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED', { retrySafe: true });
+      }
+      const preparedAnswer = {
+        code: 'VALIDATED_JOURNEY_ANSWER',
+        journeyId: currentJourney.journeyId,
+        questionId: currentJourney.currentQuestion.questionId,
+        expectedJourneyVersion: currentJourney.version,
+        answer: envelope.journey.answer.value,
+        evidence: envelope.journey.answer.evidence,
+        inboundEventId: provider + ':' + eventId
+      };
+      const prepared = await eventStore.recordPreparedResult({
+        provider, eventId, actorId, messageHash, token: eventClaimToken,
+        result: preparedAnswer, now: now()
+      });
+      if (!prepared?.ok) {
+        return fail('INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED', {
+          retrySafe: true, reason: prepared?.code || 'PREPARED_RESULT_WRITE_FAILED'
+        });
+      }
       let handled;
       try {
         handled = await adapter.advance({
@@ -365,6 +389,7 @@ export async function coordinateInboundMessage(input = {}) {
             ...input,
             message: claimed.message,
             eventTimestamp: claimed.eventTimestamp,
+            eventClaimToken: claimed.token,
             messageHash
           });
         }
@@ -432,7 +457,9 @@ export async function coordinateInboundMessage(input = {}) {
 
   let result;
   try {
-    result = await coordinateClaimedInboundMessage({ ...input, messageHash });
+    result = await coordinateClaimedInboundMessage({
+      ...input, eventClaimToken: claimed.token, messageHash
+    });
   } catch (_) {
     result = fail('INBOUND_EVENT_PROCESSING_FAILED', { retrySafe: true });
   }
