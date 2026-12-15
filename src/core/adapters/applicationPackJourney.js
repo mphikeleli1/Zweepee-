@@ -211,8 +211,10 @@ async function persistApplicationPackArtifacts({ resumesStore, profile, pack, id
     leverAnswers: { ...(profile.leverAnswers || {}), ...answers },
     applicationAnswers: { ...(profile.applicationAnswers || {}), ...answers },
     leverFiles: profile.leverFiles || {},
-    documents: generatedArtifacts.concat(profile.documents || []),
-    pendingDocuments: profile.pendingDocuments || [],
+    documents: (profile.documents || []).filter((item) =>
+      item?.objectKey !== identity.cvObjectKey && item?.objectKey !== identity.coverLetterObjectKey),
+    pendingDocuments: generatedArtifacts.concat((profile.pendingDocuments || []).filter((item) =>
+      item?.objectKey !== identity.cvObjectKey && item?.objectKey !== identity.coverLetterObjectKey)),
     resumeObjectKey: identity.cvObjectKey,
     resumeFileName: 'application-cv.pdf',
     resumeContentType: 'application/pdf'
