@@ -49,6 +49,8 @@ test('D1 task store refuses to claim atomic persistence if any batch insert did 
 test('D1 task store decodes only actor-owned matching task records', async () => {
   const row = {
     task_id: 't-1', actor_id: 'wa:1', interpretation_id: 'i-1',
+    inbound_event_id: null, inbound_message_hash: null, interrupted_journey_id: null,
+    interrupted_journey_version: null, journey_disposition: 'NONE',
     status: 'PLANNED', version: 1, record_json: JSON.stringify(task)
   };
   assert.deepEqual(await createD1TaskStore(fakeDb({ row })).get('wa:1', 't-1'), task);
@@ -149,7 +151,10 @@ test('D1 task store can recover every actor-owned task from one provider-scoped 
           return { async all() {
             return { results: [{
               task_id: record.taskId, actor_id: record.actorId,
-              interpretation_id: record.interpretationId, status: record.status,
+              interpretation_id: record.interpretationId, inbound_event_id: record.inboundEventId,
+              inbound_message_hash: record.inboundMessageHash, interrupted_journey_id: record.interruptedJourneyId,
+              interrupted_journey_version: record.interruptedJourneyVersion, journey_disposition: record.journeyDisposition,
+              status: record.status,
               version: record.version, record_json: JSON.stringify(record)
             }] };
           } };
