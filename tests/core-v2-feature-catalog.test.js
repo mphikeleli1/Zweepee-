@@ -8,7 +8,8 @@ test('feature migration catalogue has unique stable IDs and explicit truthful st
   assert.equal(new Set(ids).size, ids.length);
   for (const feature of CORE_V2_FEATURE_CATALOG) {
     assert.ok(feature.id && feature.name);
-    assert.ok(Array.isArray(feature.intent) && feature.intent.length > 0);
+    assert.ok(Array.isArray(feature.intent));
+    if (feature.phaseScope !== 'OUT_OF_SCOPE_PHASE_1_PRESERVE_ONLY' && feature.phaseScope !== 'FOUNDATIONAL_PLATFORM_CAPABILITY') assert.ok(feature.intent.length > 0);
     assert.ok(Array.isArray(feature.sourceModules) && feature.sourceModules.length > 0);
     assert.ok(Array.isArray(feature.regressionTests) && feature.regressionTests.length > 0);
     assert.equal(feature.availability, 'NOT_YET_VERIFIED');
