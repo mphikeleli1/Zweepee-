@@ -3069,7 +3069,7 @@ export class WhatsAppSessionEngine {
         const attachmentText = message.attachments?.length
           ? '\\n\\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
           : '';
-        const senderAddress = String(message.from || '').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i)?.[0] || '';
+const senderAddress = String(message.from || '').match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] || String(message.from || '').match(/[^\\s<>]+@[^\\s<>]+/)?.[0] || '';
         intakeSession.selectedGmailMessage = {
           id:message.id, threadId:message.threadId, from:message.from, senderAddress,
           subject:message.subject, rfc822MessageId:message.rfc822MessageId,
