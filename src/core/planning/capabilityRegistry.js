@@ -36,7 +36,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   INSURANCE: 'services.insurance_navigation',
   MONEY_PAYMENTS: 'payments',
   COMPLAINT_DISPUTE: 'trust.disputes',
-  APPLICATION_ANSWER_CORRECTION: 'employment.application_updates',
+  APPLICATION_ANSWER_CORRECTION: 'employment.candidate',
   SMALL_TALK_GREETING: 'conversation',
   OTHER: 'clarification'
 });
