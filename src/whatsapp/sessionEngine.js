@@ -294,6 +294,7 @@ export class WhatsAppSessionEngine {
     // When the universal gate has classified this message, only its grounded
     // HEAVYWEIGHT_GUIDE dispatch may enter a new destination guide. Use the
     // dispatch's destination ID, never a destination guessed from raw wording.
+    let authorisedDestinationId = null;
     if (!session?.heavyweightJourney && !explicitJourneyControl) {
       const authorisedTask = buildOrchestrationTasks(cached.interpretation).find(task =>
         task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
@@ -304,9 +305,10 @@ export class WhatsAppSessionEngine {
       if (!authorisedTask) return null;
       const authorisedDestination = getDestination(authorisedTask.route.destinationId);
       if (!authorisedDestination) return null;
+      authorisedDestinationId = authorisedDestination.id;
       rawText = authorisedDestination.label;
     }
-    const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile);
+    const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, authorisedDestinationId);
     if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
     // These legacy scenario objects are demo render-shapes, not provider
     // executions. Only a complete, independently verified receipt may bypass
@@ -328,7 +330,7 @@ export class WhatsAppSessionEngine {
     };
   }
 
-  processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+  processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, authorisedDestinationId = null) {
     const incoming = String(rawText || '').trim();
     let activeJourney = session?.heavyweightJourney;
     const cachedJourneyIntent = this._lastAiInterpretation?.text === incoming && this._lastAiInterpretation.result?.ok
@@ -448,7 +450,7 @@ export class WhatsAppSessionEngine {
     }
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
-    const destinationMatch = resolveDestination(rawText);
+    const destinationMatch = authorisedDestinationId ? getDestination(authorisedDestinationId) : resolveDestination(rawText);
     const destination = destinationMatch
       ? (destinationMatch.ambiguous ? null : destinationMatch)
       : (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
