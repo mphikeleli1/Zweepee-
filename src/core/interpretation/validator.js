@@ -125,6 +125,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
         return failure('ENTITY_NOT_ALLOWED_FOR_INTENT', { intent: rawTask.intent, type: entity.type });
       }
       if (!validateSpan(entity.evidence, message)) return failure('UNGROUNDED_ENTITY');
+      if (entity.value !== entity.evidence.text) return failure('ENTITY_VALUE_NOT_EXACT_EVIDENCE');
       entities.push(Object.freeze({
         type: entity.type,
         value: entity.value,
