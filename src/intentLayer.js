@@ -535,7 +535,9 @@ function resolveDestinationWithinIntent(intent, evidence) {
 
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
-  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] || null;
+  const legalEvidence = String(evidence || '').trim();
+  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] ||
+    (intent === 'LEGAL_HELP' && (!legalEvidence || /\\blegal\\b/i.test(legalEvidence)) ? 'LEGAL' : null);
   const matchedDestination = resolveDestinationWithinIntent(intent, evidence) ||
     (intentDestinationId ? getDestination(intentDestinationId) : null);
   // Legal help has no safe single destination default: a generic request must be
