@@ -173,6 +173,13 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
       if (!task.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
 
       const completed = advanced.outcome === 'CANDIDATE_PROFILE_SAVED';
+      if (completed && task.task.status === 'PREPARED') {
+        return { ...advanced, task: task.task, replay: true };
+      }
+      if (!completed && task.task.status === 'WAITING_FOR_USER_INPUT' &&
+          task.task.pendingQuestion?.questionId === advanced.journey.currentQuestion?.questionId) {
+        return { ...advanced, task: task.task, replay: true };
+      }
       const nextStatus = completed ? 'PREPARED' : 'WAITING_FOR_USER_INPUT';
       const patch = completed
         ? { pendingQuestion: null, preparedActionRef: { kind: 'CANDIDATE_PROFILE_SAVED', candidateId: advanced.candidateId } }
