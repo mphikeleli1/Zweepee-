@@ -537,7 +537,7 @@ test('a CV regeneration request interrupts and preserves an active work-history 
   });
 
   assert.equal(result.response.status, 200);
-  assert.equal(result.savedState.isPaused, true, 'the original interview must be paused, not consumed');
+  assert.equal(result.savedState.isPaused, true, 'the original interview must be paused, not consumed; diagnostic=' + JSON.stringify({ savedState: result.savedState, aiCalls: result.aiCalls, reply: result.outbound.filter(item => item.url.includes('/sendMessage/')).map(item => item.body.message) }));
   assert.deepEqual(
     result.savedState.data.workHistoryInterview,
     original.data.workHistoryInterview,
