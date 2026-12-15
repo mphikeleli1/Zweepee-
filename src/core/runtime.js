@@ -75,7 +75,7 @@ export function createCoreV2Runtime({ env } = {}) {
               activeJourneyId: activeJourney.journeyId
             };
           }
-          const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+          const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
           if (!dispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
             reason: dispatch.code, retrySafe: dispatch.retrySafe === true
@@ -128,7 +128,7 @@ export function createCoreV2Runtime({ env } = {}) {
         };
         let followOnDispatch = null;
         if (reconciled.outcome === 'CANDIDATE_PROFILE_SAVED' || answered.status === 'COMPLETED') {
-          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
           if (!followOnDispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
             reason: followOnDispatch.code, retrySafe: true
@@ -149,7 +149,7 @@ export function createCoreV2Runtime({ env } = {}) {
     }
 
     if (previousResult.code === 'FOLLOW_ON_TASK_DISPATCH_PENDING') {
-      const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+      const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
       if (!dispatch.ok) return {
         ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
         reason: dispatch.code, retrySafe: true
@@ -236,7 +236,7 @@ export function createCoreV2Runtime({ env } = {}) {
       };
       let followOnDispatch = null;
       if (advanced.outcome === 'CANDIDATE_PROFILE_SAVED') {
-        followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+        followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
         if (!followOnDispatch.ok) return {
           ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
           reason: followOnDispatch.code, retrySafe: true
@@ -256,7 +256,7 @@ export function createCoreV2Runtime({ env } = {}) {
       ok: true, outcome: 'INBOUND_EVENT_TASK_QUEUED', taskId,
       activeJourneyId: activeJourney.journeyId
     };
-    const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+    const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
     if (!dispatch.ok) return {
       ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
       reason: dispatch.code, retrySafe: dispatch.retrySafe === true
