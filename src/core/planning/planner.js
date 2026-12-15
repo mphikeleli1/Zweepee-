@@ -4,6 +4,12 @@
  */
 import { isValidatedInterpretation } from '../interpretation/validator.js';
 
+const VALIDATED_PLANS = new WeakSet();
+
+export function isValidatedPlan(value) {
+  return value !== null && typeof value === 'object' && VALIDATED_PLANS.has(value);
+}
+
 export function planValidatedTasks(validatedInterpretation, registry) {
   if (!isValidatedInterpretation(validatedInterpretation)) {
     return { ok: false, code: 'UNVALIDATED_INTERPRETATION' };
@@ -39,10 +45,12 @@ export function planValidatedTasks(validatedInterpretation, registry) {
     }));
   }
 
-  return {
+  const result = Object.freeze({
     ok: true,
     interpretationId: validatedInterpretation.interpretationId,
     journeyDisposition: validatedInterpretation.journey.disposition,
     tasks: Object.freeze(planned)
-  };
+  });
+  VALIDATED_PLANS.add(result);
+  return result;
 }
