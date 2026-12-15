@@ -1239,7 +1239,7 @@ test('exact misspelling "Get khc" during Store Manager interview is clarified wi
     'the exact Store Manager question index and all saved answers must remain unchanged');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /did you mean kfc/i);
-  assert.doesNotMatch(reply, /work experience \\(57\\//i, 'the old Store Manager question must not be repeated as the answer to the KFC request');
+  assert.doesNotMatch(reply, /work experience\s*\(57\//i, 'the old Store Manager question must not be repeated as the answer to the KFC request');
 });
 
 test('a new job request parks a pending Google write approval without approving or executing it', async () => {
