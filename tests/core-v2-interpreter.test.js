@@ -26,8 +26,39 @@ test('routes every free-form message through the AI binding', async () => {
   const env = { AI: { run: async () => { calls += 1; return responseFor(message); } } };
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, true);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
+});
+
+test('fails closed when independent models disagree on the requested capability', async () => {
+  const message = 'Please help me with this';
+  const byModel = {
+    '@cf/zai-org/glm-4.7-flash': 'JOB_SEEKING',
+    '@cf/openai/gpt-oss-120b': 'LEGAL_HELP',
+    '@cf/google/gemma-4-26b-a4b-it': 'TAX_SARS'
+  };
+  let calls = 0;
+  const env = {
+    AI: {
+      run: async (model) => {
+        calls += 1;
+        return responseFor(message, {
+          tasks: [{
+            taskId: 'task',
+            intent: byModel[model],
+            evidence: [{ start: 0, end: message.length, text: message }],
+            entities: [],
+            missing: [],
+            confidence: 0.99
+          }]
+        });
+      }
+    }
+  };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.equal(calls, 6);
 });
 
 test('fails closed when the AI binding is unavailable', async () => {
