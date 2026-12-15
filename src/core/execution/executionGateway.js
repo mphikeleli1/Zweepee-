@@ -183,10 +183,10 @@ export async function executeCoreAction({
         result?.state === 'UNKNOWN' ? 'UNCERTAIN_REQUIRES_RECONCILIATION' :
         result?.state === 'FAILED' ? 'FAILED' : 'NOT_VERIFIED',
       completionEvidence: result?.state === 'SUCCEEDED' &&
-        typeof (result.providerReceipt || result.receiptId || result.id) === 'string'
+        typeof (result.evidence?.reference || result.evidence?.receiptId) === 'string'
         ? issueVerifiedCompletionEvidence({
             kind: 'provider_receipt',
-            reference: result.providerReceipt || result.receiptId || result.id,
+            reference: result.evidence.reference || result.evidence.receiptId,
             taskId,
             executionId
           })
