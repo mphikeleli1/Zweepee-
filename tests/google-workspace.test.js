@@ -283,7 +283,13 @@ test('WhatsApp can browse files inside a selected Drive folder read-only', async
 
 test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
-  const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
+  const message = 'search drive project proposal';
+  engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:message,entities:{operation:'SEARCH',query:'project proposal'},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false},
+    clarifying_question:null
+  }}};
+  const result = await engine.handleIncomingMessage('27820000000',message);
   assert.match(result.text,/Google Drive/);
   assert.match(result.text,/Project proposal/);
   assert.equal(calls.driveSearchArgs.query,'project proposal');
@@ -694,7 +700,7 @@ test('Gmail inbox selection is parked for a new request and restored on explicit
 
   const newRequest = 'search drive budget';
   engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
-    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest}],
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest,entities:{operation:'SEARCH',query:'budget'},missing:[]}],
     active_journey_response:{is_answer:false,is_help_request:false},
     clarifying_question:null
   }}};
@@ -719,7 +725,7 @@ test('Google email draft is parked and restored when a different task arrives', 
 
   const newRequest = 'search drive budget';
   engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
-    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest}],
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest,entities:{operation:'SEARCH',query:'budget'},missing:[]}],
     active_journey_response:{is_answer:false,is_help_request:false},
     clarifying_question:null
   }}};
@@ -745,7 +751,7 @@ test('pending Google approval cannot be displaced by a new request', async () =>
   const pendingBefore = { ...engine.session.pendingUniversalExecution };
   const newRequest = 'search drive budget';
   engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
-    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest}],
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest,entities:{operation:'SEARCH',query:'budget'},missing:[]}],
     active_journey_response:{is_answer:false,is_help_request:false}, clarifying_question:null
   }}};
 
