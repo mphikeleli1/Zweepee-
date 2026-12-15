@@ -78,6 +78,7 @@ test('name answer advances to the existing role-intent question through version 
   assert.equal(result.journey.version, 2);
   assert.equal(result.journey.currentQuestion.questionId, 'employment:AWAITING_INTENT');
   assert.equal(result.journey.data.onboardingState.data.name, 'Thabo Example');
+  assert.deepEqual(result.journey.confirmedAnswers[0].evidence, { start: 0, end: 12, text: 'Thabo Example' });
 });
 
 test('candidate answers use the existing onboarding interview engine without writing duplicate KV state', async () => {
