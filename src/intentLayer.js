@@ -497,7 +497,9 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] || (String(evidence || '').trim() ? ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null);
-  const matchedDestination = resolveDestination(evidence) || (intentDestinationId ? getDestination(intentDestinationId) : null);
+  const matchedDestination = intentDestinationId
+    ? getDestination(intentDestinationId)
+    : (intent === 'GOV_APPLICATION' ? resolveDestination(evidence) : null);
   if (matchedDestination?.ambiguous) {
     return {
       handler: 'DESTINATION_CLARIFICATION',
@@ -554,10 +556,12 @@ export function buildOrchestrationTasks(interpretation) {
     .map((task, index) => {
       const evidence = str(task.evidence, 200);
       const summary = str(task.summary, 160) || task.intent;
-      const matchedDestination = resolveDestination(`${evidence} ${summary}`);
       const route = resolveOrchestrationRoute(task.intent, `${evidence} ${summary}`);
-      const destinationId = route?.destinationId || matchedDestination?.id || null;
-      const destination = getDestination(destinationId) || (matchedDestination?.ambiguous ? null : matchedDestination);
+      // A task's destination is derived from its intent-scoped route. Never let
+      // unrelated words in its evidence (for example "hotel" in a health request)
+      // replace the destination selected for that intent.
+      const destinationId = route?.destinationId || null;
+      const destination = destinationId ? getDestination(destinationId) : null;
       return {
         id: index + 1,
         intent: task.intent,
