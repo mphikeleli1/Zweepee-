@@ -65,6 +65,18 @@ export function createCoreV2Runtime({ env } = {}) {
               return { ok: false, code: 'INBOUND_EVENT_INTERRUPTION_RECOVERY_CONFLICT' };
             }
           }
+          const actorJourneys = await journeyStore.listByActor(actorId);
+          const otherActiveJourney = actorJourneys.find((journey) =>
+            journey.status === 'ACTIVE' && journey.taskId !== firstTask.taskId
+          );
+          if (otherActiveJourney) {
+            return {
+              ok: true,
+              outcome: 'INBOUND_EVENT_TASK_QUEUED',
+              taskIds: tasks.map((task) => task.taskId),
+              activeJourneyId: otherActiveJourney.journeyId
+            };
+          }
           const adapter = taskAdapters[firstTask.capabilityId];
           if (!adapter || typeof adapter.start !== 'function') {
             return {
