@@ -501,6 +501,7 @@ test('delayed answer sent before the current question was issued is clarified, n
   });
   assert.equal(result.ok, true);
   assert.equal(result.outcome, 'STALE_MESSAGE_CLARIFICATION_REQUIRED');
+  assert.match(result.message, /current question/i);
   assert.equal(adapterCalls, 0);
 });
 
