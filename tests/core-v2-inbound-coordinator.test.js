@@ -656,3 +656,51 @@ test('repeated recovery attempts retain the original durable failure payload', a
   assert.equal(third.outcome, 'ORIGINAL_EVENT_RECOVERED');
   assert.deepEqual(seen, [first, first]);
 });
+
+
+test('runtime refuses a multi-task plan until a durable queue dispatcher exists', async () => {
+  const message = 'Find me a job and prepare my CV';
+  const env = modelEnv(message);
+  const originalRun = env.AI.run;
+  env.AI.run = async () => {
+    const parsed = JSON.parse((await originalRun()).response);
+    parsed.tasks.push({
+      ...parsed.tasks[0],
+      taskId: 'second-model-task',
+      intent: 'CV_REQUEST'
+    });
+    return { response: JSON.stringify(parsed) };
+  };
+  const tasks = taskStore();
+  const result = await coordinateInboundMessage({
+    ...base,
+    env,
+    message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks,
+    taskAdapters: {
+      'employment.candidate': { async start() { return { ok: true }; } },
+      'employment.cv': { async start() { return { ok: true }; } }
+    }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'MULTI_TASK_DISPATCH_NOT_CONFIGURED');
+  assert.equal(tasks.records.size, 0);
+});
+
+test('transient active-journey read failure leaves the inbound event recoverable', async () => {
+  const events = memoryEventStore();
+  const message = 'Find me a job as a drone pilot';
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: events,
+    env: modelEnv(message),
+    message,
+    journeyStore: { async listByActor() { throw new Error('temporary D1 read failure'); } },
+    taskStore: taskStore()
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'JOURNEY_PERSISTENCE_FAILED');
+  assert.equal(result.retrySafe, true);
+  assert.equal(events.records.get(base.provider + ':' + base.eventId).status, 'RECOVERY_REQUIRED');
+});
