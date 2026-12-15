@@ -888,3 +888,25 @@ test('a grounded travel task remains travel when it mentions a clinic', async ()
   assert.match(replies[0].body.message, /travel dates and destination/i);
   assert.doesNotMatch(replies[0].body.message, /Professional Service Referral Conduit/i);
 });
+
+
+test('real WhatsApp webhook asks a code-owned business-operation clarification when the entity is missing', async () => {
+  const userText = 'Make me a quote';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('BUSINESS_HELP', userText, 'make me a quote')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /quote, an invoice, or something else/i);
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.ok(session.pendingBusinessOperationClarification,
+    'the clarification must be saved as a pending journey');
+});
