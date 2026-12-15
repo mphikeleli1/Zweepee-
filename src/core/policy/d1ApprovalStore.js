@@ -37,7 +37,7 @@ export function createD1ApprovalStore(db) {
 
     async get(actorId, approvalId) {
       const row = await db.prepare(
-        `SELECT status, version, record_json FROM ${TABLE}
+        `SELECT actor_id, approval_id, status, version, record_json FROM ${TABLE}
          WHERE actor_id = ? AND approval_id = ? LIMIT 1`
       ).bind(actorId, approvalId).first();
       return decode(row);
