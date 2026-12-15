@@ -28,6 +28,13 @@ function currentStep(state) {
   return typeof state?.step === 'string' && state.step ? state.step : 'AWAITING_INTENT';
 }
 
+export function getMissingCandidateProfileStep(profile = {}) {
+  if (!String(profile.name || profile.fullName || '').trim()) return 'CORE_AWAITING_NAME';
+  if (!String(profile.targetRole || profile.intent || '').trim()) return 'AWAITING_INTENT';
+  if (!String(profile.locationAndTransport || '').split(';')[0].trim()) return 'CONSTRAINT_LOCATION';
+  return null;
+}
+
 function questionText(state, fallback = '') {
   const step = currentStep(state);
   if (step === 'CORE_AWAITING_NAME') return 'What name should appear on your CV?';
@@ -183,14 +190,9 @@ export async function prepareEmploymentOnboardingAnswer({
 
   if (response?.completed === true || response?.profileUpdateCompleted === true) {
     const candidateProfile = nextState.data || {};
-    const missingName = !String(candidateProfile.name || candidateProfile.fullName || '').trim();
-    const missingRole = !String(candidateProfile.targetRole || candidateProfile.intent || '').trim();
-    const missingLocation = !String(candidateProfile.locationAndTransport || '').split(';')[0].trim();
     // Match the persistence contract before committing COMPLETED. A profile
     // that cannot pass upsertCandidate must remain an active, answerable journey.
-    const requiredStep = missingName ? 'CORE_AWAITING_NAME'
-      : missingRole ? 'AWAITING_INTENT'
-      : missingLocation ? 'CONSTRAINT_LOCATION' : null;
+    const requiredStep = getMissingCandidateProfileStep(candidateProfile);
     if (requiredStep) {
       nextState.step = requiredStep;
       const nextQuestion = {
