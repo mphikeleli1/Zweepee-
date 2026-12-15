@@ -12,11 +12,12 @@ function fakeDb() {
           return {
             async run() {
               if (sql.includes('INSERT OR IGNORE')) {
-                const [provider, eventId, actorId, messageHash, token, leaseExpiresAt, createdAt, updatedAt] = values;
+                const [provider, eventId, actorId, messageHash, message, eventTimestamp, token, leaseExpiresAt, createdAt, updatedAt] = values;
                 const key = provider + ':' + eventId;
                 if (rows.has(key)) return { meta: { changes: 0 } };
                 rows.set(key, {
                   provider, event_id: eventId, actor_id: actorId, message_hash: messageHash,
+                  message_text: message, event_timestamp: eventTimestamp,
                   status: 'PROCESSING', claim_token: token, lease_expires_at: leaseExpiresAt, result_json: null,
                   created_at: createdAt, updated_at: updatedAt
                 });
@@ -76,7 +77,9 @@ const identity = {
   provider: 'GREEN_API',
   eventId: 'message-1',
   actorId: '27820000000@c.us',
-  messageHash: 'a'.repeat(64)
+  messageHash: 'a'.repeat(64),
+  message: 'My original answer',
+  eventTimestamp: 1000
 };
 
 test('claims a new inbound event once and blocks concurrent duplicate processing', async () => {
@@ -157,7 +160,7 @@ test('expired recovery lease can be reclaimed using its stored recovery result',
   assert.notEqual(afterCrash.token, recovery.token);
 });
 
-test('expired initial processing is reclaimed for durable-state inspection, never reinterpreted', async () => {
+test('expired initial processing returns the original message payload for universal-gate recovery', async () => {
   const store = createD1InboundEventStore(fakeDb());
   await store.claim({ ...identity, now: 100 });
   const stale = await store.claim({ ...identity, now: 120101 });
@@ -165,4 +168,6 @@ test('expired initial processing is reclaimed for durable-state inspection, neve
   assert.equal(stale.recovery, true);
   assert.equal(stale.staleInitial, true);
   assert.equal(stale.previousResult, null);
+  assert.equal(stale.message, identity.message);
+  assert.equal(stale.eventTimestamp, identity.eventTimestamp);
 });
