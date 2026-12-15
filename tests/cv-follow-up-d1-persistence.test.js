@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
 function makeJourneyDb() {
   let row = null;
@@ -48,4 +49,23 @@ test('CV follow-up state survives the D1 universal journey save and restore path
   assert.equal(cleared.success, true);
   const afterCompletion = await engine.getUniversalJourneyState('27820000000');
   assert.equal(afterCompletion.state.cvAwaiting, false, 'explicit completion must clear the old durable prompt');
+});
+
+
+test('a restarted WhatsApp session restores cvAwaiting from D1 and clears it after completion', async () => {
+  const db = makeJourneyDb();
+  const phone = '27820000001';
+  const firstProcess = new WhatsAppSessionEngine(null, null, null, db);
+  firstProcess.selfAwareness = { checkpoint: async () => ({ success: true }) };
+
+  await firstProcess.saveSession(phone, { waId: phone, cvAwaiting: true });
+
+  const restartedProcess = new WhatsAppSessionEngine(null, null, null, db);
+  const restored = await restartedProcess.getSession(phone);
+  assert.equal(restored.cvAwaiting, true, 'the exact CV follow-up flag must survive a process restart');
+
+  await restartedProcess.saveSession(phone, { waId: phone, cvAwaiting: false });
+  const secondRestart = new WhatsAppSessionEngine(null, null, null, db);
+  const completed = await secondRestart.getSession(phone);
+  assert.equal(completed.cvAwaiting, false, 'completed CV follow-up must not reappear after another restart');
 });
