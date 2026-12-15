@@ -544,8 +544,7 @@ test('D1 execution store refuses to start without a strong encryption secret', (
 test('WhatsApp Drive rename requires file selection, exact preview and explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
   setWorkspaceIntent(engine, 'rename a file in my Google Drive', 'DRIVE_RENAME_FILE');
-  const start = setWorkspaceIntent(engine, 'rename a file in my Google Drive', 'DRIVE_RENAME_FILE');
-  await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
+  const start = await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
   assert.match(start.text,/Which Drive file should I rename/);
   const results = await engine.handleIncomingMessage('27820000000','Project proposal');
   assert.match(results.text,/Which file should I rename/);

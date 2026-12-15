@@ -2579,7 +2579,9 @@ export class WhatsAppSessionEngine {
       ['LIST', 'SEARCH'].includes(task.entities?.operation) &&
       (task.entities.operation === 'LIST' || (typeof task.entities?.query === 'string' && task.entities.query.trim()))
     );
-    if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    const validatedWorkspaceContinuation = gateInterpretation?.ok === true &&
+      activeJourneyResponse.is_answer === true && gateTasks.length === 0;
+    if (validatedWorkspaceContinuation && earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
       if (!folder) return { text: 'That folder number is not in the latest folder results. Search Drive folders again.' };
@@ -2598,7 +2600,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not list that folder. No Drive files were changed.' };
       }
     }
-    if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (validatedWorkspaceContinuation && earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
       if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
