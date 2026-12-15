@@ -176,8 +176,6 @@ test('SASSA heavyweight journey remembers each answer and advances one question 
   assert.match(final.text, /official starting point/i);
   assert.match(final.text, /No application, payment, booking or submission has been made/i);
   assert.equal(session.heavyweightJourney, null);
-  assert.equal(session.parkedHeavyweightJourney.orchestrationTaskId, 2);
-  assert.deepEqual(session.parkedHeavyweightJourney.answers, {});
 });
 
 test('heavyweight journey refuses sensitive identifiers without storing them', () => {
@@ -279,6 +277,9 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
   assert.equal(session.pendingOrchestration.activeTaskId, null);
   assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.orchestrationTaskId, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {});
+  assert.equal(session.pendingOrchestration.tasks[0].preparationProgress.stepIndex, 0);
 });
 
 
