@@ -74,7 +74,7 @@ export function buildMessages(userText, context = null) {
     `Active journey context: ${context?.activeJourneys?.length ? JSON.stringify(context.activeJourneys).slice(0, 3000) : context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'If more than one unfinished journey is listed, an answer may advance one only when the user clearly identifies which listed journey they are answering. In that case set active_journey_response.journey_type to the exact matching type value from the supplied context. Never invent or paraphrase the type. If the user does not clearly identify one journey, set is_answer=false, leave journey_type empty, and ask which saved task they mean. Never silently choose the first journey.',
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
-    'For JOB_SEEKING, preserve an explicitly requested occupation or role exactly as the user stated it in entities.target_role. Do not infer a role from their past profile when the new request does not state one; leave target_role absent and ask what kind of work they want if it is necessary.',
+    'For JOB_SEEKING, classify a request to resume or continue a previously paused job-seeker interview as JOB_SEEKING with entities.operation exactly RESUME. Use this only when the user clearly asks to resume that saved interview; do not infer it from unrelated wording. For a fresh job search, preserve an explicitly requested occupation or role exactly as the user stated it in entities.target_role. Do not infer a role from their past profile when the new request does not state one; leave target_role absent and ask what kind of work they want if it is necessary.',
     'When a candidate asks to update, add, correct, or change work experience or employment history in their saved job profile, classify it as CV_REQUEST. Preserve the user-stated operation in entities.operation and the exact work-history section in entities.section. This is a request to resume or edit the candidate work-history profile, not an answer to an old interview question.',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
     'For BUSINESS_HELP, set entities.business_operation only when clear: CREATE_QUOTE means prepare a general customer quotation; CREATE_TRADES_QUOTE means prepare a quotation for a clearly identified trade service. Preserve a user-stated trade in entities.trade. If the user wants to find or hire a tradesperson, classify TRADES_HIRE instead. If it is unclear whether they want to hire a tradesperson or prepare a quote themselves, leave business_operation absent and ask one clarification question. Never choose this operation from keywords alone or infer it from a broad BUSINESS_HELP label.',
@@ -153,6 +153,9 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     }
     const cvOperationEnums = ['CREATE_DRAFT', 'REGENERATE_DRAFT', 'SEND_APPROVED', 'REPLACE_DOCUMENT', 'UPDATE_SECTION'];
     const cvSectionEnums = ['WORK_EXPERIENCE', 'EDUCATION', 'CONTACT_DETAILS', 'PRESENTATION', 'WHOLE_CV', 'OTHER'];
+    const jobSeekingOperationEnums = ['RESUME'];
+    if (intent === 'JOB_SEEKING' && entities.operation && !jobSeekingOperationEnums.includes(entities.operation)) delete entities.operation;
+    if (intent !== 'JOB_SEEKING') delete entities.operation;
     const workspaceOperationEnums = ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'CALENDAR_LIST_EVENTS', 'GMAIL_LIST_MESSAGES', 'GMAIL_SEND_EMAIL', 'GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'];
     if (intent === 'BUSINESS_HELP') {
       const businessOperations = ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'];
@@ -173,11 +176,12 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       for (const [k, v] of Object.entries(entities)) {
         const validStructuredCvEnum = intent === 'CV_REQUEST' &&
           ((k === 'operation' && cvOperationEnums.includes(v)) || (k === 'section' && cvSectionEnums.includes(v)));
+        const validStructuredJobEnum = intent === 'JOB_SEEKING' && k === 'operation' && jobSeekingOperationEnums.includes(v);
         const validStructuredBusinessEnum = intent === 'BUSINESS_HELP' && k === 'business_operation' &&
           ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'].includes(v);
         const validStructuredWorkspaceEnum = intent === 'GOOGLE_WORKSPACE_ACTION' && k === 'workspace_operation' &&
           ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'CALENDAR_LIST_EVENTS', 'GMAIL_LIST_MESSAGES', 'GMAIL_SEND_EMAIL', 'GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(v);
-        if (!validStructuredCvEnum && !validStructuredBusinessEnum && !validStructuredWorkspaceEnum && !inMessage(userText, v)) {
+        if (!validStructuredCvEnum && !validStructuredJobEnum && !validStructuredBusinessEnum && !validStructuredWorkspaceEnum && !inMessage(userText, v)) {
           if (k === 'store' && !ungroundedStoreCandidate) ungroundedStoreCandidate = str(v, 80);
           delete entities[k];
         }
