@@ -12,6 +12,7 @@ import {
   buildApplicationPack
 } from '../../employment/professionalCareer.js';
 import { auditCvQuality } from '../../employment/cvBuilder.js';
+import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
 
 const MAX_RESULTS = 25;
 const clean = (value, max = 500) => typeof value === 'string'
@@ -165,9 +166,9 @@ export const EMPLOYMENT_PHASE_1_CAPABILITIES = Object.freeze([
  * Only candidate-owned preparation and public vacancy reads are exposed.
  */
 export function createEmploymentCapabilityAdapter({ db, resolveCandidateProfile } = {}) {
-  if (typeof resolveCandidateProfile !== 'function') {
-    throw new TypeError('A trusted actor-to-candidate profile resolver is required');
-  }
+  const resolveProfile = typeof resolveCandidateProfile === 'function'
+    ? resolveCandidateProfile
+    : createWhatsAppCandidateProfileResolver({ db });
   return Object.freeze({
     capabilityIds: Object.freeze(['employment.candidate', 'employment.cv']),
     async prepare({ actorId, intent, action, input = {} } = {}) {
@@ -176,7 +177,7 @@ export function createEmploymentCapabilityAdapter({ db, resolveCandidateProfile 
       }
       let profile;
       try {
-        profile = await resolveCandidateProfile(actorId);
+        profile = await resolveProfile(actorId);
       } catch (_) {
         return { ok: false, code: 'CANDIDATE_PROFILE_LOOKUP_FAILED' };
       }
