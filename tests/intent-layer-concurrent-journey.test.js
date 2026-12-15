@@ -172,7 +172,7 @@ const businessClarificationContext = {
   activeJourney: {
     type: 'business-operation-clarification',
     currentQuestion: 'What would you like to prepare: a quote, an invoice, or something else?',
-    answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+    answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
   },
   activeJourneys: [{
     type: 'business-operation-clarification',
@@ -238,18 +238,19 @@ test('business clarification exact choices are deterministically owned by the pe
   const context = {
     activeJourney: {
       type: 'business-operation-clarification',
-      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
     },
     activeJourneys: [{
       type: 'business-operation-clarification',
-      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
     }]
   };
   for (const [message, expected] of [
     ['a quote', 'quote'],
     ['a trades quote', 'trades_quote'],
     ['an invoice', 'invoice'],
-    ['something else', 'other']
+    ['something else', 'other'],
+    ['cancel', 'cancel']
   ]) {
     const result = await interpretMessage(null, message, context);
     assert.equal(result.ok, true, message);
@@ -274,11 +275,11 @@ test('a separate request cannot be consumed as a business clarification choice',
   }), 'Get me KFC', {
     activeJourney: {
       type: 'business-operation-clarification',
-      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
     },
     activeJourneys: [{
       type: 'business-operation-clarification',
-      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
     }]
   });
   assert.equal(result.ok, true);
