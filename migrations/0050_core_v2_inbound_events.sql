@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS core_v2_inbound_events (
   message_hash TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('PROCESSING', 'COMPLETED', 'RECOVERY_REQUIRED')),
   claim_token TEXT,
+  lease_expires_at INTEGER,
   result_json TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
