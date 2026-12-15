@@ -3,6 +3,7 @@
  * A duplicate event is never reinterpreted against a newer journey state.
  */
 const TABLE = 'core_v2_inbound_events';
+const PROCESSING_LEASE_MS = 120000;
 const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
 const fail = (code) => ({ ok: false, code });
 
@@ -32,17 +33,18 @@ export function createD1InboundEventStore(db) {
     async claim({ provider, eventId, actorId, messageHash, now = Date.now() } = {}) {
       if (!validIdentity({ provider, eventId, actorId, messageHash })) return fail('INVALID_INBOUND_EVENT_IDENTITY');
       const token = crypto.randomUUID();
+      const leaseExpiresAt = now + PROCESSING_LEASE_MS;
       const inserted = await db.prepare(`
         INSERT OR IGNORE INTO ${TABLE}
-          (provider, event_id, actor_id, message_hash, status, claim_token, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'PROCESSING', ?, ?, ?)
-      `).bind(provider, eventId, actorId, messageHash, token, now, now).run();
+          (provider, event_id, actor_id, message_hash, status, claim_token, lease_expires_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'PROCESSING', ?, ?, ?, ?)
+      `).bind(provider, eventId, actorId, messageHash, token, leaseExpiresAt, now, now).run();
       if (Number(inserted?.meta?.changes || 0) === 1) {
         return { ok: true, claimed: true, token };
       }
 
       const row = await db.prepare(`
-        SELECT actor_id, message_hash, status, result_json
+        SELECT actor_id, message_hash, status, result_json, lease_expires_at
         FROM ${TABLE} WHERE provider = ? AND event_id = ? LIMIT 1
       `).bind(provider, eventId).first();
       if (!row || row.actor_id !== actorId || row.message_hash !== messageHash) {
@@ -52,6 +54,21 @@ export function createD1InboundEventStore(db) {
         const result = parseResult(row.result_json);
         if (!result) return fail('INBOUND_EVENT_RESULT_CORRUPT');
         return { ok: true, replay: true, result, recoveryRequired: row.status === 'RECOVERY_REQUIRED' };
+      }
+      if (row.status === 'PROCESSING' && Number(row.lease_expires_at || 0) <= now) {
+        const previousResult = parseResult(row.result_json);
+        if (!previousResult) return fail('INBOUND_EVENT_PROCESSING_STALE');
+        const recoveryToken = crypto.randomUUID();
+        const reclaimed = await db.prepare(`
+          UPDATE ${TABLE}
+          SET claim_token = ?, lease_expires_at = ?, updated_at = ?
+          WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
+            AND status = 'PROCESSING' AND lease_expires_at <= ? AND result_json IS NOT NULL
+        `).bind(
+          recoveryToken, leaseExpiresAt, now, provider, eventId, actorId, messageHash, now
+        ).run();
+        if (Number(reclaimed?.meta?.changes || 0) !== 1) return fail('INBOUND_EVENT_ALREADY_PROCESSING');
+        return { ok: true, claimed: true, recovery: true, token: recoveryToken, previousResult };
       }
       return fail('INBOUND_EVENT_ALREADY_PROCESSING');
     },
@@ -64,10 +81,10 @@ export function createD1InboundEventStore(db) {
       const token = crypto.randomUUID();
       const updated = await db.prepare(`
         UPDATE ${TABLE}
-        SET status = 'PROCESSING', claim_token = ?, updated_at = ?
+        SET status = 'PROCESSING', claim_token = ?, lease_expires_at = ?, updated_at = ?
         WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
           AND status = 'RECOVERY_REQUIRED'
-      `).bind(token, now, provider, eventId, actorId, messageHash).run();
+      `).bind(token, now + PROCESSING_LEASE_MS, now, provider, eventId, actorId, messageHash).run();
       if (Number(updated?.meta?.changes || 0) !== 1) return fail('INBOUND_EVENT_RECOVERY_NOT_CLAIMED');
       return { ok: true, claimed: true, token, previousResult };
     },
@@ -82,7 +99,7 @@ export function createD1InboundEventStore(db) {
       if (!encoded || encoded.length > 120000) return fail('INBOUND_EVENT_RESULT_TOO_LARGE');
       const updated = await db.prepare(`
         UPDATE ${TABLE}
-        SET status = 'COMPLETED', result_json = ?, claim_token = NULL, updated_at = ?
+        SET status = 'COMPLETED', result_json = ?, claim_token = NULL, lease_expires_at = NULL, updated_at = ?
         WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
           AND status = 'PROCESSING' AND claim_token = ?
       `).bind(encoded, now, provider, eventId, actorId, messageHash, token).run();
@@ -101,7 +118,7 @@ export function createD1InboundEventStore(db) {
       if (!encoded || encoded.length > 120000) return fail('INBOUND_EVENT_RESULT_TOO_LARGE');
       const updated = await db.prepare(`
         UPDATE ${TABLE}
-        SET status = 'RECOVERY_REQUIRED', result_json = ?, claim_token = NULL, updated_at = ?
+        SET status = 'RECOVERY_REQUIRED', result_json = ?, claim_token = NULL, lease_expires_at = NULL, updated_at = ?
         WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
           AND status = 'PROCESSING' AND claim_token = ?
       `).bind(encoded, now, provider, eventId, actorId, messageHash, token).run();
