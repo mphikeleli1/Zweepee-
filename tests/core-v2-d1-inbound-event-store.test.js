@@ -141,3 +141,25 @@ test('reclaims a recovery-required event without rerunning interpretation', asyn
   assert.equal(replay.replay, true);
   assert.deepEqual(replay.result, recoveredResult);
 });
+
+
+test('expired recovery lease can be reclaimed using its stored recovery result', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  const claim = await store.claim({ ...identity, now: 100 });
+  const previousResult = { ok: false, code: 'TASK_ADAPTER_START_PENDING', retrySafe: true };
+  await store.markRecoveryRequired({ ...identity, token: claim.token, result: previousResult, now: 101 });
+  const recovery = await store.reclaimRecovery({ ...identity, previousResult, now: 200 });
+  assert.equal(recovery.ok, true);
+  const afterCrash = await store.claim({ ...identity, now: 120201 });
+  assert.equal(afterCrash.ok, true);
+  assert.equal(afterCrash.recovery, true);
+  assert.deepEqual(afterCrash.previousResult, previousResult);
+  assert.notEqual(afterCrash.token, recovery.token);
+});
+
+test('expired initial processing without a durable result fails closed instead of reinterpreting', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  await store.claim({ ...identity, now: 100 });
+  const stale = await store.claim({ ...identity, now: 120101 });
+  assert.deepEqual(stale, { ok: false, code: 'INBOUND_EVENT_PROCESSING_STALE' });
+});
