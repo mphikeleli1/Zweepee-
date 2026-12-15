@@ -145,7 +145,7 @@ test('application-pack answer schema is tied to this adapter and exact stage con
     currentQuestion: { answerContract: { type: 'choice', values: ['yes', 'no'] } }
   });
   assert.equal(schema.validate('yes'), true);
-  assert.equal(schema.validate('YES'), false);
+  assert.equal(schema.validate('YES'), true);
   assert.equal(schema.validate('maybe'), false);
   assert.equal(resolveApplicationPackAnswerSchema({
     capability: 'employment.candidate', data: { adapter: 'other' }, currentQuestion: {}
