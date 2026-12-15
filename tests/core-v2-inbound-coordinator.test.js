@@ -31,7 +31,7 @@ function memoryEventStore() {
   const records = new Map();
   return {
     records,
-    async claim({ provider, eventId, actorId, messageHash }) {
+    async claim({ provider, eventId, actorId, messageHash, message, eventTimestamp }) {
       const key = provider + ':' + eventId;
       const existing = records.get(key);
       if (existing) {
@@ -44,7 +44,7 @@ function memoryEventStore() {
         return { ok: false, code: 'INBOUND_EVENT_ALREADY_PROCESSING' };
       }
       const token = 'claim-' + eventId;
-      records.set(key, { provider, eventId, actorId, messageHash, token, status: 'PROCESSING', result: null });
+      records.set(key, { provider, eventId, actorId, messageHash, message, eventTimestamp, token, status: 'PROCESSING', result: null });
       return { ok: true, claimed: true, token };
     },
     async complete({ provider, eventId, actorId, messageHash, token, result }) {
@@ -428,24 +428,24 @@ test('recovery-required inbound events resume deterministic orchestration withou
 });
 
 
-test('expired initial event claim recovers from durable state without invoking the interpreter', async () => {
+test('expired initial event claim re-enters the universal gate with the persisted original payload', async () => {
   let recoveredCalls = 0;
   let completed = null;
+  const message = 'Find me a job as a drone pilot';
   const result = await coordinateInboundMessage({
     ...base,
     eventStore: {
       async claim() {
-        return { ok: true, claimed: true, recovery: true, staleInitial: true, token: 'stale-claim', previousResult: null };
+        return {
+          ok: true, claimed: true, recovery: true, staleInitial: true,
+          token: 'stale-claim', previousResult: null, message, eventTimestamp: base.eventTimestamp
+        };
       },
       async complete(input) { completed = input; return { ok: true }; },
       async markRecoveryRequired() { return { ok: true }; }
     },
-    env: {
-      AI: {
-        async run() { throw new Error('Interpreter must not run for stale recovery'); }
-      }
-    },
-    message: 'Find me a job as a drone pilot',
+    env: modelEnv(message),
+    message,
     journeyStore: { async listByActor() { return []; } },
     taskStore: taskStore(),
     async recoverInboundEvent(input) {
@@ -457,6 +457,7 @@ test('expired initial event claim recovers from durable state without invoking t
   });
   assert.equal(result.ok, true);
   assert.equal(result.recovered, true);
+  assert.equal(result.outcome, 'TASKS_CREATED');
   assert.equal(recoveredCalls, 1);
   assert.equal(completed.token, 'stale-claim');
 });
