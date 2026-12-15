@@ -95,6 +95,18 @@ export function createD1TaskStore(db) {
       return decode(row);
     },
 
+    async listByActor(actorId) {
+      const result = await db.prepare(
+        `SELECT task_id, actor_id, interpretation_id, inbound_event_id, inbound_message_hash,
+           interrupted_journey_id, interrupted_journey_version, journey_disposition,
+           status, version, record_json
+         FROM ${TABLE} WHERE actor_id = ?
+         ORDER BY created_at ASC, task_order ASC`
+      ).bind(actorId).all();
+      const rows = Array.isArray(result?.results) ? result.results : [];
+      return rows.map(decode).filter(Boolean);
+    },
+
     async listByInboundEvent(actorId, inboundEventId) {
       const result = await db.prepare(
         `SELECT task_id, actor_id, interpretation_id, inbound_event_id, inbound_message_hash,
