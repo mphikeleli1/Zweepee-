@@ -16,7 +16,7 @@ import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
 
 const ADAPTER = 'employment.application_pack';
-const clean = (value, max = 500) => typeof value === 'string' ? value.replace(/\\s+/g, ' ').trim().slice(0, max) : '';
+const clean = (value, max = 500) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
