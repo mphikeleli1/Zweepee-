@@ -1218,10 +1218,6 @@ const worker = {
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         if (senderLock) {
           sessionEngine.assertWriteOwnership = async () => {
-            if (inboundEventClaim?.token && inboundMessageId) {
-              inboundPhase = 'SESSION_MUTATION';
-              await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SESSION_MUTATION');
-            }
             if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
             const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1235,6 +1231,12 @@ const worker = {
             if (ownership?.fence !== senderLock.fence) {
               senderLock.lost = true;
               throw new Error('Sender session fencing token changed; refusing to persist stale state.');
+            }
+            // Only record mutation after the durable sender-lock authority confirms
+            // this request still owns the current fencing token.
+            if (inboundEventClaim?.token && inboundMessageId) {
+              inboundPhase = 'SESSION_MUTATION';
+              await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SESSION_MUTATION');
             }
           };
         }
