@@ -1,0 +1,191 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
+
+const message = 'Please find me a job as a drone pilot';
+const activeJourney = {
+  journeyId: 'journey-1',
+  questionId: 'question-4',
+  stateVersion: 7,
+  answerSchema: { validate: (value) => ['yes', 'no'].includes(value) }
+};
+
+function task(overrides = {}) {
+  return {
+    taskId: 'task-1',
+    intent: 'JOB_SEEKING',
+    evidence: [{ start: 12, end: message.length, text: message.slice(12) }],
+    entities: [],
+    missing: [],
+    confidence: 0.96,
+    ...overrides
+  };
+}
+
+function envelope(overrides = {}) {
+  return {
+    schemaVersion: '2.0',
+    interpretationId: 'interpretation-1',
+    language: 'en',
+    tasks: [task()],
+    journey: { disposition: 'NEW_REQUEST' },
+    ...overrides
+  };
+}
+
+test('accepts a grounded new request that interrupts an active journey without advancing it', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({ journey: { disposition: 'NEW_REQUEST' } }),
+    message,
+    { activeJourney }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
+  assert.equal(result.value.journey.disposition, 'NEW_REQUEST');
+});
+
+test('rejects evidence that is not an exact span of the user message', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({ tasks: [task({ evidence: [{ start: 12, end: message.length, text: 'find me a job as a doctor' }] })] }),
+    message
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'UNSUPPORTED_OR_UNGROUNDED_EVIDENCE');
+});
+
+test('rejects a model-invented entity even when the intent evidence is grounded', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({
+      tasks: [task({
+        entities: [{
+          type: 'destination',
+          value: 'CCMA',
+          evidence: { start: 0, end: 6, text: 'Please' }
+        }]
+      })]
+    }),
+    message,
+    { entitySchemas: { JOB_SEEKING: ['role'] } }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ENTITY_NOT_ALLOWED_FOR_INTENT');
+});
+
+test('rejects an entity whose quoted evidence does not match its source offsets', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({
+      tasks: [task({
+        entities: [{
+          type: 'role',
+          value: 'drone pilot',
+          evidence: { start: 32, end: 43, text: 'store manager' }
+        }]
+      })]
+    }),
+    message,
+    { entitySchemas: { JOB_SEEKING: ['role'] } }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'UNGROUNDED_ENTITY');
+});
+
+test('rejects low-confidence interpretations rather than silently routing them', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({ tasks: [task({ confidence: 0.2 })] }),
+    message
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LOW_CONFIDENCE');
+});
+
+test('rejects an answer that also contains a new task', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({
+      journey: {
+        disposition: 'ANSWER',
+        journeyId: activeJourney.journeyId,
+        questionId: activeJourney.questionId,
+        stateVersion: activeJourney.stateVersion,
+        answer: { value: 'yes', evidence: { start: 0, end: message.length, text: message } }
+      }
+    }),
+    message,
+    { activeJourney }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ANSWER_CANNOT_CONTAIN_NEW_TASKS');
+});
+
+test('rejects an answer attached to a stale journey version', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({
+      tasks: [],
+      journey: {
+        disposition: 'ANSWER',
+        journeyId: activeJourney.journeyId,
+        questionId: activeJourney.questionId,
+        stateVersion: 6,
+        answer: { value: 'yes', evidence: { start: 0, end: message.length, text: message } }
+      }
+    }),
+    message,
+    { activeJourney }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ACTIVE_JOURNEY_REFERENCE_MISMATCH');
+});
+
+test('accepts only a whole-message answer to the exact pending question and validates its answer schema', () => {
+  const answer = 'yes';
+  const result = validateInterpretationEnvelope(
+    {
+      schemaVersion: '2.0',
+      interpretationId: 'interpretation-2',
+      language: 'en',
+      tasks: [],
+      journey: {
+        disposition: 'ANSWER',
+        journeyId: activeJourney.journeyId,
+        questionId: activeJourney.questionId,
+        stateVersion: activeJourney.stateVersion,
+        answer: { value: answer, evidence: { start: 0, end: answer.length, text: answer } }
+      }
+    },
+    answer,
+    { activeJourney }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.answer.value, 'yes');
+});
+
+test('rejects an answer value outside the exact pending question contract', () => {
+  const answer = 'maybe';
+  const result = validateInterpretationEnvelope(
+    {
+      schemaVersion: '2.0',
+      interpretationId: 'interpretation-3',
+      language: 'en',
+      tasks: [],
+      journey: {
+        disposition: 'ANSWER',
+        journeyId: activeJourney.journeyId,
+        questionId: activeJourney.questionId,
+        stateVersion: activeJourney.stateVersion,
+        answer: { value: answer, evidence: { start: 0, end: answer.length, text: answer } }
+      }
+    },
+    answer,
+    { activeJourney }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ACTIVE_ANSWER_SCHEMA_REJECTED');
+});
+
+test('rejects unsupported intent values', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({ tasks: [task({ intent: 'KFC_ORDER_NOW' })] }),
+    message
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'UNSUPPORTED_INTENT');
+});
