@@ -3794,6 +3794,31 @@ export class WhatsAppSessionEngine {
       ? frontDoorInterpretation.tasks.filter(task => Number(task.confidence || 0) >= 0.6 &&
           typeof task.evidence === 'string' && task.evidence.trim())
       : [];
+    const frontDoorTasks = buildOrchestrationTasks(frontDoorInterpretation);
+    const singleFrontDoorTask = frontDoorTasks.length === 1 ? frontDoorTasks[0] : null;
+    if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.route?.dispatch === 'DESTINATION_CLARIFICATION' && !session.pendingOrchestration?.tasks?.some(item => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
+      const candidates = singleFrontDoorTask.route.candidates || [];
+      session.pendingOrchestration = { version: 1, tasks: [singleFrontDoorTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
+      session.pendingDestinationClarification = { taskId: singleFrontDoorTask.id, candidates };
+      await this.saveSession(waId, session);
+      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
+      return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\\n\\n${options}\\n\\nReply with a number or service name. Nothing has started.` };
+    }
+    if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.intent === 'BUSINESS_HELP' &&
+        !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route?.dispatch) &&
+        frontDoorInterpretation?.clarifying_question) {
+      return { text: String(frontDoorInterpretation.clarifying_question) };
+    }
+    if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.route?.dispatch &&
+        ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route.dispatch)) {
+      session.orchestrationDispatch = {
+        taskId: singleFrontDoorTask.id, intent: singleFrontDoorTask.intent,
+        evidence: singleFrontDoorTask.evidence, entities: singleFrontDoorTask.entities || {},
+        dispatch: singleFrontDoorTask.route.dispatch, destinationId: singleFrontDoorTask.route.destinationId || null
+      };
+      await this.saveSession(waId, session);
+      return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj);
+    }
     const restaurantIntentAuthorized = groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER') ||
       (!!session.pendingPublicRestaurantBrand &&
         frontDoorInterpretation?.active_journey_response?.is_answer === true &&
@@ -4731,9 +4756,7 @@ export class WhatsAppSessionEngine {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
-    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman|civil engineer|electrical engineer|mechanical engineer|structural engineer|site engineer|project engineer|professional engineer|engineer|engineering)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
-    const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help|ngicela|ngifuna|maak|gee)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
-    const startBackOffice = async (rb, textIn) => {
+    const startBackOffice = async (rb, textIn, validatedEntities = {}) => {
       const prof = await loadBizProfile(this.kvUsers, waId);
       const fl = fastLane(textIn);
       const pre = {};
@@ -4744,9 +4767,8 @@ export class WhatsAppSessionEngine {
         // Explicit trades extraction takes precedence over generic quote parsing.
         Object.assign(pre, extracted.prefill);
         fl.found.push(...extracted.found);
+        if (validatedEntities.trade) pre.trade = validatedEntities.trade;
       }
-      const tm = textIn.match(/\b(plumber|plumbing|electrician|electrical|builder|building|handyman)\b/i);
-      if (rb.id === 'TRADES' && !pre.trade && tm) pre.trade = tm[1].toLowerCase().replace('plumbing', 'plumber').replace('electrical', 'electrician').replace('building', 'builder');
       const st = startFlow(rb, textIn, userProfile.name, pre);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
@@ -4756,16 +4778,11 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
-    const qtext = fixQuoteWords(text);
-    const businessIntentAuthorized = groundedIntents.some(task => task.intent === 'BUSINESS_HELP');
-    const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
-    const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && businessIntentAuthorized && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
-      return await startBackOffice(TRADES, text);
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') {
+      return await startBackOffice(TRADES, text, orchestrationDispatch.entities || {});
     }
-    if (!buttonPayload && businessIntentAuthorized && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
-      const prof0 = await loadBizProfile(this.kvUsers, waId);
-      return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'QUOTE_FLOW') {
+      return await startBackOffice(QUOTE, text, orchestrationDispatch.entities || {});
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
@@ -5977,6 +5994,7 @@ export class WhatsAppSessionEngine {
               'CV_BUILDER',
               'NSFAS_FLOW',
               'TRADES_QUOTE_FLOW',
+              'QUOTE_FLOW',
               'TRADES_PROVIDER_SEARCH_UNAVAILABLE',
               'TRAVEL_UNAVAILABLE'
             ]);
@@ -5984,6 +6002,8 @@ export class WhatsAppSessionEngine {
               session.orchestrationDispatch = {
                 taskId: task.id,
                 intent: task.intent,
+                evidence: task.evidence,
+                entities: task.entities || {},
                 dispatch,
                 ruleBookId: task.route.ruleBookId || null,
                 destinationId: task.route.destinationId || task.destinationId || null
