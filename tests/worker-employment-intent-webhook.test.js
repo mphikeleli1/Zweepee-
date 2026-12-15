@@ -508,6 +508,47 @@ test('the exact work-history question bank survives a role change and resume', a
   assert.ok(replies[0].body.message.startsWith(originalQuestion), 'resume must repeat the exact original question, not a role-rebuilt prompt');
 });
 
+test('a CV regeneration request interrupts and preserves an active work-history interview', async () => {
+  const message = 'Regenerate my CV';
+  const original = originalState();
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: { jobOnboardingActive: true },
+    additionalUserKv: {
+      [`users:${sender}`]: JSON.stringify({
+        name: 'Test User',
+        address: 'Sandton, Johannesburg',
+        jobProfile: {
+          targetRole: 'Store Manager',
+          experienceAndSkills: 'Store management, stock control and sales monitoring'
+        }
+      })
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        ...task('CV_REQUEST', message, 'regenerate the candidate CV'),
+        entities: { operation: 'REGENERATE_DRAFT', section: 'WHOLE_CV' }
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.isPaused, true, 'the original interview must be paused, not consumed');
+  assert.deepEqual(
+    result.savedState.data.workHistoryInterview,
+    original.data.workHistoryInterview,
+    'CV regeneration must preserve the exact interview question and saved answers'
+  );
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /CV|curriculum vitae/i);
+  assert.doesNotMatch(replies[0].body.message, /work experience \(57\//i);
+});
+
 test('real WhatsApp webhook challenges a false interview-answer classification for an unfamiliar food request', async () => {
   const message = 'Get me kcf';
   const original = originalState();
