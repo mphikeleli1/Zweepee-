@@ -542,7 +542,7 @@ export function resolveOrchestrationRoute(intent, evidence = '') {
     (intentDestinationId ? getDestination(intentDestinationId) : null);
   // Legal help has no safe single destination default: a generic request must be
   // clarified rather than silently starting a specific legal/employment guide.
-  if (intent === 'LEGAL_HELP' && !matchedDestination) {
+  if (intent === 'LEGAL_HELP' && legalEvidence && !matchedDestination) {
     return {
       handler: 'DESTINATION_CLARIFICATION',
       dispatch: 'DESTINATION_CLARIFICATION',
