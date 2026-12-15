@@ -299,7 +299,6 @@ export class WhatsAppSessionEngine {
       const authorisedTask = buildOrchestrationTasks(cached.interpretation).find(task =>
         task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
         task.route?.destinationId &&
-        Number(task.confidence) >= 0.6 &&
         typeof task.evidence === 'string' && task.evidence.trim()
       );
       if (!authorisedTask) return null;
