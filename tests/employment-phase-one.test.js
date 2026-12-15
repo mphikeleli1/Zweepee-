@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { calculatePricing } from '../src/lib/pricing.js';
 import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
+import { getWorkHistoryQuestions } from '../src/employment/jobOnboarding.js';
 
 test('Phase 1 job matching has no placement or recruitment fee', () => {
   const result = calculatePricing({ intentMode: 'JOB_MATCHING', goodsSubtotalCents: 2500000 });
@@ -33,4 +34,17 @@ test('Phase 1 runtime blocks employer recruitment and contract access routes', a
   assert.match(worker, /path === '\/api\/v25\/employer\/contracts'/);
   assert.match(worker, /path\.startsWith\('\/api\/v25\/employer\/recruitment\/'\)/);
   assert.match(worker, /PHASE_ONE_CANDIDATE_SERVICE_ONLY/);
+});
+
+test('drone specialist pilot receives a drone-specific work-history interview', () => {
+  const questions=getWorkHistoryQuestions({data:{targetRole:'drone specialist pilot'}});
+  const fields=questions.map(question=>question.field);
+  const prompts=questions.map(question=>question.prompt).join(' ');
+  assert.ok(fields.includes('droneAircraft'));
+  assert.ok(fields.includes('droneMissionTypes'));
+  assert.ok(fields.includes('droneQualifications'));
+  assert.ok(fields.includes('droneAirspaceSafety'));
+  assert.ok(fields.includes('droneDataDeliverables'));
+  assert.match(prompts,/Remote Pilot Licence/i);
+  assert.doesNotMatch(fields.join(' '),/salesCycle|salesProspecting|salesClosing/);
 });
