@@ -557,8 +557,9 @@ export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) 
   // Legal help has no safe single destination default: a generic request must be
   // clarified rather than silently starting a specific legal/employment guide.
   if (intent === 'LEGAL_HELP' && legalEvidence && !matchedDestination) {
-    const legalCategories = DESTINATION_CATEGORIES_BY_INTENT.LEGAL_HELP || [];
-    const candidates = listDestinations().filter(item => legalCategories.includes(item.category));
+    const candidates = listDestinations().filter(item =>
+      ['LEGAL', 'CCMA', 'RENTAL_HOUSING', 'ACCOMMODATION'].includes(item.id)
+    );
     return {
       handler: 'DESTINATION_CLARIFICATION',
       dispatch: 'DESTINATION_CLARIFICATION',
@@ -636,6 +637,7 @@ export function buildOrchestrationTasks(interpretation) {
         intent: task.intent,
         summary,
         evidence,
+        entities: task.entities || {},
         destination: route?.dispatch === 'DESTINATION_CLARIFICATION' ? 'Needs destination clarification' : (destination?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination'),
         destinationId,
         destinationOptions: route?.candidates || [],
