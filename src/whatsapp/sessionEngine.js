@@ -4415,7 +4415,13 @@ export class WhatsAppSessionEngine {
 
     // 2. Multi-Vertical Dispute Handler
     const lowerText = text.toLowerCase();
-    if (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered')) {
+    const classifiedDispute = this._lastAiInterpretation?.text === String(text) &&
+      this._lastAiInterpretation.result?.ok === true &&
+      (this._lastAiInterpretation.result.interpretation?.tasks || []).some(task =>
+        task.intent === 'COMPLAINT_DISPUTE' && Number(task.confidence) >= 0.6 &&
+        typeof task.evidence === 'string' && task.evidence.trim()
+      );
+    if (classifiedDispute && (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered'))) {
       let vertical = 'FLEET_FAULT_DELIVERY';
       let issueCode = 'DELIVERY_FAILURE';
 
