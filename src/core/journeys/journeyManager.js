@@ -51,6 +51,7 @@ export async function createJourney(store, input, now = Date.now()) {
     status: ACTIVE,
     version: 1,
     currentQuestion: structuredClone(input.currentQuestion),
+    questionIssuedAt: now,
     data: input.data === undefined ? {} : structuredClone(input.data),
     confirmedAnswers: [],
     pendingAction: input.pendingAction ? structuredClone(input.pendingAction) : null,
@@ -159,6 +160,7 @@ export async function advanceJourney(store, {
     ...current,
     status: nextQuestion ? ACTIVE : COMPLETED,
     currentQuestion: nextQuestion ? structuredClone(nextQuestion) : null,
+    questionIssuedAt: nextQuestion ? now : null,
     data: nextData === undefined ? current.data : structuredClone(nextData),
     confirmedAnswers: [
       ...current.confirmedAnswers,
