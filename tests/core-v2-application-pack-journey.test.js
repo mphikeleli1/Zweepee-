@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApplicationPackJourneyAdapter } from '../src/core/adapters/applicationPackJourney.js';
+import { interruptJourney } from '../src/core/journeys/journeyManager.js';
+import { dispatchPlannedTasks } from '../src/core/orchestration/inboundCoordinator.js';
 
 const profile = {
   candidateId: 'candidate-1', fullName: 'Thabo Example', phone: '+27123456789',
@@ -186,4 +188,81 @@ test('application pack refreshes candidate-owned documents before accepting revi
   assert.equal(reviewed.journey.data.pack.readyForSubmission, true);
   assert.equal(reviewed.journey.data.pack.documentChecklist[0].status, 'AVAILABLE_CANDIDATE_DOCUMENT');
   assert.equal(profileReads, 2);
+});
+
+test('application answer correction is vacancy-bound, replay-safe and resumes the original review journey', async () => {
+  const store = stores();
+  const originalTask = plannedTask();
+  store.tasks.set('wa:27820000000:task-application-1', originalTask);
+  const adapter = createApplicationPackJourneyAdapter({
+    db: makeDb(), ...store, async resolveCandidateProfile() { return profile; }
+  });
+  const started = await adapter.start({
+    actorId: 'wa:27820000000', task: originalTask, now: 100
+  });
+  const answered = await adapter.advance({
+    actorId: 'wa:27820000000', journey: started.journey,
+    answer: 'Yes, I hold a valid driver licence.', inboundEventId: 'event:screening-1', now: 200
+  });
+  const parked = await interruptJourney(store.journeyStore, {
+    actorId: 'wa:27820000000',
+    journeyId: answered.journey.journeyId,
+    interruptingTaskId: 'task-correction-1',
+    expectedVersion: answered.journey.version
+  }, 250);
+  assert.equal(parked.ok, true);
+
+  const correctionTask = {
+    schemaVersion: 1, actorId: 'wa:27820000000', taskId: 'task-correction-1',
+    intent: 'APPLICATION_ANSWER_CORRECTION', capabilityId: 'employment.candidate',
+    status: 'PLANNED', version: 1, interruptedJourneyId: parked.journey.journeyId,
+    entities: [
+      { type: 'vacancy_reference', value: 'vac-1' },
+      { type: 'question_number', value: '1' }
+    ],
+    pendingQuestion: null, preparedActionRef: null, createdAt: 2, updatedAt: 2
+  };
+  store.tasks.set('wa:27820000000:task-correction-1', correctionTask);
+  const correctionStarted = await adapter.start({
+    actorId: 'wa:27820000000', task: correctionTask, now: 260
+  });
+  assert.equal(correctionStarted.ok, true);
+  assert.equal(correctionStarted.outcome, 'APPLICATION_CORRECTION_ANSWER_REQUESTED');
+
+  const corrected = await adapter.advance({
+    actorId: 'wa:27820000000', journey: correctionStarted.journey,
+    answer: 'No, I do not hold a valid driver licence.',
+    inboundEventId: 'event:correction-1', now: 300
+  });
+  assert.equal(corrected.ok, true);
+  assert.equal(corrected.outcome, 'APPLICATION_ANSWER_CORRECTION_SAVED');
+  assert.equal(corrected.task.status, 'PREPARED');
+
+  const target = await store.journeyStore.get('wa:27820000000', parked.journey.journeyId);
+  assert.equal(target.status, 'PARKED');
+  assert.equal(target.data.pack.screeningAnswers[0].answer, 'No, I do not hold a valid driver licence.');
+  assert.equal(target.data.pack.screeningAnswers[0].answerHistory.length, 1);
+
+  const replay = await adapter.advance({
+    actorId: 'wa:27820000000',
+    journey: corrected.journey,
+    answer: 'No, I do not hold a valid driver licence.',
+    inboundEventId: 'event:correction-1',
+    now: 350
+  });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replay, true);
+  const targetAfterReplay = await store.journeyStore.get('wa:27820000000', parked.journey.journeyId);
+  assert.equal(targetAfterReplay.data.pack.screeningAnswers[0].answerHistory.length, 1);
+
+  const dispatched = await dispatchPlannedTasks({
+    actorId: 'wa:27820000000',
+    taskStore: store.taskStore,
+    taskAdapters: {},
+    journeyStore: store.journeyStore,
+    now: () => 400
+  });
+  assert.equal(dispatched.ok, true);
+  assert.equal(dispatched.resumedJourney.status, 'ACTIVE');
+  assert.equal(dispatched.resumedJourney.currentQuestion.questionId, 'application:review');
 });
