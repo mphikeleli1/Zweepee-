@@ -131,6 +131,7 @@ export async function advanceJourney(store, {
   questionId,
   answer,
   answerEvidence = null,
+  inboundEventId = null,
   validateAnswer,
   nextQuestion = null,
   nextData = undefined
@@ -138,6 +139,10 @@ export async function advanceJourney(store, {
   const found = await getJourney(store, actorId, journeyId);
   if (!found.ok) return found;
   const current = found.journey;
+  if (typeof inboundEventId === 'string' && inboundEventId.trim() &&
+      current.confirmedAnswers.some((item) => item.inboundEventId === inboundEventId)) {
+    return { ok: true, replay: true, journey: current };
+  }
   if (current.status !== ACTIVE) return fail('JOURNEY_NOT_ACTIVE');
   if (current.version !== expectedVersion || current.currentQuestion?.questionId !== questionId) {
     return fail('JOURNEY_QUESTION_VERSION_MISMATCH');
@@ -160,6 +165,7 @@ export async function advanceJourney(store, {
         questionId,
         value: structuredClone(answer),
         ...(isRecord(answerEvidence) ? { evidence: structuredClone(answerEvidence) } : {}),
+        ...(typeof inboundEventId === 'string' && inboundEventId.trim() ? { inboundEventId } : {}),
         confirmedAt: now,
         journeyVersion: current.version
       }
