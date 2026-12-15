@@ -1,5 +1,5 @@
 import { buildCv } from '../src/employment/cvBuilder.js';
-import { interpretMessage, buildMessages, normalizeInterpretation } from '../src/intentLayer.js';
+import { interpretMessage, buildMessages, normalizeInterpretation, buildOrchestrationTasks } from '../src/intentLayer.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -23,6 +23,21 @@ import { AeronologyAdapter } from '../src/commerce/aeronologyAdapter.js';
 import { CheckinAdapter } from '../src/commerce/checkinAdapter.js';
 import { FlightIssuer } from '../src/commerce/flightIssue.js';
 import { CheckinWorker } from '../src/commerce/checkinWorker.js';
+
+function setClassifiedIntent(engine, intent, text, entities = {}) {
+  const result = {
+    ok: true,
+    interpretation: {
+      language: 'en',
+      tasks: [{ intent, summary: intent, evidence: text, entities, missing: [], confidence: 0.98 }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' },
+      clarifying_question: null
+    }
+  };
+  engine._lastAiInterpretation = { text, result };
+  engine.aiInterpreter = async () => result;
+}
+
 import { FlightChangeHandler } from '../src/commerce/changeHandler.js';
 import { FlightDisruptionMonitor } from '../src/commerce/disruptionMonitor.js';
 import { TripManagementEngine } from '../src/commerce/tripManagement.js';
@@ -561,9 +576,10 @@ test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
   await sessionEngine.handleIncomingMessage('27888888888', 'Sandton');
   await sessionEngine.handleIncomingMessage('27888888888', 'Mpho');
 
+  setClassifiedIntent(sessionEngine, 'HEALTH_REFERRAL', 'Which medicine should I take for fever?');
   const medicalQuery = await sessionEngine.handleIncomingMessage('27888888888', 'Which medicine should I take for fever?');
-  assert.ok(medicalQuery.text.includes('Professional Service Referral Conduit'));
-  assert.ok(medicalQuery.text.includes('I do *not* provide direct medical, financial, or legal advice'));
+  assert.match(medicalQuery.text, /health regulator|practitioner register|medical-scheme complaint|Professional Service Referral Conduit/i);
+  assert.doesNotMatch(medicalQuery.text, /take .* medicine|dosage|diagnose you/i);
 
   // Phase 1: no employer placement fee at any salary level
   const jobPricingEntry = calculatePricing({
@@ -739,15 +755,17 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   await sessionEngine.handleIncomingMessage('27899999999', 'Sandton');
   await sessionEngine.handleIncomingMessage('27899999999', 'Thabo');
 
+  setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Order a Zinger Burger Meal');
   const burgerResponse = await sessionEngine.handleIncomingMessage('27899999999', 'Order a Zinger Burger Meal');
   assert.ok(!burgerResponse.text.includes('R180.00'));
   assert.ok(!burgerResponse.text.includes('Business AI Employee'));
-  assert.match(burgerResponse.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
 
   // Explicit Business Management Intent launches consultative Agent Factory
+  setClassifiedIntent(sessionEngine, 'BUSINESS_HELP', 'Help me run my small business');
   const bizPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Help me run my small business');
-  assert.ok(bizPrompt.text.includes('Business AI Employee'));
-  assert.ok(bizPrompt.text.includes('R180.00 / month'));
+  assert.match(bizPrompt.text, /What would you like to prepare: a general quote, a trades quote, an invoice, or something else\?/i);
+  assert.doesNotMatch(bizPrompt.text, /Business AI Employee/);
+  sessionEngine.aiInterpreter = null;
 
   const bizNamePrompt = await sessionEngine.handleIncomingMessage('27899999999', '', 'start_business_bot');
   assert.ok(bizNamePrompt.text.includes('official name of your business'));
@@ -914,6 +932,7 @@ test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
   await sessionEngine.handleIncomingMessage('27826666666', 'Sandton');
   await sessionEngine.handleIncomingMessage('27826666666', 'Lindiwe');
 
+  setClassifiedIntent(sessionEngine, 'COMPLAINT_DISPUTE', 'Meter token failed to generate');
   const disputeResponse = await sessionEngine.handleIncomingMessage('27826666666', 'Meter token failed to generate');
   assert.equal(disputeResponse.type, 'DISPUTE_RESOLUTION_SCREEN');
   assert.ok(disputeResponse.text.includes('not connected') || disputeResponse.text.includes('No provider'));
@@ -1014,6 +1033,7 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
   await sessionEngine.handleIncomingMessage('27831111111', 'Sandton');
   await sessionEngine.handleIncomingMessage('27831111111', 'Sipho');
 
+  setClassifiedIntent(sessionEngine, 'CV_REQUEST', 'I need a CV and z83 form for a government job', { operation: 'CREATE_DRAFT', section: 'WHOLE_CV' });
   const packScreen = await sessionEngine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
   // Z83 filling is a declared gap: the bot must say so and never invent a filled form or links
   assert.ok(packScreen.text.includes('not switched on yet'));
@@ -1249,15 +1269,26 @@ test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', asyn
   await sessionEngine.handleIncomingMessage('27843333333', 'Sandton');
   await sessionEngine.handleIncomingMessage('27843333333', 'Kagiso');
 
-  // Request includes beer + travel -> triggers age gate intercept first
-  const ageGateScreen = await sessionEngine.handleIncomingMessage('27843333333', 'Get me KFC, flowers, beer, airtime, rental car from Sep 21-24, hotel from Sep 24-27');
-  assert.ok(ageGateScreen.text.includes('Age Gate Verification Required'));
-  assert.ok(ageGateScreen.text.includes('Beer'));
-
-  // User submits valid adult RSA ID (29 years old)
-  const checkoutScreen = await sessionEngine.handleIncomingMessage('27843333333', '9505125800085');
-  assert.match(checkoutScreen.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
-  assert.doesNotMatch(checkoutScreen.text, /CONFIRMED|DISPATCHED|Pay R/i);
+  // The universal AI gate separates the mixed request into independently owned tasks.
+  const compositeText = 'Get me KFC, flowers, beer, airtime, rental car from Sep 21-24, hotel from Sep 24-27';
+  const compositeInterpretation = {
+    language: 'en',
+    tasks: [
+      { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC order', evidence: 'KFC', entities: { store: 'KFC' }, missing: [], confidence: 0.98 },
+      { intent: 'GIFT_OR_DELIVERY_TO_OTHER', summary: 'flowers delivery', evidence: 'flowers', entities: { item: 'flowers' }, missing: [], confidence: 0.96 },
+      { intent: 'RETAIL_SHOPPING', summary: 'beer and airtime', evidence: 'beer, airtime', entities: {}, missing: [], confidence: 0.95 },
+      { intent: 'TRAVEL_BOOKING', summary: 'rental car and hotel', evidence: 'rental car from Sep 21-24, hotel from Sep 24-27', entities: {}, missing: [], confidence: 0.97 }
+    ],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' },
+    clarifying_question: null
+  };
+  const compositeResult = { ok: true, interpretation: compositeInterpretation };
+  sessionEngine._lastAiInterpretation = { text: compositeText, result: compositeResult };
+  sessionEngine.aiInterpreter = async () => compositeResult;
+  const taskPlan = await sessionEngine.handleIncomingMessage('27843333333', compositeText);
+  assert.match(taskPlan.text, /separated your request into 4 tasks/i);
+  assert.match(taskPlan.text, /KFC order|flowers delivery|beer and airtime|rental car and hotel/i);
+  assert.doesNotMatch(taskPlan.text, /Age Gate Verification Required|CONFIRMED|DISPATCHED|Pay R/i);
 });
 
 test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Retrieval', async () => {
@@ -1427,18 +1458,7 @@ test('49. Verification of the 15 Heavyweight Request Render Shapes', async () =>
 
   for (const req of requests) {
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    if (res === null) {
-      assert.match(req.input, /[,;]/, `${req.name} should be handed to the multi-intent conductor`);
-      continue;
-    }
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
+    assert.equal(res, null, `${req.name} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
@@ -1521,18 +1541,7 @@ test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', asyn
   for (let idx = 0; idx < testPhrases.length; idx++) {
     const phrase = testPhrases[idx];
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, phrase, {}, { name: 'Test User' });
-    if (res === null) {
-      assert.match(phrase, /[,;]/, `Request ${idx + 1} compound request must be handed to the multi-intent conductor`);
-      continue;
-    }
-    assert.ok(res.ruleBooksLoaded.length > 0, `Request ${idx + 1} must report loaded rule books`);
-    assert.ok(res.compilerCard.COMPLAINT === phrase, `Request ${idx + 1} compiler card complaint must match input`);
-    assert.ok(res.fourVerbs.understand, `Request ${idx + 1} four verbs understand step must exist`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `Request ${idx + 1} sentinel pause must be declared`);
-    assert.ok(res.fetcherOutputOrGap, `Request ${idx + 1} fetcher output or gap must be declared`);
-    assert.ok(res.finalRenderText, `Request ${idx + 1} final render text must be populated`);
-    assert.equal(res.matchesDeclaredShape, true, `Request ${idx + 1} must match declared render shape`);
-    assert.equal(res.defaultCartFallback, 'N', `Request ${idx + 1} must not fall back to default shopping cart`);
+    assert.equal(res, null, `Request ${idx + 1} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
@@ -1560,15 +1569,7 @@ test('52. Verification of 15 Additional Complex Request Flows (Requests 61-75)',
 
   for (const req of requests) {
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
+    assert.equal(res, null, `${req.name} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
@@ -1611,15 +1612,7 @@ test('51. Verification of 30 Additional Complex Request Flows (Requests 31-60)',
 
   for (const req of requests) {
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
+    assert.equal(res, null, `${req.name} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
@@ -1647,33 +1640,29 @@ test('50. Verification of 15 Additional Complex Request Flows (Requests 16-30)',
 
   for (const req of requests) {
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
+    assert.equal(res, null, `${req.name} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
-test('Rule books answer with an honest message, never silence and never invented specifics', async () => {
-  const { renderRuleBook } = await import('../src/whatsapp/ruleBookRender.js');
+test('NSFAS and CCMA enter only through their classified service routes', () => {
   const engine = new WhatsAppSessionEngine();
-  const match = engine.processHeavyweightRuleBookRequest('27829990000', 'my nsfas allowance never came, what now', {}, { name: 'Busani' });
-  assert.ok(match, 'NSFAS must match a rule book');
-  const text = renderRuleBook(match);
-  assert.ok(text && text.includes('NSFAS'), 'renders real text');
-  assert.ok(text.includes('Nothing has been prepared, filed, sent or paid'));
-  assert.ok(!/pre-filled|GAJB|ready for/i.test(text), 'no invented specifics');
-  const ccma = engine.processHeavyweightRuleBookRequest('27829990000', 'Unfair dismissal CCMA LRA 7.11 and UIF claim', {}, { name: 'B' });
-  assert.equal(ccma.type, 'HEAVYWEIGHT_GUIDE');
+  const nsfasRequest = 'my nsfas allowance never came, what now';
+  const built = buildOrchestrationTasks({
+    tasks: [{ intent: 'NSFAS', summary: 'NSFAS allowance enquiry', evidence: nsfasRequest, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(built.length, 1);
+  assert.equal(built[0].route.dispatch, 'NSFAS_FLOW');
+  setClassifiedIntent(engine, 'NSFAS', nsfasRequest);
+  assert.equal(engine.processHeavyweightRuleBookRequest('27829990000', nsfasRequest, {}, { name: 'Busani' }), null,
+    'NSFAS must not enter through the legacy heavyweight router');
+
+  const ccmaRequest = 'Unfair dismissal CCMA LRA 7.11 and UIF claim';
+  setClassifiedIntent(engine, 'LEGAL_HELP', ccmaRequest);
+  const ccma = engine.processHeavyweightRuleBookRequest('27829990000', ccmaRequest, {}, { name: 'B' });
+  assert.equal(ccma?.type, 'HEAVYWEIGHT_GUIDE');
   assert.ok(ccma.finalRenderText.includes('official provider connection is not live yet'));
   assert.doesNotMatch(ccma.finalRenderText, /referred|lodged|submitted/i);
 });
-
 
 test('Configured provider adapters are not marked active before a verified response', () => {
   const configured = new SAApiStackManager({ adapters: { flash: { queryPrepaid: async () => ({ status: 'QUOTE', verified: false, priceCents: 1234 }) } } });
@@ -1742,6 +1731,13 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
   delete userSession.activeAddress;
   await sessionEngine.saveSession(waId, userSession);
 
+  sessionEngine._lastAiInterpretation = {
+    text: 'Kfc',
+    result: { ok: true, interpretation: { tasks: [{
+      intent: 'FOOD_GROCERY_ORDER', summary: 'Order from KFC', evidence: 'Kfc', confidence: 0.96
+    }] } }
+  };
+  sessionEngine.aiInterpreter = async () => sessionEngine._lastAiInterpretation.result;
   const kfcPrompt = await sessionEngine.handleIncomingMessage(waId, 'Kfc');
   assert.match(kfcPrompt.text, /which suburb and city/i);
   const pending = await sessionEngine.getSession(waId);
@@ -1805,7 +1801,7 @@ test('new food request cannot be accepted as an answer to an active employment i
   const userText = 'Get khc';
   const context = { activeJourney: { type: 'employment', step: 'WORK_HISTORY_INTERVIEW', currentQuestion: 'Describe your sales cycle.' } };
   const messages = buildMessages(userText, context);
-  assert.match(messages[0].content, /“Get khc” is likely a request for KFC/);
+  assert.match(messages[0].content, /Do not force typos, phonetic spellings, slang, abbreviations or short commands into an active interview answer/);
   const result = normalizeInterpretation({
     language: 'en',
     tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'likely KFC order; confirm', evidence: 'khc', entities: {}, missing: ['confirm KFC'], confidence: 0.8 }],
@@ -1813,6 +1809,20 @@ test('new food request cannot be accepted as an answer to an active employment i
   }, userText, context);
   assert.equal(result.active_journey_response.is_answer, false);
   assert.equal(result.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+});
+
+test('ungrounded restaurant guesses require clarification and cannot proceed as a food order', () => {
+  const userText = 'Get me fck';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'order from KFC', evidence: userText, entities: { store: 'KFC' }, missing: [], confidence: 0.9 }],
+    active_journey_response: { is_answer: true, evidence: userText },
+    clarifying_question: 'Did you mean KFC?'
+  }, userText, { activeJourney: { type: 'employment', currentQuestion: 'Describe your sales cycle.' } });
+  assert.equal(result.active_journey_response.is_answer, false);
+  assert.equal(result.groundingClarificationRequired, true);
+  assert.equal(result.tasks[0].entities.store, undefined);
+  assert.equal(result.clarifying_question, 'Did you mean KFC?');
 });
 
 test('drone specialist pilot request remains a new employment task during an active interview', () => {

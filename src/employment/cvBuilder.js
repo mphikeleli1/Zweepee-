@@ -340,19 +340,6 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   return lines.join('\n').trim();
 }
 
-/** Recognise explicit candidate requests to receive their generated CV. */
-export function isCvDeliveryCommand(value) {
-  const text = String(value || '').trim().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
-  return /^(?:(?:please )?(?:send|resend|show|download)(?: me)? (?:my )?cv(?: again)?(?: please)?|(?:can you )?(?:send|resend)(?: me)? (?:a copy of )?(?:my )?cv(?: again)?(?: please)?|(?:i need|i want) (?:another|a new) copy of (?:my )?cv|(?:my cv|cv))$/i.test(text);
-}
-
-
-/** Explicitly request a fresh review draft from the saved job-seeker profile. */
-export function isCvRegenerationCommand(value) {
-  const text = String(value || '').trim().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
-  return /^(?:(?:please )?(?:regenerate|rebuild|redo|rewrite|refresh|improve|fix|change|update) (?:my )?cv|(?:please )?(?:make|create) (?:me )?(?:a )?(?:new|better|professional) cv|make (?:my )?cv better|generate (?:my )?cv|generate (?:me )?(?:a )?cv|update my cv draft)$/i.test(text);
-}
-
 /** Recognise candidate rejection, including a short reply to the review prompt. */
 export function isCvRejectionCommand(value) {
   return /^(?:cv\s+)?(?:not\s+approved|not\s+approve|do not approve|don't approve)$/i.test(String(value || '').trim());

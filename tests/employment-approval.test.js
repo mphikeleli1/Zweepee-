@@ -1,4 +1,4 @@
-import { classifyActiveJourneyMessage } from '../src/employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from '../src/employment/activeJourneyIntent.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -1228,19 +1228,6 @@ test('job seeker who has no CV proceeds without being asked to upload one', asyn
 });
 
 
-test('deterministic job-search shortcut accepts common apostrophe and spelling variants only', async () => {
-  const { isDeterministicJobSearchRequest, getJobSearchTargetRole } = await import('../src/employment/jobOnboarding.js');
-  assert.equal(isDeterministicJobSearchRequest("I'm looking for a job"), true);
-  assert.equal(isDeterministicJobSearchRequest("Im looking for a job"), true);
-  assert.equal(isDeterministicJobSearchRequest("I’m looking for a job!"), true);
-  assert.equal(isDeterministicJobSearchRequest("Find me a job"), true);
-  assert.equal(isDeterministicJobSearchRequest("Find me a job as a drone. specialist pilot"), true);
-  assert.equal(getJobSearchTargetRole("Find me a job as a drone. specialist pilot"), "drone specialist pilot");
-  assert.equal(isDeterministicJobSearchRequest("I'm looking for a job and find me a plumber"), false);
-  assert.equal(isDeterministicJobSearchRequest("Find me a plumber"), false);
-});
-
-
 test('candidate cannot report an external application before approving that exact vacancy', async () => {
   const statements = [];
   const db = {
@@ -1771,4 +1758,43 @@ test('an answer mixed with a separate task cannot advance an employer question',
     tasks: [{ intent: 'JOB_SEEKING', confidence: 0.88 }],
     active_journey_response: { is_answer: true, is_help_request: false }
   }), 'INTERRUPT');
+});
+
+
+test('pending application-pack screening question is exposed to the intent front door', () => {
+  const context = getPendingApplicationPackQuestionContext({
+    awaitingQuestionIndex: 2,
+    pack: { screeningAnswers: [
+      { question: 'Why this role?' },
+      { question: 'Describe your engineering experience.' }
+    ] }
+  }, 'abc123');
+  assert.deepEqual(context, {
+    applicationRef: 'ABC123',
+    journeyLabel: 'application pack',
+    mode: 'screening',
+    currentQuestion: 'Describe your engineering experience.',
+    step: 1
+  });
+});
+
+test('pending application-pack correction exposes the exact question being corrected', () => {
+  const context = getPendingApplicationPackQuestionContext({
+    awaitingCorrectionIndex: 1,
+    awaitingQuestionIndex: 2,
+    pack: { screeningAnswers: [{ question: 'Why this role?' }, { question: 'Describe your experience.' }] }
+  }, 'ref-2');
+  assert.equal(context.mode, 'correction');
+  assert.equal(context.currentQuestion, 'Why this role?');
+  assert.equal(context.step, 0);
+});
+
+test('job-search failure fallback does not swallow a separately classified task', () => {
+  assert.equal(shouldUseJobSearchFailureFallback(true, null, [
+    { intent: 'JOB_SEEKING', confidence: 0.96 }
+  ]), false);
+  assert.equal(shouldUseJobSearchFailureFallback(true, null, [
+    { intent: 'OTHER', confidence: 0.92 }
+  ]), true);
+  assert.equal(shouldUseJobSearchFailureFallback(true, 'Already handled', []), false);
 });

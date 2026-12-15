@@ -102,18 +102,32 @@ export class EmploymentJourneyEngine {
     const allowed = [
       'heavyweightJourney',
       'pendingOrchestration',
-      'pendingDestinationClarification',
+      'pendingDestinationClarification', 'pendingBusinessOperationClarification',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'parkedFlow',
-      'flow'
+      'flow',
+      // Interruptions must survive KV expiry/restarts, including commerce checkout.
+      'parkedSessionJourneys',
+      'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
+      'universalEmailDraft', 'gmailInboxResults', 'workspaceDraft',
+      'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
+      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
+      'cart', 'deliveryQuote', 'pricing', 'transactionId',
+      'restaurantOrderId', 'activeAddress', 'step'
     ];
     const durable = {};
     for (const key of allowed) {
       // Explicit nulls are meaningful: they clear a completed/cancelled journey.
       if (Object.prototype.hasOwnProperty.call(state, key)) durable[key] = state[key] ?? null;
+      else {
+        // This is a complete session snapshot, not a patch. Missing fields mean
+        // that journey/approval has been parked elsewhere, completed or cleared.
+        durable[key] = null;
+      }
     }
     if (!Object.keys(durable).length) return { success: true, status: 'NO_DURABLE_STATE' };
     const timestamp = now();

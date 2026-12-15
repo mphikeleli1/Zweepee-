@@ -8,3 +8,28 @@ export function classifyActiveJourneyMessage(interpretation) {
   if (response.is_help_request === true && response.is_answer !== true && tasks.length === 0) return 'HELP';
   return 'CLARIFY';
 }
+
+export function getPendingApplicationPackQuestionContext(record, applicationRef) {
+  const questionNumber = Number(record?.awaitingCorrectionIndex || record?.awaitingQuestionIndex || 0);
+  const question = questionNumber > 0
+    ? record?.pack?.screeningAnswers?.[questionNumber - 1] : null;
+  if (!question) return null;
+  return {
+    applicationRef: String(applicationRef || '').toUpperCase(),
+    journeyLabel: 'application pack',
+    mode: record.awaitingCorrectionIndex ? 'correction' : 'screening',
+    currentQuestion: question.question || question.label || 'Employer screening question',
+    step: questionNumber - 1
+  };
+}
+
+export function hasSeparateClassifiedTask(tasks) {
+  return Array.isArray(tasks) && tasks.some(task =>
+    Number(task?.confidence || 0) >= 0.6 &&
+    !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+  );
+}
+
+export function shouldUseJobSearchFailureFallback(isJobSearchRequest, employmentReply, tasks) {
+  return isJobSearchRequest === true && !employmentReply && !hasSeparateClassifiedTask(tasks);
+}

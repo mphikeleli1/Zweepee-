@@ -18,9 +18,9 @@ import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
-import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
+import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
+import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
-import { isRecognizedPublicRestaurantRequest } from './commerce/publicRestaurantIntent.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
@@ -37,7 +37,7 @@ import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
 import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep, getJobSearchTargetRole } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -47,12 +47,12 @@ import { extractCandidateProfileDraft, mergeConfirmedCvFields } from './employme
 import { buildApplicationPack, recordApplicationPackAnswer, resolveApplicationPackQuestion, correctApplicationPackAnswer } from './employment/professionalCareer.js';
 import { analyseEmploymentFitWithAI, draftEmploymentNarrativeWithAI } from './employment/intelligence.js';
 
-import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
-import { classifyActiveJourneyMessage } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1214,24 +1214,9 @@ export default {
           }
           messageText = extracted.text;
         }
-        // AI is used for intent discovery, but an exact supported public restaurant
-        // request is already a grounded deterministic signal. Do not make the user
-        // wait for a model call before the existing restaurant journey asks for area.
+        // Every natural-language message is interpreted by the same AI front door.
+        // No phrase recogniser may select, suppress, or authorise a destination.
         const incomingForIntent = String(messageText || '').trim();
-        const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
-          isRecognizedPublicRestaurantRequest(incomingForIntent);
-        const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
-          isDeterministicJobSearchRequest(incomingForIntent);
-        // CV delivery is an explicit, exact candidate command. Route it
-        // deterministically just like other supported control commands so an
-        // unavailable AI classifier cannot block retrieval of a saved CV.
-        const deterministicCvDeliveryIntent = !buttonPayload && !locationObj &&
-          isCvDeliveryCommand(incomingForIntent);
-        const deterministicCvRegenerationIntent = !buttonPayload && !locationObj &&
-          isCvRegenerationCommand(incomingForIntent);
-        const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
-          /^(?:replace|update) my cv$/i.test(incomingForIntent);
-
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
@@ -1263,47 +1248,138 @@ export default {
             console.warn('[employment-screening] pending question context unavailable:', error?.message || 'unknown error');
           }
         }
-        const activeJourneyContext = (() => {
-          if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
-            return { type: 'employment', step: savedEmploymentState.step,
-              currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step),
-              answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
-              knownFields: Object.keys(savedEmploymentState.data || {}) };
+
+        // Application-pack screening answers are stored in KV, independently
+        // from the D1 Lever follow-up queue. Load the exact pending question
+        // before classification so a new request cannot be mistaken for an answer.
+        let pendingApplicationPackQuestionContext = null;
+        if (env?.USERS_KV?.get && sender) {
+          try {
+            const phoneKey = String(sender).replace(/[^0-9]/g, '');
+            const activeRef = await env.USERS_KV.get(`employment_application_pack_active:${phoneKey}`);
+            if (activeRef) {
+              const raw = await env.USERS_KV.get(`employment_application_pack:${phoneKey}:${String(activeRef).toUpperCase()}`);
+              const record = raw ? JSON.parse(raw) : null;
+              pendingApplicationPackQuestionContext = getPendingApplicationPackQuestionContext(record, activeRef);
+            }
+          } catch (error) {
+            console.warn('[employment-application-pack] pending question context unavailable:', error?.message || 'unknown error');
           }
-          if (pendingEmployerQuestionContext) return {
-            type: 'employer-screening-questions',
-            vacancy: pendingEmployerQuestionContext.vacancy,
-            currentQuestion: pendingEmployerQuestionContext.currentQuestion,
-            step: pendingEmployerQuestionContext.step
-          };
-          const s = savedWhatsAppSession || {};
-          if (s.heavyweightJourney?.destinationId) return {
-            type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
-            step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
-          };
-          if (s.flow?.rb) return { type: 'rulebook-flow', ruleBook: s.flow.rb,
-            step: s.flow.step || 0, problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {}) };
-          if (s.pendingLeverQuestions?.applicationId) {
-            const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
-            return { type: 'employer-screening-questions', vacancy: s.pendingLeverQuestions.title || null,
-              currentQuestion: q?.label || null, step: s.pendingLeverQuestions.index || 0 };
+        }
+
+        // Build a registry of every active journey, not a first-match chain.
+        // A completed employment profile can still have an open CV review queue,
+        // and durable employer/application questions can coexist with session work.
+        const s = savedWhatsAppSession || {};
+        // Business-operation clarification is short-lived. Expire it before it
+        // can compete with a later checkout or approval response.
+        if (s.pendingBusinessOperationClarification) {
+          if (!isPendingBusinessOperationClarificationFresh(s.pendingBusinessOperationClarification)) {
+            delete s.pendingBusinessOperationClarification;
+            await sessionEngine.saveSession(sender, s);
           }
-          if (s.workspaceDraft) return { type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null };
-          if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
-          if (s.driveManagementDraft) return { type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null };
-          if (s.driveBrowseDraft) return { type: 'google-drive-browse', step: s.driveBrowseDraft.step || null };
-          if (s.driveFileResults) return { type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 };
-          if (s.googleDocDraft) return { type: 'google-doc-draft', step: s.googleDocDraft.step || null };
-          if (s.pendingUniversalExecution) return { type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null };
-          if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep };
-          if (s.pendingPublicRestaurantBrand) return { type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand };
-          if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) return { type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' };
-          return null;
-        })();
-        // Work-history update is an explicit control command. All other natural-language
-        // messages must pass the front-door classifier before they can advance a journey.
-        const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
-          isWorkHistoryInterviewCommand(incomingForIntent);
+        }
+        const activeJourneyContexts = [];
+        if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
+          activeJourneyContexts.push({
+            type: 'employment', step: savedEmploymentState.step,
+            currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step),
+            answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
+            knownFields: Object.keys(savedEmploymentState.data || {})
+          });
+        }
+        const cvReviewQueue = savedEmploymentState?.data?.cvReviewQueue;
+        if (cvReviewQueue?.status === 'ACTIVE') {
+          const code = cvReviewQueue.items?.[Number(cvReviewQueue.index || 0)];
+          activeJourneyContexts.push({
+            type: cvReviewQueue.awaitingEdit ? 'cv-review-correction' : 'cv-review-clarification',
+            currentQuestion: code ? getCvClarificationQuestion(code) : 'CV review clarification',
+            step: Number(cvReviewQueue.index || 0)
+          });
+        }
+        if (pendingApplicationPackQuestionContext) activeJourneyContexts.push({
+          type: pendingApplicationPackQuestionContext.mode === 'correction'
+            ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
+          applicationRef: pendingApplicationPackQuestionContext.applicationRef,
+          journeyLabel: pendingApplicationPackQuestionContext.journeyLabel || 'application pack',
+          currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
+          step: pendingApplicationPackQuestionContext.step
+        });
+        if (s.cvAwaiting === true) activeJourneyContexts.push({
+          type: 'cv-work-history-follow-up',
+          journeyLabel: 'CV work-history follow-up',
+          currentQuestion: 'Tell me your work history and practical skills in your own words, or say skip.',
+          step: 'AWAITING_WORK_HISTORY_AND_SKILLS'
+        });
+        if (s.pendingApplicationPack?.screeningAnswers?.some(item => !item.answer) &&
+            !pendingApplicationPackQuestionContext) {
+          const pendingQuestion = s.pendingApplicationPack.screeningAnswers.find(item => !item.answer);
+          activeJourneyContexts.push({
+            type: 'application-pack-screening-questions',
+            applicationRef: String(s.pendingApplicationPack.vacancySnapshot?.applicationRef ||
+              s.pendingApplicationPack.vacancySnapshot?.vacancyId || '').toUpperCase(),
+            journeyLabel: 'application pack',
+            currentQuestion: 'Saved application pack. To answer an employer screening question, explicitly name its question number and provide the answer. A bare yes/no is not an answer to this pack. First unanswered question: ' + String(pendingQuestion?.question || 'not supplied'),
+            step: Number(pendingQuestion?.index || 0)
+          });
+        }
+        if (pendingEmployerQuestionContext) activeJourneyContexts.push({
+          type: 'employer-screening-questions',
+          vacancy: pendingEmployerQuestionContext.vacancy,
+          currentQuestion: pendingEmployerQuestionContext.currentQuestion,
+          step: pendingEmployerQuestionContext.step
+        });
+        if ((Array.isArray(s.cart) && s.cart.length > 0) || s.deliveryQuote || s.transactionId ||
+            /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(s.step || ''))) {
+          activeJourneyContexts.push({
+            type: 'food-order-checkout',
+            currentQuestion: `The food order is currently at checkout step ${String(s.step || 'unknown')}. Determine whether the latest message answers that step or starts a separate request; do not alter the saved basket or payment state for a separate request.`,
+            step: s.step || null,
+            itemCount: Array.isArray(s.cart) ? s.cart.length : 0,
+            transactionPending: !!s.transactionId
+          });
+        }
+        if (s.heavyweightJourney?.destinationId) activeJourneyContexts.push({
+          type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
+          step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
+        });
+        if (s.flow?.rb) activeJourneyContexts.push({
+          type: 'rulebook-flow', ruleBook: s.flow.rb, step: s.flow.step || 0,
+          problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {})
+        });
+        if (s.pendingLeverQuestions?.applicationId && !pendingEmployerQuestionContext) {
+          const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
+          activeJourneyContexts.push({
+            type: 'employer-screening-questions', vacancy: s.pendingLeverQuestions.title || null,
+            currentQuestion: q?.label || q?.text || null, step: s.pendingLeverQuestions.index || 0
+          });
+        }
+        if (s.workspaceDraft) activeJourneyContexts.push({ type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null });
+        if (s.universalEmailDraft) activeJourneyContexts.push({ type: 'google-email-draft', step: s.universalEmailDraft.step || null });
+        if (s.driveManagementDraft) activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
+        if (s.driveBrowseDraft) activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
+        if (s.driveFileResults) activeJourneyContexts.push({ type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 });
+        if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', step: s.googleDocDraft.step || null });
+        if (s.pendingUniversalExecution) activeJourneyContexts.push({ type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null });
+        if (s.pendingAgentExecution) activeJourneyContexts.push({ type: 'submission-approval', destination: s.pendingAgentExecution.destinationId || null, status: s.pendingAgentExecution.status || null });
+        if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
+        if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
+        if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
+        if (s.pendingBusinessOperationClarification) activeJourneyContexts.push({
+          type: 'business-operation-clarification',
+          journeyLabel: 'business document preparation',
+          currentQuestion: 'What would you like to prepare: a general quote, a trades quote, an invoice, or something else?',
+          step: 'BUSINESS_OPERATION',
+          answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
+        });
+        if (s.restaurantMenuStep) activeJourneyContexts.push({ type: 'restaurant-menu-setup', step: s.restaurantMenuStep });
+        if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({ type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand });
+        if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) activeJourneyContexts.push({ type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' });
+        const activeJourneyContext = activeJourneyContexts.length === 1
+          ? activeJourneyContexts[0]
+          : activeJourneyContexts.length > 1
+            ? { type: 'multiple-active-journeys', currentQuestion: 'There are multiple unfinished tasks. Do not treat the message as an answer to any one task; identify a new request or ask which task the user wants to continue.' }
+            : null;
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1345,14 +1421,13 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 &&
-            (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
-              !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
-                activeJourney: activeJourneyContext
+                activeJourney: activeJourneyContext,
+                activeJourneys: activeJourneyContexts
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
@@ -1364,43 +1439,79 @@ export default {
           }
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
         }
-        const frontDoorTasks = frontDoorInterpretation?.ok
-          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
+        const frontDoorRawTasks = frontDoorInterpretation?.ok
+          ? frontDoorInterpretation.interpretation.tasks
           : [];
+        const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+
+        // A classifier clarification is a real response, not an empty route.
+        // Return it before any journey handler can consume the message as an answer.
+        // This preserves every active journey exactly as it was.
+        const incompleteFrontDoorTask = frontDoorTasks.find(task => Array.isArray(task.missing) && task.missing.length > 0);
+        const frontDoorClarification = frontDoorInterpretation?.ok
+          ? (String(frontDoorInterpretation.interpretation.clarifying_question || '').trim() ||
+            (incompleteFrontDoorTask
+              ? 'I can help with that. Could you clarify: ' + incompleteFrontDoorTask.missing.slice(0, 3).join(', ') + '?'
+              : ''))
+          : '';
+        if (!buttonPayload && !locationObj && frontDoorClarification &&
+            frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
+          await transportAdapter.sendMessage(sender, { text: frontDoorClarification });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'intent-clarification', status: 'CLARIFICATION_REQUIRED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
+        // A valid OTHER classification is not permission to fall through to
+        // legacy phrase routes. Unknown or unsupported requests must clarify.
+        const hasGroundedActionableTask = frontDoorTasks.some(task =>
+          !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) &&
+          typeof task.evidence === 'string' && task.evidence.trim()
+        );
+        const hasUnresolvedIntent = frontDoorInterpretation?.ok === true &&
+          !hasGroundedActionableTask &&
+          frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
+          frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
+          (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
+        const isResumeControl = /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent);
+        if (!buttonPayload && !locationObj && !isResumeControl && hasUnresolvedIntent && !frontDoorClarification) {
+          await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
 
         // Park any active WhatsApp session journey before the worker routes a
         // newly classified task (including employment, which can return before
         // the session engine runs). The original state is preserved verbatim.
-        const interruptibleFields = [
-          'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
-          'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
-          'pendingUniversalExecution', 'restaurantMenuStep', 'restaurantMenuDraft',
-          'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
-          'flow', 'heavyweightJourney', 'foodRecommendationPending',
-          'foodRecommendationAwaitingFoodType'
-        ];
+        const interruptibleFields = INTERRUPTIBLE_SESSION_JOURNEY_FIELDS;
+        const hasActiveSessionField = (session, field) => {
+          const value = session?.[field];
+          if (value === null || value === undefined || value === false) return false;
+          if (field === 'cart') return Array.isArray(value) && value.length > 0;
+          if (field === 'step') return /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(value || ''));
+          if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
+          if (['transactionId', 'restaurantOrderId', 'activeAddress'].includes(field)) return !!String(value || '').trim();
+          return Object.prototype.hasOwnProperty.call(session || {}, field);
+        };
         const isApprovalControlText = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task)[.! ]*$/i.test(incomingForIntent);
         const hasClassifiedNewTask = frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
         const hasSessionJourney = interruptibleFields.some(field =>
-          Object.prototype.hasOwnProperty.call(savedWhatsAppSession || {}, field) &&
-          savedWhatsAppSession[field] !== null && savedWhatsAppSession[field] !== false
+          hasActiveSessionField(savedWhatsAppSession, field)
         );
         if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask &&
             hasSessionJourney && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           const fields = {};
           for (const field of interruptibleFields) {
-            if (Object.prototype.hasOwnProperty.call(savedWhatsAppSession, field)) {
+            if (hasActiveSessionField(savedWhatsAppSession, field)) {
               fields[field] = savedWhatsAppSession[field];
               delete savedWhatsAppSession[field];
             }
           }
-          savedWhatsAppSession.parkedSessionJourneys = Array.isArray(savedWhatsAppSession.parkedSessionJourneys)
-            ? savedWhatsAppSession.parkedSessionJourneys : [];
-          savedWhatsAppSession.parkedSessionJourneys.push({
+          savedWhatsAppSession.parkedSessionJourneys = appendParkedSessionJourney(savedWhatsAppSession, {
             fields, pausedAt: Date.now(),
             taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
           });
-          savedWhatsAppSession.parkedSessionJourneys = savedWhatsAppSession.parkedSessionJourneys.slice(-5);
           await sessionEngine.saveSession(sender, savedWhatsAppSession);
         }
 
@@ -1415,33 +1526,18 @@ export default {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-resume', status: 'RESTORED' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
-        const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
-            (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
-              !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
-              !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
+        // During any active journey, only the universal AI gate may classify a new job-search task.
+        // Deterministic phrase shortcuts remain available only when no journey is active;
+        // they must never override an ANSWER, UNCLEAR, or failed classification.
+        const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        // Consent is a deterministic WhatsApp control, not a general-assistant intent.
-        // Handle it from KV before database-dependent job matching so YES cannot be
-        // reclassified as an unrelated request when the employment DB is unavailable.
-        if (env?.USERS_KV && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
-          const consentIncoming = String(messageText).trim();
-          const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const consentState = await consentEngine.getOnboardingState(sender);
-          const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && consentState.step === 'EMPLOYMENT_MANDATE') {
-            const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
-            await transportAdapter.sendMessage(sender, { text: consentResult.text });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          if (affirmativeConsent && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
-            await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-        }
+        // Employment-mandate replies are handled only by the owning onboarding journey
+        // after the universal gate has established answer ownership. Never intercept a
+        // bare YES here: another active journey or approval may own that response.
         if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
@@ -1584,15 +1680,37 @@ export default {
           const activeJourneyDisposition = frontDoorInterpretation?.ok === true
             ? classifyActiveJourneyMessage(frontDoorInterpretation.interpretation)
             : 'UNCLASSIFIED';
-          const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER';
-          const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP';
+          // A shared disposition cannot safely advance one of several concurrent journeys.
+          // Until the classifier returns an exact journey owner, only a sole active journey
+          // may consume an answer or help response. New classified tasks remain routable.
+          const hasSingleActiveJourney = activeJourneyContexts.length === 1;
+          const activeJourneyAnswerOwner = frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type ||
+            (hasSingleActiveJourney ? activeJourneyContexts[0].type : null);
+          const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER' && !!activeJourneyAnswerOwner;
+          const isEmploymentJourneyAnswer = isActiveJourneyAnswer && activeJourneyAnswerOwner === 'employment';
+          const isCvReviewJourneyAnswer = isActiveJourneyAnswer && /^cv-review-/.test(activeJourneyAnswerOwner);
+          const isApplicationPackJourneyAnswer = isActiveJourneyAnswer && /^application-pack-/.test(activeJourneyAnswerOwner);
+          const isEmployerJourneyAnswer = isActiveJourneyAnswer && activeJourneyAnswerOwner === 'employer-screening-questions';
+          const isEmployerJourneyHelp = activeJourneyDisposition === 'HELP' && activeJourneyAnswerOwner === 'employer-screening-questions';
+          const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP' && !!activeJourneyAnswerOwner;
+          const isEmploymentJourneyHelp = activeJourneyHelpRequested && activeJourneyAnswerOwner === 'employment';
+          const isCvReviewJourneyHelp = activeJourneyHelpRequested && /^cv-review-/.test(activeJourneyAnswerOwner);
           const startJobSearch = isJobSearchRequest;
-          const regenerateCvCommand = isCvRegenerationCommand(incoming);
-          const sendCvCommand = isCvDeliveryCommand(incoming);
-          const replaceCvCommand = deterministicCvReplacementIntent;
-          const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
-          const workHistoryUpdateCommand = isWorkHistoryInterviewCommand(incoming);
-          const educationUpdateCommand = isEducationUpdateCommand(incoming);
+          // CV destination and operation come from the universal AI task, not
+          // from a second phrase matcher after classification.
+          const cvRequestTasks = frontDoorTasks.filter(task => task.intent === 'CV_REQUEST');
+          // CV routing consumes constrained AI enums only; no synonym matching.
+          const cvOperations = cvRequestTasks.map(task => task.entities?.operation);
+          const regenerateCvCommand = cvOperations.includes('REGENERATE_DRAFT') || cvOperations.includes('CREATE_DRAFT');
+          const sendCvCommand = cvOperations.includes('SEND_APPROVED');
+          const replaceCvCommand = cvOperations.includes('REPLACE_DOCUMENT');
+          const updateAcademicCvCommand = cvRequestTasks.some(task =>
+            task.entities?.section === 'EDUCATION' && task.entities?.operation === 'UPDATE_SECTION'
+          );
+          const workHistoryUpdateCommand = cvRequestTasks.some(task =>
+            task.entities?.section === 'WORK_EXPERIENCE' && task.entities?.operation === 'UPDATE_SECTION'
+          );
+          const educationUpdateCommand = updateAcademicCvCommand;
           const savedCvReviewQueue = onboardingState.data?.cvReviewQueue;
           const cvReviewQueueActive = savedCvReviewQueue?.status === 'ACTIVE' &&
             Array.isArray(savedCvReviewQueue.items) &&
@@ -1627,14 +1745,14 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
           }
-          const cvJourneyAnswer = String(isActiveJourneyAnswer
+          const cvJourneyAnswer = String(isEmploymentJourneyAnswer
             ? frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming
             : incoming).trim();
           const isCvDocumentConfirmation = /^(?:cv|resume|yes(?:,? this is my cv)?|yes it is my cv)$/i.test(cvJourneyAnswer);
           const isNotCvDocument = /^(?:other|no(?:,? this is not my cv)?|not my cv)$/i.test(cvJourneyAnswer);
           const isCvDetailsApproval = /^(?:yes|y|yeah|yep|correct|looks right|add (?:them|these details)|confirm)$/i.test(cvJourneyAnswer);
           const isCvDetailsDecline = /^(?:no|n|nope|cv only|attach (?:the )?cv only|do not add|don't add|leave them out)$/i.test(cvJourneyAnswer);
-          if (activeJourneyHelpRequested && onboardingActive) {
+          if (isEmploymentJourneyHelp && onboardingActive) {
             // Help is not an answer. Preserve the exact saved step and repeat
             // its current deterministic guidance; never advance or save the request.
             const currentQuestion = getJobSeekerCurrentQuestion(onboardingState.step);
@@ -1700,7 +1818,7 @@ export default {
                 }
               }
             }
-          } else if (onboardingState.step === 'AWAITING_CV_PROFILE_CONFIRMATION' && isActiveJourneyAnswer) {
+          } else if (onboardingState.step === 'AWAITING_CV_PROFILE_CONFIRMATION' && isEmploymentJourneyAnswer) {
             if (isCvDetailsApproval || isCvDetailsDecline) {
               const draft = onboardingState.data?.pendingCvProfileDraft || {};
               const pending = onboardingState.data?.pendingCvDocument || {};
@@ -1734,13 +1852,13 @@ export default {
             } else {
               employmentReply = getJobSeekerCurrentQuestion('AWAITING_CV_PROFILE_CONFIRMATION');
             }
-          } else if (cvReviewQueueActive && isCvRegenerationCommand(incoming)) {
+          } else if (cvReviewQueueActive && regenerateCvCommand) {
             employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
-          } else if (cvReviewQueueActive && (isActiveJourneyAnswer || activeJourneyHelpRequested) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
+          } else if (cvReviewQueueActive && (isCvReviewJourneyAnswer || isCvReviewJourneyHelp) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
             const currentPrompt = getCvClarificationQuestion(currentCode);
-            const isHelp = activeJourneyHelpRequested || /^(help|options|explain|what do you mean|i don't understand|i do not understand|give me options)$/i.test(incoming);
+            const isHelp = isCvReviewJourneyHelp || /^(help|options|explain|what do you mean|i don't understand|i do not understand|give me options)$/i.test(incoming);
             if (isHelp) {
               employmentReply = queue.awaitingEdit
                 ? 'No problem. Please type the exact correction you want included, or say *SKIP* to leave this item unchanged.'
@@ -1818,7 +1936,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. Reply SKIP to leave your saved education unchanged.';
             }
-          } else if (onboardingState.step === 'EDUCATION_UPDATE' && isActiveJourneyAnswer) {
+          } else if (onboardingState.step === 'EDUCATION_UPDATE' && isEmploymentJourneyAnswer) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.educationUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -1838,21 +1956,31 @@ export default {
               onboardingState.step = 'WORK_HISTORY_INTERVIEW';
               onboardingState.isPaused = false;
               if (onboardingState.data.workHistoryInterview && onboardingState.data.workHistoryInterviewPausedAt) {
-                // Resume the exact paused interview, including its question index
-                // and answers. A new job-search request must not erase that work.
+                // Resume the exact paused interview, including its saved question bank,
+                // current index and answers. Never rebuild it from a changed target role.
+                onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
                 delete onboardingState.data.workHistoryInterviewPausedAt;
               } else {
-                onboardingState.data.workHistoryInterview = { index: 0, answers: {} };
+                onboardingState.data.workHistoryInterview = {
+                  index: 0, answers: {}, questions: getWorkHistoryQuestions(onboardingState)
+                };
               }
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
           } else if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
+            // Snapshot a legacy interview's role-specific question bank BEFORE
+            // changing the target role, so resume cannot silently rebuild it.
+            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
+            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
             // The new request is not an answer to the old interview. Preserve its
             // full state, update only an explicitly stated target role, and search.
             onboardingState.data.workHistoryInterviewPausedAt = Date.now();
             onboardingState.step = 'COMPLETED';
-            const requestedRole = getJobSearchTargetRole(incoming);
+            const jobSearchTask = frontDoorTasks.find(task => task.intent === 'JOB_SEEKING');
+            const requestedRole = String(
+              jobSearchTask?.entities?.target_role || jobSearchTask?.entities?.role || ''
+            ).trim();
             if (requestedRole) onboardingState.data.targetRole = requestedRole;
             onboardingState.isPaused = false;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
@@ -1869,7 +1997,11 @@ export default {
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              (deterministicRestaurantIntent || frontDoorTasks.length > 0)) {
+              frontDoorTasks.length > 0) {
+            // Snapshot legacy question banks before any other task can alter the
+            // profile context used to generate role-specific questions.
+            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
+            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
             // A separate request interrupts this interview. Preserve its exact
             // question index and answers, then let the normal task router handle it.
             onboardingState.data.workHistoryInterviewPausedAt = Date.now();
@@ -1877,10 +2009,10 @@ export default {
             onboardingState.isPaused = false;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              activeJourneyHelpRequested) {
+              isEmploymentJourneyHelp) {
             employmentReply = 'No problem. I will keep this question open. ' + getWorkHistoryInterviewQuestion(onboardingState);
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              isActiveJourneyAnswer) {
+              isEmploymentJourneyAnswer) {
             const interviewAnswer = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, interviewAnswer);
             if (stepResult.profileUpdateCompleted) {
@@ -1896,7 +2028,8 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
-          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              !isActiveJourneyAnswer && !activeJourneyHelpRequested) {
             // An uncertain message is neither a CV answer nor a confirmed new task.
             // Keep the interview untouched and ask the user to clarify.
             employmentReply = frontDoorInterpretation?.interpretation?.clarifying_question ||
@@ -2119,7 +2252,7 @@ export default {
                 ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
-          } else if (startJobSearch || (onboardingActive && isActiveJourneyAnswer) || resumeJobSearch) {
+          } else if (startJobSearch || (onboardingActive && isEmploymentJourneyAnswer) || resumeJobSearch) {
             if (resumeJobSearch) {
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
@@ -2144,7 +2277,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
             // RESUME is a control command, never an answer to the current profile question.
-          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
+          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isEmploymentJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
             if (stepResult.completed) {
               employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -2611,7 +2744,7 @@ export default {
               let activePackRecord = null;
               try { activePackRecord = activePackRaw ? JSON.parse(activePackRaw) : null; } catch {}
               const correctionTask = frontDoorTasks.find(task => task.intent === 'APPLICATION_ANSWER_CORRECTION' && task.confidence >= 0.6);
-              if (activePackRecord?.awaitingCorrectionIndex && isActiveJourneyAnswer) {
+              if (activePackRecord?.awaitingCorrectionIndex && isApplicationPackJourneyAnswer) {
                 const correctedQuestionNumber = activePackRecord.awaitingCorrectionIndex;
                 const corrected = correctApplicationPackAnswer(activePackRecord.pack, correctedQuestionNumber, incoming);
                 if (!corrected.success) {
@@ -2636,7 +2769,7 @@ export default {
                   await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
                   employmentReply = `You want to correct this answer for application *${activePackRef}*:\n\n*${resolved.questionNumber}. ${resolved.question}*\n\nPlease send the replacement answer in your own words. I will replace only this answer. Nothing will be submitted.`;
                 }
-              } else if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
+              } else if (activePackRecord?.awaitingQuestionIndex && isApplicationPackJourneyAnswer) {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
                 if (!savedAnswer.success) {
                   employmentReply = savedAnswer.reason === 'Z83_COMPLETION_REQUIRED'
@@ -2668,7 +2801,7 @@ export default {
                 const pending = await employment.getPendingLeverQuestions(sender);
               if (pending.pending) {
                 const question = pending.pending.questions[pending.pending.index];
-                if (isActiveJourneyAnswer) {
+                if (isEmployerJourneyAnswer) {
                   const answerValue = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
                   const saved = await employment.saveCandidateApplicationAnswer(sender, {
                     ...question, applicationId: pending.pending.applicationId
@@ -2685,7 +2818,7 @@ export default {
                   } else {
                     employmentReply = 'I could not safely save that answer. Please try again.';
                   }
-                } else if (activeJourneyHelpRequested) {
+                } else if (isEmployerJourneyHelp) {
                   employmentReply = `Your application is waiting for one employer question. Your saved answers are unchanged. Please answer: *${question.label || question.text || question.fieldName || 'the current employer question'}*`;
                 } else if (!frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent))) {
                   const clarification = String(frontDoorInterpretation?.interpretation?.clarifying_question || '').trim();
@@ -2710,7 +2843,7 @@ export default {
               status: employmentReply ? 'REPLIED' : 'FILE_SENT'
             }), { headers: { 'Content-Type': 'application/json' } });
           }
-          if (isJobSearchRequest && !employmentReply) {
+          if (shouldUseJobSearchFailureFallback(isJobSearchRequest, employmentReply, frontDoorTasks)) {
             employmentReply = 'I received your job-search request, but could not complete the search. Your saved profile and permission are unchanged. Please try again shortly.';
           }
           if (employmentReply) {
