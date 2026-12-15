@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
+import { WhatsAppTransportAdapter } from '../src/whatsapp/transport.js';
 
 function makeKv() {
   const values = new Map();
@@ -443,5 +444,79 @@ test('real webhook renews the sender lease during long processing so a second re
     globalThis.setInterval = originalSetInterval;
     globalThis.clearInterval = originalClearInterval;
     globalThis.fetch = originalFetch;
+  }
+});
+
+
+test('REAL Meta signed webhook recovery re-enters the authenticated webhook and completes exactly once', async () => {
+  const db = makeRecoveryD1();
+  const sender = '27820000002';
+  const messageId = 'meta-recovery-signed-1';
+  const appSecret = 'test-meta-app-secret-with-sufficient-entropy';
+  const ai = { calls: 0 };
+  const sent = [];
+  const originalSend = WhatsAppTransportAdapter.prototype.sendTextMessage;
+  WhatsAppTransportAdapter.prototype.sendTextMessage = async function (to, text) {
+    sent.push({ to, text });
+    return { success: true, to, type: 'TEXT', body: text };
+  };
+  const env = {
+    DB: db,
+    USER_PASSPORT_DO: makeSenderNamespace(),
+    USERS_KV: makeKv(),
+    SESSIONS_KV: makeKv(),
+    CATALOG_CACHE_KV: makeKv(),
+    META_APP_SECRET: appSecret,
+    AI: { async run() {
+      ai.calls++;
+      return { response: JSON.stringify({ language: 'en', tasks: [],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: 'Please clarify.' }) };
+    }}
+  };
+  const metaBody = {
+    object: 'whatsapp_business_account',
+    entry: [{ changes: [{ value: { messages: [{
+      id: messageId, from: sender, type: 'text', text: { body: 'hello mrAI' }
+    }] } }] }]
+  };
+  const raw = JSON.stringify(metaBody);
+  const badSignatureRequest = new Request('https://worker.example/api/v25/webhook/whatsapp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) },
+    body: JSON.stringify({ ...metaBody, entry: [{ changes: [{ value: { messages: [{
+      id: 'meta-invalid-signature', from: sender, type: 'text', text: { body: 'must not process' }
+    }] } }] }] })
+  });
+  const event = {
+    provider: 'META_WEBHOOK', message_id: messageId, received_at: Date.now() - 600000,
+    status: 'PROCESSING', processing_token: 'original-meta-claim', updated_at: 0,
+    payload_json: JSON.stringify({ sender, messageText: 'hello mrAI', buttonPayload: null,
+      location: null, receivedAt: Date.now() - 600000, replayableText: true }),
+    processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0, recovery_notified_at: null
+  };
+  db.events.set('META_WEBHOOK:' + messageId, event);
+
+  try {
+    const rejected = await worker.fetch(badSignatureRequest, env, { waitUntil() {} });
+    assert.equal(rejected.status, 401, 'unsigned or incorrectly signed Meta requests must be rejected');
+    assert.equal(db.events.has('META_WEBHOOK:meta-invalid-signature'), false,
+      'signature rejection must happen before durable event claim');
+
+    await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 12345 }, env, { waitUntil() {} });
+
+    assert.equal(event.status, 'COMPLETED', 'scheduler replay must pass Meta HMAC verification and complete through worker.fetch');
+    assert.equal(event.recovery_attempts, 1);
+    assert.ok(ai.calls >= 2, 'the recovered Meta webhook must execute both normal classifiers');
+    assert.equal(sent.length, 1, 'signed recovery must send exactly one normal Meta WhatsApp reply');
+    assert.equal(sent[0].to, sender);
+    assert.match(sent[0].text, /please clarify/i);
+
+    const callsAfterRecovery = ai.calls;
+    await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 23456 }, env, { waitUntil() {} });
+    assert.equal(ai.calls, callsAfterRecovery, 'completed Meta event must not be replayed again');
+    assert.equal(sent.length, 1, 'completed Meta event must not send a duplicate reply');
+  } finally {
+    WhatsAppTransportAdapter.prototype.sendTextMessage = originalSend;
   }
 });
