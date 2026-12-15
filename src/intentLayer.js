@@ -518,7 +518,14 @@ function resolveDestinationWithinIntent(intent, evidence) {
   const match = resolveDestination(evidence);
   if (!match) return null;
   if (match.ambiguous) {
-    const alternatives = (match.alternatives || []).filter(item => categories.includes(item.category));
+    // The registry can contain multiple keyword records for the same destination.
+    // Duplicate records are not a real user choice; only distinct destination IDs
+    // should trigger clarification.
+    const alternatives = [...new Map(
+      (match.alternatives || [])
+        .filter(item => categories.includes(item.category))
+        .map(item => [item.id, item])
+    ).values()];
     if (alternatives.length > 1) return { ...match, alternatives, ambiguous: true };
     if (alternatives.length === 1) return getDestination(alternatives[0].id);
     return null;
