@@ -1448,8 +1448,9 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
       assert.equal(saved[field], undefined, `${message} must not open ${field}`);
     }
     if (/archive|trash|delete|reply/i.test(message)) {
-      const selected = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}').selectedGmailMessage;
-      assert.ok(selected, `${message} must not consume the selected Gmail message without a validated action`);
+      const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+      const checkpoint = (savedSession.parkedSessionJourneys || []).find(item => item.fields?.selectedGmailMessage?.id === 'msg-raw');
+      assert.ok(checkpoint, `${message} must park, not consume or discard, the selected Gmail message without a validated action`);
     }
     const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
     assert.equal(replies.length, 1, `${message} should receive one safe response`);
