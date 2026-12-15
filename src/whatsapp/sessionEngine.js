@@ -3730,6 +3730,7 @@ export class WhatsAppSessionEngine {
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
     const orchestrationDispatch = session.orchestrationDispatch || null;
+    if (String(text).includes('plumber') || String(text).includes('customer')) console.log('BUSINESS_DISPATCH_DEBUG', JSON.stringify(orchestrationDispatch));
     if (orchestrationDispatch) {
       delete session.orchestrationDispatch;
       await this.saveSession(waId, session);
@@ -3796,6 +3797,7 @@ export class WhatsAppSessionEngine {
       : [];
     const frontDoorTasks = buildOrchestrationTasks(frontDoorInterpretation);
     const singleFrontDoorTask = frontDoorTasks.length === 1 ? frontDoorTasks[0] : null;
+    if (String(text).includes('plumber') || String(text).includes('customer')) console.log('BUSINESS_ROUTE_DEBUG', JSON.stringify({text, tasks: frontDoorInterpretation?.tasks, built: frontDoorTasks.map(item => ({ intent: item.intent, entities: item.entities, dispatch: item.route?.dispatch }))}));
     if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.route?.dispatch === 'DESTINATION_CLARIFICATION' && !session.pendingOrchestration?.tasks?.some(item => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
       const candidates = singleFrontDoorTask.route.candidates || [];
       session.pendingOrchestration = { version: 1, tasks: [singleFrontDoorTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
@@ -4757,6 +4759,7 @@ export class WhatsAppSessionEngine {
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
     const startBackOffice = async (rb, textIn, validatedEntities = {}) => {
+      if (String(textIn).includes('plumber') || String(textIn).includes('customer')) console.log('BUSINESS_START_DEBUG', rb.id, JSON.stringify(validatedEntities));
       const prof = await loadBizProfile(this.kvUsers, waId);
       const fl = fastLane(textIn);
       const pre = {};
