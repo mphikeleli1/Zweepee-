@@ -172,7 +172,7 @@ const businessClarificationContext = {
   activeJourney: {
     type: 'business-operation-clarification',
     currentQuestion: 'What would you like to prepare: a quote, an invoice, or something else?',
-    answerContract: { type: 'choice', values: ['quote', 'invoice', 'other'] }
+    answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
   },
   activeJourneys: [{
     type: 'business-operation-clarification',
@@ -184,6 +184,7 @@ const businessClarificationContext = {
 for (const [message, answerValue] of [
   ['a quote', 'quote'],
   ['an invoice', 'invoice'],
+  ['a trades quote', 'trades_quote'],
   ['something else', 'other']
 ]) {
   test(`business clarification recognises the complete answer contract: ${answerValue}`, async () => {
