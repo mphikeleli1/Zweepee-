@@ -12,6 +12,7 @@ import {
 } from './employmentOnboardingJourney.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { getJourney } from '../journeys/journeyManager.js';
+import { createApplicationPackJourneyAdapter } from './applicationPackJourney.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const text = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -62,11 +63,16 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
     throw new TypeError('D1, journey store and task store are required');
   }
   const resolveCandidateProfile = createWhatsAppCandidateProfileResolver({ db });
+  const applicationPacks = createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile });
 
   return Object.freeze({
     capabilityId: 'employment.candidate',
 
-    async start({ actorId, task } = {}) {
+    async start({ actorId, task, now = Date.now() } = {}) {
+      if (task?.intent === 'JOB_SEEKING' && Array.isArray(task.entities) &&
+          task.entities.some((entity) => entity?.type === 'vacancy_reference')) {
+        return applicationPacks.start({ actorId, task, now });
+      }
       const expectedCapability = task?.intent === 'CV_REQUEST' ? 'employment.cv' : 'employment.candidate';
       if (typeof actorId !== 'string' || !actorId.trim() ||
           !task || task.actorId !== actorId || !task.taskId ||
@@ -189,6 +195,9 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
     },
 
     async advance({ actorId, journey, answer, evidence = null, inboundEventId = null, now = Date.now() } = {}) {
+      if (journey?.data?.adapter === 'employment.application_pack') {
+        return applicationPacks.advance({ actorId, journey, answer, inboundEventId, now });
+      }
       if (!journey || journey.capability !== 'employment.candidate' ||
           journey.data?.adapter !== 'employment.job_seeker_onboarding') {
         return fail('EMPLOYMENT_JOURNEY_NOT_OWNED_BY_ADAPTER');
