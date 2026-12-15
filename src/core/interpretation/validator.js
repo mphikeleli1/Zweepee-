@@ -13,6 +13,11 @@ const DISPOSITIONS = new Set(JOURNEY_DISPOSITIONS);
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isText = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const isInteger = Number.isInteger;
+const VALIDATED_ENVELOPES = new WeakSet();
+
+export function isValidatedInterpretation(value) {
+  return isRecord(value) && VALIDATED_ENVELOPES.has(value);
+}
 
 function failure(code, details = undefined) {
   return { ok: false, code, ...(details === undefined ? {} : { details }) };
@@ -165,5 +170,6 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
     })
   });
 
+  VALIDATED_ENVELOPES.add(envelope);
   return { ok: true, value: envelope };
 }
