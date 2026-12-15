@@ -282,29 +282,40 @@ export class WhatsAppSessionEngine {
   // Every legacy scenario is passed through this fail-closed boundary. Older
   // scenario packs often contain demo prices, named recipients, fleet claims or
   // invented confirmations. A declared provider gap must override that payload.
-  processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+  processHeavyweightRuleBookRequest(waId, rawText, session, userProfile, validatedDispatch = null) {
     const hasMatchingClassification = this._lastAiInterpretation?.text === String(rawText);
-    const cached = hasMatchingClassification ? this._lastAiInterpretation.result : null;
+    const cached = this._lastAiInterpretation?.result || null;
+    const validatedTask = validatedDispatch && cached?.ok
+      ? buildOrchestrationTasks(cached.interpretation).find(task =>
+          task.intent === validatedDispatch.intent &&
+          task.evidence === validatedDispatch.evidence &&
+          task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
+          task.route?.destinationId === validatedDispatch.destinationId
+        )
+      : null;
     const explicitJourneyControl = /^(?:cancel|stop|continue|resume)(?: my (?:task|journey))?[.! ]*$/i.test(String(rawText || '').trim());
     // Natural-language heavyweight scenarios are never available without the
     // exact cached front-door classification for this same message. Only explicit
     // controls may operate a previously saved guide without a new task.
-    if ((!hasMatchingClassification || !cached?.ok) &&
+    if ((!hasMatchingClassification || !cached?.ok) && !validatedTask &&
         (!explicitJourneyControl || (!session?.heavyweightJourney && !session?.parkedHeavyweightJourney))) return null;
     // When the universal gate has classified this message, only its grounded
     // HEAVYWEIGHT_GUIDE dispatch may enter a new destination guide. Use the
     // dispatch's destination ID, never a destination guessed from raw wording.
-    let authorisedDestinationId = null;
-    if (!session?.heavyweightJourney && !explicitJourneyControl) {
+    let authorisedDestinationId = validatedTask?.route?.destinationId || null;
+    if (!session?.heavyweightJourney && !explicitJourneyControl && !authorisedDestinationId) {
+      if (!cached?.ok || !hasMatchingClassification) return null;
       const authorisedTask = buildOrchestrationTasks(cached.interpretation).find(task =>
         task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
         task.route?.destinationId &&
         typeof task.evidence === 'string' && task.evidence.trim()
       );
       if (!authorisedTask) return null;
-      const authorisedDestination = getDestination(authorisedTask.route.destinationId);
+      authorisedDestinationId = authorisedTask.route.destinationId;
+    }
+    if (authorisedDestinationId) {
+      const authorisedDestination = getDestination(authorisedDestinationId);
       if (!authorisedDestination) return null;
-      authorisedDestinationId = authorisedDestination.id;
       rawText = authorisedDestination.label;
     }
     const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, authorisedDestinationId);
@@ -3725,7 +3736,7 @@ export class WhatsAppSessionEngine {
       session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
       const authorisedDestination = orchestrationDispatch.destinationId ? getDestination(orchestrationDispatch.destinationId) : null;
       const guided = authorisedDestination
-        ? this.processHeavyweightRuleBookRequest(waId, authorisedDestination.label, session, null)
+        ? this.processHeavyweightRuleBookRequest(waId, authorisedDestination.label, session, null, orchestrationDispatch)
         : null;
       if (guided?.text) {
         await this.saveSession(waId, session);
