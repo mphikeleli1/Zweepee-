@@ -194,6 +194,13 @@ export class WhatsAppSessionEngine {
         'lastCompletedHeavyweightJourney',
       'parkedJobOnboarding',
       'jobOnboardingActive',
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveFolderDraft',
+      'driveWriteDraft',
       'universalEmailDraft',
       'gmailInboxResults',
       'selectedGmailMessage',
@@ -240,6 +247,13 @@ export class WhatsAppSessionEngine {
       'parkedFlow',
       'jobOnboardingActive',
       'parkedJobOnboarding',
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveFolderDraft',
+      'driveWriteDraft',
       'universalEmailDraft',
       'gmailInboxResults',
       'selectedGmailMessage',
@@ -258,7 +272,8 @@ export class WhatsAppSessionEngine {
       const value = session?.[field];
       // An explicit null clears the durable application pack; do not leave a
       // stale copy in D1 that could be restored after a restart.
-      if (field === 'pendingApplicationPack' || field === 'cvAwaiting') {
+      if (field === 'pendingApplicationPack' || field === 'cvAwaiting' ||
+          ['parkedHeavyweightJourney','parkedRestaurantMenu','parkedDriveJourney','parkedGmailInbox','parkedGoogleWorkspaceDrafts'].includes(field)) {
         return Object.prototype.hasOwnProperty.call(session || {}, field);
       }
       if (value === null || value === undefined || value === false) return false;
