@@ -1705,7 +1705,11 @@ export default {
           const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP' && !!activeJourneyAnswerOwner;
           const isEmploymentJourneyHelp = activeJourneyHelpRequested && activeJourneyAnswerOwner === 'employment';
           const isCvReviewJourneyHelp = activeJourneyHelpRequested && /^cv-review-/.test(activeJourneyAnswerOwner);
-          const startJobSearch = isJobSearchRequest;
+          // A validated resume command is a control action, not a fresh job-search
+          // request. Keep it out of the interruption path that parks work-history
+          // interviews as COMPLETED before the resume handler can restore them.
+          const resumeJobSearchCommand = /^(resume|continue) job search$/i.test(incoming);
+          const startJobSearch = isJobSearchRequest && !resumeJobSearchCommand;
           // CV destination and operation come from the universal AI task, not
           // from a second phrase matcher after classification.
           const cvRequestTasks = frontDoorTasks.filter(task => task.intent === 'CV_REQUEST');
@@ -1727,7 +1731,7 @@ export default {
             Number(savedCvReviewQueue.index || 0) < savedCvReviewQueue.items.length;
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
-          const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
+          const resumeJobSearch = hasSavedJobState && resumeJobSearchCommand;
           const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
           const YES_JOB_CONSENT = /^(yes|y|yeah|yep|i do|i have)$/i;
           let employmentReply = null;
