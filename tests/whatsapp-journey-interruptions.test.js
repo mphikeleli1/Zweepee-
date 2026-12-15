@@ -24,12 +24,11 @@ test('a classified new request parks restaurant setup without consuming the mess
 
   await engine.handleIncomingMessage('27820000000', message);
 
-  assert.equal(session.restaurantMenuStep, null);
-  assert.deepEqual(session.restaurantMenuDraft, null);
-  assert.equal(session.parkedRestaurantMenu.step, 'ADDRESS');
-  assert.deepEqual(session.parkedRestaurantMenu.draft, {
-    restaurantName: 'Busi Kitchen', ownerConfirmed: true
-  });
+  assert.equal(session.restaurantMenuStep, undefined);
+  assert.equal(session.restaurantMenuDraft, undefined);
+  const checkpoint = (session.parkedSessionJourneys || []).find(item => item.fields?.restaurantMenuStep === 'ADDRESS');
+  assert.ok(checkpoint, 'restaurant setup must be retained in the shared interruption checkpoint');
+  assert.deepEqual(checkpoint.fields.restaurantMenuDraft, { restaurantName: 'Busi Kitchen', ownerConfirmed: true });
 });
 
 test('an ambiguous message during restaurant setup leaves the saved step and draft untouched', async () => {
@@ -52,7 +51,7 @@ test('an ambiguous message during restaurant setup leaves the saved step and dra
   assert.deepEqual(session.restaurantMenuDraft, {
     restaurantName: 'Busi Kitchen', pickupAddress: '12 Main Road, Sandton'
   });
-  assert.equal(session.parkedRestaurantMenu, undefined);
+  assert.equal(session.parkedSessionJourneys, undefined);
 });
 
 test('a classified new request parks a Google Drive search and explicit continue restores it', async () => {
@@ -72,14 +71,15 @@ test('a classified new request parks a Google Drive search and explicit continue
 
   assert.equal(session.driveManagementDraft, undefined);
   assert.equal(session.driveFileResults, undefined);
-  assert.equal(session.parkedDriveJourney.driveManagementDraft.step, 'query');
-  assert.equal(session.parkedDriveJourney.driveFileResults.files[0].id, 'file_1');
+  const checkpoint = (session.parkedSessionJourneys || []).find(item => item.fields?.driveManagementDraft?.step === 'query');
+  assert.ok(checkpoint, 'Drive search must be retained in the shared interruption checkpoint');
+  assert.equal(checkpoint.fields.driveFileResults.files[0].id, 'file_1');
 
-  const resumed = await engine.handleIncomingMessage('27820000000', 'continue drive');
+  const resumed = await engine.handleIncomingMessage('27820000000', 'continue');
   assert.match(resumed.text, /Google Drive task is restored/i);
   assert.equal(session.driveManagementDraft.step, 'query');
   assert.equal(session.driveFileResults.files[0].id, 'file_1');
-  assert.equal(session.parkedDriveJourney, undefined);
+  assert.equal(session.parkedSessionJourneys?.length || 0, 0);
 });
 
 
@@ -97,13 +97,14 @@ test('a classified new request parks a Google Docs draft and explicit continue r
 
   await engine.handleIncomingMessage('27820000000', message);
   assert.equal(session.googleDocDraft, undefined);
-  assert.equal(session.parkedGoogleWorkspaceDrafts.googleDocDraft.step, 'body');
+  const checkpoint = (session.parkedSessionJourneys || []).find(item => item.fields?.googleDocDraft?.step === 'body');
+  assert.ok(checkpoint, 'Docs draft must be retained in the shared interruption checkpoint');
 
-  const resumed = await engine.handleIncomingMessage('27820000000', 'continue email');
+  const resumed = await engine.handleIncomingMessage('27820000000', 'continue');
   assert.match(resumed.text, /Docs draft is restored/i);
   assert.equal(session.googleDocDraft.step, 'body');
   assert.equal(session.googleDocDraft.title, 'Quarterly report');
-  assert.equal(session.parkedGoogleWorkspaceDrafts, undefined);
+  assert.equal(session.parkedSessionJourneys?.length || 0, 0);
 });
 
 test('a classified new request parks Gmail results without consuming a message number', async () => {
@@ -118,7 +119,8 @@ test('a classified new request parks Gmail results without consuming a message n
 
   await engine.handleIncomingMessage('27820000000', message);
   assert.equal(session.gmailInboxResults, undefined);
-  assert.equal(session.parkedGmailInbox.results.messages[0].id, 'm1');
+  const checkpoint = (session.parkedSessionJourneys || []).find(item => item.fields?.gmailInboxResults?.messages?.[0]?.id === 'm1');
+  assert.ok(checkpoint, 'Gmail results must be retained in the shared interruption checkpoint');
 });
 
 test('an unrelated message cannot approve or execute a pending Google action', async () => {
@@ -134,8 +136,9 @@ test('an unrelated message cannot approve or execute a pending Google action', a
   } } };
 
   const result = await engine.handleIncomingMessage('27820000000', message);
-  assert.match(result.text, /awaiting approval/i);
-  assert.equal(session.pendingUniversalExecution.id, 'exec-1');
+  const checkpoint = (session.parkedSessionJourneys || []).find(item => item.fields?.pendingUniversalExecution?.id === 'exec-1');
+  assert.ok(checkpoint, 'pending approval must be parked with its exact execution ID');
+  assert.equal(checkpoint.fields.pendingUniversalExecution.id, 'exec-1');
 });
 
 
@@ -148,10 +151,14 @@ test('an unrelated request cannot bypass a pending authority submission approval
     }
   };
   const engine = makeEngine(session);
-  const result = await engine.handleIncomingMessage('27820000000', 'Find me a drone pilot job');
-  assert.match(result.text, /awaiting your decision/i);
-  assert.match(result.text, /SUBMIT/);
-  assert.equal(session.pendingAgentExecution.executionId, 'authority-1');
+  const message = 'Find me a drone pilot job';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.98, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false }, clarifying_question: null
+  } } };
+  await engine.handleIncomingMessage('27820000000', message);
+  const checkpoint = (session.parkedSessionJourneys || []).find(item => item.fields?.pendingAgentExecution?.executionId === 'authority-1');
+  assert.ok(checkpoint, 'authority approval must be parked with its exact execution ID');
 });
 
 test('the explicit SUBMIT, STATUS, CANCEL and user-reported reference commands retain access to a pending authority handoff', async () => {
