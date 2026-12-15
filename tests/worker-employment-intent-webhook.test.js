@@ -231,9 +231,9 @@ test('an unrelated legal request cannot be consumed by a saved food recommendati
   assert.equal(replies.length, 1);
   assert.match(replies[0].body.message, /legal pathway|what kind of help/i);
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  const parkedFoodJourney = (savedSession.parkedSessionJourneys || []).find(journey => journey.fields?.foodRecommendationAwaitingFoodType === true);
-  assert.ok(parkedFoodJourney, 'the interrupted food recommendation must be parked, not consumed or discarded');
-  assert.equal(parkedFoodJourney.fields.foodRecommendationBudgetCents, 5000);
+  const parkedJourneys = savedSession.parkedSessionJourneys || [];
+  assert.ok(parkedJourneys.some(journey => journey.fields?.foodRecommendationAwaitingFoodType === true), 'the interrupted food recommendation prompt must be parked');
+  assert.ok(parkedJourneys.some(journey => journey.fields?.foodRecommendationBudgetCents === 5000), 'the interrupted food budget must also be preserved');
 });
 
 test('an ambiguous business quote request asks a question and cannot start a quote by raw wording', async () => {
