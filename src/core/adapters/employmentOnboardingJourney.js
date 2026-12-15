@@ -80,6 +80,7 @@ export async function startEmploymentOnboardingJourney({
   taskId,
   candidateName = '',
   initialRole = '',
+  candidateProfile = null,
   now = Date.now()
 } = {}) {
   if (typeof actorId !== 'string' || !actorId.trim() ||
@@ -87,15 +88,18 @@ export async function startEmploymentOnboardingJourney({
   if (!journeyStore || typeof journeyStore.insert !== 'function') return fail('JOURNEY_STORE_UNAVAILABLE');
 
   const role = typeof initialRole === 'string' ? initialRole.trim().slice(0, 120) : '';
-  const name = typeof candidateName === 'string' ? candidateName.trim().slice(0, 160) : '';
-  const data = {};
-  if (name) data.name = name;
+  const seed = isRecord(candidateProfile) ? structuredClone(candidateProfile) : {};
+  const name = (typeof candidateName === 'string' ? candidateName.trim() : '') ||
+    String(seed.fullName || seed.name || '').trim();
+  const data = { ...seed };
+  if (name) data.name = name.slice(0, 160);
   if (role) {
     data.intent = role;
     data.targetRole = role;
   }
+  const hasRole = Boolean(String(data.targetRole || data.intent || '').trim());
   const state = {
-    step: !name ? 'CORE_AWAITING_NAME' : role ? 'AWAITING_CV' : 'AWAITING_INTENT',
+    step: !name ? 'CORE_AWAITING_NAME' : hasRole ? 'AWAITING_CV' : 'AWAITING_INTENT',
     data
   };
   const id = 'employment-' + taskId;
@@ -151,7 +155,7 @@ export async function prepareEmploymentOnboardingAnswer({
   if (currentStep(state) === 'CORE_AWAITING_NAME') {
     state.data ||= {};
     state.data.name = answer.trim();
-    state.step = String(state.data.targetRole || '').trim() ? 'AWAITING_CV' : 'AWAITING_INTENT';
+    state.step = String(state.data.targetRole || state.data.intent || '').trim() ? 'AWAITING_CV' : 'AWAITING_INTENT';
     const nextQuestion = {
       questionId: questionId(state),
       text: questionText(state),
