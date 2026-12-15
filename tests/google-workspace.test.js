@@ -595,6 +595,7 @@ test('WhatsApp Drive text editing reads the original and requires approval befor
   assert.match(start.text,/Which Drive text file should I edit/);
   const results = await engine.handleIncomingMessage('27820000000','Notes');
   assert.match(results.text,/Which file should I edit/);
+  setActiveJourneyAnswer(engine, '1');
   const selected = await engine.handleIncomingMessage('27820000000','1');
   assert.match(selected.text,/Send the complete replacement text/);
   const preview = await engine.handleIncomingMessage('27820000000','Updated notes with the new plan.');
@@ -614,6 +615,7 @@ test('WhatsApp Drive editing refuses unsupported non-text files without preparin
   setWorkspaceIntent(engine, 'edit a file in my Google Drive', 'DRIVE_EDIT_FILE');
   const result = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
   await engine.handleIncomingMessage('27820000000','Project proposal');
+  setActiveJourneyAnswer(engine, '1');
   const selected = await engine.handleIncomingMessage('27820000000','1');
   assert.match(selected.text,/only replace content safely in readable text files/i);
   assert.equal(calls.prepare,0);
