@@ -5853,7 +5853,7 @@ export class WhatsAppSessionEngine {
     );
     let items = commerceTaskAuthorized ? await this.commerce.searchCatalog(maskedText) : [];
     // Several asks in one message ("nandos and kfc pls"): answer what we have, say what we don't.
-    if (items.length === 0) {
+    if (commerceTaskAuthorized && items.length === 0) {
       const parts = String(maskedText).split(/\band\b|&|,|\+|\bplus\b|;/i)
         .map((p) => p.replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim())
         .filter((p) => p.length > 1);
@@ -5958,7 +5958,7 @@ export class WhatsAppSessionEngine {
             }
           }
 
-          const foodPreferenceUpdate = extractFoodPreferences(text, userProfile.foodPreferences || {});
+          const foodPreferenceUpdate = commerceTaskAuthorized ? extractFoodPreferences(text, userProfile.foodPreferences || {}) : null;
           if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });
           const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: async (q) => { if (!commerceTaskAuthorized) return []; const matches = await this.commerce.searchCatalog(q); return session.foodRecommendationBudgetCents ? matches.filter((item) => Number(item.priceCents) <= session.foodRecommendationBudgetCents) : matches; } });
           if (composed && composed.kind === 'CATALOG') {
