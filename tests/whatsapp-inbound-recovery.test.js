@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService, WHATSAPP_INBOUND_RESEND_MESSAGE } from '../src/whatsapp/inboundRecovery.js';
+import { verifyGreenApiWebhookAuthorization } from '../src/worker.js';
 
 function recoveryDb(seed) {
   const events = new Map(seed.map(row => [[row.provider, row.message_id].join(':'), { ...row }]));
@@ -210,4 +211,12 @@ test('events that exceed the replay attempt cap are quarantined and ask the send
   assert.equal(result.notified, 1);
   assert.equal(replays, 0);
   assert.deepEqual(messages, [WHATSAPP_INBOUND_RESEND_MESSAGE]);
+});
+
+
+test('Green-API recovery uses the same legacy no-token authorization policy as live inbound webhooks', async () => {
+  assert.equal(await verifyGreenApiWebhookAuthorization('', undefined), true);
+  assert.equal(await verifyGreenApiWebhookAuthorization('', 'Bearer unexpected-token'), false);
+  assert.equal(await verifyGreenApiWebhookAuthorization('configured-secret', undefined), false);
+  assert.equal(await verifyGreenApiWebhookAuthorization('configured-secret', 'Bearer configured-secret'), true);
 });
