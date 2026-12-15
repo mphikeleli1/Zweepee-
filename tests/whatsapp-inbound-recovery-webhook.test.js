@@ -526,3 +526,66 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     WhatsAppTransportAdapter.prototype.sendInteractiveMessage = originalInteractiveSend;
   }
 });
+
+
+test('REAL: an inbound request whose sender lease was taken over cannot send a stale reply', async () => {
+  const db = makeRecoveryD1();
+  const nowReal = Date.now;
+  const originalFetch = globalThis.fetch;
+  let now = nowReal();
+  let aiCalls = 0;
+  let enterFirstAi;
+  let releaseFirstAi;
+  const firstAiEntered = new Promise(resolve => { enterFirstAi = resolve; });
+  const firstAiGate = new Promise(resolve => { releaseFirstAi = resolve; });
+  const outbound = [];
+  Date.now = () => now;
+  globalThis.fetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    outbound.push({ url: String(url), body });
+    return Response.json({ idMessage: 'stale-lease-outbound-' + outbound.length });
+  };
+  const env = {
+    DB: db,
+    USER_PASSPORT_DO: makeSenderNamespace(),
+    USERS_KV: makeKv(),
+    SESSIONS_KV: makeKv(),
+    CATALOG_CACHE_KV: makeKv(),
+    GREEN_API_INSTANCE_ID: 'i',
+    GREEN_API_TOKEN: 't',
+    GREEN_API_URL: 'https://g.example',
+    AI: { async run() {
+      aiCalls++;
+      if (aiCalls === 1) {
+        enterFirstAi();
+        await firstAiGate;
+      }
+      return { response: JSON.stringify({ language: 'en', tasks: [],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: 'Please clarify.' }) };
+    }}
+  };
+
+  try {
+    const firstPromise = worker.fetch(hook('stale-lease-first'), env, { waitUntil() {} });
+    await firstAiEntered;
+
+    // Simulate the first Worker becoming unresponsive long enough for its
+    // 90-second lease to expire. Do not run its heartbeat renewal.
+    now += 100000;
+    const second = await worker.fetch(hook('stale-lease-second'), env, { waitUntil() {} });
+    assert.equal(second.status, 200);
+    assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
+      'the new lease owner should send its reply');
+
+    // The old Worker resumes after another request has acquired a higher fence.
+    releaseFirstAi();
+    await firstPromise;
+    assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
+      'the former lease owner must not send after ownership has changed');
+  } finally {
+    releaseFirstAi?.();
+    Date.now = nowReal;
+    globalThis.fetch = originalFetch;
+  }
+});
