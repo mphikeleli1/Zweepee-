@@ -143,6 +143,7 @@ test('D1 task store can recover every actor-owned task from one provider-scoped 
   };
   let sql = '';
   const db = {
+    async batch(statements) { return statements.map(() => ({ meta: { changes: 1 } })); },
     prepare(value) {
       sql = value;
       return {
