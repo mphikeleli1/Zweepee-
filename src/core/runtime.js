@@ -66,15 +66,13 @@ export function createCoreV2Runtime({ env } = {}) {
             }
           }
           const actorJourneys = await journeyStore.listByActor(actorId);
-          const otherActiveJourney = actorJourneys.find((journey) =>
-            journey.status === 'ACTIVE' && journey.taskId !== firstTask.taskId
-          );
-          if (otherActiveJourney) {
+          const activeJourney = actorJourneys.find((journey) => journey.status === 'ACTIVE');
+          if (activeJourney) {
             return {
               ok: true,
               outcome: 'INBOUND_EVENT_TASK_QUEUED',
               taskIds: tasks.map((task) => task.taskId),
-              activeJourneyId: otherActiveJourney.journeyId
+              activeJourneyId: activeJourney.journeyId
             };
           }
           const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
