@@ -163,7 +163,6 @@ test('application-pack journey persists screening answers, review and safe prepa
         return { success: true, applicationRef: ref };
       }
     },
-    async deliverApplicationPack({ idempotencyKey }) { return { success: true, receiptId: 'receipt:' + idempotencyKey }; },
     async resolveCandidateProfile(actorId) {
       assert.equal(actorId, 'wa:27820000000'); return profile;
     }
