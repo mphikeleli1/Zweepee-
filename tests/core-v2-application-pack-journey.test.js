@@ -441,8 +441,12 @@ test('candidate can reapply to the same vacancy with a fresh application referen
     actorId: 'wa:27820000000', journey: firstStart.journey, answer: 'yes', now: 200
   });
   const firstRef = firstReview.journey.data.applicationRef;
-  const declined = await adapter.advance({
+  const firstConfirmed = await adapter.advance({
     actorId: 'wa:27820000000', journey: firstReview.journey,
+    answer: 'PACK REVIEWED ' + firstRef, now: 250
+  });
+  const declined = await adapter.advance({
+    actorId: 'wa:27820000000', journey: firstConfirmed.journey,
     answer: 'DECLINE ' + firstRef, now: 300
   });
   assert.equal(declined.ok, true);
@@ -457,8 +461,12 @@ test('candidate can reapply to the same vacancy with a fresh application referen
     actorId: 'wa:27820000000', journey: secondStart.journey, answer: 'yes', now: 500
   });
   assert.equal(db.applications.size, 2);
-  assert.notEqual(secondReview.journey.data.applicationRef, firstRef);
-  assert.equal(secondReview.journey.data.applicationId === firstReview.journey.data.applicationId, false);
+  const secondConfirmed = await adapter.advance({
+    actorId: 'wa:27820000000', journey: secondReview.journey,
+    answer: 'PACK REVIEWED ' + secondReview.journey.data.applicationRef, now: 550
+  });
+  assert.notEqual(secondConfirmed.journey.data.applicationRef, firstRef);
+  assert.notEqual(secondConfirmed.journey.data.applicationId, firstConfirmed.journey.data.applicationId);
 });
 
 test('application is not queued when its action-specific approval audit is unavailable', async () => {
@@ -478,13 +486,17 @@ test('application is not queued when its action-specific approval audit is unava
   const reviewed = await adapter.advance({
     actorId: 'wa:27820000000', journey: started.journey, answer: 'yes', now: 200
   });
-  const approval = await adapter.advance({
+  const confirmed = await adapter.advance({
     actorId: 'wa:27820000000', journey: reviewed.journey,
-    answer: 'APPROVE ' + reviewed.journey.data.applicationRef, now: 300
+    answer: 'PACK REVIEWED ' + reviewed.journey.data.applicationRef, now: 250
+  });
+  const approval = await adapter.advance({
+    actorId: 'wa:27820000000', journey: confirmed.journey,
+    answer: 'APPROVE ' + confirmed.journey.data.applicationRef, now: 300
   });
   assert.equal(approval.ok, false);
   assert.equal(approval.code, 'APPLICATION_DECISION_AUDIT_PENDING');
-  const latest = await store.journeyStore.get('wa:27820000000', reviewed.journey.journeyId);
+  const latest = await store.journeyStore.get('wa:27820000000', confirmed.journey.journeyId);
   assert.equal(latest.status, 'ACTIVE');
   assert.equal(latest.data.stage, 'AWAITING_APPLICATION_APPROVAL');
   const currentTask = await store.taskStore.get('wa:27820000000', task.taskId);
