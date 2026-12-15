@@ -148,6 +148,18 @@ export function createCoreV2Runtime({ env } = {}) {
       return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
     }
 
+    if (previousResult.code === 'FOLLOW_ON_TASK_DISPATCH_PENDING') {
+      const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, now: () => now });
+      if (!dispatch.ok) return {
+        ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
+        reason: dispatch.code, retrySafe: true
+      };
+      return {
+        ok: true, outcome: 'INBOUND_EVENT_FOLLOW_ON_TASKS_DISPATCHED',
+        startedTasks: dispatch.startedTasks, queuedTaskIds: dispatch.queuedTaskIds
+      };
+    }
+
     let taskId = previousResult.taskId ||
       (Array.isArray(previousResult.taskIds) ? previousResult.taskIds[0] : null);
 
