@@ -100,7 +100,7 @@ test('application approval is bound to the candidate and rejects stale vacancies
           statements.push({ sql, args });
           return {
             first: async () => {
-              if (sql.includes('SELECT a.application_id, a.status') && sql.includes('v.status AS vacancy_status')) {
+              if (sql.includes('SELECT a.application_id, a.candidate_id') && sql.includes('v.status AS vacancy_status')) {
                 return { application_id: 'app_1', status: 'AWAITING_APPROVAL', approval_status: 'PENDING', candidate_id: 'candidate_27820000002', vacancy_status: 'CLOSED', source_verified: 1, expires_at: null };
               }
               if (sql.includes('SELECT application_id FROM employment_applications')) return { application_id: 'app_1' };
