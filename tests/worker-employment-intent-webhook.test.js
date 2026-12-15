@@ -910,3 +910,40 @@ test('real WhatsApp webhook asks a code-owned business-operation clarification w
   assert.ok(session.pendingBusinessOperationClarification,
     'the clarification must be saved as a pending journey');
 });
+
+
+test('bare YES is not intercepted by completed employment consent while checkout owns the active journey', async () => {
+  const original = completedState();
+  const message = 'Yes';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: {
+      cart: [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }],
+      step: 'STATE_CHECKOUT'
+    },
+    additionalUserKv: {
+      [`job_onboard:${sender}`]: JSON.stringify({
+        step: 'COMPLETED',
+        data: { applicationMandate: true, targetRole: 'Store Manager' }
+      })
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true,
+        is_help_request: false,
+        evidence: message,
+        answer_value: 'Yes',
+        journey_type: 'food-checkout'
+      },
+      clarifying_question: null
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.doesNotMatch(reply, /job-search permission is already saved/i);
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.deepEqual(session.cart, [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }]);
+});
