@@ -144,7 +144,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   const tasksIn = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 6) : [];
   let ungroundedStoreCandidate = null;
   const tasks = tasksIn.map((t) => {
-    const intent = INTENT_WHITELIST.includes(t?.intent) ? t.intent : 'OTHER';
+    let intent = INTENT_WHITELIST.includes(t?.intent) ? t.intent : 'OTHER';
     const entities = {};
     if (t?.entities && typeof t.entities === 'object') {
       for (const [k, v] of Object.entries(t.entities).slice(0, 8)) {
@@ -157,6 +157,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     const jobSeekingOperationEnums = ['RESUME'];
     const journeyControlOperationEnums = ['RESUME', 'CANCEL', 'PAUSE', 'RESTART'];
     if (intent === 'JOURNEY_CONTROL' && entities.operation && !journeyControlOperationEnums.includes(entities.operation)) delete entities.operation;
+    if (intent === 'JOURNEY_CONTROL' && !entities.operation) intent = 'OTHER';
     if (intent === 'JOB_SEEKING' && entities.operation && !jobSeekingOperationEnums.includes(entities.operation)) delete entities.operation;
     const workspaceOperationEnums = ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'CALENDAR_LIST_EVENTS', 'GMAIL_LIST_MESSAGES', 'GMAIL_SEND_EMAIL', 'GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'];
     if (intent === 'BUSINESS_HELP') {

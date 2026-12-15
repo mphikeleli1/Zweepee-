@@ -395,7 +395,7 @@ export class WhatsAppSessionEngine {
       : null;
     const journeyControlOperation = (cachedJourneyIntent?.tasks || []).find(task => task.intent === 'JOURNEY_CONTROL' && Number(task.confidence) >= 0.6)?.entities?.operation || null;
     const classifiedNewTasks = (cachedJourneyIntent?.tasks || []).filter(task =>
-      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6 &&
+      !['OTHER', 'SMALL_TALK_GREETING', 'JOURNEY_CONTROL'].includes(task.intent) && Number(task.confidence) >= 0.6 &&
       typeof task.evidence === 'string' && task.evidence.trim()
     );
     const hasMatchingClassification = this._lastAiInterpretation?.text === incoming;
