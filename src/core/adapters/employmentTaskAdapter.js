@@ -171,6 +171,9 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
 
       const task = await getTask(taskStore, actorId, journey.taskId);
       if (!task.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
+      if (advanced.outcome === 'EMPLOYMENT_ANSWER_NOT_ACCEPTED') {
+        return { ...advanced, task: task.task };
+      }
 
       const completed = advanced.outcome === 'CANDIDATE_PROFILE_SAVED';
       if (completed && task.task.status === 'PREPARED') {
