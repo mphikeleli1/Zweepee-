@@ -1341,7 +1341,7 @@ const worker = {
         // new external task. Handle it before the AI gate so a temporary
         // classifier outage cannot strand a saved work-history checkpoint.
         const isWorkHistoryContinue = !buttonPayload &&
-          /^(continue|resume|carry on)[\\s!.?]*$/i.test(incomingForIntent);
+          /^(continue|resume|carry on)[\s!.?]*$/i.test(incomingForIntent);
         if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
             savedEmploymentState?.data?.workHistoryInterviewPausedAt &&
             savedEmploymentState.data.workHistoryInterview &&
