@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
 function makeState() {
   const values = new Map();
@@ -66,11 +67,49 @@ test('active sender lock can be renewed only by its current owner', async () => 
   const instance = new UserPassportDO(state, {});
   const owner = '11111111-1111-4111-8111-111111111111';
   const other = '22222222-2222-4222-8222-222222222222';
-  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', owner)).status, 200);
-  const before = state.values.get('whatsapp-inbound-lock').expiresAt;
-  assert.equal((await lockRequest(instance, '/inbound-lock/renew', other)).status, 409);
-  assert.equal((await lockRequest(instance, '/inbound-lock/renew', owner)).status, 200);
-  assert.ok(state.values.get('whatsapp-inbound-lock').expiresAt > before);
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    assert.equal((await lockRequest(instance, '/inbound-lock/acquire', owner)).status, 200);
+    const before = state.values.get('whatsapp-inbound-lock').expiresAt;
+    assert.equal((await lockRequest(instance, '/inbound-lock/renew', other)).status, 409);
+    now += 1;
+    assert.equal((await lockRequest(instance, '/inbound-lock/renew', owner)).status, 200);
+    assert.ok(state.values.get('whatsapp-inbound-lock').expiresAt > before);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+
+test('session persistence refuses writes when sender lease ownership is lost', async () => {
+  const kvWrites = [];
+  const kvEngine = Object.create(WhatsAppSessionEngine.prototype);
+  kvEngine.db = null;
+  kvEngine.kvSessions = { async put(...args) { kvWrites.push(args); } };
+  kvEngine.assertWriteOwnership = async () => { throw new Error('lease lost'); };
+  await assert.rejects(
+    kvEngine.saveSession('27820000000', { waId: '27820000000', step: 'STATE_IDLE' }),
+    /lease lost/
+  );
+  assert.equal(kvWrites.length, 0, 'stale owner must not update the session KV');
+
+  const d1Writes = [];
+  const d1Engine = Object.create(WhatsAppSessionEngine.prototype);
+  d1Engine.db = {};
+  d1Engine.kvSessions = { async put(...args) { kvWrites.push(args); } };
+  d1Engine.employmentJourney = {
+    async saveUniversalJourneyState() { d1Writes.push('durable'); return { success: true }; }
+  };
+  d1Engine.selfAwareness = { async checkpoint() { d1Writes.push('self'); return { success: true }; } };
+  d1Engine.assertWriteOwnership = async () => { throw new Error('fence changed'); };
+  await assert.rejects(
+    d1Engine.saveSession('27820000000', { waId: '27820000000', pendingOrchestration: { tasks: [] } }),
+    /fence changed/
+  );
+  assert.deepEqual(d1Writes, [], 'stale owner must not update durable session state');
+  assert.equal(kvWrites.length, 0);
 });
 
 test('an expired owner cannot renew or release a reclaimed sender lock', async () => {
@@ -83,4 +122,26 @@ test('an expired owner cannot renew or release a reclaimed sender lock', async (
   assert.equal((await lockRequest(instance, '/inbound-lock/renew', expiredOwner)).status, 409);
   assert.equal((await lockRequest(instance, '/inbound-lock/release', expiredOwner)).status, 409);
   assert.equal((await lockRequest(instance, '/inbound-lock/acquire', expiredOwner)).status, 409);
+});
+
+
+test('sender lease is exactly 90 seconds and fencing increases after expiry', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const firstToken = '11111111-1111-4111-8111-111111111111';
+  const secondToken = '22222222-2222-4222-8222-222222222222';
+  const before = Date.now();
+  const firstResponse = await lockRequest(instance, '/inbound-lock/acquire', firstToken);
+  const firstGrant = await firstResponse.json();
+  const firstLease = state.values.get('whatsapp-inbound-lock');
+  assert.equal(firstResponse.status, 200);
+  assert.ok(firstLease.expiresAt >= before + 90_000);
+  assert.ok(firstLease.expiresAt <= Date.now() + 90_000);
+
+  state.values.set('whatsapp-inbound-lock', { ...firstLease, expiresAt: Date.now() - 1 });
+  const secondResponse = await lockRequest(instance, '/inbound-lock/acquire', secondToken);
+  const secondGrant = await secondResponse.json();
+  assert.equal(secondResponse.status, 200);
+  assert.ok(secondGrant.fence > firstGrant.fence, 'reclaimed lease must receive a higher fencing number');
+  assert.equal((await lockRequest(instance, '/inbound-lock/release', firstToken)).status, 409);
 });

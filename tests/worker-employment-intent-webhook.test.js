@@ -43,16 +43,71 @@ function makeSenderNamespace() {
   };
 }
 
+async function senderLockRequest(stub, path, token) {
+  const response = await stub.fetch(`https://user-passport-do/inbound-lock/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token })
+  });
+  let body = null;
+  try { body = await response.json(); } catch (_) {}
+  return { response, body };
+}
+
 function makeDb() {
+  const inboundActions = new Map();
   return {
     prepare(sql) {
       return {
-        bind() {
+        bind(...args) {
           return {
             async run() {
-              return { success: true, meta: { changes: sql.trimStart().startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events') ? 1 : 0 } };
+              const query = sql.trimStart();
+              if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
+                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt] = args;
+                const key = [provider, messageId, actionKey].join(':');
+                if (inboundActions.has(key)) return { success: true, meta: { changes: 0 } };
+                inboundActions.set(key, { provider, messageId, actionKey, actionType, requestHash, status: 'PROCESSING', processing_token: token, created_at: createdAt, updated_at: updatedAt });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.includes("UPDATE whatsapp_inbound_actions SET status='COMPLETED'")) {
+                const [providerReference, completedAt, updatedAt, provider, messageId, actionKey, token] = args;
+                const key = [provider, messageId, actionKey].join(':');
+                const row = inboundActions.get(key);
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'COMPLETED', processing_token: null, provider_reference: providerReference, completed_at: completedAt, updated_at: updatedAt });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes("UPDATE whatsapp_inbound_actions SET status='UNCERTAIN'")) {
+                const [errorCode, updatedAt, provider, messageId, actionKey, token] = args;
+                const key = [provider, messageId, actionKey].join(':');
+                const row = inboundActions.get(key);
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'UNCERTAIN', processing_token: null, error_code: errorCode, updated_at: updatedAt });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              return { success: true, meta: { changes: 0 } };
             },
-            async first() { return null; },
+            async first() {
+              const query = sql.trimStart();
+              if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*)')) {
+                const [provider, messageId] = args;
+                return { count: [...inboundActions.values()].filter(row => row.provider === provider && row.messageId === messageId).length };
+              }
+              if (query.includes('FROM whatsapp_inbound_actions')) {
+                const [provider, messageId, actionKey] = args;
+                const row = inboundActions.get([provider, messageId, actionKey].join(':'));
+                return row ? { action_type: row.actionType, request_hash: row.requestHash, status: row.status, provider_reference: row.provider_reference, error_code: row.error_code, updated_at: row.updated_at } : null;
+              }
+              return null;
+            },
             async all() { return { results: [] }; }
           };
         }
@@ -60,7 +115,6 @@ function makeDb() {
     }
   };
 }
-
 const sender = '27820000000';
 const stateKey = `job_onboard:${sender}`;
 const originalState = () => ({
@@ -1535,6 +1589,80 @@ test('a new job request parks an active Rule Book flow without consuming its sav
 
 
 
+
+test('sender lease expires after 90 seconds when the request dies', async () => {
+  const namespace = makeSenderNamespace();
+  const stub = namespace.get(namespace.idFromName('whatsapp:27820000000'));
+  const ownerA = '11111111-1111-4111-8111-111111111111';
+  const ownerB = '22222222-2222-4222-8222-222222222222';
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  try {
+    const first = await senderLockRequest(stub, 'acquire', ownerA);
+    assert.equal(first.response.status, 200);
+    assert.equal(first.body.status, 'ACQUIRED');
+    assert.equal(first.body.fence, 1);
+    now += 90_001;
+    const recovered = await senderLockRequest(stub, 'acquire', ownerB);
+    assert.equal(recovered.response.status, 200);
+    assert.equal(recovered.body.status, 'ACQUIRED');
+    assert.equal(recovered.body.fence, 2);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('live sender lease renews before expiry and blocks a second request', async () => {
+  const namespace = makeSenderNamespace();
+  const stub = namespace.get(namespace.idFromName('whatsapp:27820000001'));
+  const ownerA = '33333333-3333-4333-8333-333333333333';
+  const ownerB = '44444444-4444-4444-8444-444444444444';
+  const realNow = Date.now;
+  let now = 2_000_000;
+  Date.now = () => now;
+  try {
+    const first = await senderLockRequest(stub, 'acquire', ownerA);
+    assert.equal(first.response.status, 200);
+    now += 60_000;
+    const renewed = await senderLockRequest(stub, 'renew', ownerA);
+    assert.equal(renewed.response.status, 200);
+    assert.equal(renewed.body.fence, first.body.fence);
+    now += 40_000;
+    const blocked = await senderLockRequest(stub, 'acquire', ownerB);
+    assert.equal(blocked.response.status, 409);
+    const verified = await senderLockRequest(stub, 'verify', ownerA);
+    assert.equal(verified.response.status, 200);
+    assert.equal(verified.body.fence, first.body.fence);
+    now += 50_001;
+    const recovered = await senderLockRequest(stub, 'acquire', ownerB);
+    assert.equal(recovered.response.status, 200);
+    assert.equal(recovered.body.fence, first.body.fence + 1);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('sender lease rejects non-owner release and preserves the current owner', async () => {
+  const namespace = makeSenderNamespace();
+  const stub = namespace.get(namespace.idFromName('whatsapp:27820000002'));
+  const owner = '55555555-5555-4555-8555-555555555555';
+  const intruder = '66666666-6666-4666-8666-666666666666';
+  const acquired = await senderLockRequest(stub, 'acquire', owner);
+  assert.equal(acquired.response.status, 200);
+  const rejected = await senderLockRequest(stub, 'release', intruder);
+  assert.equal(rejected.response.status, 409);
+  const verified = await senderLockRequest(stub, 'verify', owner);
+  assert.equal(verified.response.status, 200);
+  assert.equal(verified.body.fence, acquired.body.fence);
+  const released = await senderLockRequest(stub, 'release', owner);
+  assert.equal(released.response.status, 200);
+  assert.equal(released.body.status, 'RELEASED');
+  const nextOwner = await senderLockRequest(stub, 'acquire', intruder);
+  assert.equal(nextOwner.response.status, 200);
+  assert.equal(nextOwner.body.fence, acquired.body.fence + 1, 'fencing counter must not reset after release');
+});
+
 test('concurrent real WhatsApp webhook requests for one sender cannot process against the same session snapshot', async () => {
   const namespace = makeSenderNamespace();
   const original = originalState();
@@ -1766,3 +1894,37 @@ test('grounded Google Docs create intent prepares the structured title for appro
   }
 });
 
+
+
+test('real WhatsApp webhook refuses a second message while the first sender request is active', async () => {
+  const senderNamespace = makeSenderNamespace();
+  let enteredResolve;
+  let releaseResolve;
+  const entered = new Promise(resolve => { enteredResolve = resolve; });
+  const release = new Promise(resolve => { releaseResolve = resolve; });
+
+  const firstRequest = sendWhatsAppMessage({
+    text: 'Hello',
+    initialState: completedState(),
+    senderNamespace,
+    beforeAI: async () => { enteredResolve(); await release; },
+    aiResults: [noTask]
+  });
+
+  try {
+    await entered;
+    const secondRequest = await sendWhatsAppMessage({
+      text: 'Please help',
+      initialState: completedState(),
+      senderNamespace,
+      aiResults: [noTask]
+    });
+    assert.equal(secondRequest.response.status, 503);
+    assert.equal(secondRequest.result.error, 'SENDER_SESSION_BUSY');
+  } finally {
+    releaseResolve();
+  }
+
+  const firstResult = await firstRequest;
+  assert.equal(firstResult.response.status, 200);
+});

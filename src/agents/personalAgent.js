@@ -8,33 +8,39 @@ export class UserPassportDO {
 
   async fetch(request) {
     const url = new URL(request.url);
-    if (['/inbound-lock/acquire', '/inbound-lock/renew', '/inbound-lock/release'].includes(url.pathname)) {
+    if (['/inbound-lock/acquire', '/inbound-lock/renew', '/inbound-lock/verify', '/inbound-lock/release'].includes(url.pathname)) {
       if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
       let body;
       try { body = await request.json(); } catch { return new Response('Invalid JSON body', { status: 400 }); }
       const token = typeof body?.token === 'string' ? body.token : '';
       if (!/^[0-9a-f-]{36}$/i.test(token)) return new Response('Invalid lock token', { status: 400 });
       const lockKey = 'whatsapp-inbound-lock';
+      const fenceKey = 'whatsapp-inbound-lock-fence';
+      const leaseMs = 90 * 1000;
       const now = Date.now();
       try {
         const outcome = await this.state.storage.transaction(async (txn) => {
           const current = await txn.get(lockKey);
           if (url.pathname.endsWith('/acquire')) {
-            if (current && Number(current.expiresAt) > now) return 'BUSY';
-            await txn.put(lockKey, { token, expiresAt: now + 5 * 60 * 1000 });
-            return 'ACQUIRED';
+            if (current && Number(current.expiresAt) > now) return { status: 'BUSY' };
+            const lastFence = Math.max(0, Number(await txn.get(fenceKey)) || 0);
+            const fence = lastFence + 1;
+            await txn.put(fenceKey, fence);
+            await txn.put(lockKey, { token, fence, expiresAt: now + leaseMs });
+            return { status: 'ACQUIRED', fence };
           }
-          if (!current || current.token !== token || Number(current.expiresAt) <= now) return 'NOT_OWNER';
+          if (!current || current.token !== token || Number(current.expiresAt) <= now) return { status: 'NOT_OWNER' };
           if (url.pathname.endsWith('/renew')) {
-            await txn.put(lockKey, { token, expiresAt: now + 5 * 60 * 1000 });
-            return 'RENEWED';
+            await txn.put(lockKey, { ...current, expiresAt: now + leaseMs });
+            return { status: 'RENEWED', fence: current.fence };
           }
+          if (url.pathname.endsWith('/verify')) return { status: 'VERIFIED', fence: current.fence };
           await txn.delete(lockKey);
-          return 'RELEASED';
+          return { status: 'RELEASED', fence: current.fence };
         });
-        if (outcome === 'BUSY') return new Response('Sender session is busy', { status: 409 });
-        if (outcome === 'NOT_OWNER') return new Response('Lock token does not own this lease', { status: 409 });
-        return new Response(JSON.stringify({ success: true, status: outcome }), {
+        if (outcome.status === 'BUSY') return new Response('Sender session is busy', { status: 409 });
+        if (outcome.status === 'NOT_OWNER') return new Response('Lock token does not own this lease', { status: 409 });
+        return new Response(JSON.stringify({ success: true, ...outcome }), {
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       } catch (error) {

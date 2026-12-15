@@ -1054,22 +1054,37 @@ export default {
                 status: 503, headers: { 'Retry-After': '2', 'Content-Type': 'application/json' }
               });
             }
-            senderLock = { stub: lockStub, token: lockToken };
-            // Renew the sender lease while this request is alive. A crashed isolate
-            // stops renewing, so another request can recover after five minutes.
+            let lockGrant;
+            try { lockGrant = await lockResponse.json(); } catch (_) { lockGrant = null; }
+            if (!Number.isSafeInteger(lockGrant?.fence) || lockGrant.fence < 1) {
+              return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_LOCK_INVALID_GRANT' }), {
+                status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
+              });
+            }
+            senderLock = { stub: lockStub, token: lockToken, fence: lockGrant.fence, lost: false };
+            // A live request renews every 30 seconds. A crashed isolate stops
+            // renewing and the 90-second lease can be recovered by the next delivery.
             senderLock.heartbeat = setInterval(async () => {
               try {
                 const renewed = await lockStub.fetch('https://user-passport-do/inbound-lock/renew', {
                   method: 'POST', headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ token: lockToken })
                 });
-                if (!renewed.ok) console.error('[whatsapp-inbound-lock] lease renewal rejected:', renewed.status);
+                if (!renewed.ok) {
+                  senderLock.lost = true;
+                  console.error('[whatsapp-inbound-lock] lease renewal rejected:', renewed.status);
+                  return;
+                }
+                const grant = await renewed.json();
+                if (grant?.fence !== senderLock.fence) senderLock.lost = true;
               } catch (renewError) {
+                senderLock.lost = true;
                 console.error('[whatsapp-inbound-lock] lease renewal failed:', renewError?.message || 'unknown');
               }
-            }, 60 * 1000);
+            }, 30 * 1000);
           }
-          const messageResult = await (async () => {
+          let messageResult;
+          try { messageResult = await (async () => {
             try {
         // Claim the provider's stable message ID before transcription, state changes,
         // or outbound sends. This is one atomic D1 insert, not a sender/session lock.
@@ -1127,6 +1142,24 @@ export default {
         }
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
+        if (senderLock) {
+          sessionEngine.assertWriteOwnership = async () => {
+            if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
+            const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: senderLock.token })
+            });
+            if (!verified.ok) {
+              senderLock.lost = true;
+              throw new Error('Sender session lease ownership could not be verified.');
+            }
+            const ownership = await verified.json();
+            if (ownership?.fence !== senderLock.fence) {
+              senderLock.lost = true;
+              throw new Error('Sender session fencing token changed; refusing to persist stale state.');
+            }
+          };
+        }
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
         inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media?.kind === 'document') {
@@ -3082,15 +3115,17 @@ export default {
             return new Response(JSON.stringify({ success: false, error: 'Webhook processing failed' }), { status: 500 });
           }
             })();
-          if (senderLock) {
-            if (senderLock.heartbeat) clearInterval(senderLock.heartbeat);
-            try {
-              await senderLock.stub.fetch('https://user-passport-do/inbound-lock/release', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token: senderLock.token })
-              });
-            } catch (releaseError) {
-              console.error('[whatsapp-inbound-lock] release failed; lease will expire:', releaseError?.message || 'unknown');
+          } finally {
+            if (senderLock) {
+              if (senderLock.heartbeat) clearInterval(senderLock.heartbeat);
+              try {
+                await senderLock.stub.fetch('https://user-passport-do/inbound-lock/release', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ token: senderLock.token })
+                });
+              } catch (releaseError) {
+                console.error('[whatsapp-inbound-lock] release failed; lease will expire:', releaseError?.message || 'unknown');
+              }
             }
           }
           if (messageResult?.status === 503) return messageResult;

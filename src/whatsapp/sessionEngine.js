@@ -261,6 +261,8 @@ export class WhatsAppSessionEngine {
       return Object.prototype.hasOwnProperty.call(session || {}, field) && !!value;
     });
     if (hasDurableCheckpoint && this.db) {
+      // Verify the current sender-lease owner immediately before durable session writes.
+      if (typeof this.assertWriteOwnership === 'function') await this.assertWriteOwnership();
       // Commit the durable checkpoint first. If D1 is unavailable, do not
       // advance the short-lived session cache beyond the last safe checkpoint.
       const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
@@ -270,6 +272,7 @@ export class WhatsAppSessionEngine {
     }
     if (this.db) {
       try {
+        if (typeof this.assertWriteOwnership === 'function') await this.assertWriteOwnership();
         const selfCheckpoint = await this.selfAwareness.checkpoint(waId, session);
         session.selfAwarenessCheckpointStatus = selfCheckpoint.success ? 'SAVED' : 'DEGRADED';
       } catch (_) {
@@ -279,6 +282,7 @@ export class WhatsAppSessionEngine {
       }
     }
     if (this.kvSessions) {
+      if (typeof this.assertWriteOwnership === 'function') await this.assertWriteOwnership();
       await this.kvSessions.put(key, JSON.stringify(session), { expirationTtl: 86400 });
     } else {
       this.inMemorySessions.set(key, session);
