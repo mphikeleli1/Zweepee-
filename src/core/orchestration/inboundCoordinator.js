@@ -74,19 +74,6 @@ async function coordinateClaimedInboundMessage({
   if (active.length > 1) return fail('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
   const currentJourney = active[0] || null;
 
-  // Provider delivery can be delayed. Never apply an old free-text answer
-  // to a question that was created after the message was sent.
-  const STALE_MESSAGE_SKEW_MS = 30000;
-  if (currentJourney && Number.isFinite(currentJourney.updatedAt) &&
-      eventTimestamp + STALE_MESSAGE_SKEW_MS < currentJourney.updatedAt) {
-    return {
-      ok: true,
-      outcome: 'STALE_MESSAGE_CLARIFICATION_REQUIRED',
-      journeyId: currentJourney.journeyId,
-      question: currentJourney.currentQuestion
-    };
-  }
-
   let answerSchema = null;
   if (currentJourney) {
     if (typeof resolveAnswerSchema !== 'function') return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
@@ -112,6 +99,19 @@ async function coordinateClaimedInboundMessage({
 
   const envelope = interpretation.value;
   const disposition = envelope.journey.disposition;
+  // WhatsApp providers commonly send Unix seconds; internal journey clocks
+  // use milliseconds. Normalize once before persistence and stale-answer checks.
+  const eventTimeMs = eventTimestamp < 1e12 ? eventTimestamp * 1000 : eventTimestamp;
+  if (disposition === 'ANSWER' && currentJourney &&
+      Number.isFinite(currentJourney.updatedAt) &&
+      eventTimeMs + 30000 < currentJourney.updatedAt) {
+    return {
+      ok: true,
+      outcome: 'STALE_MESSAGE_CLARIFICATION_REQUIRED',
+      journeyId: currentJourney.journeyId,
+      question: currentJourney.currentQuestion
+    };
+  }
   if (disposition === 'UNCLEAR') {
     return {
       ok: true,
@@ -313,7 +313,9 @@ export async function coordinateInboundMessage(input = {}) {
 
   const messageHash = await digest(message);
   const claimed = await eventStore.claim({
-    provider, eventId, actorId, messageHash, message, eventTimestamp, now: now()
+    provider, eventId, actorId, messageHash, message,
+    eventTimestamp: eventTimestamp < 1e12 ? eventTimestamp * 1000 : eventTimestamp,
+    now: now()
   });
   if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
   if (claimed.recovery === true) {
