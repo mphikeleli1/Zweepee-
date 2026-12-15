@@ -26,7 +26,7 @@ const PATCH_FIELDS = new Set([
 const fail = (code) => ({ ok: false, code });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export async function createTaskBatch(store, plan, actorId, now = Date.now()) {
+export async function createTaskBatch(store, plan, actorId, now = Date.now(), options = {}) {
   if (!store || typeof store.createBatch !== 'function') return fail('TASK_STORE_UNAVAILABLE');
   if (!isValidatedPlan(plan) || plan.ok !== true) return fail('UNVALIDATED_PLAN');
   if (typeof actorId !== 'string' || !actorId.trim()) return fail('INVALID_TASK_ACTOR');
@@ -45,7 +45,8 @@ export async function createTaskBatch(store, plan, actorId, now = Date.now()) {
       schemaVersion: 1,
       taskId: task.taskId,
       actorId,
-      interpretationId: plan.interpretationId,
+      interpretationId: options.interpretationId || plan.interpretationId,
+      inboundEventId: options.inboundEventId || null,
       order: task.order,
       intent: task.intent,
       capabilityId: task.capabilityId,
