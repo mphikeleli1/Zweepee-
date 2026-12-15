@@ -14,6 +14,7 @@ import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
+import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 
 export function createCoreV2Runtime({ env } = {}) {
   const db = env?.DB;
@@ -297,7 +298,7 @@ export function createCoreV2Runtime({ env } = {}) {
         capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY,
         taskAdapters,
         journeyAdapters,
-        resolveAnswerSchema: resolveEmploymentOnboardingAnswerSchema
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey)
       });
     }
   });

@@ -715,12 +715,12 @@ export class EmploymentJourneyEngine {
         SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
         FROM employment_candidates
         WHERE candidate_id = ? AND application_mandate = 1
-        ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
-          application_ref=excluded.application_ref,
-          status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
-          updated_at=excluded.updated_at
-        WHERE employment_applications.status IN ('CANCELLED', 'DECLINED')
-      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId).run();
+          AND NOT EXISTS (
+            SELECT 1 FROM employment_applications existing
+            WHERE existing.candidate_id = employment_candidates.candidate_id
+              AND existing.vacancy_id = ?
+          )
+      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId, vacancy.vacancy_id).run();
       queued += Number(result.meta?.changes || 0);
     }
     return { success: true, status: queued ? 'QUEUED' : 'NO_MATCHING_VACANCIES', queued, vacancies: matches.vacancies || [] };

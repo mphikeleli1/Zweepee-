@@ -7,7 +7,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   FOOD_GROCERY_ORDER: ['item', 'store', 'quantity', 'budget', 'preference', 'delivery_location', 'recipient', 'child_age', 'dietary_requirement'],
   RETAIL_SHOPPING: ['item', 'brand', 'model', 'quantity', 'budget', 'store'],
   GIFT_OR_DELIVERY_TO_OTHER: ['item', 'recipient', 'recipient_relationship', 'delivery_location', 'delivery_date'],
-  JOB_SEEKING: ['role', 'location', 'employment_type', 'salary_range', 'industry', 'experience', 'qualification', 'language'],
+  JOB_SEEKING: ['role', 'location', 'employment_type', 'salary_range', 'industry', 'experience', 'qualification', 'language', 'vacancy_reference'],
   CV_REQUEST: ['operation', 'section', 'change'],
   GOV_APPLICATION: ['destination', 'service', 'application_reference'],
   NSFAS: ['destination', 'service', 'application_reference', 'institution'],
@@ -26,7 +26,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   INSURANCE: ['type', 'provider', 'location'],
   MONEY_PAYMENTS: ['operation', 'amount', 'currency', 'recipient', 'reference'],
   COMPLAINT_DISPUTE: ['destination', 'matter', 'reference', 'date'],
-  APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference'],
+  APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference', 'vacancy_reference'],
   SMALL_TALK_GREETING: [],
   OTHER: []
 });
