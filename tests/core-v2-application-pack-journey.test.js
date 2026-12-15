@@ -47,7 +47,7 @@ function stores() {
   return { journeyStore, taskStore, journeys, tasks };
 }
 
-function makeDb({ verified = 1, questions = ['Do you have a valid driver licence?'] } = {}) {
+function makeDb({ verified = 1, questions = ['Do you have a valid driver licence?'], documents = [] } = {}) {
   return {
     prepare(sql) {
       assert.match(sql, /FROM employment_vacancies/);
@@ -60,7 +60,7 @@ function makeDb({ verified = 1, questions = ['Do you have a valid driver licence
             requirements: 'Retail experience', application_url: 'https://example.com/apply',
             source_name: 'Verified feed', source_reference: 'feed:vac-1',
             source_verified: verified, expires_at: null,
-            raw_json: JSON.stringify({ applicationQuestions: questions, requiredDocuments: [] })
+            raw_json: JSON.stringify({ applicationQuestions: questions, requiredDocuments: documents })
           } : null;
         } };
       } };
@@ -150,4 +150,40 @@ test('application-pack answer schema is tied to this adapter and exact stage con
   assert.equal(resolveApplicationPackAnswerSchema({
     capability: 'employment.candidate', data: { adapter: 'other' }, currentQuestion: {}
   }), null);
+});
+
+test('application pack refreshes candidate-owned documents before accepting review', async () => {
+  const store = stores();
+  store.tasks.set('wa:27820000000:task-application-1', plannedTask());
+  let profileReads = 0;
+  const adapter = createApplicationPackJourneyAdapter({
+    db: makeDb({ questions: [], documents: ['Matric certificate'] }),
+    ...store,
+    async resolveCandidateProfile() {
+      profileReads++;
+      return profileReads === 1 ? profile : {
+        ...profile,
+        documents: [{
+          objectKey: 'candidate-docs/matric.pdf',
+          fileName: 'matric.pdf',
+          contentType: 'application/pdf',
+          classification: 'QUALIFICATION',
+          classificationConfirmed: true
+        }]
+      };
+    }
+  });
+  const started = await adapter.start({
+    actorId: 'wa:27820000000', task: plannedTask(), now: 100
+  });
+  assert.equal(started.ok, true);
+  assert.equal(started.journey.data.pack.readyForSubmission, false);
+  const reviewed = await adapter.advance({
+    actorId: 'wa:27820000000', journey: started.journey, answer: 'yes', now: 200
+  });
+  assert.equal(reviewed.ok, true);
+  assert.equal(reviewed.outcome, 'APPLICATION_PACK_REVIEWED_NOT_SUBMITTED');
+  assert.equal(reviewed.journey.data.pack.readyForSubmission, true);
+  assert.equal(reviewed.journey.data.pack.documentChecklist[0].status, 'AVAILABLE_CANDIDATE_DOCUMENT');
+  assert.equal(profileReads, 2);
 });
