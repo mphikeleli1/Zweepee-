@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createD1TaskStore } from '../src/core/tasks/d1TaskStore.js';
+
+const task = {
+  schemaVersion: 1, taskId: 't-1', actorId: 'wa:1', interpretationId: 'i-1',
+  order: 0, intent: 'JOB_SEEKING', capabilityId: 'employment.candidate',
+  availability: 'PREPARATION_ONLY', requiresApproval: true, featureIds: [],
+  evidence: [{ start: 0, end: 4, text: 'job' }], entities: [], missing: [],
+  status: 'PLANNED', version: 1, pendingQuestion: null, confirmedInputs: [],
+  preparedActionRef: null, approvalId: null, executionId: null,
+  providerReceipt: null, completionEvidence: null, failureCode: null,
+  createdAt: 10, updatedAt: 10
+};
+
+function fakeDb({ changes = 1, row = null, batchChanges = 1 } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async run() { calls.push({ sql, values }); return { meta: { changes } }; },
+            async first() { calls.push({ sql, values }); return row; }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      calls.push({ batch: statements.length });
+      return statements.map(() => ({ meta: { changes: batchChanges } }));
+    }
+  };
+}
+
+test('D1 task store creates the entire ordered task batch atomically', async () => {
+  const db = fakeDb();
+  const store = createD1TaskStore(db);
+  assert.equal(await store.createBatch([task, { ...task, taskId: 't-2', order: 1 }]), true);
+  assert.deepEqual(db.calls[0], { batch: 2 });
+});
+
+test('D1 task store refuses to claim atomic persistence if any batch insert did not occur', async () => {
+  const store = createD1TaskStore(fakeDb({ batchChanges: 0 }));
+  assert.equal(await store.createBatch([task]), false);
+});
+
+test('D1 task store decodes only actor-owned matching task records', async () => {
+  const row = {
+    task_id: 't-1', actor_id: 'wa:1', interpretation_id: 'i-1',
+    status: 'PLANNED', version: 1, record_json: JSON.stringify(task)
+  };
+  assert.deepEqual(await createD1TaskStore(fakeDb({ row })).get('wa:1', 't-1'), task);
+  assert.equal(await createD1TaskStore(fakeDb({ row: { ...row, actor_id: 'wa:other' } })).get('wa:1', 't-1'), null);
+  assert.equal(await createD1TaskStore(fakeDb({ row: { ...row, version: 2 } })).get('wa:1', 't-1'), null);
+});
+
+test('D1 task CAS checks actor, task, prior version and prior status', async () => {
+  const db = fakeDb({ changes: 1 });
+  const next = { ...task, status: 'NEEDS_CLARIFICATION', version: 2, updatedAt: 20 };
+  assert.equal(await createD1TaskStore(db).compareAndSwap('wa:1', 't-1', 1, 'PLANNED', next), true);
+  assert.match(db.calls[0].sql, /version = \? AND status = \?/);
+  assert.deepEqual(db.calls[0].values.slice(-4), ['wa:1', 't-1', 1, 'PLANNED']);
+});
+
+test('D1 task CAS returns false on stale concurrent updates', async () => {
+  const store = createD1TaskStore(fakeDb({ changes: 0 }));
+  assert.equal(await store.compareAndSwap('wa:1', 't-1', 1, 'PLANNED', {
+    ...task, status: 'NEEDS_CLARIFICATION', version: 2
+  }), false);
+});
+
+test('D1 task store requires atomic batch support', () => {
+  assert.throws(() => createD1TaskStore({ prepare() {} }), /atomic batch support/);
+});
