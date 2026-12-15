@@ -144,7 +144,7 @@ export function createCoreV2Runtime({ env } = {}) {
       return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
     }
     if (typeof previousResult !== 'object') {
-      return { ok: false, code: 'INBOUND_EVENT_RECOVERY_RESULT_INVALID' };
+      return { ok: false, code: 'INBOUND_EVENT_RECOVERY_RESULT_INVALID', retrySafe: true };
     }
     if (previousResult.code === 'INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED') {
       return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
@@ -226,7 +226,7 @@ export function createCoreV2Runtime({ env } = {}) {
       };
       return { ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECOVERED', result: advanced };
     } else if (previousResult.code !== 'TASK_ADAPTER_START_PENDING') {
-      return { ok: false, code: 'INBOUND_EVENT_RECOVERY_NOT_SUPPORTED' };
+      return { ok: false, code: 'INBOUND_EVENT_RECOVERY_NOT_SUPPORTED', retrySafe: true };
     }
 
     if (!taskId) return { ok: false, code: 'INBOUND_EVENT_TASK_ID_MISSING' };
