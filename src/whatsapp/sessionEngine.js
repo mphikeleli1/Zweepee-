@@ -5993,7 +5993,8 @@ export class WhatsAppSessionEngine {
                 taskId: task.id,
                 intent: task.intent,
                 dispatch,
-                ruleBookId: task.route.ruleBookId || null
+                ruleBookId: task.route.ruleBookId || null,
+                destinationId: task.route.destinationId || task.destinationId || null
               };
               await this.saveSession(waId, session);
               return await this.handleIncomingMessage(waId, text, null, null);
