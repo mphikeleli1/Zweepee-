@@ -17,6 +17,7 @@ function fakeDb({ changes = 1, row = null, batchChanges = 1 } = {}) {
   const calls = [];
   return {
     calls,
+    async batch(statements) { calls.push({ batch: statements.length }); return statements.map(() => ({ meta: { changes: 1 } })); },
     prepare(sql) {
       return {
         bind(...values) {
