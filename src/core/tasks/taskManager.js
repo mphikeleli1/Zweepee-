@@ -1,0 +1,137 @@
+/**
+ * Durable actor-owned task lifecycle for validated Core 2.0 plans.
+ * All transitions use optimistic version checks and an explicit state graph.
+ */
+import { isValidatedPlan } from '../planning/planner.js';
+
+const TRANSITIONS = Object.freeze({
+  PLANNED: ['NEEDS_CLARIFICATION', 'WAITING_FOR_USER_INPUT', 'PREPARED', 'CANCELLED'],
+  NEEDS_CLARIFICATION: ['WAITING_FOR_USER_INPUT', 'CANCELLED'],
+  WAITING_FOR_USER_INPUT: ['PREPARED', 'CANCELLED'],
+  PREPARED: ['AWAITING_APPROVAL', 'CANCELLED'],
+  AWAITING_APPROVAL: ['EXECUTING', 'CANCELLED'],
+  EXECUTING: ['COMPLETED', 'FAILED', 'UNCERTAIN'],
+  UNCERTAIN: ['COMPLETED', 'FAILED'],
+  COMPLETED: [],
+  FAILED: [],
+  CANCELLED: []
+});
+
+const PATCH_FIELDS = new Set([
+  'pendingQuestion', 'confirmedInputs', 'preparedActionRef', 'approvalId',
+  'executionId', 'providerReceipt', 'completionEvidence', 'failureCode',
+  'clarification', 'reconciliationRef'
+]);
+const fail = (code) => ({ ok: false, code });
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export async function createTaskBatch(store, plan, actorId, now = Date.now()) {
+  if (!store || typeof store.createBatch !== 'function') return fail('TASK_STORE_UNAVAILABLE');
+  if (!isValidatedPlan(plan) || plan.ok !== true) return fail('UNVALIDATED_PLAN');
+  if (typeof actorId !== 'string' || !actorId.trim()) return fail('INVALID_TASK_ACTOR');
+  if (!Array.isArray(plan.tasks) || plan.tasks.length === 0) return { ok: true, tasks: [] };
+
+  const seen = new Set();
+  const records = [];
+  for (const task of plan.tasks) {
+    if (!task || typeof task.taskId !== 'string' || !task.taskId.trim() ||
+        seen.has(task.taskId) || typeof task.capabilityId !== 'string' ||
+        typeof task.intent !== 'string' || !Number.isInteger(task.order)) {
+      return fail('INVALID_PLANNED_TASK');
+    }
+    seen.add(task.taskId);
+    records.push({
+      schemaVersion: 1,
+      taskId: task.taskId,
+      actorId,
+      interpretationId: plan.interpretationId,
+      order: task.order,
+      intent: task.intent,
+      capabilityId: task.capabilityId,
+      availability: task.availability,
+      requiresApproval: task.requiresApproval,
+      featureIds: [...task.featureIds],
+      evidence: task.evidence.map((span) => ({ ...span })),
+      entities: task.entities.map((entity) => ({ ...entity, evidence: { ...entity.evidence } })),
+      missing: [...task.missing],
+      status: 'PLANNED',
+      version: 1,
+      pendingQuestion: null,
+      confirmedInputs: [],
+      preparedActionRef: null,
+      approvalId: null,
+      executionId: null,
+      providerReceipt: null,
+      completionEvidence: null,
+      failureCode: null,
+      createdAt: now,
+      updatedAt: now
+    });
+  }
+
+  try {
+    const inserted = await store.createBatch(records);
+    return inserted ? { ok: true, tasks: records } : fail('TASK_BATCH_PERSISTENCE_FAILED');
+  } catch (_) {
+    return fail('TASK_BATCH_PERSISTENCE_FAILED');
+  }
+}
+
+export async function getTask(store, actorId, taskId) {
+  if (!store || typeof store.get !== 'function') return fail('TASK_STORE_UNAVAILABLE');
+  try {
+    const task = await store.get(actorId, taskId);
+    return task ? { ok: true, task } : fail('TASK_NOT_FOUND');
+  } catch (_) {
+    return fail('TASK_PERSISTENCE_FAILED');
+  }
+}
+
+export async function transitionTask(store, {
+  actorId,
+  taskId,
+  expectedVersion,
+  nextStatus,
+  patch = {},
+  source = 'USER_OR_SYSTEM'
+}, now = Date.now()) {
+  const found = await getTask(store, actorId, taskId);
+  if (!found.ok) return found;
+  const current = found.task;
+  if (current.version !== expectedVersion) return fail('TASK_VERSION_CONFLICT');
+  if (!Object.hasOwn(TRANSITIONS, current.status) || !TRANSITIONS[current.status].includes(nextStatus)) {
+    return fail('TASK_TRANSITION_NOT_ALLOWED');
+  }
+  if (!isRecord(patch) || Object.keys(patch).some((key) => !PATCH_FIELDS.has(key))) {
+    return fail('TASK_PATCH_NOT_ALLOWED');
+  }
+  if (current.status === 'UNCERTAIN' && source !== 'RECONCILIATION') {
+    return fail('UNCERTAIN_TASK_REQUIRES_RECONCILIATION');
+  }
+  if (nextStatus === 'COMPLETED' &&
+      (!isRecord(patch.completionEvidence) || typeof patch.completionEvidence.kind !== 'string' ||
+       typeof patch.completionEvidence.reference !== 'string')) {
+    return fail('VERIFIED_COMPLETION_EVIDENCE_REQUIRED');
+  }
+  if (nextStatus === 'WAITING_FOR_USER_INPUT' &&
+      (!isRecord(patch.pendingQuestion) || typeof patch.pendingQuestion.questionId !== 'string' ||
+       typeof patch.pendingQuestion.text !== 'string' || !isRecord(patch.pendingQuestion.answerContract))) {
+    return fail('ONE_TYPED_PENDING_QUESTION_REQUIRED');
+  }
+
+  const next = {
+    ...current,
+    ...structuredClone(patch),
+    status: nextStatus,
+    version: current.version + 1,
+    updatedAt: now
+  };
+  try {
+    const saved = await store.compareAndSwap(actorId, taskId, current.version, next);
+    return saved ? { ok: true, task: next } : fail('TASK_VERSION_CONFLICT');
+  } catch (_) {
+    return fail('TASK_PERSISTENCE_FAILED');
+  }
+}
+
+export const TASK_TRANSITIONS = TRANSITIONS;
