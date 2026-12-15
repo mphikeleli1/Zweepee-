@@ -26,7 +26,8 @@ export function createCoreV2Runtime({ env } = {}) {
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore });
 
   const taskAdapters = Object.freeze({
-    [employment.capabilityId]: employment
+    'employment.candidate': employment,
+    'employment.cv': employment
   });
   const journeyAdapters = Object.freeze({
     [employment.capabilityId]: employment
