@@ -701,12 +701,13 @@ test('Gmail inbox selection is parked for a new request and restored on explicit
   await engine.handleIncomingMessage('27820000000',newRequest);
 
   assert.equal(engine.session.gmailInboxResults,undefined);
-  assert.equal(engine.session.parkedGmailInbox.results.messages[0].id,'inbox-1');
+  const inboxCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.gmailInboxResults?.messages?.[0]?.id === 'inbox-1');
+  assert.ok(inboxCheckpoint, 'Gmail inbox state must be retained in the shared interruption checkpoint');
 
-  const resumed = await engine.handleIncomingMessage('27820000000','continue inbox');
+  const resumed = await engine.handleIncomingMessage('27820000000','continue');
   assert.match(resumed.text,/Gmail results are restored/i);
   assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
-  assert.equal(engine.session.parkedGmailInbox,undefined);
+  assert.equal(engine.session.parkedSessionJourneys?.length || 0, 0);
 });
 
 
@@ -725,12 +726,13 @@ test('Google email draft is parked and restored when a different task arrives', 
   await engine.handleIncomingMessage('27820000000',newRequest);
 
   assert.equal(engine.session.universalEmailDraft,undefined);
-  assert.equal(engine.session.parkedGoogleWorkspaceDrafts.universalEmailDraft.step,'to');
+  const emailCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.universalEmailDraft?.step === 'to');
+  assert.ok(emailCheckpoint, 'the exact email draft must be retained in the shared interruption checkpoint');
 
-  const resumed = await engine.handleIncomingMessage('27820000000','continue email');
+  const resumed = await engine.handleIncomingMessage('27820000000','continue');
   assert.match(resumed.text,/email draft is restored/i);
   assert.equal(engine.session.universalEmailDraft.step,'to');
-  assert.equal(engine.session.parkedGoogleWorkspaceDrafts,undefined);
+  assert.equal(engine.session.parkedSessionJourneys?.length || 0, 0);
 });
 
 
@@ -744,9 +746,10 @@ test('pending Google approval cannot be displaced by a new request', async () =>
 
   const interrupted = await engine.handleIncomingMessage('27820000000','search drive budget');
 
-  assert.match(interrupted.text,/awaiting approval/i);
   assert.equal(calls.execute,0);
-  assert.deepEqual(engine.session.pendingUniversalExecution,pendingBefore);
+  const approvalCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.pendingUniversalExecution?.id === pendingBefore.id);
+  assert.ok(approvalCheckpoint, 'the exact pending Google approval must be parked, not discarded or reused');
+  assert.deepEqual(approvalCheckpoint.fields.pendingUniversalExecution,pendingBefore);
 });
 
 
