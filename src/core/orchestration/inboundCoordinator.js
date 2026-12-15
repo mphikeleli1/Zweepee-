@@ -35,7 +35,7 @@ function activeJourneyContext(journey, answerSchema) {
   };
 }
 
-export async function coordinateInboundMessage({
+async function coordinateClaimedInboundMessage({
   env,
   message,
   actorId,
@@ -49,6 +49,7 @@ export async function coordinateInboundMessage({
   journeyAdapters = null,
   adapterContext = {},
   resolveAnswerSchema = null,
+  messageHash = null,
   now = () => Date.now()
 }) {
   if (typeof actorId !== 'string' || !actorId.trim() ||
@@ -160,7 +161,7 @@ export async function coordinateInboundMessage({
   const eventFingerprint = await digest(JSON.stringify({
     actorId, provider, eventId
   }));
-  const inboundMessageHash = await digest(message);
+  const inboundMessageHash = messageHash || await digest(message);
   const stableInterpretationId = 'event-' + eventFingerprint.slice(0, 48);
   const plan = planValidatedTasks(envelope, capabilityRegistry, {
     taskIdFactory: (index) => 'task-' + eventFingerprint.slice(0, 40) + '-' + index
@@ -246,4 +247,65 @@ export async function coordinateInboundMessage({
     queuedTaskIds: persisted.tasks.slice(1).map((task) => task.taskId),
     interruptedJourneyId: currentJourney?.journeyId || null
   };
+}
+
+
+/**
+ * Claim every provider event before reading or changing journey state. Replays
+ * return the recorded result and are never interpreted against a newer question.
+ */
+export async function coordinateInboundMessage(input = {}) {
+  const {
+    eventStore,
+    actorId,
+    provider,
+    eventId,
+    message,
+    eventTimestamp,
+    now = () => Date.now()
+  } = input;
+  if (typeof actorId !== 'string' || !actorId.trim() ||
+      !['GREEN_API', 'META_WEBHOOK'].includes(provider) ||
+      typeof eventId !== 'string' || !eventId.trim() || eventId.length > 256 ||
+      !Number.isSafeInteger(eventTimestamp) || eventTimestamp < 0 ||
+      typeof message !== 'string') {
+    return fail('INVALID_INBOUND_EVENT_IDENTITY');
+  }
+  if (!eventStore || typeof eventStore.claim !== 'function' ||
+      typeof eventStore.complete !== 'function' ||
+      typeof eventStore.markRecoveryRequired !== 'function') {
+    return fail('INBOUND_EVENT_STORE_REQUIRED');
+  }
+
+  const messageHash = await digest(message);
+  const claimed = await eventStore.claim({
+    provider, eventId, actorId, messageHash, now: now()
+  });
+  if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
+  if (claimed.replay) return { ...claimed.result, replayed: true, recoveryRequired: claimed.recoveryRequired === true };
+  if (claimed.claimed !== true || typeof claimed.token !== 'string') {
+    return fail('INBOUND_EVENT_CLAIM_INVALID');
+  }
+
+  let result;
+  try {
+    result = await coordinateClaimedInboundMessage({ ...input, messageHash });
+  } catch (_) {
+    result = fail('INBOUND_EVENT_PROCESSING_FAILED', { retrySafe: true });
+  }
+  const recoveryRequired = result?.retrySafe === true;
+  const recorded = recoveryRequired
+    ? await eventStore.markRecoveryRequired({
+        provider, eventId, actorId, messageHash, token: claimed.token, result, now: now()
+      })
+    : await eventStore.complete({
+        provider, eventId, actorId, messageHash, token: claimed.token, result, now: now()
+      });
+  if (!recorded?.ok) {
+    return fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', {
+      retrySafe: true,
+      result
+    });
+  }
+  return result;
 }
