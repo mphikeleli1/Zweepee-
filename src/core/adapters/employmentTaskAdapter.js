@@ -75,10 +75,6 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
         return fail('INVALID_EMPLOYMENT_TASK');
       }
 
-      let profile = null;
-      try { profile = await resolveCandidateProfile(actorId); }
-      catch (_) { return fail('CANDIDATE_IDENTITY_LOOKUP_FAILED'); }
-
       const existingTask = await getTask(taskStore, actorId, task.taskId);
       if (!existingTask.ok) return existingTask;
       if (existingTask.task.status === 'PREPARED') {
@@ -95,6 +91,10 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
         return fail('EMPLOYMENT_JOURNEY_STATE_REQUIRES_RECONCILIATION', { retrySafe: true });
       }
       if (existingTask.task.status !== 'PLANNED') return fail('EMPLOYMENT_TASK_NOT_STARTABLE');
+
+      let profile = null;
+      try { profile = await resolveCandidateProfile(actorId); }
+      catch (_) { return fail('CANDIDATE_IDENTITY_LOOKUP_FAILED'); }
 
       const role = taskEntity(task, 'role') || text(profile?.targetRole, 120);
       const location = taskEntity(task, 'location') || text(profile?.location, 120);
