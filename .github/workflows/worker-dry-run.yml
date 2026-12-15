@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - fix/employment-screening-interruption-guard
+      - review/mrai-universal-journey-clean-20261215
   workflow_dispatch:
 
 permissions:
