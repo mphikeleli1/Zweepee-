@@ -69,6 +69,9 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
     capabilityId: 'employment.candidate',
 
     async start({ actorId, task, now = Date.now() } = {}) {
+      if (task?.intent === 'APPLICATION_ANSWER_CORRECTION') {
+        return applicationPacks.start({ actorId, task, now });
+      }
       if (task?.intent === 'JOB_SEEKING' && Array.isArray(task.entities) &&
           task.entities.some((entity) => entity?.type === 'vacancy_reference')) {
         return applicationPacks.start({ actorId, task, now });
@@ -195,7 +198,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
     },
 
     async advance({ actorId, journey, answer, evidence = null, inboundEventId = null, now = Date.now() } = {}) {
-      if (journey?.data?.adapter === 'employment.application_pack') {
+      if (['employment.application_pack', 'employment.application_pack_correction'].includes(journey?.data?.adapter)) {
         return applicationPacks.advance({ actorId, journey, answer, inboundEventId, now });
       }
       if (!journey || journey.capability !== 'employment.candidate' ||
