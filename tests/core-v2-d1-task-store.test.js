@@ -38,7 +38,7 @@ test('D1 task store creates the entire ordered task batch atomically', async () 
   const db = fakeDb();
   const store = createD1TaskStore(db);
   assert.equal(await store.createBatch([task, { ...task, taskId: 't-2', order: 1 }]), true);
-  assert.deepEqual(db.calls[0], { batch: 2 });
+  assert.deepEqual(db.calls.at(-1), { batch: 2 });
 });
 
 test('D1 task store refuses to claim atomic persistence if any batch insert did not occur', async () => {
@@ -73,4 +73,12 @@ test('D1 task CAS returns false on stale concurrent updates', async () => {
 
 test('D1 task store requires atomic batch support', () => {
   assert.throws(() => createD1TaskStore({ prepare() {} }), /atomic batch support/);
+});
+
+
+test('D1 task store treats an exact full-batch retry as idempotent', async () => {
+  const row = { record_json: JSON.stringify(task) };
+  const db = fakeDb({ row });
+  assert.equal(await createD1TaskStore(db).createBatch([task]), true);
+  assert.equal(db.calls.some((call) => call.batch), false);
 });
