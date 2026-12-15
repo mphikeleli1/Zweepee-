@@ -273,7 +273,6 @@ test('application pack cannot request approval when candidate document delivery 
   store.tasks.set('wa:27820000000:task-application-1', task);
   const db = makeDb({ questions: [] });
   const adapter = createApplicationPackJourneyAdapter({
-    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db, ...store,
     async resolveCandidateProfile() { return profile; }
   });
