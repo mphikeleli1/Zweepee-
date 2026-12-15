@@ -21,7 +21,10 @@ function mockGoogleFetch() {
     }
     let payload = {};
     if (String(url).includes('/messages/send')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
-    else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
+    else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1', labelIds: options.testLabels || ['SENT'] };
+    else if (String(url).includes('/messages/archive-me/modify') || String(url).includes('/messages/trash-me/trash')) payload = { id:'ok' };
+    else if (String(url).includes('/messages/archive-me?') ) payload = { id:'archive-me', labelIds:['IMPORTANT'] };
+    else if (String(url).includes('/messages/trash-me?') ) payload = { id:'trash-me', labelIds:['TRASH'] };
     else if (String(url).includes('/calendar/v3/calendars/primary/events') && options.method === 'POST') payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/calendar/v3/calendars/primary/events/event-1')) payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/docs/v1/documents') && options.method === 'POST' && !String(url).includes(':batchUpdate')) payload = { documentId:'doc-1', title:'CV' };
@@ -95,7 +98,9 @@ test('Google Gmail inbox search and message reading use read-only API calls', as
           {name:'From',value:'accounts@example.com'},
           {name:'To',value:'b@example.com'},
           {name:'Subject',value:'December invoice'},
-          {name:'Date',value:'Wed, 9 Dec 2026 09:00:00 +0200'}
+          {name:'Date',value:'Wed, 9 Dec 2026 09:00:00 +0200'},
+          {name:'Message-ID',value:'<invoice-123@example.com>'},
+          {name:'References',value:'<prior-123@example.com>'}
         ],mimeType:'multipart/alternative',parts:[
           {mimeType:'text/plain',body:{data:btoa('Please see the invoice attached.')}},
           {mimeType:'application/pdf',filename:'invoice.pdf',body:{attachmentId:'att-1'}}
@@ -113,6 +118,8 @@ test('Google Gmail inbox search and message reading use read-only API calls', as
   assert.match(calls[0].url,/q=from%3Aaccounts%40example.com/);
   const message = await adapter.getGmailMessage({userId:'27820000000',email:'b@example.com',messageId:'inbox-1'});
   assert.equal(message.body,'Please see the invoice attached.');
+  assert.equal(message.rfc822MessageId,'<invoice-123@example.com>');
+  assert.equal(message.references,'<prior-123@example.com>');
   assert.equal(message.attachments[0].filename,'invoice.pdf');
   assert.ok(calls.every(call => call.method === 'GET'));
 });
@@ -188,6 +195,26 @@ test('Google connector registers email, calendar and documents when configured',
   }]);
 });
 
+function setActiveJourneyAnswer(engine, message) {
+  engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
+    tasks:[], active_journey_response:{is_answer:true,is_help_request:false,evidence:message}, clarifying_question:null
+  }}};
+}
+
+function setJourneyControl(engine, message, operation = 'RESUME') {
+  engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
+    tasks:[{intent:'JOURNEY_CONTROL',confidence:0.98,evidence:message,entities:{operation},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false}, clarifying_question:null
+  }}};
+}
+
+function setWorkspaceIntent(engine, message, operation) {
+  engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',confidence:0.98,evidence:message,entities:{workspace_operation:operation},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false}, clarifying_question:null
+  }}};
+}
+
 function whatsappEmailHarness() {
   const engine = Object.create(WhatsAppSessionEngine.prototype);
   engine.session = {};
@@ -209,7 +236,7 @@ function whatsappEmailHarness() {
       },
       async getGmailMessage(args) {
         calls.readArgs = args;
-        return {subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[]};
+        return {id:'inbox-1',threadId:'thread-1',subject:'Invoice',from:'Accounts <accounts@example.com>',to:'b@example.com',date:'Today',body:'Please review the invoice.',rfc822MessageId:'<original-123@example.com>',references:'<prior-123@example.com>',attachments:[]};
       },
       async listCalendarEvents(args) {
         calls.calendarArgs = args;
@@ -247,6 +274,7 @@ function whatsappEmailHarness() {
 
 test('WhatsApp Drive folder creation requires explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'create a folder in my Google Drive', 'DRIVE_CREATE_FOLDER');
   const start = await engine.handleIncomingMessage('27820000000','create a folder in my Google Drive');
   assert.match(start.text,/What should the new folder be called/);
   const preview = await engine.handleIncomingMessage('27820000000','Client Contracts');
@@ -262,10 +290,12 @@ test('WhatsApp Drive folder creation requires explicit approval', async () => {
 
 test('WhatsApp can browse files inside a selected Drive folder read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'show files in a folder in my Google Drive', 'DRIVE_BROWSE_FOLDER');
   const start = await engine.handleIncomingMessage('27820000000','show files in a folder in my Google Drive');
   assert.match(start.text,/Which Drive folder should I open/);
   const matches = await engine.handleIncomingMessage('27820000000','Client Contracts');
   assert.match(matches.text,/Choose the folder to open/);
+  setActiveJourneyAnswer(engine, '1');
   const files = await engine.handleIncomingMessage('27820000000','1');
   assert.match(files.text,/Files in Client Contracts/);
   assert.match(files.text,/Project proposal/);
@@ -276,10 +306,17 @@ test('WhatsApp can browse files inside a selected Drive folder read-only', async
 
 test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
-  const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
+  const message = 'search drive project proposal';
+  engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:message,entities:{operation:'SEARCH',query:'project proposal'},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false},
+    clarifying_question:null
+  }}};
+  const result = await engine.handleIncomingMessage('27820000000',message);
   assert.match(result.text,/Google Drive/);
   assert.match(result.text,/Project proposal/);
   assert.equal(calls.driveSearchArgs.query,'project proposal');
+  setActiveJourneyAnswer(engine, '1');
   const opened = await engine.handleIncomingMessage('27820000000','1');
   assert.match(opened.text,/Project proposal/);
   assert.match(opened.text,/drive.google.com/);
@@ -289,6 +326,7 @@ test('WhatsApp Drive search lists professional files and retrieves a selected fi
 
 test('WhatsApp Drive file creation requires an exact preview and explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'create file in my Google Drive', 'DRIVE_CREATE_FILE');
   const start = await engine.handleIncomingMessage('27820000000','create file in my Google Drive');
   assert.match(start.text,/What should the file be called/);
   const named = await engine.handleIncomingMessage('27820000000','Quarterly plan.txt');
@@ -350,6 +388,7 @@ test('Google Drive adapter searches files and retrieves text content without wri
 
 test('WhatsApp Calendar flow lists upcoming events without changing them', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'check my calendar', 'CALENDAR_LIST_EVENTS');
   const result = await engine.handleIncomingMessage('27820000000','check my calendar');
   assert.match(result.text,/Upcoming Google Calendar events/);
   assert.match(result.text,/Supplier meeting/);
@@ -379,10 +418,12 @@ test('Google Calendar adapter lists upcoming events read-only', async () => {
 
 test('WhatsApp Gmail inbox flow lists messages and opens a selected message read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'check my inbox', 'GMAIL_LIST_MESSAGES');
   const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
   assert.match(inbox.text,/Gmail/);
   assert.match(inbox.text,/Invoice/);
   assert.equal(calls.inboxArgs.email,'b@example.com');
+  setActiveJourneyAnswer(engine, '1');
   const opened = await engine.handleIncomingMessage('27820000000','1');
   assert.match(opened.text,/Please review the invoice/);
   assert.equal(calls.readArgs.messageId,'inbox-1');
@@ -391,6 +432,7 @@ test('WhatsApp Gmail inbox flow lists messages and opens a selected message read
 
 test('WhatsApp email flow prepares a preview and does not send before YES', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
   assert.match((await engine.handleIncomingMessage('27820000000','send an email')).text,/Who should receive/);
   assert.match((await engine.handleIncomingMessage('27820000000','sales@example.com')).text,/subject/i);
   assert.match((await engine.handleIncomingMessage('27820000000','Partnership enquiry')).text,/complete message/i);
@@ -405,6 +447,7 @@ test('WhatsApp email flow prepares a preview and does not send before YES', asyn
 
 test('WhatsApp email flow sends only after explicit YES and reports verified reference', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
   await engine.handleIncomingMessage('27820000000','send an email');
   await engine.handleIncomingMessage('27820000000','sales@example.com');
   await engine.handleIncomingMessage('27820000000','Partnership enquiry');
@@ -418,6 +461,7 @@ test('WhatsApp email flow sends only after explicit YES and reports verified ref
 
 test('WhatsApp email flow can cancel without executing', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
   await engine.handleIncomingMessage('27820000000','send an email');
   await engine.handleIncomingMessage('27820000000','sales@example.com');
   await engine.handleIncomingMessage('27820000000','Partnership enquiry');
@@ -429,6 +473,7 @@ test('WhatsApp email flow can cancel without executing', async () => {
 
 test('WhatsApp Calendar flow collects exact times and requires approval before creating event', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'create calendar event', 'CALENDAR_CREATE_EVENT');
   await engine.handleIncomingMessage('27820000000','create calendar event');
   await engine.handleIncomingMessage('27820000000','Supplier meeting');
   await engine.handleIncomingMessage('27820000000','2026-12-15T09:00:00+02:00');
@@ -444,6 +489,7 @@ test('WhatsApp Calendar flow collects exact times and requires approval before c
 
 test('WhatsApp Docs flow prepares a document preview and waits for explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'create document', 'DOCS_CREATE');
   await engine.handleIncomingMessage('27820000000','create document');
   await engine.handleIncomingMessage('27820000000','Supplier agreement draft');
   const preview = await engine.handleIncomingMessage('27820000000','This is the draft agreement text.');
@@ -518,11 +564,13 @@ test('D1 execution store refuses to start without a strong encryption secret', (
 
 test('WhatsApp Drive rename requires file selection, exact preview and explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'rename a file in my Google Drive', 'DRIVE_RENAME_FILE');
   const start = await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
   assert.match(start.text,/Which Drive file should I rename/);
   const results = await engine.handleIncomingMessage('27820000000','Project proposal');
   assert.match(results.text,/Which file should I rename/);
   assert.match(results.text,/Project proposal/);
+  setActiveJourneyAnswer(engine, '1');
   const selected = await engine.handleIncomingMessage('27820000000','1');
   assert.match(selected.text,/What should the new file name be/);
   const preview = await engine.handleIncomingMessage('27820000000','Final proposal.docx');
@@ -539,6 +587,7 @@ test('WhatsApp Drive rename requires file selection, exact preview and explicit 
 
 test('WhatsApp Drive rename can be cancelled before approval without changing Drive', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'rename a file in my Google Drive', 'DRIVE_RENAME_FILE');
   await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
   await engine.handleIncomingMessage('27820000000','Project proposal');
   await engine.handleIncomingMessage('27820000000','1');
@@ -554,10 +603,12 @@ test('WhatsApp Drive text editing reads the original and requires approval befor
     id:fileId,name:'Notes.txt',mimeType:'text/plain',content:'Original notes',
     webViewLink:'https://drive.google.com/file/d/drive-1/view'
   });
+  setWorkspaceIntent(engine, 'edit a file in my Google Drive', 'DRIVE_EDIT_FILE');
   const start = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
   assert.match(start.text,/Which Drive text file should I edit/);
   const results = await engine.handleIncomingMessage('27820000000','Notes');
   assert.match(results.text,/Which file should I edit/);
+  setActiveJourneyAnswer(engine, '1');
   const selected = await engine.handleIncomingMessage('27820000000','1');
   assert.match(selected.text,/Send the complete replacement text/);
   const preview = await engine.handleIncomingMessage('27820000000','Updated notes with the new plan.');
@@ -574,8 +625,10 @@ test('WhatsApp Drive text editing reads the original and requires approval befor
 
 test('WhatsApp Drive editing refuses unsupported non-text files without preparing a write', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'edit a file in my Google Drive', 'DRIVE_EDIT_FILE');
   const result = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
   await engine.handleIncomingMessage('27820000000','Project proposal');
+  setActiveJourneyAnswer(engine, '1');
   const selected = await engine.handleIncomingMessage('27820000000','1');
   assert.match(selected.text,/only replace content safely in readable text files/i);
   assert.equal(calls.prepare,0);
@@ -676,4 +729,181 @@ test('Google Drive response reader caps streamed text when Content-Length is abs
 test('Google Drive response reader preserves complete small text', async () => {
   const result = await readGoogleResponseTextLimited(new Response('verified document text'), 1024);
   assert.deepEqual(result, { text: 'verified document text', truncated: false });
+});
+
+
+test('Gmail inbox selection is parked for a new request and restored on explicit resume', async () => {
+  const { engine } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'check my inbox', 'GMAIL_LIST_MESSAGES');
+  const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
+  assert.match(inbox.text,/Gmail/);
+  assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
+
+  const newRequest = 'search drive budget';
+  engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest,entities:{operation:'SEARCH',query:'budget'},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false},
+    clarifying_question:null
+  }}};
+  await engine.handleIncomingMessage('27820000000',newRequest);
+
+  assert.equal(engine.session.gmailInboxResults,undefined);
+  const inboxCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.gmailInboxResults?.messages?.[0]?.id === 'inbox-1');
+  assert.ok(inboxCheckpoint, 'Gmail inbox state must be retained in the shared interruption checkpoint');
+
+  setJourneyControl(engine, 'continue');
+  const resumed = await engine.handleIncomingMessage('27820000000','continue');
+  assert.match(resumed.text,/previous task has been restored/i);
+  assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
+  assert.ok((engine.session.parkedSessionJourneys || []).some(item => item.fields?.driveFileResults), 'the Drive search is preserved while the inbox is restored');
+});
+
+
+test('Google email draft is parked and restored when a different task arrives', async () => {
+  const { engine } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
+  const started = await engine.handleIncomingMessage('27820000000','send an email');
+  assert.match(started.text,/recipient|email address/i);
+  assert.equal(engine.session.universalEmailDraft.step,'to');
+
+  const newRequest = 'search drive budget';
+  engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest,entities:{operation:'SEARCH',query:'budget'},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false},
+    clarifying_question:null
+  }}};
+  await engine.handleIncomingMessage('27820000000',newRequest);
+
+  assert.equal(engine.session.universalEmailDraft,undefined);
+  const emailCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.universalEmailDraft?.step === 'to');
+  assert.ok(emailCheckpoint, 'the exact email draft must be retained in the shared interruption checkpoint');
+
+  setJourneyControl(engine, 'continue');
+  const resumed = await engine.handleIncomingMessage('27820000000','continue');
+  assert.match(resumed.text,/previous task has been restored/i);
+  assert.equal(engine.session.universalEmailDraft.step,'to');
+  assert.ok((engine.session.parkedSessionJourneys || []).some(item => item.fields?.driveFileResults), 'the Drive search is preserved while the email draft is restored');
+});
+
+
+test('pending Google approval cannot be displaced by a new request', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
+  await engine.handleIncomingMessage('27820000000','send an email');
+  await engine.handleIncomingMessage('27820000000','sales@example.com');
+  await engine.handleIncomingMessage('27820000000','Partnership enquiry');
+  await engine.handleIncomingMessage('27820000000','Hello from mrAI.');
+  const pendingBefore = { ...engine.session.pendingUniversalExecution };
+  const newRequest = 'search drive budget';
+  engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest,entities:{operation:'SEARCH',query:'budget'},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false}, clarifying_question:null
+  }}};
+
+  const interrupted = await engine.handleIncomingMessage('27820000000',newRequest);
+
+  assert.equal(calls.execute,0);
+  const approvalCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.pendingUniversalExecution?.id === pendingBefore.id);
+  assert.ok(approvalCheckpoint, 'the exact pending Google approval must be parked, not discarded or reused');
+  assert.deepEqual(approvalCheckpoint.fields.pendingUniversalExecution,pendingBefore);
+});
+
+
+test('Gmail reply uses the selected message thread and requires explicit approval', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'check my inbox', 'GMAIL_LIST_MESSAGES');
+  await engine.handleIncomingMessage('27820000000','check my inbox');
+  setActiveJourneyAnswer(engine, '1');
+  const opened = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(opened.text,/REPLY/);
+  setWorkspaceIntent(engine, 'REPLY', 'GMAIL_REPLY_MESSAGE');
+  const started = await engine.handleIncomingMessage('27820000000','REPLY');
+  assert.match(started.text,/Replying to/);
+  const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
+  assert.match(preview.text,/Reply preview — not sent/);
+  assert.equal(calls.preparedInput.action,'gmail.reply');
+  assert.equal(calls.preparedInput.input.message.to,'accounts@example.com');
+  assert.equal(calls.preparedInput.input.message.threadId,'thread-1');
+  assert.equal(calls.preparedInput.input.message.inReplyTo,'<original-123@example.com>');
+  assert.equal(calls.execute,0);
+  const sent = await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(sent.text,/Gmail confirms your email was sent/);
+  assert.equal(calls.execute,1);
+});
+
+test('Gmail reply adapter sends inside the original thread with reply headers', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',
+    message:{to:'accounts@example.com',subject:'Re: Invoice',text:'Thanks.',threadId:'thread-1',inReplyTo:'<original-123@example.com>',references:'<prior-123@example.com>'}
+  },{userId:'27820000000',action:'gmail.reply'});
+  assert.equal(prepared.operation.threadId,'thread-1');
+  const raw = atob(prepared.operation.raw.replace(/-/g,'+').replace(/_/g,'/'));
+  assert.match(raw,/In-Reply-To: <original-123@example.com>/);
+  assert.match(raw,/References: <prior-123@example.com> <original-123@example.com>/);
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',executionId:'reply-1'});
+  assert.equal(submission.action,'reply');
+  const sendCall = calls.find(call=>call.url.includes('/messages/send'));
+  assert.equal(JSON.parse(sendCall.options.body).threadId,'thread-1');
+  const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(verified.verified,true);
+});
+
+
+test('Gmail archive and trash are prepared as explicit, scoped operations and verified', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const archive = await adapter.prepare({
+    email:'b@example.com',
+    message:{messageId:'archive-me',subject:'Invoice',from:'accounts@example.com'}
+  },{userId:'27820000000',action:'gmail.archive'});
+  assert.equal(archive.preview.action,'Archive email');
+  assert.equal(calls.length,0);
+  const archived = await adapter.execute(archive.operation,{userId:'27820000000',executionId:'archive-1'});
+  assert.equal(archived.action,'archive');
+  assert.ok(calls.some(c=>c.url.includes('/messages/archive-me/modify') && JSON.parse(c.options.body).removeLabelIds.includes('INBOX')));
+  const archiveCheck = await adapter.verify({...archived,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(archiveCheck.verified,true);
+
+  const trash = await adapter.prepare({
+    email:'b@example.com',
+    message:{messageId:'trash-me',subject:'Old mail'}
+  },{userId:'27820000000',action:'gmail.trash'});
+  assert.equal(trash.preview.action,'Move email to Trash');
+  const trashed = await adapter.execute(trash.operation,{userId:'27820000000',executionId:'trash-1'});
+  assert.equal(trashed.action,'trash');
+  assert.ok(calls.some(c=>c.url.includes('/messages/trash-me/trash')));
+  const trashCheck = await adapter.verify({...trashed,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(trashCheck.verified,true);
+});
+
+
+test('WhatsApp Gmail archive and trash require exact preview and explicit approval', async () => {
+  const {engine,calls}=whatsappEmailHarness();
+  engine.session.selectedGmailMessage={
+    id:'mail-77',threadId:'thread-77',from:'Accounts <accounts@example.com>',
+    senderAddress:'accounts@example.com',subject:'Old invoice',email:'b@example.com'
+  };
+  setWorkspaceIntent(engine, 'archive this email', 'GMAIL_ARCHIVE_MESSAGE');
+  const archive=await engine.handleIncomingMessage('27820000000','archive this email');
+  assert.match(archive.text,/Archive email — not done yet/);
+  assert.match(archive.text,/Old invoice/);
+  assert.equal(calls.preparedInput.action,'gmail.archive');
+  assert.equal(calls.execute,0);
+  const approved=await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(approved.text,/confirms|verified|completed/i);
+  assert.equal(calls.execute,1);
+
+  engine.session.selectedGmailMessage={
+    id:'mail-88',threadId:'thread-88',from:'Accounts <accounts@example.com>',
+    senderAddress:'accounts@example.com',subject:'Spam invoice',email:'b@example.com'
+  };
+  setWorkspaceIntent(engine, 'delete this email', 'GMAIL_TRASH_MESSAGE');
+  const trash=await engine.handleIncomingMessage('27820000000','delete this email');
+  assert.match(trash.text,/Move email to Trash — not done yet/);
+  assert.equal(calls.preparedInput.action,'gmail.trash');
+  assert.equal(calls.execute,1);
+  await engine.handleIncomingMessage('27820000000','YES');
+  assert.equal(calls.execute,2);
 });

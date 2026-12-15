@@ -493,3 +493,14 @@ test('AI independently checks an active answer for hidden new requests', async (
   assert.equal(result.interpretation.verification.outcome, 'new-request-detected');
   assert.equal(calls.length, 2);
 });
+
+test('AI reply: unfamiliar store names trigger clarification instead of a guessed alias', async () => {
+  const reply=await composeReply({interpretation:{tasks:[{
+    intent:'FOOD_GROCERY_ORDER',summary:'wants something from an unfamiliar store',
+    evidence:'Get me kcf',entities:{store:'kcf'},missing:['confirm exact store name'],confidence:0.72
+  }]},searchCatalog:async()=>[]});
+  assert.equal(reply.kind,'TEXT');
+  assert.match(reply.text,/couldn't match the exact name "kcf"/);
+  assert.match(reply.text,/Please confirm the name/);
+  assert.match(reply.text,/won't silently correct it/);
+});

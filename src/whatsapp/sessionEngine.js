@@ -1,4 +1,4 @@
-import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
+import { INTENT_MODES, CompilerEngine } from '../lib/router.js';
 import { RuleBookDataLoader } from '../agents/factory.js';
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
@@ -8,6 +8,7 @@ import { parsePublicRestaurantRequest } from '../commerce/publicRestaurantIntent
 import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
+import { appendParkedSessionJourney } from './journeyCheckpoint.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
 import { erasePersonalAccount } from '../privacy/accountErasure.js';
@@ -37,13 +38,13 @@ import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, parseTaskSelectionCommand } from '../intentLayer.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
-import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
+import { startFlow, stepFlow, flowExpired, reask } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from '../lib/heavyweightGuides.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
-import { isTradesCustomerQuoteRequest, extractTradesQuotePrefill } from '../lib/tradesIntent.js';
+import { extractTradesQuotePrefill } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
@@ -51,6 +52,53 @@ import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND 
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
+
+export function isPendingBusinessOperationClarificationFresh(pending, now = Date.now()) {
+  const createdAt = Number(pending?.createdAt || 0);
+  return Number.isFinite(createdAt) && createdAt > 0 && now >= createdAt &&
+    now - createdAt <= 10 * 60 * 1000;
+}
+
+export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
+  'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+  'gmailInboxResults', 'selectedGmailMessage',
+  'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
+  'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
+  'pendingOrchestration', 'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'cvAwaiting',
+  'restaurantMenuStep', 'restaurantMenuDraft',
+  'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
+  'flow', 'heavyweightJourney', 'foodRecommendationPending',
+  'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
+  // Commerce checkout is a journey too: preserve the basket, quote and
+  // transaction identity when another request temporarily takes priority.
+  'cart', 'deliveryQuote', 'pricing', 'transactionId',
+  'restaurantOrderId', 'activeAddress', 'step'
+]);
+
+function hasInterruptibleSessionJourney(session) {
+  return INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.some((field) => {
+    if (!Object.prototype.hasOwnProperty.call(session || {}, field)) return false;
+    const value = session[field];
+    if (value === null || value === false || value === undefined) return false;
+    if (field === 'cart') return Array.isArray(value) && value.length > 0;
+    if (field === 'step') return /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(value || ''));
+    if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
+    if (field === 'transactionId' || field === 'restaurantOrderId' || field === 'activeAddress') return !!String(value || '').trim();
+    return true;
+  });
+}
+
+function hasActiveJourneyField(session, field) {
+  if (!Object.prototype.hasOwnProperty.call(session || {}, field)) return false;
+  const value = session[field];
+  if (value === null || value === undefined || value === false) return false;
+  if (field === 'cart') return Array.isArray(value) && value.length > 0;
+  if (field === 'step') return /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(value || ''));
+  if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
+  if (field === 'transactionId' || field === 'restaurantOrderId' || field === 'activeAddress') return !!String(value || '').trim();
+  return true;
+}
+
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../employment/professionalCareer.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
@@ -141,19 +189,38 @@ export class WhatsAppSessionEngine {
       for (const field of [
         'heavyweightJourney',
         'pendingOrchestration',
-        'pendingDestinationClarification',
+        'pendingDestinationClarification', 'pendingBusinessOperationClarification',
         'activeOrchestrationTaskId',
         'lastCompletedHeavyweightJourney',
       'parkedJobOnboarding',
       'jobOnboardingActive',
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveFolderDraft',
+      'driveWriteDraft',
       'universalEmailDraft',
-        'gmailInboxResults',
+      'gmailInboxResults',
+      'selectedGmailMessage',
+      'parkedGmailInbox',
+      'parkedGoogleWorkspaceDrafts',
       'workspaceDraft',
       'pendingUniversalExecution',
+      'pendingAgentExecution', 'employerRegistrationDraft',
+      'parkedSessionJourneys',
+      'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
+      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'pendingDocumentIntake', 'pendingCvProfileDraft', 'pendingCompositeText', 'jobSearchVacancies', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedFlow',
-      'flow'
+      'flow',
+      'parkedSessionJourneys',
+      'cart', 'deliveryQuote', 'pricing', 'transactionId',
+      'restaurantOrderId', 'activeAddress', 'step'
       ]) {
         if (Object.prototype.hasOwnProperty.call(durable.state, field)) {
+          if (field === 'step' && durable.state[field] == null) continue;
           session[field] = durable.state[field];
         }
       }
@@ -173,19 +240,52 @@ export class WhatsAppSessionEngine {
     const durableFields = [
       'heavyweightJourney',
       'pendingOrchestration',
-      'pendingDestinationClarification',
+      'pendingDestinationClarification', 'pendingBusinessOperationClarification',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
       'flow',
       'parkedFlow',
       'jobOnboardingActive',
       'parkedJobOnboarding',
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveFolderDraft',
+      'driveWriteDraft',
       'universalEmailDraft',
-        'gmailInboxResults',
+      'gmailInboxResults',
+      'selectedGmailMessage',
+      'parkedGmailInbox',
+      'parkedGoogleWorkspaceDrafts',
       'workspaceDraft',
-      'pendingUniversalExecution'
+      'pendingUniversalExecution',
+      'pendingAgentExecution', 'employerRegistrationDraft',
+      'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+      'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'pendingDocumentIntake', 'pendingCvProfileDraft', 'pendingCompositeText', 'jobSearchVacancies', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
+      'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
+      'restaurantOrderId', 'activeAddress'
     ];
-    if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
+    // `step` is persisted by saveUniversalJourneyState as part of the complete snapshot
+    // whenever any durable journey field below triggers a checkpoint. It is deliberately
+    // not a standalone trigger, which would write every ordinary idle session to D1.
+    const hasDurableCheckpoint = durableFields.some((field) => {
+      const value = session?.[field];
+      // An explicit null clears the durable application pack; do not leave a
+      // stale copy in D1 that could be restored after a restart.
+      if (field === 'pendingApplicationPack' || field === 'cvAwaiting' ||
+          ['parkedHeavyweightJourney','parkedRestaurantMenu','parkedDriveJourney','parkedGmailInbox','parkedGoogleWorkspaceDrafts'].includes(field)) {
+        return Object.prototype.hasOwnProperty.call(session || {}, field);
+      }
+      if (value === null || value === undefined || value === false) return false;
+      if (field === 'cart') return Array.isArray(value) && value.length > 0;
+      if (field === 'parkedSessionJourneys') return Array.isArray(value) && value.length > 0;
+      if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
+      return Object.prototype.hasOwnProperty.call(session || {}, field) && !!value;
+    });
+    if (hasDurableCheckpoint && this.db) {
       // Commit the durable checkpoint first. If D1 is unavailable, do not
       // advance the short-lived session cache beyond the last safe checkpoint.
       const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
@@ -213,8 +313,59 @@ export class WhatsAppSessionEngine {
   // Every legacy scenario is passed through this fail-closed boundary. Older
   // scenario packs often contain demo prices, named recipients, fleet claims or
   // invented confirmations. A declared provider gap must override that payload.
-  processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
-    const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile);
+  processHeavyweightRuleBookRequest(waId, rawText, session, userProfile, validatedDispatch = null) {
+    const hasMatchingClassification = this._lastAiInterpretation?.text === String(rawText);
+    const cached = this._lastAiInterpretation?.result || null;
+    const plannedTask = validatedDispatch &&
+      session?.pendingOrchestration?.activeTaskId === validatedDispatch.taskId
+      ? session.pendingOrchestration.tasks?.find(task =>
+          task.id === validatedDispatch.taskId && task.status === 'ACTIVE' &&
+          task.intent === validatedDispatch.intent &&
+          task.evidence === validatedDispatch.evidence &&
+          task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
+          task.route?.destinationId === validatedDispatch.destinationId
+        )
+      : null;
+    const classifiedTask = validatedDispatch && cached?.ok
+      ? buildOrchestrationTasks(cached.interpretation).find(task =>
+          task.intent === validatedDispatch.intent &&
+          task.evidence === validatedDispatch.evidence &&
+          task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
+          task.route?.destinationId === validatedDispatch.destinationId
+        )
+      : null;
+    const validatedTask = plannedTask || classifiedTask;
+    const explicitJourneyControl = cached?.ok === true && (cached.interpretation?.tasks || []).some(task =>
+      task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESUME'].includes(task.entities?.operation) &&
+      Number(task.confidence) >= 0.6 && typeof task.evidence === 'string' && task.evidence.trim()
+    );
+    // Natural-language heavyweight scenarios are never available without the
+    // exact cached front-door classification for this same message. Only explicit
+    // controls may operate a previously saved guide without a new task.
+    // Even exact journey controls must pass through the universal front-door
+    // classifier for this same inbound message. Never resume/cancel a saved
+    // journey solely because raw text matches a legacy control phrase.
+    if ((!hasMatchingClassification || !cached?.ok) && !validatedTask) return null;
+    // When the universal gate has classified this message, only its grounded
+    // HEAVYWEIGHT_GUIDE dispatch may enter a new destination guide. Use the
+    // dispatch's destination ID, never a destination guessed from raw wording.
+    let authorisedDestinationId = validatedTask?.route?.destinationId || null;
+    if (!session?.heavyweightJourney && !explicitJourneyControl && !authorisedDestinationId) {
+      if (!cached?.ok || !hasMatchingClassification) return null;
+      const authorisedTask = buildOrchestrationTasks(cached.interpretation).find(task =>
+        task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
+        task.route?.destinationId &&
+        typeof task.evidence === 'string' && task.evidence.trim()
+      );
+      if (!authorisedTask) return null;
+      authorisedDestinationId = authorisedTask.route.destinationId;
+    }
+    if (authorisedDestinationId) {
+      const authorisedDestination = getDestination(authorisedDestinationId);
+      if (!authorisedDestination) return null;
+      rawText = authorisedDestination.label;
+    }
+    const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, authorisedDestinationId);
     if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
     // These legacy scenario objects are demo render-shapes, not provider
     // executions. Only a complete, independently verified receipt may bypass
@@ -236,32 +387,101 @@ export class WhatsAppSessionEngine {
     };
   }
 
-  processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+  processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, authorisedDestinationId = null) {
     const incoming = String(rawText || '').trim();
-    const activeJourney = session?.heavyweightJourney;
+    let activeJourney = session?.heavyweightJourney;
+    const cachedJourneyIntent = this._lastAiInterpretation?.text === incoming && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const journeyControlOperation = (cachedJourneyIntent?.tasks || []).find(task => task.intent === 'JOURNEY_CONTROL' && Number(task.confidence) >= 0.6)?.entities?.operation || null;
+    const classifiedNewTasks = (cachedJourneyIntent?.tasks || []).filter(task =>
+      !['OTHER', 'SMALL_TALK_GREETING', 'JOURNEY_CONTROL'].includes(task.intent) && Number(task.confidence) >= 0.6 &&
+      typeof task.evidence === 'string' && task.evidence.trim()
+    );
+    const hasMatchingClassification = this._lastAiInterpretation?.text === incoming;
+    const ambiguousJourneyMessage = !!cachedJourneyIntent &&
+      !cachedJourneyIntent.active_journey_response?.is_answer &&
+      !cachedJourneyIntent.active_journey_response?.is_help_request &&
+      classifiedNewTasks.length === 0;
+    // Resume a parked preparation journey only on an explicit control word.
+    // The saved answer map and question index remain untouched.
+    if (!activeJourney?.destinationId && session?.parkedHeavyweightJourney?.destinationId &&
+        journeyControlOperation === 'RESUME') {
+      session.heavyweightJourney = session.parkedHeavyweightJourney;
+      delete session.parkedHeavyweightJourney;
+      activeJourney = session.heavyweightJourney;
+      const resumedTaskId = activeJourney.orchestrationTaskId;
+      const resumedPlan = session.pendingOrchestration;
+      const resumedTask = resumedPlan?.tasks?.find(item => item.id === resumedTaskId);
+      if (resumedTask) {
+        resumedTask.status = 'ACTIVE';
+        resumedTask.updatedAt = Date.now();
+        resumedPlan.activeTaskId = resumedTaskId;
+        resumedPlan.status = 'IN_PROGRESS';
+      }
+      const guide = getHeavyweightGuide(activeJourney.destinationId);
+      const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
+      if (currentStep) {
+        return {
+          type: 'HEAVYWEIGHT_GUIDE',
+          text: `Welcome back. Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation is restored.\n\n${currentStep.question}\n\nYour previous answers are saved and unchanged. Reply *CANCEL* to pause this task.`
+        };
+      }
+    }
     if (activeJourney?.destinationId) {
-      if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
+      if (['CANCEL', 'PAUSE'].includes(journeyControlOperation)) {
         const taskId = activeJourney.orchestrationTaskId;
         const plan = session.pendingOrchestration;
         const task = plan?.tasks?.find((item) => item.id === taskId);
         if (task) {
           task.status = 'PAUSED';
+          task.preparationProgress = {
+            destinationId: activeJourney.destinationId,
+            stepIndex: activeJourney.stepIndex || 0,
+            answers: { ...(activeJourney.answers || {}) }
+          };
           task.updatedAt = Date.now();
           if (plan.activeTaskId === taskId) plan.activeTaskId = null;
           plan.status = 'AWAITING_TASK_SELECTION';
         }
+        session.parkedHeavyweightJourney = {
+          ...activeJourney,
+          answers: { ...(activeJourney.answers || {}) },
+          pausedAt: new Date().toISOString()
+        };
         session.heavyweightJourney = null;
-        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
+        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have paused this preparation journey. Your question and previous answers are saved and can be resumed. Nothing was submitted or changed with the official provider.' };
       }
-      const newlyDetected = resolveDestination(incoming);
-      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId && activeJourney.orchestrationTaskId) {
+      if (cachedJourneyIntent?.active_journey_response?.is_help_request === true) {
+        const guide = getHeavyweightGuide(activeJourney.destinationId);
+        const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
+        return { type: 'HEAVYWEIGHT_GUIDE', text: currentStep
+          ? `No problem. I will keep your preparation on this question.\n\n${currentStep.question}`
+          : 'Your preparation remains saved. Tell me what part you would like explained.' };
+      }
+      if (ambiguousJourneyMessage) {
+        return { type: 'HEAVYWEIGHT_GUIDE', text: cachedJourneyIntent.clarifying_question ||
+          'I have kept your preparation unchanged. Are you answering the current question, or asking me to start something different?' };
+      }
+      const newlyDetected = hasMatchingClassification ? null : resolveDestination(incoming);
+      if ((classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) &&
+          activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
           text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
         };
       }
-      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId) {
+      if (classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) {
+        // A standalone Rule Book journey has no orchestration task ID to own
+        // its checkpoint. Park the complete state before routing the new request.
+        // Never discard answers or silently reinterpret the new request as an answer.
+        session.parkedHeavyweightJourney = {
+          ...activeJourney,
+          answers: { ...(activeJourney.answers || {}) },
+          pausedAt: new Date().toISOString()
+        };
         session.heavyweightJourney = null;
+        if (hasMatchingClassification) return null;
       } else {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
         const steps = guide?.steps || [];
@@ -307,7 +527,7 @@ export class WhatsAppSessionEngine {
     }
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
-    const destinationMatch = resolveDestination(rawText);
+    const destinationMatch = authorisedDestinationId ? getDestination(authorisedDestinationId) : resolveDestination(rawText);
     const destination = destinationMatch
       ? (destinationMatch.ambiguous ? null : destinationMatch)
       : (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
@@ -389,21 +609,26 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
-    if (r2Result) {
-      const providerState = String(r2Result.fetcherOutputOrGap || '').toLowerCase();
-      const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
-      if (providerUnavailable) {
-        const truthfulMessage = 'I can help prepare the information and documents for this request. The required external provider is not connected, so this is preparation only. No application has been filed, no payment or booking has been made, no benefit or licence has been approved, no appointment or professional referral has been confirmed, and no external account or record has been changed. I will only report completion when the provider returns verifiable evidence.';
-        return { ...r2Result, status: 'PREPARATION_ONLY', executed: false, finalRenderText: truthfulMessage, text: truthfulMessage };
+    // Legacy Round-2 and regression phrase handlers cannot override an
+    // authorised destination selected by the universal AI gate.
+    if (!authorisedDestinationId) {
+      const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
+      if (r2Result) {
+        const providerState = String(r2Result.fetcherOutputOrGap || '').toLowerCase();
+        const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
+        if (providerUnavailable) {
+          const truthfulMessage = 'I can help prepare the information and documents for this request. The required external provider is not connected, so this is preparation only. No application has been filed, no payment or booking has been made, no benefit or licence has been approved, no appointment or professional referral has been confirmed, and no external account or record has been changed. I will only report completion when the provider returns verifiable evidence.';
+          return { ...r2Result, status: 'PREPARATION_ONLY', executed: false, finalRenderText: truthfulMessage, text: truthfulMessage };
+        }
+        return r2Result;
       }
-      return r2Result;
-    }
-
-    const regResult = processRegressionRuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
-    if (regResult) {
-      return regResult;
-    }
+  
+      const regResult = processRegressionRuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
+      if (regResult) {
+        return regResult;
+      }
+  
+      }
 
     const lower = (rawText || '').toLowerCase();
 
@@ -1294,6 +1519,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
+    // NSFAS is handled only by the validated NSFAS_FLOW dispatch above.
     // Request 28: School Exemption Subsidy & National Student Financial Aid (NSFAS) Appeal
     if (lower.includes('nsfas') || (lower.includes('school exemption') && lower.includes('subsidy'))) {
       return {
@@ -2293,11 +2519,101 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Route explicit Drive commands before any conversational/AI intent handling.
-    // This is deterministic and must never fall through to the generic assistant.
+
+    // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
+    // single front-door interpretation is authoritative; this layer only parks
+    // state and never executes the newly classified task itself.
+    const gateSession = await this.getSession(waId);
+    const gateText = String(incomingText || buttonPayload || '').trim();
+    const gateInterpretation = this._lastAiInterpretation?.text === String(incomingText || '').trim()
+      ? this._lastAiInterpretation.result : null;
+    const gateTasks = gateInterpretation?.ok
+      ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6)
+      : [];
+    const hasGroundedJobSeekingTask = gateTasks.some(task =>
+      task.intent === 'JOB_SEEKING' &&
+      typeof task.evidence === 'string' && task.evidence.trim()
+    );
+    const resumeParkedJourney = gateTasks.some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME');
+    const hasJourneyControl = gateTasks.some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE'].includes(task.entities?.operation));
+    if (!buttonPayload && resumeParkedJourney &&
+        Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
+      const parked = gateSession.parkedSessionJourneys.pop();
+      // If another journey is currently active, checkpoint it before restoring
+      // the older one. Resume is a switch, never a destructive overwrite.
+      if (hasInterruptibleSessionJourney(gateSession)) {
+        const currentFields = {};
+        for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
+          if (hasActiveJourneyField(gateSession, field)) {
+            currentFields[field] = gateSession[field];
+            delete gateSession[field];
+          }
+        }
+        gateSession.parkedSessionJourneys = appendParkedSessionJourney(gateSession, {
+          fields: currentFields, pausedAt: Date.now(), taskSummary: 'Current journey paused for resume switch'
+        });
+      }
+      for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) gateSession[field] = parked.fields[field];
+        else delete gateSession[field];
+      }
+      await this.saveSession(waId, gateSession);
+      return { text: gateSession.cvAwaiting === true
+        ? 'Your CV work-history question is restored: tell me your work history and practical skills in your own words, or say *skip*. Your saved information is unchanged.'
+        : 'Your previous task has been restored. Your saved answers and approvals are unchanged. Please continue with the question or step shown before.' };
+    }
+    const isApprovalControl = /^(?:yes|y|approve|send it|no|n|decline|resume task \\d{1,2})[.! ]*$/i.test(gateText) || hasJourneyControl;
+    const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
+    const keepSelectedGmailMessageForAction = !!gateSession.selectedGmailMessage && gateTasks.some(task =>
+      task.intent === 'GOOGLE_WORKSPACE_ACTION' &&
+      ['GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE'].includes(task.entities?.workspace_operation)
+    );
+    if (!buttonPayload && !isApprovalControl && isGroundedNewTask && hasInterruptibleSessionJourney(gateSession) &&
+        gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
+      const fields = {};
+      for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
+        if (field === 'selectedGmailMessage' && keepSelectedGmailMessageForAction) continue;
+        if (hasActiveJourneyField(gateSession, field)) {
+          fields[field] = gateSession[field];
+          delete gateSession[field];
+        }
+      }
+      gateSession.parkedSessionJourneys = appendParkedSessionJourney(gateSession, {
+        fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300)
+      });
+      // Preserve every checkpoint; silently dropping an older journey is data loss.
+      await this.saveSession(waId, gateSession);
+    }
+    const hasAnyActiveJourney = hasInterruptibleSessionJourney(gateSession);
+    const activeJourneyResponse = gateInterpretation?.interpretation?.active_journey_response || {};
+    const hasHelpRequest = activeJourneyResponse.is_help_request === true;
+    const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
+      (gateInterpretation?.interpretation?.tasks || []).length === 0;
+    if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
+        !isGroundedNewTask && !isAnswerToCurrentStep) {
+      const clarification = String(gateInterpretation.interpretation.clarifying_question || '').trim();
+      return { text: hasHelpRequest
+        ? 'Your current task is still open and your saved information is unchanged. Please tell me which part you want explained, or answer the current question.'
+        : (clarification || 'I could not tell whether that was an answer to the current step or a new request. Nothing has been changed. Please clarify, or answer the current question.') };
+    }
+
+    // Drive search/list is dispatched only from the validated universal intent.
+    // Raw message phrases are evidence, never authority to enter a service handler.
     const earlyDriveSession = await this.getSession(waId);
-    const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    const googleWorkspaceActionTask = gateTasks.find(task =>
+      task.intent === 'GOOGLE_WORKSPACE_ACTION' &&
+      typeof task.evidence === 'string' && task.evidence.trim() &&
+      ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'CALENDAR_LIST_EVENTS', 'GMAIL_LIST_MESSAGES', 'GMAIL_SEND_EMAIL', 'GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(task.entities?.workspace_operation)
+    );
+    const driveSearchTask = gateTasks.find(task =>
+      task.intent === 'GOOGLE_DRIVE_SEARCH' &&
+      typeof task.evidence === 'string' && task.evidence.trim() &&
+      ['LIST', 'SEARCH'].includes(task.entities?.operation) &&
+      (task.entities.operation === 'LIST' || (typeof task.entities?.query === 'string' && task.entities.query.trim()))
+    );
+    const validatedWorkspaceContinuation = gateInterpretation?.ok === true &&
+      activeJourneyResponse.is_answer === true && gateTasks.length === 0;
+    if (validatedWorkspaceContinuation && earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
       if (!folder) return { text: 'That folder number is not in the latest folder results. Search Drive folders again.' };
@@ -2316,7 +2632,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not list that folder. No Drive files were changed.' };
       }
     }
-    if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (validatedWorkspaceContinuation && earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
       if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
@@ -2403,21 +2719,16 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
     }
-    if (explicitDriveCommand === 'show my drive' || explicitDriveCommand === 'list my drive' ||
-        explicitDriveCommand === 'check my drive' || explicitDriveCommand.startsWith('search drive ') ||
-        explicitDriveCommand.startsWith('find file ') || explicitDriveCommand.startsWith('find document ')) {
+    if (driveSearchTask) {
       const session = await this.getSession(waId);
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = explicitDriveCommand.startsWith('search drive ')
-        ? explicitDriveCommand.slice('search drive '.length).replace(/^for\s+/i, '').trim()
-        : explicitDriveCommand.startsWith('find file ')
-          ? explicitDriveCommand.slice('find file '.length).trim()
-          : explicitDriveCommand.startsWith('find document ')
-            ? explicitDriveCommand.slice('find document '.length).trim() : '';
+      const query = driveSearchTask.entities.operation === 'SEARCH'
+        ? String(driveSearchTask.entities.query || '').trim()
+        : '';
       try {
         const result = await oauth.listDriveFiles({ userId: waId, email: accounts[0].email, query, maxResults: 10 });
         session.driveFileResults = { email: accounts[0].email, files: result.files || [] };
@@ -2473,8 +2784,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|make) (a )?(new )?(google )?doc(ument)?(?: called)?[.! ]*$/i.test(normalisedMessage) ||
-        /^(create|make) (a )?(new )?google doc(ument)? called .{1,180}$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DOCS_CREATE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Docs is not configured. Nothing has been created.' };
@@ -2703,8 +3013,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|make|save) (a )?(file|text file) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^create drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_CREATE_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Connect your Google account first; nothing has been created.' };
@@ -2716,8 +3025,7 @@ export class WhatsAppSessionEngine {
       return { text: `I will create the file in ${accounts[0].email}. What should the file be called?` };
     }
 
-    if (/^(edit|update|replace contents of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^edit drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_EDIT_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
@@ -2729,8 +3037,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace the complete contents only after your approval.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(rename|change name of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^rename drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_RENAME_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
@@ -2742,8 +3049,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(show|list|open) (the )?files (in|inside) (a )?(folder|directory) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^browse drive folder[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_BROWSE_FOLDER') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -2754,8 +3060,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive folder should I open? Send its name or part of its name.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(create|make) (a )?(new )?folder (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^create drive folder[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_CREATE_FOLDER') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been created.' };
@@ -2767,20 +3072,16 @@ export class WhatsAppSessionEngine {
       return { text: `What should the new folder be called? It will be created in My Drive (root) under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
-    if (/^(share|give access to) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^share drive file[.! ]*$/i.test(normalisedMessage) ||
-        /^(move) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^move drive file[.! ]*$/i.test(normalisedMessage) ||
-        /^(delete|trash|remove) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^(delete|trash) drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (['DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(googleWorkspaceActionTask?.entities?.workspace_operation)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const mode = /^(share|give access)/i.test(normalisedMessage) || /^share drive/i.test(normalisedMessage) ? 'share' :
-        /^move/i.test(normalisedMessage) ? 'move' : 'delete';
+      const workspaceOperation = googleWorkspaceActionTask.entities.workspace_operation;
+      const mode = workspaceOperation === 'DRIVE_SHARE_FILE' ? 'share' :
+        workspaceOperation === 'DRIVE_MOVE_FILE' ? 'move' : 'delete';
       intakeSession.driveManagementDraft = { step: 'query', mode, accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `Which Drive file should I ${mode === 'share' ? 'share' : 'move to Trash'}? Send its filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
@@ -2789,7 +3090,7 @@ export class WhatsAppSessionEngine {
     // Gmail inbox reading is read-only; selecting/opening a message never changes
     // mailbox state and never enters the send/approval execution queue.
     const gmailInboxSelection = intakeSession.gmailInboxResults;
-    if (gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (validatedWorkspaceContinuation && gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = gmailInboxSelection.messages?.[selectedIndex];
       if (!selected) return { text: 'That message number is not in the latest inbox list. Ask me to check your inbox again.' };
@@ -2800,14 +3101,20 @@ export class WhatsAppSessionEngine {
         const attachmentText = message.attachments?.length
           ? '\\n\\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
           : '';
-        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nThis was read-only. Nothing was changed in Gmail.` };
+        const senderAddress = String(message.from || '').match(/<([^<>\s]+@[^<>\s]+)>/)?.[1] || String(message.from || '').match(/[^\s<>]+@[^\s<>]+/)?.[0] || '';
+        intakeSession.selectedGmailMessage = {
+          id:message.id, threadId:message.threadId, from:message.from, senderAddress,
+          subject:message.subject, rfc822MessageId:message.rfc822MessageId,
+          references:message.references || '', email:gmailInboxSelection.email
+        };
+        await this.saveSession(waId, intakeSession);
+        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nReply *REPLY* to respond to this email. You can also ask me to compose a new email.` };
       } catch (_) {
         return { text: 'I could not open that Gmail message. Your mailbox has not been changed.' };
       }
     }
 
-    const driveCommand = normalisedMessage.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
-    if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (validatedWorkspaceContinuation && intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
@@ -2824,38 +3131,8 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const isDriveSearch = driveCommand === 'show my drive' || driveCommand === 'list my drive' ||
-      driveCommand === 'check my drive' || driveCommand.startsWith('search drive ') ||
-      driveCommand.startsWith('find file ') || driveCommand.startsWith('find document ');
-    if (isDriveSearch) {
-      const oauth = this.universalExecution?.googleOAuth;
-      if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
-      let accounts = [];
-      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
-      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = driveCommand.startsWith('search drive ')
-        ? normalisedMessage.slice('search drive '.length).replace(/^for\s+/i,'').trim()
-        : driveCommand.startsWith('find file ')
-          ? normalisedMessage.slice('find file '.length).trim()
-          : driveCommand.startsWith('find document ')
-            ? normalisedMessage.slice('find document '.length).trim() : '';
-      try {
-        const result = await oauth.listDriveFiles({userId:waId,email:accounts[0].email,query,maxResults:10});
-        intakeSession.driveFileResults = {email:accounts[0].email,files:result.files || []};
-        await this.saveSession(waId,intakeSession);
-        if (!result.files?.length) return { text: query ? `No Drive files matched "${query}".` : 'Your Google Drive has no files to show.' };
-        const lines = result.files.map((file,index) =>
-          `${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`
-        );
-        return { text: `📁 *Google Drive — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a number to retrieve file details and, where supported, a text preview. Nothing will be edited or deleted.` };
-      } catch (_) {
-        return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, we can upgrade permissions without deleting the existing connection.' };
-      }
-    }
-
     const calendarCommand = normalisedMessage.toLowerCase();
-    if (calendarCommand === 'check my calendar' || calendarCommand === 'show my calendar' ||
-        calendarCommand === 'what is on my calendar' || calendarCommand === 'upcoming calendar events') {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'CALENDAR_LIST_EVENTS') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Calendar is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -2874,18 +3151,13 @@ export class WhatsAppSessionEngine {
     }
 
     const gmailCommand = normalisedMessage.toLowerCase();
-    if (gmailCommand === 'check my inbox' || gmailCommand === 'show my inbox' ||
-        gmailCommand === 'read my inbox' || gmailCommand === 'check gmail' ||
-        gmailCommand === 'show gmail' || gmailCommand === 'check my gmail' ||
-        gmailCommand.startsWith('search my gmail ') || gmailCommand.startsWith('search gmail ') ||
-        gmailCommand.startsWith('search my email ') || gmailCommand.startsWith('search inbox ')) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'GMAIL_LIST_MESSAGES') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
-      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\s*(?:for)?\s*(.*)$/i);
-      const query = queryMatch?.[1]?.trim() || '';
+      const query = String(googleWorkspaceActionTask.entities?.query || '').trim();
       try {
         const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.gmailInboxResults = {email:accounts[0].email,messages:result.messages || []};
@@ -2894,7 +3166,7 @@ export class WhatsAppSessionEngine {
         const lines = result.messages.map((item,index) =>
           `${index+1}. ${item.unread ? '🔵 ' : ''}${item.subject}\\n   From: ${item.from}\\n   ${item.date}\\n   ${item.snippet}`
         );
-        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
+        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open an email. Then send REPLY to respond; every outgoing email is previewed and requires your YES before sending.` };
       } catch (_) {
         return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says access is missing, we will upgrade permissions without deleting the existing account connection.' };
       }
@@ -2937,6 +3209,46 @@ export class WhatsAppSessionEngine {
       return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
     }
 
+    const gmailSelectedAction = normalisedMessage.toLowerCase().replace(/[.!]+$/g, '').trim();
+    if (intakeSession.selectedGmailMessage &&
+        ['GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE'].includes(googleWorkspaceActionTask?.entities?.workspace_operation)) {
+      const selected = intakeSession.selectedGmailMessage;
+      if (!selected.id || !selected.email || !this.universalExecution?.service) {
+        return {text:'I cannot safely change this email because its Gmail message reference is missing. Nothing was changed.'};
+      }
+      const action = googleWorkspaceActionTask.entities.workspace_operation === 'GMAIL_TRASH_MESSAGE'
+        ? 'gmail.trash' : 'gmail.archive';
+      try {
+        const prepared = await this.universalExecution.service.prepare({
+          userId:waId, provider:'google-workspace', domain:'email', action,
+          accountId:selected.email,
+          input:{email:selected.email,message:{messageId:selected.id,subject:selected.subject,from:selected.from}}
+        });
+        intakeSession.pendingUniversalExecution = {id:prepared.id,previewVersion:prepared.previewVersion};
+        await this.saveSession(waId,intakeSession);
+        return {text: action === 'gmail.trash'
+          ? `🗑️ *Move email to Trash — not done yet*\\n\\nFrom: ${selected.from}\\nSubject: ${selected.subject}\\n\\nReply *YES* to move this exact email to Trash, or *NO* to cancel.`
+          : `📥 *Archive email — not done yet*\\n\\nFrom: ${selected.from}\\nSubject: ${selected.subject}\\n\\nReply *YES* to archive this exact email, or *NO* to cancel.`};
+      } catch (_) {
+        return {text:'I could not prepare that Gmail action. Your mailbox has not been changed.'};
+      }
+    }
+
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'GMAIL_REPLY_MESSAGE' && intakeSession.selectedGmailMessage) {
+      const selected = intakeSession.selectedGmailMessage;
+      if (!selected.senderAddress || !selected.rfc822MessageId || !selected.threadId) {
+        return {text:'I cannot safely reply because Gmail did not provide the original sender or message/thread reference. Nothing was sent.'};
+      }
+      intakeSession.universalEmailDraft = {
+        mode:'reply', step:'body', to:selected.senderAddress,
+        subject:/^re:/i.test(selected.subject) ? selected.subject : 'Re: ' + selected.subject,
+        accountEmail:selected.email, messageId:selected.id, threadId:selected.threadId,
+        rfc822MessageId:selected.rfc822MessageId, references:selected.references || ''
+      };
+      await this.saveSession(waId,intakeSession);
+      return {text:`Replying to *${selected.from}* about *${selected.subject}*. Send the reply text. I will show you the exact message before sending.`};
+    }
+
     if (intakeSession.universalEmailDraft) {
       const draft = intakeSession.universalEmailDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
@@ -2958,15 +3270,18 @@ export class WhatsAppSessionEngine {
       }
       if (draft.step === 'body') {
         try {
+          const isReply = draft.mode === 'reply';
           const prepared = await this.universalExecution.service.prepare({
             userId: waId,
             provider: 'google-workspace',
             domain: 'email',
-            action: 'gmail.send',
+            action: isReply ? 'gmail.reply' : 'gmail.send',
             accountId: draft.accountEmail,
             input: {
               email: draft.accountEmail,
-              message: { to: draft.to, subject: draft.subject, text: normalisedMessage }
+              message: isReply
+                ? {to:draft.to,subject:draft.subject,text:normalisedMessage,threadId:draft.threadId,inReplyTo:draft.rfc822MessageId,references:draft.references}
+                : {to:draft.to,subject:draft.subject,text:normalisedMessage}
             }
           });
           intakeSession.pendingUniversalExecution = {
@@ -2976,7 +3291,9 @@ export class WhatsAppSessionEngine {
           delete intakeSession.universalEmailDraft;
           await this.saveSession(waId, intakeSession);
           return {
-            text: `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
+            text: isReply
+              ? `↩️ *Reply preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact reply, or *NO* to cancel.`
+              : `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
           };
         } catch (error) {
           return { text: 'I could not prepare that email. Please check the recipient address and try again. Nothing was sent.' };
@@ -2984,8 +3301,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(send|write|compose) (an? )?email[.! ]*$/i.test(normalisedMessage) ||
-        /^send an email to\s+/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'GMAIL_SEND_EMAIL') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) {
         return { text: 'Google email is not configured yet. Connect your Google account first; no email has been sent.' };
@@ -3076,17 +3392,14 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|add|schedule) (a )?(calendar )?(event|appointment)[.! ]*$/i.test(normalisedMessage) ||
-        /^create calendar event[.! ]*$/i.test(normalisedMessage) ||
-        /^schedule an? (event|appointment)[.! ]*$/i.test(normalisedMessage) ||
-        /^create (a )?(google )?document[.! ]*$/i.test(normalisedMessage)) {
+    if (['CALENDAR_CREATE_EVENT', 'DOCS_CREATE'].includes(googleWorkspaceActionTask?.entities?.workspace_operation)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Workspace is not configured yet. Connect your Google account first. Nothing has been created.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to create the event or document.' };
-      const isDocs = /document/i.test(normalisedMessage);
+      const isDocs = googleWorkspaceActionTask.entities.workspace_operation === 'DOCS_CREATE';
       intakeSession.workspaceDraft = { kind: isDocs ? 'docs' : 'calendar', step: 'title', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: isDocs ? 'What should the document be called?' : 'What is the event or appointment title?' };
@@ -3373,8 +3686,17 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    // A separately classified request must never be written into a durable
+    // employer screening answer, even when the pending question was restored
+    // from D1 after its short-lived WhatsApp session disappeared.
+    const cachedFrontDoorIntent = this._lastAiInterpretation?.text === text && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const pendingQuestionHasSeparateTask = (cachedFrontDoorIntent?.tasks || []).some(task =>
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+    );
     // Collect only actual required fields after approval of this exact vacancy.
-    if (!buttonPayload && session.pendingLeverQuestions?.applicationId) {
+    if (!buttonPayload && session.pendingLeverQuestions?.applicationId && !pendingQuestionHasSeparateTask) {
       const pending = session.pendingLeverQuestions;
       const reply = String(text || '').trim();
       if (restoredLeverQuestions && /^(?:hi|hello|hey|menu|help|resume application|continue application)[!. ]*$/i.test(reply)) {
@@ -3435,52 +3757,8 @@ export class WhatsAppSessionEngine {
     }
 
 
-    // Resolve tied destination names before onboarding or legacy handlers can intercept.
-    // This is deterministic catalogue matching; no AI guess is used to choose a destination.
-    const directDestinationMatch = !buttonPayload ? resolveDestination(text) : null;
-    if (
-      directDestinationMatch?.ambiguous &&
-      !session.pendingDestinationClarification &&
-      !session.pendingOrchestration?.tasks?.length
-    ) {
-      const candidates = directDestinationMatch.alternatives || [];
-      const task = {
-        id: 1,
-        intent: 'DESTINATION_SELECTION',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: candidates,
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: {
-          handler: 'DESTINATION_CLARIFICATION',
-          dispatch: 'DESTINATION_CLARIFICATION',
-          destinationId: null,
-          candidates,
-          capability: 'clarification-required',
-          availability: 'AWAITING_USER_CHOICE'
-        },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = {
-        version: 1,
-        tasks: [task],
-        activeTaskId: null,
-        status: 'AWAITING_TASK_SELECTION',
-        createdAt: Date.now()
-      };
-      session.pendingDestinationClarification = { taskId: task.id, candidates };
-      await this.saveSession(waId, session);
-      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-      return {
-        type: 'DESTINATION_CLARIFICATION',
-        text: `I found more than one possible destination. Please choose before starting anything:\n\n${options}\n\nReply with the number or service name. Nothing has been started.`
-      };
-    }
-
+    // New destination selection is created by the universal intent/orchestration
+    // gate. This handler only consumes an already-authorised pending selection.
     if (session.pendingDestinationClarification) {
       const pending = session.pendingDestinationClarification;
       const plan = session.pendingOrchestration;
@@ -3539,7 +3817,10 @@ export class WhatsAppSessionEngine {
     }
     if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
       session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
-      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
+      const authorisedDestination = orchestrationDispatch.destinationId ? getDestination(orchestrationDispatch.destinationId) : null;
+      const guided = authorisedDestination
+        ? this.processHeavyweightRuleBookRequest(waId, authorisedDestination.label, session, null, orchestrationDispatch)
+        : null;
       if (guided?.text) {
         await this.saveSession(waId, session);
         return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
@@ -3577,9 +3858,103 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Public restaurant click-and-collect discovery. Natural customer language is
-    // parsed deterministically; an unanswered area is retained for the next message.
-    if (!buttonPayload) {
+    // Public restaurant click-and-collect is executable only after a grounded
+    // FOOD_GROCERY_ORDER classification from the universal intent gate.
+    const frontDoorInterpretation = this._lastAiInterpretation?.text === String(text)
+      ? this._lastAiInterpretation.result?.interpretation : null;
+    const groundedIntents = Array.isArray(frontDoorInterpretation?.tasks)
+      ? frontDoorInterpretation.tasks.filter(task => Number(task.confidence || 0) >= 0.6 &&
+          typeof task.evidence === 'string' && task.evidence.trim())
+      : [];
+    const frontDoorTasks = buildOrchestrationTasks(frontDoorInterpretation);
+    const singleFrontDoorTask = frontDoorTasks.length === 1 ? frontDoorTasks[0] : null;
+
+    // The saved clarification owns only a validated answer from its explicit
+    // choice contract. Separate requests are left for the normal interruption
+    // path, which parks this pending state instead of consuming it.
+    const pendingBusinessChoice = session.pendingBusinessOperationClarification;
+    const activeResponse = frontDoorInterpretation?.active_journey_response;
+    const ownsBusinessChoice = pendingBusinessChoice &&
+      activeResponse?.is_answer === true &&
+      activeResponse?.journey_type === 'business-operation-clarification' &&
+      activeResponse?.evidence &&
+      String(activeResponse.evidence).trim() === String(text || '').trim();
+    if (!buttonPayload && pendingBusinessChoice && /^(?:cancel|stop)[.! ]*$/i.test(String(text || '').trim())) {
+      delete session.pendingBusinessOperationClarification;
+      await this.saveSession(waId, session);
+      return { text: 'Business document preparation cancelled. Nothing was created or sent.' };
+    }
+    if (!buttonPayload && ownsBusinessChoice) {
+      const choice = String(activeResponse.answer_value || '').toLowerCase();
+      delete session.pendingBusinessOperationClarification;
+      if (choice === 'cancel') {
+        await this.saveSession(waId, session);
+        return { text: 'Business document preparation cancelled. Nothing was created or sent.' };
+      }
+      if (choice === 'quote' || choice === 'trades_quote') {
+        const tradesQuote = choice === 'trades_quote';
+        session.orchestrationDispatch = {
+          taskId: pendingBusinessChoice.taskId,
+          intent: 'BUSINESS_HELP',
+          evidence: pendingBusinessChoice.evidence,
+          entities: { business_operation: tradesQuote ? 'CREATE_TRADES_QUOTE' : 'CREATE_QUOTE' },
+          dispatch: tradesQuote ? 'TRADES_QUOTE_FLOW' : 'QUOTE_FLOW',
+          destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
+        };
+        await this.saveSession(waId, session);
+        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
+      }
+      await this.saveSession(waId, session);
+      if (choice === 'invoice') {
+        return { text: 'Invoice preparation is not connected to this guided business flow yet. Your request has been cleared safely; nothing has been created or sent. Tell me what you need for the invoice and I can clarify the next available step.' };
+      }
+      if (choice === 'other') {
+        return { text: 'No problem. What would you like to prepare or do for your business?' };
+      }
+      return { text: 'I could not validate that choice, so I have cleared the old question. What would you like help with?' };
+    }
+
+    if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.route?.dispatch === 'DESTINATION_CLARIFICATION' && !session.pendingOrchestration?.tasks?.some(item => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
+      const candidates = singleFrontDoorTask.route.candidates || [];
+      session.pendingOrchestration = { version: 1, tasks: [singleFrontDoorTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
+      session.pendingDestinationClarification = { taskId: singleFrontDoorTask.id, candidates };
+      await this.saveSession(waId, session);
+      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
+      return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\n\n${options}\n\nReply with a number or service name. Nothing has started.` };
+    }
+    if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.intent === 'BUSINESS_HELP' &&
+        !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route?.dispatch)) {
+      session.pendingBusinessOperationClarification = {
+        taskId: singleFrontDoorTask.id,
+        evidence: singleFrontDoorTask.evidence,
+        createdAt: Date.now()
+      };
+      await this.saveSession(waId, session);
+      return { text: 'What would you like to prepare: a general quote, a trades quote, an invoice, or something else?' };
+    }
+    if (session.pendingBusinessOperationClarification &&
+        ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask?.route?.dispatch) &&
+        singleFrontDoorTask?.intent === 'BUSINESS_HELP' &&
+        (singleFrontDoorTask.entities?.business_operation === 'CREATE_QUOTE' ||
+         singleFrontDoorTask.entities?.business_operation === 'CREATE_TRADES_QUOTE')) {
+      delete session.pendingBusinessOperationClarification;
+      await this.saveSession(waId, session);
+    }
+    if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.route?.dispatch &&
+        ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route.dispatch)) {
+      session.orchestrationDispatch = {
+        taskId: singleFrontDoorTask.id, intent: singleFrontDoorTask.intent,
+        evidence: singleFrontDoorTask.evidence, entities: singleFrontDoorTask.entities || {},
+        dispatch: singleFrontDoorTask.route.dispatch, destinationId: singleFrontDoorTask.route.destinationId || null
+      };
+      await this.saveSession(waId, session);
+      return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj);
+    }
+    const restaurantIntentAuthorized = groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER') ||
+      (!!session.pendingPublicRestaurantBrand &&
+        frontDoorInterpretation?.active_journey_response?.is_answer === true &&
+        frontDoorInterpretation?.active_journey_response?.journey_type === 'restaurant-area-selection');
+    if (!buttonPayload && restaurantIntentAuthorized) {
       const restaurantRequest = parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
         savedArea: session.activeAddress || ''
@@ -3612,7 +3987,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Universal open-world business discovery: national chains, independents and specialist retailers.
-    if (!buttonPayload) {
+    if (!buttonPayload && groundedIntents.some(task => task.intent === 'RETAIL_SHOPPING' || task.intent === 'FOOD_GROCERY_ORDER')) {
       const anyBusinessMatch = menuText.match(/^(?:find|search|order from|click and collect from|click & collect from)\s+(.+?)\s+(?:in|near)\s+(.+)$/i);
       if (anyBusinessMatch && !/^(?:jobs?|work)$/i.test(anyBusinessMatch[1].trim())) {
         const query = anyBusinessMatch[1].trim();
@@ -3974,7 +4349,8 @@ export class WhatsAppSessionEngine {
     }
 
     // The next reply after a food budget is the requested food type, not a new unrelated intent.
-    if (!buttonPayload && session.foodRecommendationAwaitingFoodType && text.trim()) {
+    if (!buttonPayload && session.foodRecommendationAwaitingFoodType && text.trim() &&
+        groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER')) {
       const budgetCents = Number(session.foodRecommendationBudgetCents || 0);
       const matches = await this.commerce.searchCatalog(text.trim());
       const withinBudget = matches.filter((item) =>
@@ -4086,7 +4462,8 @@ export class WhatsAppSessionEngine {
       }
       return { text: buildCv({ name: userProfile.name, phone: waId, jobProfile: profile, seekerType: seekerState.seekerType, extras: {} }) };
     }
-    if (!buttonPayload && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasGroundedJobSeekingTask &&
+        /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       const profile = seekerState?.data || {};
       if (seekerState?.step !== 'COMPLETED') {
@@ -4103,7 +4480,9 @@ export class WhatsAppSessionEngine {
       );
       return { text: `🔎 *Your latest verified matches*\n\n${opportunities.length ? opportunities.join('\n\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\n\nYou approve each application separately. Nothing is sent automatically.` };
     }
-    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
+    const resumeParkedJobOnboarding = this._lastAiInterpretation?.text === String(text).trim() &&
+      (this._lastAiInterpretation.result?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME' && Number(task.confidence) >= 0.6);
+    if (!buttonPayload && resumeParkedJobOnboarding && session.parkedJobOnboarding && !session.flow && !session.parkedFlow) {
       session.parkedJobOnboarding = false;
       session.jobOnboardingActive = true;
       await this.saveSession(waId, session);
@@ -4163,7 +4542,7 @@ export class WhatsAppSessionEngine {
     if (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')) {
       const match = text.match(/(msa_[a-zA-Z0-9_]+)/i);
       const contractId = match ? match[1] : text.split(/\s+/).pop();
-      const bundle = await this.contractEngine.getContractEvidenceBundle(contractId);
+      const bundle = await this.contractEngine.getContractEvidenceBundle(contractId, waId);
 
       if (!bundle.success) {
         return { text: `❌ Contract reference *${contractId}* not found under your employer record.` };
@@ -4228,7 +4607,13 @@ export class WhatsAppSessionEngine {
 
     // 2. Multi-Vertical Dispute Handler
     const lowerText = text.toLowerCase();
-    if (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered')) {
+    const classifiedDispute = this._lastAiInterpretation?.text === String(text) &&
+      this._lastAiInterpretation.result?.ok === true &&
+      (this._lastAiInterpretation.result.interpretation?.tasks || []).some(task =>
+        task.intent === 'COMPLAINT_DISPUTE' && Number(task.confidence) >= 0.6 &&
+        typeof task.evidence === 'string' && task.evidence.trim()
+      );
+    if (classifiedDispute && (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered'))) {
       let vertical = 'FLEET_FAULT_DELIVERY';
       let issueCode = 'DELIVERY_FAILURE';
 
@@ -4326,39 +4711,15 @@ export class WhatsAppSessionEngine {
       }
       return onboardingResult.screen;
     }
-    // Composite retail + travel requests are gated before any legacy or AI route.
-    // Age verification is real; prices, stock, hotel/car rates and courier quotes are
-    // never inferred or hard-coded into a checkout.
-    const compositeTravelRequest = /\b(hotel|guest ?house|car rental|rental car|car hire|accommodation)\b/i.test(text);
-    const compositeRetailRequest = /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    const compositeAlcoholRequest = /\b(beer|liquor|wine)\b/i.test(text);
-    if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
-      const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-      if (!ageCheck.isAdult) return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-      userProfile = await this.onboardingEngine.saveUserProfile(waId, { ...userProfile, rsaIdVerified: true });
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-    if (compositeTravelRequest && compositeRetailRequest) {
-      if (compositeAlcoholRequest && !userProfile.rsaIdVerified) {
-        session.pendingCompositeText = text;
-        await this.saveSession(waId, session);
-        return { text: `🔞 *Age Gate Verification Required*\n\nYour request includes alcohol (*Beer*). South African law requires age verification before a liquor purchase. Please reply with your 13-digit RSA ID number to verify your age. No order, booking or payment has been made.` };
-      }
-      return { text: 'I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
-    }
-
-    const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
-    const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
     const isGreeting = looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
     const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
     // Resume a paused flow ("continue")
-    if (session.parkedFlow && !buttonPayload && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
+    const resumeParkedFlow = this._lastAiInterpretation?.text === String(text).trim() &&
+      (this._lastAiInterpretation.result?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME' && Number(task.confidence) >= 0.6);
+    if (session.parkedFlow && !buttonPayload && resumeParkedFlow) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
       session.flow = null;
       const prb = RULEBOOK_FLOWS[pf.rb];
@@ -4369,12 +4730,26 @@ export class WhatsAppSessionEngine {
     // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
     if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
-      const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      const flowIntent = this._lastAiInterpretation?.text === String(text) && this._lastAiInterpretation.result?.ok
+        ? this._lastAiInterpretation.result.interpretation
+        : null;
+      const flowNewTasks = (flowIntent?.tasks || []).filter(task =>
+        !['OTHER', 'SMALL_TALK_GREETING', 'JOURNEY_CONTROL'].includes(task.intent) && Number(task.confidence) >= 0.6
+      );
+      const fexit = (flowIntent?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE'].includes(task.entities?.operation));
+      const flowAmbiguous = !!flowIntent && !flowIntent.active_journey_response?.is_answer &&
+        !flowIntent.active_journey_response?.is_help_request && flowNewTasks.length === 0;
       const frb = RULEBOOK_FLOWS[session.flow.rb];
+      if (flowIntent?.active_journey_response?.is_help_request === true && frb) {
+        return { text: reask(frb, session.flow) };
+      }
+      if (flowAmbiguous && !fexit) {
+        return { text: flowIntent.clarifying_question ||
+          'I have kept your current task unchanged. Are you answering its question, or asking me to start something different?' };
+      }
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
-      const otherIntent = (JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || (/\bnsfas\b/i.test(text) && session.flow.rb !== 'NSFAS') || /\b(flights?|fly(ing)? to)\b/i.test(text);
-      if (!fexit && !isGreeting && frb && (looksLikeNewRequest(text) || otherIntent) && !this._parking) {
+      if (!fexit && !isGreeting && frb && flowNewTasks.length > 0 && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
         this._parking = true;
@@ -4382,10 +4757,21 @@ export class WhatsAppSessionEngine {
         const note = '\n\n_(Your unfinished request is paused. Say *continue* to carry on, or ignore this and it will expire.)_';
         return inner && typeof inner.text === 'string' ? { ...inner, text: inner.text + note } : inner;
       }
-      if (fexit || isGreeting || !frb) {
+      if (fexit) {
+        const controlOperation = (flowIntent?.tasks || []).find(task => task.intent === 'JOURNEY_CONTROL')?.entities?.operation;
+        if (controlOperation === 'PAUSE') {
+          session.parkedFlow = { ...session.flow, parkedAt: Date.now() };
+          session.flow = null;
+          await this.saveSession(waId, session);
+          return { text: '⏸️ I have paused that task. Your answers are saved. Say *continue* when you want to resume.' };
+        }
         session.flow = null;
         await this.saveSession(waId, session);
-        if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
+        return { text: `No problem, I've stopped that task. Tell me whenever you want to start again. 👍` };
+      }
+      if (isGreeting || !frb) {
+        session.flow = null;
+        await this.saveSession(waId, session);
       } else {
         const flowCtx = session.flow.ctx || {};
         const fres = stepFlow(frb, session.flow, text);
@@ -4414,42 +4800,19 @@ export class WhatsAppSessionEngine {
         return { text: fres.text };
       }
     }
-    // Resolve tied standalone destinations before any legacy vertical can claim the message.
-    const earlyDestinationMatch = !buttonPayload ? resolveDestination(text) : null;
-    if (earlyDestinationMatch?.ambiguous) {
-      const existingTasks = session.pendingOrchestration?.tasks || [];
-      if (existingTasks.some((item) => ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) {
-        return { text: 'You already have saved tasks. Finish or review those first, or use *add request: ...* to add this request without losing your list.' };
-      }
-      const clarificationTask = {
-        id: 1,
-        intent: 'OTHER',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: earlyDestinationMatch.alternatives || [],
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: { handler: 'DESTINATION_CLARIFICATION', dispatch: 'DESTINATION_CLARIFICATION', candidates: earlyDestinationMatch.alternatives || [], capability: 'clarification-required', availability: 'AWAITING_USER_CHOICE' },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = { version: 1, tasks: [clarificationTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
-      await this.saveSession(waId, session);
-      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\n\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
-    }
-
-    const directDestination = resolveDestination(text);
-    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(directDestination?.id) ? directDestination.id : null);
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
+    // Rule-book destinations are started only by a one-shot dispatch produced
+    // from the universal intent gate. Raw message text never selects a destination.
+    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || null;
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive &&
+        requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
       const ruleBook = RULEBOOK_FLOWS[requestedRuleBookId];
       const fstart = startFlow(ruleBook, text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text, type: 'RULEBOOK_FLOW', ruleBookId: requestedRuleBookId };
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (/\bnsfas\b/i.test(text) || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive &&
+        orchestrationDispatch?.dispatch === 'NSFAS_FLOW') {
       const fstart = startFlow(NSFAS, text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
@@ -4539,9 +4902,7 @@ export class WhatsAppSessionEngine {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
-    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman|civil engineer|electrical engineer|mechanical engineer|structural engineer|site engineer|project engineer|professional engineer|engineer|engineering)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
-    const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help|ngicela|ngifuna|maak|gee)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
-    const startBackOffice = async (rb, textIn) => {
+    const startBackOffice = async (rb, textIn, validatedEntities = {}) => {
       const prof = await loadBizProfile(this.kvUsers, waId);
       const fl = fastLane(textIn);
       const pre = {};
@@ -4552,9 +4913,8 @@ export class WhatsAppSessionEngine {
         // Explicit trades extraction takes precedence over generic quote parsing.
         Object.assign(pre, extracted.prefill);
         fl.found.push(...extracted.found);
+        if (validatedEntities.trade) pre.trade = validatedEntities.trade;
       }
-      const tm = textIn.match(/\b(plumber|plumbing|electrician|electrical|builder|building|handyman)\b/i);
-      if (rb.id === 'TRADES' && !pre.trade && tm) pre.trade = tm[1].toLowerCase().replace('plumbing', 'plumber').replace('electrical', 'electrician').replace('building', 'builder');
       const st = startFlow(rb, textIn, userProfile.name, pre);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
@@ -4564,32 +4924,27 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
-    const qtext = fixQuoteWords(text);
-    const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
-    const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
-      return await startBackOffice(TRADES, text);
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') {
+      return await startBackOffice(TRADES, text, orchestrationDispatch.entities || {});
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
-      const prof0 = await loadBizProfile(this.kvUsers, waId);
-      return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'QUOTE_FLOW') {
+      return await startBackOffice(QUOTE, text, orchestrationDispatch.entities || {});
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
-      const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const cachedIntent = this._lastAiInterpretation?.text === String(text)
         ? this._lastAiInterpretation.result
         : null;
+      const exitWords = (cachedIntent?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE'].includes(task.entities?.operation));
       const classifiedTasks = cachedIntent?.ok
         ? buildOrchestrationTasks(cachedIntent.interpretation)
         : [];
       const classifiedUnrelatedTask = classifiedTasks.some(task =>
         !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)
       );
-      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
-        (classifiedUnrelatedTask ||
-          (looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text)));
+      const isJourneyControl = (cachedIntent?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE'].includes(task.entities?.operation));
+      const unrelatedNewTask = !exitWords && !isJourneyControl && classifiedUnrelatedTask;
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
@@ -4604,11 +4959,24 @@ export class WhatsAppSessionEngine {
           ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
           : otherTask;
       }
-      if (exitWords || (isGreeting && !jstate.isPaused)) {
+      if (exitWords) {
+        const controlOperation = (cachedIntent?.interpretation?.tasks || []).find(task => task.intent === 'JOURNEY_CONTROL')?.entities?.operation;
+        session.jobOnboardingActive = false;
+        if (controlOperation === 'PAUSE') {
+          jstate.isPaused = true;
+          await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
+          session.parkedJobOnboarding = true;
+          await this.saveSession(waId, session);
+          return { text: '⏸️ Your job profile is paused. Your answers are saved. Say *continue* when you want to resume.' };
+        }
+        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.saveSession(waId, session);
+        return { text: `No problem, I've stopped the job profile. You can start a new one whenever you are ready. 👍` };
+      }
+      if (isGreeting && !jstate.isPaused) {
         session.jobOnboardingActive = false;
         await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
         await this.saveSession(waId, session);
-        if (exitWords) return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
       } else {
         const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, isGreeting ? 'RESUME' : text);
         if (jres.completed) {
@@ -4656,21 +5024,28 @@ export class WhatsAppSessionEngine {
       return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
     }
     if (session.cvAwaiting && !buttonPayload) {
+      const explicitCvSkip = /^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text);
+      const cvAnswerClassified = gateInterpretation?.ok === true &&
+        gateInterpretation.interpretation?.active_journey_response?.is_answer === true &&
+        (gateInterpretation.interpretation?.tasks || []).length === 0;
+      if (!cvAnswerClassified && !explicitCvSkip) {
+        return { text: 'I still have your CV work-history question open. Please describe your work history and practical skills, say *skip*, or tell me clearly what new task you want to do. I have not changed your CV.' };
+      }
       session.cvAwaiting = false;
       await this.saveSession(waId, session);
-      if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
+      if (explicitCvSkip) {
         return { text: `No problem. Your CV stays as it is. Say *make my cv* whenever you want it again.` };
       }
-      if (!isGreeting && !looksLikeNewRequest(text)) {
+      if (cvAnswerClassified && !isGreeting) {
         const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
     }
-    if (!buttonPayload && !session.jobOnboardingActive && ((JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
+    if (!buttonPayload && !session.jobOnboardingActive && hasGroundedJobSeekingTask) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
-      const rest = text.replace(JOB_TRIGGER, '').replace(/[^a-z0-9 ]/gi, ' ').trim();
+      const rest = text.replace(/[^a-z0-9 ]/gi, ' ').trim();
       if (rest.split(/\s+/).filter(Boolean).length < 2) {
         return { text: `💼 Let's get you work, ${userProfile.name}. What kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*. You can say *PAUSE* any time and carry on later.` };
       }
@@ -5354,7 +5729,7 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
         }
-        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence };
+        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, entities: item.entities || {} };
         await this.saveSession(waId, session);
         const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
         return result && typeof result.text === 'string'
@@ -5364,12 +5739,43 @@ export class WhatsAppSessionEngine {
     }
 
     // Interpret a new request only when no task is currently active; never overwrite parked work.
-    const isCompositeRetailTravelRequest = /\b(hotel|car rental|car hire)\b/i.test(text) && /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    if (!isCompositeRetailTravelRequest && !buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
+    if (!buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
       try {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
         if (ai?.ok) {
+          const incomingTasks = buildOrchestrationTasks(ai.interpretation);
+          if (incomingTasks.length === 1) {
+            const incomingTask = incomingTasks[0];
+            if (incomingTask.route?.dispatch === 'DESTINATION_CLARIFICATION') {
+              const candidates = incomingTask.route.candidates || [];
+              session.pendingOrchestration = { version: 1, tasks: [incomingTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
+              session.pendingDestinationClarification = { taskId: incomingTask.id, candidates };
+              await this.saveSession(waId, session);
+              const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
+              return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\\n\\n${options}\\n\\nReply with a number or service name. Nothing has started.` };
+            }
+            if (incomingTask.intent === 'BUSINESS_HELP' &&
+                !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch)) {
+              session.pendingBusinessOperationClarification = {
+                taskId: incomingTask.id,
+                evidence: incomingTask.evidence,
+                createdAt: Date.now()
+              };
+              await this.saveSession(waId, session);
+              return { text: 'What would you like to prepare: a general quote, a trades quote, an invoice, or something else?' };
+            }
+            if (['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch) && !orchestrationDispatch) {
+              session.orchestrationDispatch = {
+                taskId: incomingTask.id, intent: incomingTask.intent,
+                evidence: incomingTask.evidence, entities: incomingTask.entities || {},
+                dispatch: incomingTask.route.dispatch,
+                destinationId: incomingTask.route.destinationId || null
+              };
+              await this.saveSession(waId, session);
+              return await this.handleIncomingMessage(waId, text, null, null);
+            }
+          }
           const plan = buildOrchestrationPlan(ai.interpretation);
           if (plan) {
             if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
@@ -5431,58 +5837,18 @@ export class WhatsAppSessionEngine {
       if (rendered) return { ...heavyweightMatch, text: rendered };
     }
 
-    // 6. Text Message NLU Intent & Advice Prohibition Intercept
+    // Legacy session dispatch is subordinate to the universal front-door task.
+    // Raw words such as "hotel", "rates" or "KFC" cannot select another service.
     const maskedText = this.scamEngine.maskOffPlatformContacts(text);
-    const intentMode = classifyIntent(maskedText);
+    const hasTaskIntent = (...intents) => groundedIntents.some(task => intents.includes(task.intent));
+    const intentMode = hasTaskIntent('BUSINESS_HELP') ? INTENT_MODES.BUSINESS_AGENCY_REQUEST
+      : hasTaskIntent('HEALTH_REFERRAL', 'LEGAL_HELP', 'INSURANCE') ? INTENT_MODES.SERVICE_REFERRAL
+      : hasTaskIntent('SELL_ITEM') ? INTENT_MODES.A2A_SELL
+      : hasTaskIntent('CV_REQUEST', 'GOV_APPLICATION') ? INTENT_MODES.EMPLOYMENT_PACK
+      : null;
 
-    // MULTI-VERTICAL COMPOSITE INTENT HANDLING (Food + Flowers + Alcohol + Airtime + Car Hire + Hotel)
-    const hasTravel = maskedText.toLowerCase().includes('hotel') || maskedText.toLowerCase().includes('car rental') || maskedText.toLowerCase().includes('car hire');
-    const hasRetail = maskedText.toLowerCase().includes('kfc') || maskedText.toLowerCase().includes('flowers') || maskedText.toLowerCase().includes('beer') || maskedText.toLowerCase().includes('airtime');
-
-    if (hasTravel && hasRetail) {
-      // 1. Age Gate Verification Check for Alcohol
-      if (maskedText.toLowerCase().includes('beer') || maskedText.toLowerCase().includes('liquor') || maskedText.toLowerCase().includes('wine')) {
-        if (!userProfile.rsaIdVerified) {
-          if (/^\d{13}$/.test(text.trim())) {
-            const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-            if (!ageCheck.isAdult) {
-              return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-            }
-            userProfile.rsaIdVerified = true;
-            await this.onboardingEngine.saveUserProfile(waId, userProfile);
-          } else {
-            session.pendingCompositeText = text;
-            await this.saveSession(waId, session);
-
-            return {
-              text: `🔞 *Age Gate Verification Required*\n` +
-                `───────────────\n\n` +
-                `Your request includes alcohol (*Beer*). Under South African law, you must be 18+ to purchase liquor.\n\n` +
-                `Please reply with your 13-digit RSA ID number (e.g. *9505125800088*) to verify your age and unlock checkout.`
-            };
-          }
-        }
-      }
-
-      // Do not construct a composite checkout from guessed catalogue prices or dates.
-      // The age gate is real; pricing, inventory, travel and courier availability must
-      // each come from live providers before a payable total can ever be shown.
-      return {
-        text: 'Your age check is complete. I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.'
-      };
-    }
-
-    // Pending Composite Text Continuation after Age Verification
-    if (session.pendingCompositeText) {
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-
-    // Travel is only offered when a verified provider adapter returns live data.
-    if (hasTravel) {
+    // Travel can only be selected by a grounded TRAVEL_BOOKING task.
+    if (hasTaskIntent('TRAVEL_BOOKING')) {
       const travelRes = await this.saStack.queryAmadeusTravel({ origin: null, destination: null, hotelCity: null });
       if (!travelRes.executed) {
         return {
@@ -5491,17 +5857,9 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Municipal bill payments require a live bill lookup; never invent account details or balances.
-    if (/\b(tshwane|joburg|rates|traffic fine|municipal bill|electricity bill|water bill)\b/i.test(maskedText)) {
-      const billRes = await this.saStack.queryPayAtMunicipalBills({});
-      if (!billRes.executed) {
-        return {
-          text: "🏛️ I can help with municipal rates, utilities and traffic fines. The municipal payment gateway is not connected yet, so I cannot verify your account, balance or payment reference, and I will not request approval for a made-up amount. Tell me your municipality and bill type and I can prepare the information needed for the official channel."
-        };
-      }
-    }
-
-    // Professional career tools: deterministic outputs grounded in the saved candidate profile.
+    // Career tools may use deterministic profile rendering only after the universal gate
+    // classifies the request as job seeking or a CV operation.
+    const careerTaskAuthorized = hasTaskIntent('JOB_SEEKING', 'CV_REQUEST');
     const careerCommand = String(text || '').trim();
     const careerProfile = {
       ...(userProfile.jobProfile || {}),
@@ -5513,7 +5871,8 @@ export class WhatsAppSessionEngine {
     };
 
     const screeningAnswerMatch = careerCommand.match(/^ANSWER APPLICATION QUESTION\s+(\d+)\s*:\s*([\s\S]+)$/i);
-    if (screeningAnswerMatch) {
+    const applicationPackAnswerAuthorized = groundedIntents.some(task => task.intent === 'APPLICATION_PACK_ANSWER');
+    if (screeningAnswerMatch && applicationPackAnswerAuthorized) {
       if (!session.pendingApplicationPack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const result = recordApplicationPackAnswer(session.pendingApplicationPack, screeningAnswerMatch[1], screeningAnswerMatch[2]);
       if (!result.success) {
@@ -5604,7 +5963,7 @@ export class WhatsAppSessionEngine {
         '\n\nI only use facts you provide.' };
     }
     const tailorMatch = careerCommand.match(/^(?:tailor my cv|create tailored cv|make tailored cv)(?:\s+for\s+(.+))?$/i);
-    if (tailorMatch) {
+    if (careerTaskAuthorized && tailorMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(tailorMatch[1] || careerProfile.targetRole || careerProfile.intent || '').trim();
       const cv = generateProfessionalCv(careerProfile, { vacancy: role ? { title: role } : null, version: role || 'master' });
@@ -5613,14 +5972,14 @@ export class WhatsAppSessionEngine {
         'Review every detail before sending. I have not invented missing information.' };
     }
     const letterMatch = careerCommand.match(/^(?:cover letter|write my cover letter|prepare cover letter)(?:\s+for\s+(.+))?$/i);
-    if (letterMatch) {
+    if (careerTaskAuthorized && letterMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(letterMatch[1] || careerProfile.targetRole || careerProfile.intent || 'the advertised position').trim();
       return { text: '✉️ *COVER LETTER — ' + role + '*\n\n' + generateCoverLetter(careerProfile, { title: role }) +
         '\n\nReview and personalise this before submission.' };
     }
     const interviewMatch = careerCommand.match(/^(?:prepare me for interview|interview preparation|mock interview)(?:\s+for\s+(.+))?$/i);
-    if (interviewMatch) {
+    if (careerTaskAuthorized && interviewMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(interviewMatch[1] || careerProfile.targetRole || careerProfile.intent || 'your target role').trim();
       const prep = buildInterviewPrep(careerProfile, { title: role });
@@ -5728,10 +6087,15 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Default: Search catalog
-    let items = await this.commerce.searchCatalog(maskedText);
+    // Catalog access is available only to grounded commerce tasks. Unsupported
+    // or unrelated requests must reach the AI response/clarification path, not
+    // become a product search merely because the text contains a product word.
+    const commerceTaskAuthorized = groundedIntents.some(task =>
+      ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER'].includes(task.intent)
+    );
+    let items = commerceTaskAuthorized ? await this.commerce.searchCatalog(maskedText) : [];
     // Several asks in one message ("nandos and kfc pls"): answer what we have, say what we don't.
-    if (items.length === 0) {
+    if (commerceTaskAuthorized && items.length === 0) {
       const parts = String(maskedText).split(/\band\b|&|,|\+|\bplus\b|;/i)
         .map((p) => p.replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim())
         .filter((p) => p.length > 1);
@@ -5808,13 +6172,6 @@ export class WhatsAppSessionEngine {
         const ai = cached || await this.aiInterpreter(text);
         this._lastAiInterpretation = null;
         if (ai && ai.ok) {
-          if (ai.interpretation.tasks.some((t) => t.intent === 'NSFAS' && t.confidence >= 0.6) && !session.flow) {
-            const fstart = startFlow(NSFAS, text, userProfile.name);
-            session.flow = fstart.state;
-            await this.saveSession(waId, session);
-            return { text: fstart.text };
-          }
-
           // A single grounded request must reach its real deterministic handler too.
           // Previously only multi-request messages entered orchestration; single job/CV,
           // trades and travel requests could fall through to a generic AI reply.
@@ -5827,6 +6184,7 @@ export class WhatsAppSessionEngine {
               'CV_BUILDER',
               'NSFAS_FLOW',
               'TRADES_QUOTE_FLOW',
+              'QUOTE_FLOW',
               'TRADES_PROVIDER_SEARCH_UNAVAILABLE',
               'TRAVEL_UNAVAILABLE'
             ]);
@@ -5834,17 +6192,20 @@ export class WhatsAppSessionEngine {
               session.orchestrationDispatch = {
                 taskId: task.id,
                 intent: task.intent,
+                evidence: task.evidence,
+                entities: task.entities || {},
                 dispatch,
-                ruleBookId: task.route.ruleBookId || null
+                ruleBookId: task.route.ruleBookId || null,
+                destinationId: task.route.destinationId || task.destinationId || null
               };
               await this.saveSession(waId, session);
               return await this.handleIncomingMessage(waId, text, null, null);
             }
           }
 
-          const foodPreferenceUpdate = extractFoodPreferences(text, userProfile.foodPreferences || {});
+          const foodPreferenceUpdate = commerceTaskAuthorized ? extractFoodPreferences(text, userProfile.foodPreferences || {}) : null;
           if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });
-          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: async (q) => { const matches = await this.commerce.searchCatalog(q); return session.foodRecommendationBudgetCents ? matches.filter((item) => Number(item.priceCents) <= session.foodRecommendationBudgetCents) : matches; } });
+          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: async (q) => { if (!commerceTaskAuthorized) return []; const matches = await this.commerce.searchCatalog(q); return session.foodRecommendationBudgetCents ? matches.filter((item) => Number(item.priceCents) <= session.foodRecommendationBudgetCents) : matches; } });
           if (composed && composed.kind === 'CATALOG') {
             session.cart = [];
             await this.saveSession(waId, session);

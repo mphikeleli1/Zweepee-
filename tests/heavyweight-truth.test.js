@@ -3,32 +3,85 @@ import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { processRound2RuleBookRequest } from '../src/whatsapp/round2Handlers.js';
 import { hashExecutionPayload } from '../src/lib/executionEngine.js';
+import { buildOrchestrationTasks } from '../src/intentLayer.js';
+
+function cacheTask(engine, text, intent) {
+  engine._lastAiInterpretation = { text, result: { ok: true, interpretation: {
+    tasks: [{ intent, summary: text, evidence: text, entities: {}, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' },
+    clarifying_question: null
+  } } };
+}
+function cacheAnswer(engine, text) {
+  engine._lastAiInterpretation = { text, result: { ok: true, interpretation: {
+    tasks: [],
+    active_journey_response: { is_answer: true, is_help_request: false, evidence: text, journey_type: 'RULEBOOK' },
+    clarifying_question: null
+  } } };
+}
+
+
+test('one-shot heavyweight dispatch must match the durable active task record', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    pendingOrchestration: {
+      activeTaskId: 1,
+      tasks: [{
+        id: 1,
+        status: 'ACTIVE',
+        intent: 'COMPLAINT_DISPUTE',
+        evidence: 'My landlord is withholding my rental deposit',
+        route: { dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'RENTAL_HOUSING' }
+      }]
+    }
+  };
+  const dispatch = {
+    taskId: 1,
+    intent: 'COMPLAINT_DISPUTE',
+    evidence: 'My landlord is withholding my rental deposit',
+    dispatch: 'HEAVYWEIGHT_GUIDE',
+    destinationId: 'RENTAL_HOUSING'
+  };
+  const started = engine.processHeavyweightRuleBookRequest('27820000000', 'Rental housing disputes', session, {}, dispatch);
+  assert.equal(started?.type, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(session.heavyweightJourney?.destinationId, 'RENTAL_HOUSING');
+
+  const forged = engine.processHeavyweightRuleBookRequest('27820000000', 'Flights and travel', session, {}, {
+    ...dispatch, intent: 'TRAVEL_BOOKING', destinationId: 'TRAVEL'
+  });
+  assert.equal(forged, null, 'a dispatch that does not match the active task record must fail closed');
+});
 
 test('housing intake never claims a filing or invented attorney match', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord refuses to fix the geyser and wants to keep my deposit', {}, {});
+  const request = 'My landlord refuses to fix the geyser and wants to keep my deposit';
+  cacheTask(engine, request, 'COMPLAINT_DISPUTE');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
   assert.match(result.finalRenderText, /No external action has been taken/i);
   assert.doesNotMatch(result.finalRenderText, /matched with \d+ verified|complaint.*prepared against landlord/i);
 });
 
-test('DHA critical-skills visa flow does not invent applicant facts or claim submission', () => {
+test('DHA critical-skills visa uses the validated Home Affairs flow, not the heavyweight text router', () => {
+  const request = 'I need a critical skills work visa';
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'GOV_APPLICATION', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HOME_AFFAIRS_FLOW');
+  assert.equal(task.route.ruleBookId, 'HOME_AFFAIRS');
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a critical skills work visa', {}, {});
-  assert.ok(result);
-  assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
-  assert.doesNotMatch(result.finalRenderText, /Software Engineer|NQF Level 8 evaluation pre-filled/i);
+  cacheTask(engine, request, 'GOV_APPLICATION');
+  assert.equal(engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {}), null);
 });
 
-test('DHA birth-record correction does not claim DNA evidence or a filed amendment', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a birth certificate amendment for paternity', {}, {});
-  assert.ok(result);
-  assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
-  assert.doesNotMatch(result.finalRenderText, /DNA test.*completed|amendment.*lodged/i);
+test('DHA birth-record correction stays on the validated Home Affairs flow', () => {
+  const request = 'I need a birth certificate amendment for paternity';
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'GOV_APPLICATION', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HOME_AFFAIRS_FLOW');
+  assert.equal(task.route.ruleBookId, 'HOME_AFFAIRS');
 });
 
 test('DHA deceased-estate flow does not claim official forms were generated or lodged', () => {
@@ -39,17 +92,20 @@ test('DHA deceased-estate flow does not claim official forms were generated or l
 });
 
 
-test('Home Affairs intake asks a service-specific question without collecting identity numbers', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need to renew my passport', {}, {});
-  assert.match(result.finalRenderText, /passport, smart ID, birth certificate/i);
-  assert.match(result.finalRenderText, /town or province/i);
-  assert.doesNotMatch(result.finalRenderText, /send.*passport number/i);
+test('Home Affairs passport requests select the validated Home Affairs flow', () => {
+  const request = 'I need to renew my passport';
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'GOV_APPLICATION', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HOME_AFFAIRS_FLOW');
+  assert.equal(task.route.ruleBookId, 'HOME_AFFAIRS');
 });
 
 test('Housing dispute intake gathers province, facts and evidence without claiming filing', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', {}, {});
+  const request = 'My landlord is withholding my rental deposit';
+  cacheTask(engine, request, 'COMPLAINT_DISPUTE');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.match(result.finalRenderText, /province and municipality/i);
   assert.match(result.finalRenderText, /lease, messages, payment proof/i);
   assert.match(result.finalRenderText, /No external action has been taken/i);
@@ -57,7 +113,9 @@ test('Housing dispute intake gathers province, facts and evidence without claimi
 
 test('Accommodation booking intake requests dates and budget but never invents availability', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a hotel booking', {}, {});
+  const request = 'I need a hotel booking';
+  cacheTask(engine, request, 'TRAVEL_BOOKING');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.match(result.finalRenderText, /check-in and check-out dates/i);
   assert.match(result.finalRenderText, /official provider connection is not live yet/i);
   const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
@@ -74,6 +132,8 @@ for (const [request, expected, officialDomain] of [
 ]) {
   test(`heavyweight guide for ${request} includes an official route and safe preparation`, () => {
     const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+    const intent = request.includes('SASSA') ? 'SASSA' : request.includes('SARS') ? 'TAX_SARS' : request.includes('CIPC') ? 'BUSINESS_REGISTRATION' : 'GOV_APPLICATION';
+    cacheTask(engine, request, intent);
     const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
     assert.ok(result);
     assert.match(result.fetcherOutputOrGap, /not connected.*not live/i);
@@ -88,22 +148,28 @@ for (const [request, expected, officialDomain] of [
 test('SASSA heavyweight journey remembers each answer and advances one question at a time', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me apply for a SASSA disability grant', session, {});
+  const initial = 'Help me apply for a SASSA disability grant';
+  cacheTask(engine, initial, 'SASSA');
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', initial, session, {});
   assert.equal(start.type, 'HEAVYWEIGHT_GUIDE');
   assert.match(start.finalRenderText, /Which grant is this about/i);
   assert.equal(session.heavyweightJourney.stepIndex, 0);
 
+  cacheAnswer(engine, 'Disability grant');
   const second = engine.processHeavyweightRuleBookRequest('27820000000', 'Disability grant', session, {});
   assert.match(second.text, /new application, status check, review/i);
   assert.equal(session.heavyweightJourney.answers.grantType, 'Disability grant');
   assert.equal(session.heavyweightJourney.stepIndex, 1);
 
+  cacheAnswer(engine, 'Review');
   const third = engine.processHeavyweightRuleBookRequest('27820000000', 'Review', session, {});
   assert.match(third.text, /Which province/i);
   assert.equal(session.heavyweightJourney.answers.requestType, 'Review');
 
+  cacheAnswer(engine, 'Gauteng');
   const fourth = engine.processHeavyweightRuleBookRequest('27820000000', 'Gauteng', session, {});
   assert.match(fourth.text, /received a SASSA message or decision notice/i);
+  cacheAnswer(engine, 'My application was declined; I want the reasons');
   const final = engine.processHeavyweightRuleBookRequest('27820000000', 'My application was declined; I want the reasons', session, {});
   assert.match(final.text, /preparation summary/i);
   assert.match(final.text, /Disability grant/);
@@ -115,35 +181,48 @@ test('SASSA heavyweight journey remembers each answer and advances one question 
 test('heavyweight journey refuses sensitive identifiers without storing them', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
+  cacheTask(engine, 'Help with SARS VAT', 'TAX_SARS');
   engine.processHeavyweightRuleBookRequest('27820000000', 'Help with SARS VAT', session, {});
+  cacheAnswer(engine, 'My ID number is 9001015009087');
   const response = engine.processHeavyweightRuleBookRequest('27820000000', 'My ID number is 9001015009087', session, {});
   assert.match(response.text, /do not send ID numbers/i);
   assert.deepEqual(session.heavyweightJourney.answers, {});
   assert.equal(session.heavyweightJourney.stepIndex, 0);
 });
 
-test('heavyweight journey can be cancelled cleanly', () => {
+test('heavyweight journey can be paused cleanly without losing answers', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
+  cacheTask(engine, 'Help with CIPC annual returns', 'BUSINESS_REGISTRATION');
   engine.processHeavyweightRuleBookRequest('27820000000', 'Help with CIPC annual returns', session, {});
+  engine._lastAiInterpretation = { text: 'CANCEL', result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'cancel saved task', evidence: 'CANCEL', entities: { operation: 'CANCEL' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' }, clarifying_question: null
+  } } };
   const response = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(response.text, /stopped this preparation journey/i);
+  assert.match(response.text, /paused this preparation journey/i);
   assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.destinationId, 'CIPC');
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {});
 });
 
 
 test('rental housing disputes get a separate multi-step journey from accommodation search', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', session, {});
+  const initial = 'My landlord is withholding my rental deposit';
+  cacheTask(engine, initial, 'COMPLAINT_DISPUTE');
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', initial, session, {});
   assert.equal(start.destination.id, 'RENTAL_HOUSING');
   assert.match(start.finalRenderText, /province and municipality/i);
   assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
 
   const answers = ['Gauteng, Johannesburg', 'Tenant', 'Deposit not returned', 'Lease ended last month'];
-  for (const answer of answers) engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
+  for (const answer of answers) { cacheAnswer(engine, answer); engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {}); }
+  cacheAnswer(engine, 'I have the lease, bank payment proof and WhatsApp messages');
   const evidencePrompt = engine.processHeavyweightRuleBookRequest('27820000000', 'I have the lease, bank payment proof and WhatsApp messages', session, {});
   assert.match(evidencePrompt.text, /What outcome are you asking for/i);
+  cacheAnswer(engine, 'Return my deposit');
   const finish = engine.processHeavyweightRuleBookRequest('27820000000', 'Return my deposit', session, {});
   assert.match(finish.text, /preparation summary/i);
   assert.match(finish.text, /Rental Housing Tribunal process is provincial/i);
@@ -165,12 +244,14 @@ test('orchestrated heavyweight journey updates task status when preparation fini
       ]
     }
   };
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', session, {});
+  const initial = 'My landlord is withholding my rental deposit';
+  cacheTask(engine, initial, 'COMPLAINT_DISPUTE');
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', initial, session, {});
   assert.equal(session.heavyweightJourney.orchestrationTaskId, 4);
   assert.equal(session.activeOrchestrationTaskId, undefined);
   const answers = ['Gauteng, Johannesburg', 'Tenant', 'Deposit', 'Last month', 'Lease and payment proof', 'Return my deposit'];
   let result;
-  for (const answer of answers) result = engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
+  for (const answer of answers) { cacheAnswer(engine, answer); result = engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {}); }
   assert.match(result.text, /preparation summary/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PREPARATION_READY');
   assert.equal(session.pendingOrchestration.tasks[0].preparedAnswers.province, 'Gauteng, Johannesburg');
@@ -187,17 +268,25 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
     heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 2, stepIndex: 0, answers: {} },
     pendingOrchestration: { activeTaskId: 2, status: 'IN_PROGRESS', tasks: [{ id: 2, status: 'ACTIVE' }] }
   };
+  engine._lastAiInterpretation = { text: 'CANCEL', result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'cancel saved task', evidence: 'CANCEL', entities: { operation: 'CANCEL' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' }, clarifying_question: null
+  } } };
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(result.text, /task is paused/i);
+  assert.match(result.text, /paused this preparation journey/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
   assert.equal(session.pendingOrchestration.activeTaskId, null);
   assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.orchestrationTaskId, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {});
+  assert.equal(session.pendingOrchestration.tasks[0].preparationProgress.stepIndex, 0);
 });
 
 
 test('an active orchestrated journey cannot be hijacked by an unrelated destination message', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = { heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 1, stepIndex: 0, answers: {} } };
+  cacheTask(engine, 'Help me with my SASSA grant', 'SASSA');
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me with my SASSA grant', session, {});
   assert.match(result.text, /currently working on Task 1/i);
   assert.match(result.text, /CANCEL/i);
@@ -261,12 +350,214 @@ test('legacy scenario outputs with provider gaps are universally forced to prepa
     ['spaza bulk FMCG consortium', /R5,186|bakkie fleet active|R4,850/i],
     ['KFC and Shoprite in one delivery', /R214|Streetwise 2|PicUp Courier/i]
   ];
-  for (const [input, inventedClaim] of cases) {
+  for (const [input] of cases) {
     const result = engine.processHeavyweightRuleBookRequest('27820000000', input, {}, {});
-    assert.equal(result.status, 'PREPARATION_ONLY', input);
-    assert.equal(result.executed, false, input);
-    assert.match(result.finalRenderText, /provider is not connected/i, input);
-    assert.match(result.finalRenderText, /No .* has been completed/i, input);
-    assert.doesNotMatch(result.finalRenderText, inventedClaim, input);
+    assert.equal(result, null, 'unclassified raw text must not enter a legacy scenario route: ' + input);
   }
+});
+
+
+test('a new Rule Book destination parks standalone progress and explicit continue restores the exact question', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    heavyweightJourney: {
+      destinationId: 'RENTAL_HOUSING',
+      destinationLabel: 'Rental Housing Tribunal',
+      stepIndex: 2,
+      answers: { province: 'Gauteng', role: 'Tenant' },
+      startedAt: '2026-12-14T10:00:00.000Z'
+    }
+  };
+
+  cacheTask(engine, 'Help me with my SASSA disability grant', 'SASSA');
+  const interrupted = engine.processHeavyweightRuleBookRequest(
+    '27820000000', 'Help me with my SASSA disability grant', session, {}
+  );
+  // The active journey layer parks the old guide but does not execute the new
+  // destination; the universal front door owns the SASSA task dispatch.
+  assert.equal(interrupted, null);
+  assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {
+    province: 'Gauteng', role: 'Tenant'
+  });
+
+  engine._lastAiInterpretation = { text: 'continue', result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: 'continue', entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' }, clarifying_question: null
+  } } };
+  const resumed = engine.processHeavyweightRuleBookRequest(
+    '27820000000', 'continue', session, {}
+  );
+  assert.equal(session.parkedHeavyweightJourney, undefined);
+  assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.heavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.heavyweightJourney.answers, {
+    province: 'Gauteng', role: 'Tenant'
+  });
+  assert.match(resumed.text, /Your Rental Housing Tribunal preparation is restored/i);
+});
+
+
+test('an OTHER classification cannot cancel or resume a heavyweight journey by raw control wording', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = { parkedHeavyweightJourney: { destinationId: 'RENTAL_HOUSING', destinationLabel: 'Rental Housing Tribunal', stepIndex: 2, answers: { province: 'Gauteng' } } };
+  cacheTask(engine, 'continue', 'OTHER');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'continue', session, {});
+  assert.equal(result, null);
+  assert.equal(session.heavyweightJourney, undefined);
+  assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, { province: 'Gauteng' });
+});
+
+
+test('an unclassified raw continue command cannot resume a parked heavyweight journey', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    parkedHeavyweightJourney: {
+      destinationId: 'RENTAL_HOUSING',
+      destinationLabel: 'Rental Housing Tribunal',
+      stepIndex: 2,
+      answers: { province: 'Gauteng', role: 'Tenant' }
+    }
+  };
+  const result = engine.processHeavyweightRuleBookRequest(
+    '27820000000', 'continue', session, {}
+  );
+  assert.equal(result, null);
+  assert.equal(session.heavyweightJourney, undefined);
+  assert.equal(session.parkedHeavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {
+    province: 'Gauteng', role: 'Tenant'
+  });
+});
+
+test('a classified new intent parks a standalone Rule Book journey instead of consuming it as an answer', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const message = 'Find me a drone specialist pilot job';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.96, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: null
+  } } };
+  const session = { heavyweightJourney: {
+    destinationId: 'RENTAL_HOUSING', destinationLabel: 'Rental Housing Tribunal',
+    stepIndex: 2, answers: { province: 'Gauteng', role: 'Tenant' },
+    startedAt: '2026-12-14T10:00:00.000Z'
+  } };
+  engine.processHeavyweightRuleBookRequest('27820000000', message, session, {});
+  assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, { province: 'Gauteng', role: 'Tenant' });
+});
+
+test('an ambiguous message during a Rule Book journey leaves the question and answers untouched', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const message = 'maybe that one';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'OTHER', confidence: 0.3, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: 'Are you referring to the current housing question?'
+  } } };
+  const session = { heavyweightJourney: {
+    destinationId: 'RENTAL_HOUSING', destinationLabel: 'Rental Housing Tribunal',
+    stepIndex: 2, answers: { province: 'Gauteng', role: 'Tenant' }
+  } };
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', message, session, {});
+  assert.match(result.text, /current housing question/i);
+  assert.equal(session.heavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.heavyweightJourney.answers, { province: 'Gauteng', role: 'Tenant' });
+  assert.equal(session.parkedHeavyweightJourney, undefined);
+});
+
+
+test('shared session gate parks a restaurant setup before a separate classified request', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const message = 'Find me a drone specialist pilot job';
+  const session = {
+    restaurantMenuStep: 'NAME',
+    restaurantMenuDraft: { restaurantName: 'My Restaurant' }
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.96, evidence: message, summary: 'Find a drone specialist pilot job' }],
+    active_journey_response: { is_answer: false, is_help_request: false }
+  } } };
+  try { await engine.handleIncomingMessage('27820000000', message); } catch {}
+  assert.equal(session.restaurantMenuStep, undefined);
+  assert.equal(session.restaurantMenuDraft, undefined);
+  assert.equal(session.parkedSessionJourneys.length, 1);
+  assert.equal(session.parkedSessionJourneys[0].fields.restaurantMenuStep, 'NAME');
+  assert.deepEqual(session.parkedSessionJourneys[0].fields.restaurantMenuDraft, { restaurantName: 'My Restaurant' });
+});
+
+test('explicit resume restores the saved session journey without treating the command as an answer', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    parkedSessionJourneys: [{
+      fields: {
+        restaurantMenuStep: 'ITEMS',
+        restaurantMenuDraft: { restaurantName: 'My Restaurant', pickupAddress: '1 Main Road' }
+      },
+      pausedAt: Date.now()
+    }]
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  engine._lastAiInterpretation = { text: 'continue previous task', result: { ok: true, interpretation: { tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: 'continue previous task', entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null } } };
+  const result = await engine.handleIncomingMessage('27820000000', 'continue previous task');
+  assert.equal(session.restaurantMenuStep, 'ITEMS');
+  assert.equal(session.restaurantMenuDraft.restaurantName, 'My Restaurant');
+  assert.equal(session.parkedSessionJourneys.length, 0);
+  assert.match(result.text, /previous task has been restored/i);
+});
+
+
+test('resuming an older session journey checkpoints the currently active journey instead of overwriting it', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    restaurantMenuStep: 'ADDRESS',
+    restaurantMenuDraft: { restaurantName: 'Current Restaurant' },
+    parkedSessionJourneys: [{
+      fields: {
+        googleDocDraft: { step: 'body', title: 'Old document' }
+      },
+      pausedAt: Date.now()
+    }]
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  engine._lastAiInterpretation = { text: 'resume previous task', result: { ok: true, interpretation: { tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: 'resume previous task', entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null } } };
+  const result = await engine.handleIncomingMessage('27820000000', 'resume previous task');
+  assert.equal(session.googleDocDraft.step, 'body');
+  assert.equal(session.restaurantMenuStep, undefined);
+  assert.equal(session.parkedSessionJourneys.length, 1);
+  assert.equal(session.parkedSessionJourneys[0].fields.restaurantMenuStep, 'ADDRESS');
+  assert.equal(session.parkedSessionJourneys[0].fields.restaurantMenuDraft.restaurantName, 'Current Restaurant');
+  assert.match(result.text, /previous task has been restored/i);
+});
+
+
+test('ambiguous text cannot be consumed by an active restaurant setup step', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const message = 'maybe that one';
+  const session = {
+    restaurantMenuStep: 'NAME',
+    restaurantMenuDraft: {}
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'OTHER', confidence: 0.92, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: 'Are you answering with the restaurant name?'
+  } } };
+  const result = await engine.handleIncomingMessage('27820000000', message);
+  assert.equal(session.restaurantMenuStep, 'NAME');
+  assert.deepEqual(session.restaurantMenuDraft, {});
+  assert.match(result.text, /restaurant name/i);
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 const vacancy = {
+  application_ref: 'MR-APP-123',
   raw_json: JSON.stringify({
     lever: {
       provider: 'LEVER',
@@ -19,6 +20,21 @@ const candidate = {
     leverAnswers: { 'work-history': 'Retail assistant for two years', 'Work history': 'Retail assistant for two years' }
   }
 };
+const approvedCandidate = {
+  ...candidate,
+  profile: {
+    ...candidate.profile,
+    applicationCvDocuments: {
+      'MR-APP-123': {
+        objectKey: 'approved/application-cv.pdf',
+        fileName: 'mrAI-application-CV.pdf',
+        contentType: 'application/pdf',
+        classification: 'CV',
+        approved: true
+      }
+    }
+  }
+};
 
 test('Lever adapter blocks vacancy-required documents even when the ATS form has no file fields', async () => {
   let calls = 0;
@@ -32,8 +48,12 @@ test('Lever adapter blocks vacancy-required documents even when the ATS form has
       ...candidate,
       profile: {
         ...candidate.profile,
-        resumeObjectKey: 'private/cv.pdf',
-        resumeFileName: 'cv.pdf'
+        applicationCvDocuments: {
+          'MR-APP-123': {
+            objectKey: 'private/cv.pdf', fileName: 'cv.pdf',
+            contentType: 'application/pdf', classification: 'CV', approved: true
+          }
+        }
       }
     }
   });
@@ -69,7 +89,7 @@ test('Lever adapter submits only with configured employer credentials and provid
     });
   };
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, fetchImpl);
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approvedCandidate });
 
   assert.equal(result.success, true);
   assert.equal(result.submitted, true);
@@ -113,7 +133,7 @@ test('Lever adapter does not submit when required employer form answers are miss
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approvedCandidate });
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Work authorisation']);
   assert.equal(posts, 0);
@@ -134,7 +154,7 @@ test('Lever adapter marks ambiguous network outcome uncertain to prevent automat
     }
     throw new Error('connection lost after request');
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approvedCandidate });
   assert.equal(result.uncertain, true);
   assert.equal(result.status, 'LEVER_SUBMISSION_UNCERTAIN');
   assert.equal(calls, 2);
@@ -179,7 +199,18 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
     vacancy,
     candidate: {
       ...candidate,
-      profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
+      profile: {
+        ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': {
+            objectKey: 'job-resumes/private-owner/cv.pdf',
+            fileName: 'candidate.pdf',
+            contentType: 'application/pdf',
+            classification: 'CV',
+            approved: true
+          }
+        }
+      }
     }
   });
   assert.equal(result.success, true, JSON.stringify(result));
@@ -187,6 +218,37 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
   assert.equal(calls.length, 3);
   assert.match(calls[1].url, /\/uploads$/);
   assert.match(calls[2].url, /\/apply\?send_confirmation_email=true$/);
+});
+
+test('Lever adapter refuses to substitute an older uploaded CV for an unapproved application-specific CV', async () => {
+  let calls = 0;
+  const store = { get: async () => { calls++; return btoa('%PDF-old'); } };
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, async (_url, options) => {
+    if (options.method === 'GET') return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{
+          id: 'documents',
+          fields: [{ id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }]
+        }],
+        urls: []
+      }
+    }), { status: 200 });
+    throw new Error('must not submit');
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        resumeObjectKey: 'old/cv.pdf',
+        documents: [{ objectKey: 'old/cv.pdf', classification: 'CV' }]
+      }
+    }
+  });
+  assert.equal(result.status, 'LEVER_APPROVED_APPLICATION_CV_MISSING');
+  assert.equal(calls, 0);
 });
 
 test('Lever adapter blocks required file upload when candidate has no saved CV', async () => {
@@ -205,8 +267,8 @@ test('Lever adapter blocks required file upload when candidate has no saved CV',
     }), { status: 200 });
   });
   const result = await adapter.submitApplication({ vacancy, candidate });
-  assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
-  assert.deepEqual(result.missing, ['Upload your CV']);
+  assert.equal(result.status, 'LEVER_APPROVED_APPLICATION_CV_MISSING');
+  assert.deepEqual(result.missing, ['The tailored CV for this exact application must be explicitly approved']);
   assert.equal(posts, 0);
 });
 
@@ -229,7 +291,7 @@ test('Lever adapter returns structured required questions for WhatsApp follow-up
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })
   );
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approvedCandidate });
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Are you legally authorised to work in South Africa?']);
   assert.equal(result.missingFields[0].fieldId, 'work-authorisation');
@@ -250,7 +312,18 @@ test('Lever adapter refuses to collect required EEO details in WhatsApp', async 
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        }
+      }
+    }
+  });
   assert.equal(result.status, 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL');
   assert.deepEqual(result.missing, ['Race']);
   assert.equal(postCount, 0);
@@ -280,6 +353,9 @@ test('Lever adapter maps candidate-supplied screening answers only by exact empl
       phone: '+27123456789',
       profile: {
         email: 'person@example.com',
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         leverAnswers: { [exactQuestion]: 'I managed warehouse dispatch for three years.' }
       }
     }
@@ -308,6 +384,9 @@ test('Lever adapter does not fuzzy-match a candidate answer to a differently wor
       ...candidate,
       profile: {
         ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         leverAnswers: { 'Describe your warehouse operations experience': 'I managed warehouse dispatch.' }
       }
     }
@@ -349,6 +428,9 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
       ...candidate,
       profile: {
         ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         pendingDocuments: [{
           objectKey: 'job-documents/private-owner/degree.pdf',
           fileName: 'degree.pdf',
@@ -360,6 +442,11 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
   });
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-qualification');
+  assert.deepEqual(result.disclosure.fields.personalInformation, ['fullName', 'email']);
+  assert.deepEqual(result.disclosure.fields.screeningQuestions, ['Upload certified qualification']);
+  assert.deepEqual(result.disclosure.documents, [{ name: 'degree.pdf', category: 'QUALIFICATION' }]);
+  assert.equal(result.disclosure.destination, 'https://api.lever.co');
+  assert.equal(result.disclosure.provider, 'LEVER');
   assert.equal(calls.length, 3);
 });
 
@@ -386,6 +473,9 @@ test('Lever reuses a saved exact-label answer when a later vacancy uses a differ
       ...candidate,
       profile: {
         email: 'person@example.com',
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         leverAnswers: {
           'old-vacancy-field-123': 'Yes',
           'Are you legally authorised to work in South Africa?': 'Yes'
@@ -417,6 +507,9 @@ test('Lever asks again when wording changes even if an ATS field ID is reused', 
       ...candidate,
       profile: {
         email: 'person@example.com',
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         leverAnswers: {
           'same-field-id': 'Yes',
           same_field_name: 'Yes',
@@ -428,4 +521,90 @@ test('Lever asks again when wording changes even if an ATS field ID is reused', 
   assert.equal(result.success, false);
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Do you have a valid South African drivers licence?']);
+});
+
+
+test('Lever records a separate document-upload disclosure when the application POST is rejected', async () => {
+  const store = { get: async () => btoa('%PDF-1.7\\ncv') };
+  const calls = [];
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'GET') {
+      return new Response(JSON.stringify({ data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{ id: 'documents', fields: [
+          { id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }
+        ] }],
+        urls: []
+      } }), { status: 200 });
+    }
+    if (url.endsWith('/uploads')) {
+      return new Response(JSON.stringify({ data: { uri: 'https://api.lever.co/v1/uploads/file-id-cv.pdf' } }), { status: 200 });
+    }
+    return new Response('application rejected', { status: 400 });
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': {
+            objectKey: 'approved/application-cv.pdf', fileName: 'mrAI-application-CV.pdf',
+            contentType: 'application/pdf', classification: 'CV', approved: true
+          }
+        }
+      }
+    }
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'LEVER_SUBMISSION_REJECTED');
+  assert.equal(result.disclosure.disclosureStage, 'DOCUMENT_UPLOAD');
+  assert.equal(result.disclosure.destination, 'https://api.lever.co');
+  assert.deepEqual(result.disclosure.documents, [{ name: 'mrAI-application-CV.pdf', category: 'CV', transferStatus: 'CONFIRMED' }]);
+  assert.deepEqual(result.disclosure.fields.personalInformation, []);
+  assert.equal(calls.filter(call => call.url.endsWith('/uploads')).length, 1);
+});
+
+
+test('Lever records an unknown document-transfer outcome when upload acknowledgement is lost', async () => {
+  const store = { get: async () => btoa('%PDF-1.7\\ncv') };
+  const calls = [];
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'GET') {
+      return new Response(JSON.stringify({ data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{ id: 'documents', fields: [
+          { id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }
+        ] }],
+        urls: []
+      } }), { status: 200 });
+    }
+    throw new Error('Network response lost after the upload request may have reached Lever');
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': {
+            objectKey: 'approved/application-cv.pdf', fileName: 'mrAI-application-CV.pdf',
+            contentType: 'application/pdf', classification: 'CV', approved: true
+          }
+        }
+      }
+    }
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.uncertain, true);
+  assert.equal(result.status, 'CANDIDATE_DOCUMENT_UPLOAD_UNCERTAIN');
+  assert.equal(result.disclosure.disclosureStage, 'DOCUMENT_UPLOAD_OUTCOME_UNKNOWN');
+  assert.deepEqual(result.disclosure.documents, [{
+    name: 'mrAI-application-CV.pdf', category: 'CV', transferStatus: 'UNKNOWN'
+  }]);
+  assert.equal(calls.filter(call => call.url.endsWith('/uploads')).length, 1);
 });

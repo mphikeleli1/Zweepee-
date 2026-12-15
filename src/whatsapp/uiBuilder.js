@@ -105,57 +105,53 @@ export class WhatsAppUIBuilder {
   }
 
   renderEmploymentPackScreen({ candidateName, packPriceCents = 0, transactionId, cvPreviewUrl, z83PreviewUrl }) {
-    const text = `💼 *myAI™ Employment Readiness Pack (FREE)* 💼\n` +
-      `───────────────\n\n` +
+    const documents = [
+      '• 📄 Professional CV (prepared with your confirmed information)',
+      '• ✉️ Vacancy-specific application documents when needed',
+      '• 💡 Interview preparation'
+    ];
+    if (z83PreviewUrl) documents.splice(1, 0, '• 📋 Completed Z83 form (where the vacancy requires it)');
+    const links = [];
+    if (cvPreviewUrl) links.push(`📄 *Your CV:* ${cvPreviewUrl}`);
+    if (z83PreviewUrl) links.push(`📋 *Your Z83 form:* ${z83PreviewUrl}`);
+    const text = `💼 *Your Employment Preparation*\n` +
+      `────────────────────────\n\n` +
       `👤 *Candidate:* ${candidateName || 'Job Seeker'}\n\n` +
-      `*Included Free Bundle (R0.00):*\n` +
-      `• 📄 ATS Professional CV (Text & PDF)\n` +
-      `• 📋 Official Z83 Government Form (Auto-Filled)\n` +
-      `• ✉️ Tailored Cover Letter\n` +
-      `• 💡 SA Interview Preparation Guide\n` +
-      `• 🚀 Auto-Broadcast to Verified SA Employers\n\n` +
-      `🖼️ *CV PDF:* ${cvPreviewUrl || 'https://cdn.myai.co.za/cv/preview.pdf'}\n` +
-      `🖼️ *Z83 PDF:* ${z83PreviewUrl || 'https://cdn.myai.co.za/z83/preview.pdf'}\n\n` +
-      `───────────────\n` +
-      `🎁 *TOTAL:* *FREE (R0.00)*\n` +
-      `Tap below to unlock your complete pack instantly!`;
+      `*Included in Phase 1:*\n` +
+      documents.join('\n') + '\n\n' +
+      (links.length ? links.join('\n') + '\n\n' : '') +
+      `We find suitable vacancies and prepare applications with you. We submit an application only after you approve that specific job. No employer receives your profile just because you joined mrAI.\n\n` +
+      `*Candidate service: FREE (R0.00).*\n` +
+      `You stay in control of every application.`;
 
     return {
       type: 'EMPLOYMENT_PACK_SCREEN',
       text,
-      buttons: [
-        { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title: '📄 Unlock Free Readiness Pack' } },
+      buttons: transactionId ? [
+        { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title: '📄 Continue' } },
         { type: 'reply', reply: { id: `tap_cancel_${transactionId}`, title: '❌ Cancel' } }
-      ]
+      ] : []
     };
   }
 
   /**
-   * JOBS / RECRUITMENT MATCH SCREEN
+   * Candidate-facing vacancy match summary. Never exposes or unlocks candidates
+   * for an employer; Phase 1 matching is candidate-to-vacancy only.
    */
-  renderJobsMatchScreen({ jobTitle, location, quantity, salaryCents, agentName }) {
-    let tierNotice = 'R500.00 Flat Placement Fee';
-    if (salaryCents > 2500000) {
-      tierNotice = '12% Senior Placement Commission';
-    } else if (salaryCents >= 800000) {
-      tierNotice = '8% Mid-Tier Placement Commission';
-    }
-
+  renderJobsMatchScreen({ jobTitle, location, quantity, salaryCents }) {
+    const count = Number.isFinite(Number(quantity)) ? Math.max(0, Number(quantity)) : 0;
+    const salary = Number(salaryCents) > 0
+      ? `\n💵 *Advertised salary:* ${centsToRandsFormatted(Number(salaryCents))}/month\n`
+      : '';
     return {
       type: 'JOBS_MATCH_SCREEN',
-      text: `👔 *Candidate Match*\n` +
-        `───────────────\n\n` +
-        `💼 *Role:* ${jobTitle}\n` +
-        `📍 *Location:* ${location}\n` +
-        `👥 *Candidates Matched:* ${quantity}\n` +
-        `💵 *Salary:* ${centsToRandsFormatted(salaryCents)}/month\n` +
-        `🛡️ *Employer Fee:* ${tierNotice} *(Free for Candidates)*\n` +
-        `🏢 *Agent:* ${agentName}\n\n` +
-        `───────────────\n` +
-        `Tap below to unlock candidate details and schedule an interview!`,
-      buttons: [
-        { type: 'reply', reply: { id: 'connect_job_agent', title: '🔓 Unlock Candidate & Interview' } }
-      ]
+      text: `💼 *Vacancy matches found*\n` +
+        `────────────────────\n\n` +
+        `🎯 *Your target role:* ${jobTitle || 'As discussed'}\n` +
+        `📍 *Location:* ${location || 'Your preferred area'}\n` +
+        `🔎 *Matching vacancies:* ${count}${salary}\n` +
+        `\nYou choose which vacancy interests you. mrAI will not submit an application until you approve that specific job.`,
+      buttons: []
     };
   }
 

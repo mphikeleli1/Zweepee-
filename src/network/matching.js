@@ -1,10 +1,8 @@
 import { NetworkDiscovery } from './discovery.js';
-import { SuperiorJobMatchingEngine } from '../employment/jobMatching.js';
 
 export class AgentMatchingEngine {
   constructor(discoveryService) {
     this.discovery = discoveryService || new NetworkDiscovery();
-    this.jobEngine = new SuperiorJobMatchingEngine();
     this.outcomeHistory = new Map();
   }
 
@@ -38,28 +36,10 @@ export class AgentMatchingEngine {
 
     // 2. Jobs / Hiring Intents
     if (filters.vertical === 'JOBS' || q.includes('cashier') || q.includes('hire staff') || q.includes('hiring') || q.includes('recruit')) {
-      const superiorMatches = this.jobEngine.matchSuperiorCandidates({
-        jobRole: q,
-        employerLocation: userLocation,
-        maxSalaryCents: filters.maxSalaryCents
-      });
-
-      return {
-        vertical: 'JOBS',
-        matched: superiorMatches.map(m => ({
-          agentId: m.candidate.candidateId,
-          agentName: `${m.candidate.fullName} (${m.candidate.suburb})`,
-          title: m.candidate.role,
-          location: m.candidate.suburb,
-          distanceKm: m.distanceKm,
-          quantityAvailable: 1,
-          salaryCents: m.candidate.salaryCents,
-          qualifications: m.candidate.qualifications,
-          reputationScore: m.matchScore,
-          proximityBadge: m.proximityBadge,
-          verifiedBadge: m.verifiedBadge
-        }))
-      };
+      // Hiring must use the source-verified employment vacancy pipeline. This
+      // legacy agent-network matcher has no verified candidate directory and
+      // must never fabricate candidate profiles, ratings, locations or fees.
+      return { vertical: 'JOBS', matched: [], status: 'NO_VERIFIED_MATCHES' };
     }
 
     // Property matching requires a real, current, verified property directory.
