@@ -69,3 +69,42 @@ test('duplicate cron delivery cannot execute the same task twice', async () => {
   assert.deepEqual(duplicate, { success: true, skipped: true, reason: 'ALREADY_CLAIMED' });
   assert.equal(executions, 1);
 });
+
+
+test('scheduled task persists an allowlisted result summary without raw payloads', async () => {
+  const db = fakeDb();
+  await runScheduledTask({
+    db, runId: 'cron-summary', taskName: 'adzuna_feed', scheduledAt: 400,
+    work: async () => ({
+      success: true, provider: 'ADZUNA_ZA', fetched: 12, stored: 9, skipped: 3,
+      errors: [], apiKey: 'must-not-be-stored',
+      candidate: { email: 'candidate@example.com' }
+    })
+  });
+  const update = db.writes[1];
+  assert.match(update.sql, /result_summary_json/);
+  const summary = JSON.parse(update.values[1]);
+  assert.deepEqual(summary, {
+    success: true, provider: 'ADZUNA_ZA', fetched: 12, stored: 9, skipped: 3, errorCount: 0
+  });
+  assert.equal(update.values[1].includes('must-not-be-stored'), false);
+  assert.equal(update.values[1].includes('candidate@example.com'), false);
+});
+
+test('scheduled task persists safe feed metrics when the collector fails', async () => {
+  const db = fakeDb();
+  const failed = await runScheduledTask({
+    db, runId: 'cron-partial', taskName: 'govposts_feed', scheduledAt: 500,
+    work: async () => {
+      const error = new Error('EMPLOYMENT_FEED_GOVPOSTS_PARTIAL_FAILURE_1');
+      error.code = 'PARTIAL_FEED_FAILURE';
+      error.resultSummary = { success: true, fetched: 7, staged: 5, skipped: 2, errors: [{ feed: 'feed', message: 'private detail' }] };
+      throw error;
+    }
+  });
+  assert.equal(failed.success, false);
+  const update = db.writes[1];
+  const summary = JSON.parse(update.values[3]);
+  assert.deepEqual(summary, { success: true, fetched: 7, staged: 5, skipped: 2, errorCount: 1 });
+  assert.equal(update.values[3].includes('private detail'), false);
+});

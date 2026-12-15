@@ -32,7 +32,7 @@ function normaliseRecipients(value, field) {
   return values.map(emailAddress);
 }
 
-export function buildGmailRawMessage({ to, cc, bcc, subject, text, replyTo }) {
+export function buildGmailRawMessage({ to, cc, bcc, subject, text, replyTo, inReplyTo, references }) {
   const toList = normaliseRecipients(to, 'To');
   if (!toList.length) throw new TypeError('At least one To recipient is required.');
   const ccList = normaliseRecipients(cc, 'CC');
@@ -51,6 +51,8 @@ export function buildGmailRawMessage({ to, cc, bcc, subject, text, replyTo }) {
     'Content-Transfer-Encoding: 8bit'
   ];
   if (replyTo) headers.splice(1, 0, `Reply-To: ${emailAddress(replyTo)}`);
+  if (inReplyTo) headers.splice(1, 0, `In-Reply-To: ${safeHeader(inReplyTo, 'In-Reply-To')}`);
+  if (references) headers.splice(1, 0, `References: ${safeHeader(references, 'References')}`);
   const message = headers.join('\r\n') + '\r\n\r\n' + text.replace(/\r?\n/g, '\r\n');
   return encodeUtf8Base64Url(message);
 }
