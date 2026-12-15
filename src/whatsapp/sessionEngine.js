@@ -57,7 +57,7 @@ export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
   'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
   'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
-  'pendingOrchestration', 'pendingDestinationClarification', 'cvAwaiting',
+  'pendingOrchestration', 'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'cvAwaiting',
   'restaurantMenuStep', 'restaurantMenuDraft',
   'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
   'flow', 'heavyweightJourney', 'foodRecommendationPending',
@@ -182,7 +182,7 @@ export class WhatsAppSessionEngine {
       for (const field of [
         'heavyweightJourney',
         'pendingOrchestration',
-        'pendingDestinationClarification',
+        'pendingDestinationClarification', 'pendingBusinessOperationClarification',
         'activeOrchestrationTaskId',
         'lastCompletedHeavyweightJourney',
       'parkedJobOnboarding',
@@ -223,7 +223,7 @@ export class WhatsAppSessionEngine {
     const durableFields = [
       'heavyweightJourney',
       'pendingOrchestration',
-      'pendingDestinationClarification',
+      'pendingDestinationClarification', 'pendingBusinessOperationClarification',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
       'flow',
