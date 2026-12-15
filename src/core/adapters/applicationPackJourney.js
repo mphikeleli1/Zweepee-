@@ -424,6 +424,17 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
     },
 
     async advance({ actorId, journey, answer, inboundEventId = null, now = Date.now() } = {}) {
+      if (journey?.data?.adapter === ADAPTER &&
+          ['APPROVED_QUEUED', 'DECLINED'].includes(journey.data.stage)) {
+        const finalized = await finalizeApplicationTask(taskStore, actorId, journey.taskId, journey.data, now);
+        if (!finalized.ok) return finalized;
+        return {
+          ok: true, replay: true,
+          outcome: journey.data.stage === 'DECLINED' ? 'APPLICATION_DECLINED' : 'APPLICATION_APPROVED_AND_QUEUED',
+          journey, task: finalized.task, submitted: false,
+          queued: journey.data.stage === 'APPROVED_QUEUED'
+        };
+      }
       if (journey?.data?.adapter === CORRECTION_ADAPTER) {
         const data = structuredClone(journey.data);
         if (data.stage === 'CORRECTION_COMPLETED') {
@@ -619,19 +630,37 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           if (pack.readyForSubmission !== true || missing.length) {
             return fail('APPLICATION_PACK_INCOMPLETE', { missing });
           }
+          const pending = await ensurePendingApplication({
+            db, actorId, candidateId: refreshedProfile.candidateId,
+            vacancyId: data.vacancyReference, taskId: journey.taskId, now
+          });
+          if (!pending.ok) return pending;
           data.reviewedAt = now;
-          data.stage = 'REVIEWED_NOT_SUBMITTED';
+          data.applicationId = pending.applicationId;
+          data.applicationRef = pending.applicationRef;
+          data.stage = 'AWAITING_APPLICATION_APPROVAL';
           nextQuestion = {
-            questionId: 'application:reviewed',
-            text: 'Your application pack is reviewed and complete. Nothing has been submitted. Submission requires a separate, explicit approval for this vacancy.',
-            answerContract: { type: 'choice', values: ['understood'] }
+            questionId: 'application:approval:' + pending.applicationRef,
+            text: 'You have reviewed the complete application for ' + data.vacancy.title +
+              ' at ' + data.vacancy.company_name + '. To authorise only this application, reply APPROVE ' +
+              pending.applicationRef + '. To decline only this application, reply DECLINE ' +
+              pending.applicationRef + '. A plain YES is not approval. The application will be queued only after the exact approval is confirmed.',
+            answerContract: { type: 'free_text', maxLength: 100 }
           };
-          outcome = 'APPLICATION_PACK_REVIEWED_NOT_SUBMITTED';
+          outcome = 'APPLICATION_PACK_REVIEWED_AWAITING_EXPLICIT_APPROVAL';
         }
+      } else if (stage === 'AWAITING_APPLICATION_APPROVAL') {
+        const decision = await reconcileApplicationDecision({
+          db, engine: applicationEngine, actorId, data, answer, now
+        });
+        if (!decision.ok) return decision;
+        data.stage = decision.decision === 'approve' ? 'APPROVED_QUEUED' : 'DECLINED';
+        data.approvedAt = decision.decision === 'approve' ? now : null;
+        nextQuestion = null;
+        outcome = decision.outcome;
       } else if (stage === 'REVIEWED_NOT_SUBMITTED') {
+        // Backward compatibility for an older isolated Core 2.0 draft journey.
         if (clean(answer, 30).toLowerCase() !== 'understood') return fail('APPLICATION_REVIEW_ACKNOWLEDGEMENT_REQUIRED');
-        // The journey ends at a safe preparation boundary. Submission is not
-        // wired here and cannot be inferred from a review acknowledgement.
         nextQuestion = null;
         data.stage = 'PREPARED_NOT_SUBMITTED';
         outcome = 'APPLICATION_PACK_PREPARED_NOT_SUBMITTED';
@@ -658,6 +687,14 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
       if (advanced.replay) return { ok: true, replay: true, outcome: 'APPLICATION_ANSWER_ALREADY_RECORDED', journey: advanced.journey };
       const task = await getTask(taskStore, actorId, journey.taskId);
       if (!task.ok) return fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
+      if (['APPROVED_QUEUED', 'DECLINED'].includes(data.stage)) {
+        const finalized = await finalizeApplicationTask(taskStore, actorId, journey.taskId, data, now);
+        if (!finalized.ok) return finalized;
+        return {
+          ok: true, outcome, journey: advanced.journey, task: finalized.task,
+          submitted: false, queued: data.stage === 'APPROVED_QUEUED'
+        };
+      }
       const isPrepared = data.stage === 'PREPARED_NOT_SUBMITTED';
       if (isPrepared && task.task.status === 'WAITING_FOR_USER_INPUT') {
         const updated = await transitionTask(taskStore, {
