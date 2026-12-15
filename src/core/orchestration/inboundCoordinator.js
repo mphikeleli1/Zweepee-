@@ -45,6 +45,9 @@ export async function coordinateInboundMessage({
   journeyStore,
   taskStore,
   capabilityRegistry,
+  taskAdapters = null,
+  journeyAdapters = null,
+  adapterContext = {},
   resolveAnswerSchema = null,
   now = () => Date.now()
 }) {
@@ -113,6 +116,28 @@ export async function coordinateInboundMessage({
     };
   }
   if (disposition === 'ANSWER') {
+    const adapter = journeyAdapters && journeyAdapters[currentJourney.capability];
+    if (adapter && typeof adapter.advance === 'function') {
+      let handled;
+      try {
+        handled = await adapter.advance({
+          actorId,
+          journey: currentJourney,
+          answer: envelope.journey.answer.value,
+          evidence: envelope.journey.answer.evidence,
+          expectedVersion: currentJourney.version,
+          now: now(),
+          ...adapterContext
+        });
+      } catch (_) {
+        return fail('JOURNEY_ADAPTER_FAILED', { retrySafe: true });
+      }
+      if (!handled?.ok) return fail(handled?.code || 'JOURNEY_ADAPTER_FAILED', {
+        retrySafe: handled?.retrySafe === true,
+        details: handled
+      });
+      return { ...handled, ok: true };
+    }
     return {
       ok: true,
       outcome: 'VALIDATED_JOURNEY_ANSWER',
@@ -181,11 +206,43 @@ export async function coordinateInboundMessage({
     }
   }
 
+  let startedTask = null;
+  const firstTask = persisted.tasks[0];
+  const taskAdapter = firstTask && taskAdapters && taskAdapters[firstTask.capabilityId];
+  if (taskAdapter && typeof taskAdapter.start === 'function') {
+    try {
+      startedTask = await taskAdapter.start({
+        actorId,
+        task: firstTask,
+        now: now(),
+        ...adapterContext
+      });
+    } catch (_) {
+      return fail('TASK_ADAPTER_START_PENDING', {
+        retrySafe: true,
+        taskId: firstTask.taskId,
+        taskIds: persisted.tasks.map((task) => task.taskId),
+        interruptedJourneyId: currentJourney?.journeyId || null
+      });
+    }
+    if (!startedTask?.ok) {
+      return fail('TASK_ADAPTER_START_PENDING', {
+        retrySafe: startedTask?.retrySafe === true,
+        taskId: firstTask.taskId,
+        taskIds: persisted.tasks.map((task) => task.taskId),
+        interruptedJourneyId: currentJourney?.journeyId || null,
+        reason: startedTask?.code || 'ADAPTER_REJECTED'
+      });
+    }
+  }
+
   return {
     ok: true,
-    outcome: currentJourney ? 'TASKS_CREATED_JOURNEY_PARKED' : 'TASKS_CREATED',
+    outcome: startedTask?.outcome || (currentJourney ? 'TASKS_CREATED_JOURNEY_PARKED' : 'TASKS_CREATED'),
     interpretationId: stableInterpretationId,
     tasks: persisted.tasks,
+    startedTask,
+    queuedTaskIds: persisted.tasks.slice(1).map((task) => task.taskId),
     interruptedJourneyId: currentJourney?.journeyId || null
   };
 }
