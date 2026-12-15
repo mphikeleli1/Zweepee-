@@ -161,6 +161,24 @@ async function coordinateClaimedInboundMessage({
         });
       }
       if (!handled?.ok) {
+        if (['JOURNEY_QUESTION_VERSION_MISMATCH', 'JOURNEY_VERSION_CONFLICT', 'JOURNEY_NOT_ACTIVE'].includes(handled?.code)) {
+          let latest = null;
+          try {
+            latest = typeof journeyStore.get === 'function'
+              ? await journeyStore.get(actorId, currentJourney.journeyId)
+              : null;
+          } catch (_) {}
+          if (!latest) return fail('JOURNEY_ANSWER_CONFLICT_LOOKUP_PENDING', { retrySafe: true });
+          return {
+            ok: true,
+            outcome: 'ANSWER_ARRIVED_AFTER_QUESTION_CHANGED',
+            journeyId: latest.journeyId,
+            currentQuestion: latest.currentQuestion || null,
+            message: latest.currentQuestion?.text
+              ? 'I received that answer, but the question has moved on. Please answer this current question: ' + latest.currentQuestion.text
+              : 'I received that answer, but this journey has already moved on. Please tell me what you would like to do next.'
+          };
+        }
         const retryable = handled?.retrySafe === true ||
           ['JOURNEY_PERSISTENCE_FAILED', 'TASK_PERSISTENCE_FAILED'].includes(handled?.code);
         return fail('JOURNEY_ANSWER_APPLY_PENDING', {
