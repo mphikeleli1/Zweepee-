@@ -751,8 +751,8 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
-             v.status AS vacancy_status, v.source_verified, v.expires_at,
+      SELECT a.application_id, a.status, a.application_ref, a.approval_status,
+             c.candidate_id, v.status AS vacancy_status, v.source_verified, v.expires_at,
              v.title, v.company_name, v.application_url
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
@@ -760,16 +760,40 @@ export class EmploymentJourneyEngine {
       WHERE c.phone_number = ? AND a.application_ref = ?
     `).bind(phoneNumber, ref).first();
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
-    if (row.status !== 'AWAITING_APPROVAL') return { success: false, status: 'NOT_AWAITING_APPROVAL' };
+    const eventId = 'application_approved_' + row.application_id;
+    const recordApprovalEvent = async () => this.db.prepare(`
+      INSERT OR IGNORE INTO employment_application_events
+        (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+      SELECT ?, application_id, 'APPROVED_BY_CANDIDATE',
+        'Candidate explicitly approved this individual application in WhatsApp.',
+        application_ref, ?
+      FROM employment_applications
+      WHERE application_id = ? AND status = 'QUEUED' AND approval_status = 'APPROVED'
+    `).bind(eventId, now(), row.application_id).run();
+
+    if (row.status === 'QUEUED' && row.approval_status === 'APPROVED') {
+      try { await recordApprovalEvent(); }
+      catch (_) { return { success: false, status: 'APPROVAL_AUDIT_PENDING' }; }
+      return {
+        success: true, status: 'APPROVED', replay: true,
+        applicationId: row.application_id, applicationRef: ref,
+        title: row.title, companyName: row.company_name,
+        applicationUrl: row.application_url || null
+      };
+    }
+    if (row.status !== 'AWAITING_APPROVAL' || row.approval_status !== 'PENDING') {
+      return { success: false, status: 'NOT_AWAITING_APPROVAL' };
+    }
     if (row.vacancy_status !== 'ACTIVE' || Number(row.source_verified) !== 1 ||
         (row.expires_at != null && Number(row.expires_at) <= now())) {
-      await this.db.prepare(`UPDATE employment_applications SET status='EXPIRED', approval_status='EXPIRED', updated_at=? WHERE application_id=?`)
-        .bind(now(), row.application_id).run();
+      const expiredAt = now();
+      await this.db.prepare(`UPDATE employment_applications SET status='EXPIRED', approval_status='EXPIRED', updated_at=? WHERE application_id=? AND status='AWAITING_APPROVAL'`)
+        .bind(expiredAt, row.application_id).run();
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
       return { success: false, status: 'VACANCY_STALE' };
     }
     const approvedAt = now();
-    const updated = await this.db.prepare(`
+    const update = this.db.prepare(`
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
       WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
@@ -784,11 +808,34 @@ export class EmploymentJourneyEngine {
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
         )
-    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt).run();
-    if (Number(updated.meta?.changes || 0) !== 1) {
+    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt);
+    const event = this.db.prepare(`
+      INSERT OR IGNORE INTO employment_application_events
+        (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+      SELECT ?, application_id, 'APPROVED_BY_CANDIDATE',
+        'Candidate explicitly approved this individual application in WhatsApp.',
+        application_ref, ?
+      FROM employment_applications
+      WHERE application_id = ? AND status = 'QUEUED'
+        AND approval_status = 'APPROVED' AND approved_at = ?
+    `).bind(eventId, approvedAt, row.application_id, approvedAt);
+    let results;
+    try { results = await this.db.batch([update, event]); }
+    catch (_) { return { success: false, status: 'APPLICATION_APPROVAL_TRANSACTION_FAILED' }; }
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+      const latest = await this.db.prepare(`
+        SELECT status, approval_status FROM employment_applications WHERE application_id = ?
+      `).bind(row.application_id).first();
+      if (latest?.status === 'QUEUED' && latest?.approval_status === 'APPROVED') {
+        return {
+          success: true, status: 'APPROVED', replay: true,
+          applicationId: row.application_id, applicationRef: ref,
+          title: row.title, companyName: row.company_name,
+          applicationUrl: row.application_url || null
+        };
+      }
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
-    await this.recordApplicationEvent(row.application_id, 'APPROVED_BY_CANDIDATE', 'Candidate explicitly approved this individual application in WhatsApp.', ref);
     return {
       success: true, status: 'APPROVED', applicationId: row.application_id,
       applicationRef: ref, title: row.title, companyName: row.company_name,
@@ -834,16 +881,56 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id FROM employment_applications a
+      SELECT a.application_id, a.status, a.approval_status
+      FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
-      WHERE c.phone_number = ? AND a.application_ref = ? AND a.status = 'AWAITING_APPROVAL'
+      WHERE c.phone_number = ? AND a.application_ref = ?
     `).bind(phoneNumber, ref).first();
-    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND_OR_NOT_PENDING' };
-    await this.db.prepare(`
+    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    const eventId = 'application_declined_' + row.application_id;
+    const recordDeclineEvent = async () => this.db.prepare(`
+      INSERT OR IGNORE INTO employment_application_events
+        (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+      SELECT ?, application_id, 'DECLINED_BY_CANDIDATE',
+        'Candidate explicitly declined this individual application in WhatsApp.',
+        application_ref, ?
+      FROM employment_applications
+      WHERE application_id = ? AND status = 'DECLINED' AND approval_status = 'DECLINED'
+    `).bind(eventId, now(), row.application_id).run();
+    if (row.status === 'DECLINED' && row.approval_status === 'DECLINED') {
+      try { await recordDeclineEvent(); }
+      catch (_) { return { success: false, status: 'DECLINE_AUDIT_PENDING' }; }
+      return { success: true, status: 'DECLINED', applicationRef: ref, replay: true };
+    }
+    if (row.status !== 'AWAITING_APPROVAL' || row.approval_status !== 'PENDING') {
+      return { success: false, status: 'APPLICATION_NOT_FOUND_OR_NOT_PENDING' };
+    }
+    const declinedAt = now();
+    const update = this.db.prepare(`
       UPDATE employment_applications SET status='DECLINED', approval_status='DECLINED', updated_at=?
-      WHERE application_id=?
-    `).bind(now(), row.application_id).run();
-    await this.recordApplicationEvent(row.application_id, 'DECLINED_BY_CANDIDATE', 'Candidate declined this individual application.', ref);
+      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
+    `).bind(declinedAt, row.application_id);
+    const event = this.db.prepare(`
+      INSERT OR IGNORE INTO employment_application_events
+        (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+      SELECT ?, application_id, 'DECLINED_BY_CANDIDATE',
+        'Candidate explicitly declined this individual application in WhatsApp.',
+        application_ref, ?
+      FROM employment_applications
+      WHERE application_id = ? AND status = 'DECLINED' AND approval_status = 'DECLINED'
+    `).bind(eventId, declinedAt, row.application_id);
+    let results;
+    try { results = await this.db.batch([update, event]); }
+    catch (_) { return { success: false, status: 'APPLICATION_DECLINE_TRANSACTION_FAILED' }; }
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+      const latest = await this.db.prepare(
+        'SELECT status, approval_status FROM employment_applications WHERE application_id = ?'
+      ).bind(row.application_id).first();
+      if (latest?.status === 'DECLINED' && latest?.approval_status === 'DECLINED') {
+        return { success: true, status: 'DECLINED', applicationRef: ref, replay: true };
+      }
+      return { success: false, status: 'APPLICATION_NOT_FOUND_OR_NOT_PENDING' };
+    }
     return { success: true, status: 'DECLINED', applicationRef: ref };
   }
 

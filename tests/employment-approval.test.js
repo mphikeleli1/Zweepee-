@@ -101,7 +101,7 @@ test('application approval is bound to the candidate and rejects stale vacancies
           return {
             first: async () => {
               if (sql.includes('SELECT a.application_id, a.status') && sql.includes('v.status AS vacancy_status')) {
-                return { application_id: 'app_1', status: 'AWAITING_APPROVAL', candidate_id: 'candidate_27820000002', vacancy_status: 'CLOSED', source_verified: 1, expires_at: null };
+                return { application_id: 'app_1', status: 'AWAITING_APPROVAL', approval_status: 'PENDING', candidate_id: 'candidate_27820000002', vacancy_status: 'CLOSED', source_verified: 1, expires_at: null };
               }
               if (sql.includes('SELECT application_id FROM employment_applications')) return { application_id: 'app_1' };
               return null;
@@ -184,6 +184,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
             first: async () => ({
               application_id: 'app_approval_race',
               status: 'AWAITING_APPROVAL',
+              approval_status: 'PENDING',
               application_ref: 'MR-RACE',
               candidate_id: 'candidate_race',
               vacancy_status: 'ACTIVE',
@@ -205,6 +206,11 @@ test('application approval atomically rechecks vacancy freshness after reading i
           };
         }
       };
+    },
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
     }
   };
   const engine = new EmploymentJourneyEngine(db);
@@ -220,47 +226,62 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
 
-test('application approval is atomic and cannot be approved twice', async () => {
+test('application approval is atomic, replay-safe and records one immutable approval event', async () => {
+  let status = 'AWAITING_APPROVAL';
+  let approvalStatus = 'PENDING';
   let updateCount = 0;
-  let eventCount = 0;
+  const eventIds = new Set();
   const statements = [];
   const db = {
     prepare(sql) {
       statements.push({ sql });
       return {
-        bind() {
+        bind(...args) {
           return {
             first: async () => ({
-              application_id: 'app_once', status: 'AWAITING_APPROVAL',
+              application_id: 'app_once', status, approval_status: approvalStatus,
               application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
               vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
               title: 'Store Assistant', company_name: 'Example Stores',
               application_url: 'https://example.com/apply'
             }),
             run: async () => {
-              if (sql.includes("SET status='QUEUED'")) {
+              if (sql.includes("SET status='QUEUED', approval_status='APPROVED'")) {
                 updateCount++;
-                return { meta: { changes: updateCount === 1 ? 1 : 0 } };
+                if (status !== 'AWAITING_APPROVAL') return { meta: { changes: 0 } };
+                status = 'QUEUED'; approvalStatus = 'APPROVED';
+                return { meta: { changes: 1 } };
               }
-              if (sql.includes('INSERT INTO employment_application_events')) eventCount++;
+              if (sql.includes('INSERT OR IGNORE INTO employment_application_events')) {
+                const eventId = args[0];
+                const before = eventIds.size;
+                eventIds.add(eventId);
+                return { meta: { changes: eventIds.size > before ? 1 : 0 } };
+              }
               return { meta: { changes: 1 } };
             }
           };
         }
       };
+    },
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
     }
   };
   const engine = new EmploymentJourneyEngine(db);
   const first = await engine.approveApplication('27820000004', 'MR-ONCE-12345');
   const second = await engine.approveApplication('27820000004', 'MR-ONCE-12345');
   assert.equal(first.status, 'APPROVED');
-  assert.equal(second.status, 'NOT_AWAITING_APPROVAL');
-  assert.equal(updateCount, 2);
-  assert.equal(eventCount, 1);
-  assert.ok(!statements.some((entry) => /UPDATE employment_applications SET status = \?, last_checked_at/.test(entry.sql)),
+  assert.equal(second.status, 'APPROVED');
+  assert.equal(second.replay, true);
+  assert.equal(updateCount, 1);
+  assert.equal(eventIds.size, 1);
+  assert.ok(statements.some((entry) => entry.sql.includes('INSERT OR IGNORE INTO employment_application_events')));
+  assert.ok(!statements.some((entry) => /UPDATE employment_applications SET status = ?, last_checked_at/.test(entry.sql)),
     'audit event recording must not overwrite the QUEUED dispatch state');
 });
-
 
 test('job vacancy aggregator starts empty and rejects unsourced sample records', async () => {
   const { SAJobAggregator } = await import('../src/employment/jobAggregator.js');
@@ -986,4 +1007,49 @@ test('deterministic job-search shortcut accepts common apostrophe and spelling v
   assert.equal(isDeterministicJobSearchRequest("Find me a job"), true);
   assert.equal(isDeterministicJobSearchRequest("I'm looking for a job and find me a plumber"), false);
   assert.equal(isDeterministicJobSearchRequest("Find me a plumber"), false);
+});
+
+test('application decline and its audit event are atomic and replay-safe', async () => {
+  let status = 'AWAITING_APPROVAL';
+  let approvalStatus = 'PENDING';
+  const eventIds = new Set();
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => ({
+              application_id: 'app_decline', status, approval_status: approvalStatus
+            }),
+            run: async () => {
+              if (sql.includes("SET status='DECLINED'")) {
+                if (status !== 'AWAITING_APPROVAL') return { meta: { changes: 0 } };
+                status = 'DECLINED'; approvalStatus = 'DECLINED';
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('INSERT OR IGNORE INTO employment_application_events')) {
+                const before = eventIds.size;
+                eventIds.add(args[0]);
+                return { meta: { changes: eventIds.size > before ? 1 : 0 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const first = await engine.declineApplication('27820000010', 'MR-DECLINE');
+  const second = await engine.declineApplication('27820000010', 'MR-DECLINE');
+  assert.equal(first.success, true);
+  assert.equal(second.success, true);
+  assert.equal(second.replay, true);
+  assert.equal(status, 'DECLINED');
+  assert.equal(eventIds.size, 1);
 });
