@@ -192,7 +192,7 @@ export class EmploymentJourneyEngine {
     const row = await this.db.prepare('SELECT * FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
     // Callers that queue applications need the canonical candidate ID. Return it
     // explicitly instead of forcing them to infer it from a database row.
-    return { success: true, candidateId, candidate: row, authorised };
+    return { success: true, candidateId: row?.candidate_id || candidateId, candidate: row, authorised };
   }
 
   // Feed adapters call these methods after validating the originating source.
