@@ -15,6 +15,7 @@ function makeKv() {
 
 function makeSenderNamespace({ failFirstAcquire = false } = {}) {
   const instances = new Map();
+  let shouldFailAcquire = failFirstAcquire;
   return {
     idFromName(name) { return name; },
     get(id) {
@@ -33,7 +34,6 @@ function makeSenderNamespace({ failFirstAcquire = false } = {}) {
         instances.set(id, new UserPassportDO(state, {}));
       }
       const instance = instances.get(id);
-      let shouldFailAcquire = failFirstAcquire;
       return { fetch: (input, init) => {
         const request = input instanceof Request ? input : new Request(input, init);
         if (shouldFailAcquire && new URL(request.url).pathname.endsWith('/inbound-lock/acquire')) {
