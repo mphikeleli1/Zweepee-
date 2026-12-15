@@ -41,6 +41,29 @@ test('ambiguous answer cannot advance either of two concurrent journeys', async 
   assert.equal(env.calls(), 1, 'no verifier may assign a generic answer to one journey');
 });
 
+test('an unowned journey-control request cannot resume one of multiple active journeys', () => {
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: 'continue', entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' },
+    clarifying_question: null
+  }, 'continue', { activeJourney: { type: 'multiple-active-journeys' }, activeJourneys: journeys });
+  assert.equal(result.tasks.length, 0);
+  assert.match(result.clarifying_question, /more than one unfinished task/i);
+});
+
+test('a journey-control request can target a named active journey when the user identifies it', () => {
+  const message = 'resume employment interview';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume employment interview', evidence: message, entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: 'employment' },
+    clarifying_question: null
+  }, message, { activeJourney: { type: 'multiple-active-journeys' }, activeJourneys: journeys });
+  assert.equal(result.tasks[0].intent, 'JOURNEY_CONTROL');
+  assert.equal(result.active_journey_response.journey_type, 'employment');
+});
+
 test('a separately classified new request survives the concurrent-journey guard', async () => {
   const message = 'Get me kcf';
   const env = envReturning({

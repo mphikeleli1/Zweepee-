@@ -215,6 +215,8 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       ? context.activeJourneys
       : context?.activeJourney ? [context.activeJourney] : []
   );
+  const unownedJourneyControl = activeJourneyTypes.length > 1 && !journeyType && kept.some(task => task.intent === 'JOURNEY_CONTROL');
+  if (unownedJourneyControl) kept = kept.filter(task => task.intent !== 'JOURNEY_CONTROL');
   const hasJourneyOwnerContext = activeJourneyTypes.length === 0 || !!journeyType;
   const journeyResponse = parsed.active_journey_response && typeof parsed.active_journey_response === 'object'
     ? { is_answer: parsed.active_journey_response.is_answer === true && hasJourneyOwnerContext,
@@ -236,7 +238,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     else journeyResponse.answer_value = value;
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
-  const concurrentJourneyClarification = activeJourneyTypes.length > 1 && !journeyType && !kept.length
+  const concurrentJourneyClarification = activeJourneyTypes.length > 1 && !journeyType && (!kept.length || unownedJourneyControl)
     ? 'You have more than one unfinished task. Which task are you answering or would you like to continue? Your saved progress is unchanged.'
     : null;
   if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request && !str(parsed.clarifying_question, 200) && !concurrentJourneyClarification) return null;
