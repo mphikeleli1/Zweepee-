@@ -402,6 +402,10 @@ export class EmploymentJourneyEngine {
       SET status='QUEUED', updated_at=?
       WHERE application_id=? AND status='AWAITING_CANDIDATE_ANSWERS'
         AND approval_status='APPROVED'
+        AND (application_pack_version IS NULL OR (
+          application_pack_json IS NOT NULL AND application_pack_reviewed_at IS NOT NULL
+          AND application_pack_sha256 IS NOT NULL
+        ))
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
@@ -790,7 +794,8 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, a.application_ref, a.approval_status,
+      SELECT a.application_id, a.candidate_id, a.vacancy_id, a.status, a.application_ref, a.approval_status,
+             a.application_pack_json, a.application_pack_version, a.application_pack_reviewed_at, a.application_pack_sha256,
              c.candidate_id, v.status AS vacancy_status, v.source_verified, v.expires_at,
              v.title, v.company_name, v.application_url
       FROM employment_applications a
@@ -799,6 +804,8 @@ export class EmploymentJourneyEngine {
       WHERE c.phone_number = ? AND a.application_ref = ?
     `).bind(phoneNumber, ref).first();
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    const packCheck = await verifyApplicationPackSnapshot(row);
+    if (!packCheck.ok) return { success: false, status: 'APPLICATION_PACK_INVALID', reason: packCheck.reason };
     const eventId = 'application_approved_' + row.application_id;
     const recordApprovalEvent = async () => this.db.prepare(`
       INSERT OR IGNORE INTO employment_application_events
