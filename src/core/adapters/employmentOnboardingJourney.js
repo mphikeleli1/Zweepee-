@@ -308,7 +308,7 @@ export async function advanceEmploymentOnboardingJourney({
     try {
       saved = await new EmploymentJourneyEngine(db).upsertCandidate({
         phone: actorId,
-        name: prepared.candidateProfile?.name,
+        name: prepared.candidateProfile?.name || prepared.candidateProfile?.fullName,
         profile: prepared.candidateProfile || {}
       });
     } catch (_) {
@@ -394,7 +394,7 @@ export async function reconcileEmploymentCandidateProfileSave({
   try {
     saved = await new EmploymentJourneyEngine(db).upsertCandidate({
       phone: actorId,
-      name: journey.data.candidateProfile.name,
+      name: journey.data.candidateProfile.name || journey.data.candidateProfile.fullName,
       profile: journey.data.candidateProfile
     });
   } catch (_) {
