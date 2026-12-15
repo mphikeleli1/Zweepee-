@@ -673,6 +673,94 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
 });
 
 
+test('real WhatsApp webhook restores a Worker-checkpointed work-history interview on plain continue without losing progress', async () => {
+  const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  original.data.workHistoryInterview.index = Math.min(1, original.data.workHistoryInterview.questions.length - 1);
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const message = 'Find me a job as a drone specialist pilot';
+  const parked = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: { jobOnboardingActive: true, parkedJobOnboarding: false },
+    aiResults: [
+      {
+        language: 'en',
+        tasks: [{ ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'), entities: { target_role: 'drone specialist pilot' } }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      },
+      {
+        language: 'en',
+        tasks: [{ ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'), entities: { target_role: 'drone specialist pilot' } }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    ]
+  });
+
+  assert.equal(parked.response.status, 200);
+  assert.equal(parked.savedState.step, 'COMPLETED');
+  assert.ok(parked.savedState.data.workHistoryInterviewPausedAt);
+  assert.deepEqual(parked.savedState.data.workHistoryInterview, expectedInterview);
+  const parkedSession = JSON.parse(parked.sessionKvValues[`session:${sender}`]);
+  assert.equal(parkedSession.jobOnboardingActive, false);
+  assert.equal(parkedSession.parkedJobOnboarding, false);
+
+  const resumed = await sendWhatsAppMessage({
+    text: 'continue',
+    initialState: parked.savedState,
+    usersKv: parked.usersKv,
+    sessionsKv: parked.sessionsKv,
+    aiResults: [noTask]
+  });
+  assert.equal(resumed.response.status, 200);
+  assert.equal(resumed.savedState.step, 'WORK_HISTORY_INTERVIEW');
+  assert.equal(resumed.savedState.isPaused, false);
+  assert.equal(resumed.savedState.data.workHistoryInterview.index, expectedInterview.index);
+  assert.deepEqual(resumed.savedState.data.workHistoryInterview.answers, expectedInterview.answers);
+  assert.deepEqual(resumed.savedState.data.workHistoryInterview.questions, expectedInterview.questions);
+  assert.equal(resumed.savedState.data.workHistoryInterviewPausedAt, undefined);
+  const resumeReply = resumed.outbound.find(item => item.url.includes('/sendMessage/'));
+  assert.ok(resumeReply);
+  assert.equal(resumeReply.body.message, getWorkHistoryInterviewQuestion(resumed.savedState));
+
+  const secondContinue = await sendWhatsAppMessage({
+    text: 'continue',
+    initialState: resumed.savedState,
+    usersKv: resumed.usersKv,
+    sessionsKv: resumed.sessionsKv,
+    aiResults: [noTask]
+  });
+  assert.equal(secondContinue.response.status, 200);
+  assert.equal(secondContinue.savedState.step, 'WORK_HISTORY_INTERVIEW');
+  assert.equal(secondContinue.savedState.data.workHistoryInterview.index, expectedInterview.index);
+  assert.deepEqual(secondContinue.savedState.data.workHistoryInterview.answers, expectedInterview.answers);
+  assert.deepEqual(secondContinue.savedState.data.workHistoryInterview.questions, expectedInterview.questions);
+  assert.equal(secondContinue.savedState.data.workHistoryInterviewPausedAt, undefined);
+});
+
+test('plain continue during an active work-history interview repeats the current question without changing answers or index', async () => {
+  const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  original.data.workHistoryInterview.index = Math.min(1, original.data.workHistoryInterview.questions.length - 1);
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const result = await sendWhatsAppMessage({
+    text: 'continue',
+    initialState: original,
+    initialSession: { jobOnboardingActive: true, parkedJobOnboarding: false },
+    aiResults: [noTask]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.step, 'WORK_HISTORY_INTERVIEW');
+  assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
+  assert.equal(result.savedState.data.workHistoryInterviewPausedAt, undefined);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'));
+  assert.ok(reply);
+  assert.equal(reply.body.message, getWorkHistoryInterviewQuestion(result.savedState));
+});
+
 test('real WhatsApp webhook preserves application-pack answers when a new request interrupts', async () => {
   const original = originalState();
   const applicationRef = 'APP-INTERRUPT';
