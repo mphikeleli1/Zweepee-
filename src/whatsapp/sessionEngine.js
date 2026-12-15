@@ -5586,6 +5586,33 @@ export class WhatsAppSessionEngine {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
         if (ai?.ok) {
+          const incomingTasks = buildOrchestrationTasks(ai.interpretation);
+          if (incomingTasks.length === 1) {
+            const incomingTask = incomingTasks[0];
+            if (incomingTask.route?.dispatch === 'DESTINATION_CLARIFICATION') {
+              const candidates = incomingTask.route.candidates || [];
+              session.pendingOrchestration = { version: 1, tasks: [incomingTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
+              session.pendingDestinationClarification = { taskId: incomingTask.id, candidates };
+              await this.saveSession(waId, session);
+              const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
+              return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\\n\\n${options}\\n\\nReply with a number or service name. Nothing has started.` };
+            }
+            if (incomingTask.intent === 'BUSINESS_HELP' &&
+                !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch) &&
+                ai.interpretation?.clarifying_question) {
+              return { text: String(ai.interpretation.clarifying_question) };
+            }
+            if (['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch) && !orchestrationDispatch) {
+              session.orchestrationDispatch = {
+                taskId: incomingTask.id, intent: incomingTask.intent,
+                evidence: incomingTask.evidence, entities: incomingTask.entities || {},
+                dispatch: incomingTask.route.dispatch,
+                destinationId: incomingTask.route.destinationId || null
+              };
+              await this.saveSession(waId, session);
+              return await this.handleIncomingMessage(waId, text, null, null);
+            }
+          }
           const plan = buildOrchestrationPlan(ai.interpretation);
           if (plan) {
             if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
