@@ -56,7 +56,7 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, a
     if (!saved || saved.status === 'PLANNED') {
       return fail('TASK_ADAPTER_DID_NOT_ADVANCE', { retrySafe: true, taskId: task.taskId, startedTasks: started });
     }
-    started.push({ taskId: task.taskId, outcome: result.outcome || null, status: saved.status });
+    started.push({ taskId: task.taskId, outcome: result.outcome || null, status: saved.status, result });
     if (saved.status === 'WAITING_FOR_USER_INPUT') {
       return { ok: true, startedTasks: started, waitingForUser: true, queuedTaskIds: latest.filter((item) => item.status === 'PLANNED').map((item) => item.taskId) };
     }
@@ -372,9 +372,7 @@ async function coordinateClaimedInboundMessage({
     interruptedJourneyId: currentJourney?.journeyId || null
   });
   const firstStarted = dispatch.startedTasks[0] || null;
-  const startedTask = firstStarted
-    ? { ok: true, outcome: firstStarted.outcome, taskId: firstStarted.taskId, status: firstStarted.status }
-    : null;
+  const startedTask = firstStarted?.result || null;
   return {
     ok: true,
     outcome: startedTask?.outcome || (currentJourney ? 'TASKS_CREATED_JOURNEY_PARKED' : 'TASKS_CREATED'),
