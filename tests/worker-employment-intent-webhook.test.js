@@ -1406,7 +1406,7 @@ test('a new job request parks an active Rule Book flow without consuming its sav
 
 test('concurrent real WhatsApp webhook requests for one sender cannot process against the same session snapshot', async () => {
   const namespace = makeSenderNamespace();
-  const original = completedState();
+  const original = originalState();
   const sharedUsersKv = makeKv({ [stateKey]: JSON.stringify(original) });
   const sharedSessionsKv = makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [] }) });
   let markStarted;
