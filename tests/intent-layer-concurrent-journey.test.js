@@ -88,6 +88,43 @@ test('CV operation and section enums survive entity grounding without phrase mat
 });
 
 
+
+test('business quote subtype is validated from structured task entities, not raw words', () => {
+  const userText = 'Prepare a quote for my plumber customer';
+  const normalized = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'BUSINESS_HELP', summary: 'prepare trades quote', evidence: userText,
+      entities: { business_operation: 'CREATE_TRADES_QUOTE', trade: 'plumber' },
+      missing: [], confidence: 0.97
+    }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+    clarifying_question: null
+  }, userText);
+  const [task] = buildOrchestrationTasks(normalized);
+  assert.equal(task.intent, 'BUSINESS_HELP');
+  assert.equal(task.entities.business_operation, 'CREATE_TRADES_QUOTE');
+  assert.equal(task.entities.trade, 'plumber');
+  assert.equal(task.route.dispatch, 'TRADES_QUOTE_FLOW');
+  assert.equal(task.destinationId, 'TRADES');
+});
+
+test('business request without a structured quote operation cannot create a quote route', () => {
+  const userText = 'I need a quote for a plumber';
+  const normalized = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'BUSINESS_HELP', summary: 'business assistance', evidence: userText,
+      entities: {}, missing: [], confidence: 0.97
+    }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+    clarifying_question: 'Are you looking to hire a plumber, or prepare a quote for your own customer?'
+  }, userText);
+  const [task] = buildOrchestrationTasks(normalized);
+  assert.equal(task.route.dispatch, 'SESSION_DISPATCH');
+  assert.equal(task.entities.business_operation, undefined);
+});
+
 test('model summary cannot invent a legal destination absent from user evidence', () => {
   const [task] = buildOrchestrationTasks({
     tasks: [{
@@ -102,7 +139,8 @@ test('model summary cannot invent a legal destination absent from user evidence'
 
   assert.equal(task.route.dispatch, 'DESTINATION_CLARIFICATION');
   assert.equal(task.destinationId, null);
-  assert.deepEqual(task.destinationOptions, []);
+  assert.ok(task.destinationOptions.some(item => item.id === 'CCMA'));
+  assert.ok(task.destinationOptions.some(item => item.id === 'LEGAL'));
   assert.equal(task.summary, 'CCMA unfair dismissal case', 'summary remains display-only');
   assert.equal(task.providerStatus, 'DESTINATION_NEEDS_CLARIFICATION');
 });
