@@ -14,6 +14,11 @@ const profile = {
 function stores() {
   const journeys = new Map();
   const tasks = new Map();
+  const documents = new Map();
+  const resumesStore = {
+    async put(key, value) { documents.set(key, value); },
+    async get(key) { return documents.get(key) || null; }
+  };
   const journeyStore = {
     async insert(record) {
       const key = record.actorId + ':' + record.journeyId;
@@ -49,7 +54,7 @@ function stores() {
       tasks.set(key, structuredClone(next)); return true;
     }
   };
-  return { journeyStore, taskStore, journeys, tasks };
+  return { journeyStore, taskStore, journeys, tasks, resumesStore, documents };
 }
 
 function makeDb({ verified = 1, questions = ['Do you have a valid driver licence?'], documents = [] } = {}) {
@@ -83,14 +88,27 @@ function makeDb({ verified = 1, questions = ['Do you have a valid driver licence
             },
             async run() {
               if (/INSERT OR IGNORE INTO employment_applications/.test(sql)) {
-                const [applicationId, applicationRef, createdAt, updatedAt, vacancyId, candidateId] = values;
+                const [applicationId, applicationRef, createdAt, updatedAt,
+                  snapshotJson, snapshotVersion, reviewedAt, snapshotSha, vacancyId, candidateId] = values;
                 applications.set(applicationId, {
                   application_id: applicationId, application_ref: applicationRef,
                   candidate_id: candidateId, vacancy_id: vacancyId,
                   status: 'AWAITING_APPROVAL', approval_status: 'PENDING',
+                  application_pack_json: snapshotJson, application_pack_version: snapshotVersion,
+                  application_pack_reviewed_at: reviewedAt, application_pack_sha256: snapshotSha,
                   created_at: createdAt, updated_at: updatedAt
                 });
                 return { meta: { changes: 1 } };
+              }
+              if (/UPDATE employment_applications/.test(sql) && sql.includes('application_pack_json')) {
+                const [snapshotJson, snapshotVersion, reviewedAt, snapshotSha, updatedAt, applicationId] = values;
+                const row = applications.get(applicationId);
+                if (row) Object.assign(row, {
+                  application_pack_json: snapshotJson, application_pack_version: snapshotVersion,
+                  application_pack_reviewed_at: reviewedAt, application_pack_sha256: snapshotSha,
+                  updated_at: updatedAt
+                });
+                return { meta: { changes: row ? 1 : 0 } };
               }
               return { meta: { changes: 1 } };
             }
@@ -161,6 +179,23 @@ test('application-pack journey persists screening answers, review and safe prepa
   assert.equal(reviewed.ok, true);
   assert.equal(reviewed.outcome, 'APPLICATION_PACK_REVIEWED_AWAITING_EXPLICIT_APPROVAL');
   assert.equal(reviewed.journey.data.reviewedAt, 300);
+  const applicationRow = [...db.applications.values()][0];
+  assert.equal(applicationRow.application_pack_version, 'core2-application-pack-v1');
+  assert.equal(applicationRow.application_pack_reviewed_at, 300);
+  const snapshot = JSON.parse(applicationRow.application_pack_json);
+  assert.equal(snapshot.pack.screeningAnswers[0].answer, 'Yes, I hold a valid driver licence.');
+  assert.equal(snapshot.profileSnapshot.leverAnswers['Do you have a valid driver licence?'], 'Yes, I hold a valid driver licence.');
+  assert.equal(snapshot.generatedArtifacts.length, 2);
+  assert.equal(store.documents.size, 2);
+  for (const artifact of snapshot.generatedArtifacts) {
+    const base64 = await store.resumesStore.get(artifact.objectKey);
+    assert.ok(base64);
+    const binary = atob(base64);
+    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const hex = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    assert.equal(hex, artifact.sha256);
+  }
   assert.match(reviewed.journey.currentQuestion.text, new RegExp('APPROVE ' + reviewed.journey.data.applicationRef));
   assert.equal(reviewed.journey.data.applicationRef.startsWith('MR-'), true);
 
