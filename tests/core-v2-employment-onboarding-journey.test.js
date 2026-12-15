@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  advanceEmploymentOnboardingJourney,
+  prepareEmploymentOnboardingAnswer,
+  resolveEmploymentOnboardingAnswerSchema,
+  startEmploymentOnboardingJourney
+} from '../src/core/adapters/employmentOnboardingJourney.js';
+
+function memoryStore() {
+  const records = new Map();
+  return {
+    async insert(record) {
+      const key = record.actorId + ':' + record.journeyId;
+      if (records.has(key)) return false;
+      records.set(key, structuredClone(record));
+      return true;
+    },
+    async get(actorId, journeyId) {
+      const value = records.get(actorId + ':' + journeyId);
+      return value ? structuredClone(value) : null;
+    },
+    async compareAndSwap(actorId, journeyId, expectedVersion, next) {
+      const key = actorId + ':' + journeyId;
+      const current = records.get(key);
+      if (!current || current.version !== expectedVersion) return false;
+      records.set(key, structuredClone(next));
+      return true;
+    }
+  };
+}
+
+test('starts a candidate onboarding journey with one name question and durable adapter state', async () => {
+  const store = memoryStore();
+  const result = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: '27820000000@c.us', taskId: 'task-1', now: 100
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.journey.status, 'ACTIVE');
+  assert.equal(result.journey.currentQuestion.questionId, 'employment:CORE_AWAITING_NAME');
+  assert.equal(result.journey.currentQuestion.text, 'What name should appear on your CV?');
+  assert.equal(result.journey.data.adapter, 'employment.job_seeker_onboarding');
+  assert.equal(result.journey.data.onboardingState.step, 'CORE_AWAITING_NAME');
+});
+
+test('starting the same task is idempotent and cannot take over another task journey', async () => {
+  const store = memoryStore();
+  const first = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: 'actor:1', taskId: 'task-1'
+  });
+  const replay = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: 'actor:1', taskId: 'task-1', candidateName: 'Different Name'
+  });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replay, true);
+  assert.equal(replay.journey.currentQuestion.questionId, first.journey.currentQuestion.questionId);
+  const otherActor = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: 'actor:2', taskId: 'task-1'
+  });
+  assert.equal(otherActor.ok, true);
+});
+
+test('name answer advances to the existing role-intent question through version CAS', async () => {
+  const store = memoryStore();
+  const started = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: 'actor:1', taskId: 'task-1'
+  });
+  const result = await advanceEmploymentOnboardingJourney({
+    journeyStore: store,
+    journey: started.journey,
+    actorId: 'actor:1',
+    answer: 'Thabo Example',
+    evidence: { start: 0, end: 12, text: 'Thabo Example' },
+    now: 200
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'EMPLOYMENT_QUESTION_ADVANCED');
+  assert.equal(result.journey.version, 2);
+  assert.equal(result.journey.currentQuestion.questionId, 'employment:AWAITING_INTENT');
+  assert.equal(result.journey.data.onboardingState.data.name, 'Thabo Example');
+});
+
+test('candidate answers use the existing onboarding interview engine without writing duplicate KV state', async () => {
+  const store = memoryStore();
+  const started = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: 'actor:1', taskId: 'task-1', candidateName: 'Thabo Example'
+  });
+  const schema = resolveEmploymentOnboardingAnswerSchema(started.journey);
+  assert.equal(schema.validate('Retail store manager'), true);
+  assert.equal(schema.validate(''), false);
+  const prepared = await prepareEmploymentOnboardingAnswer({
+    journey: started.journey, actorId: 'actor:1', answer: 'Retail store manager'
+  });
+  assert.equal(prepared.ok, true);
+  assert.equal(prepared.nextQuestion.questionId, 'employment:AWAITING_CV');
+  assert.equal(prepared.nextData.onboardingState.data.intent, 'Retail store manager');
+});
+
+test('onboarding answer schema rejects invalid email and disallows unsupported CV upload text', async () => {
+  const store = memoryStore();
+  const started = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: 'actor:1', taskId: 'task-1', candidateName: 'Thabo Example'
+  });
+  const state = structuredClone(started.journey);
+  state.data.onboardingState.step = 'EMAIL';
+  assert.equal(resolveEmploymentOnboardingAnswerSchema(state).validate('not-an-email'), false);
+  assert.equal(resolveEmploymentOnboardingAnswerSchema(state).validate('thabo@example.com'), true);
+  state.data.onboardingState.step = 'AWAITING_CV_UPLOAD';
+  assert.equal(resolveEmploymentOnboardingAnswerSchema(state).validate('Here is my CV'), false);
+  assert.equal(resolveEmploymentOnboardingAnswerSchema(state).validate('skip'), true);
+});
+
+test('answer cannot be applied to a different actor or a different journey adapter', async () => {
+  const store = memoryStore();
+  const started = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: 'actor:1', taskId: 'task-1'
+  });
+  const wrongActor = await prepareEmploymentOnboardingAnswer({
+    journey: started.journey, actorId: 'actor:2', answer: 'Thabo Example'
+  });
+  assert.deepEqual(wrongActor, { ok: false, code: 'EMPLOYMENT_ACTOR_MISMATCH' });
+  const wrongAdapter = structuredClone(started.journey);
+  wrongAdapter.data.adapter = 'another.adapter';
+  assert.equal(resolveEmploymentOnboardingAnswerSchema(wrongAdapter), null);
+});
