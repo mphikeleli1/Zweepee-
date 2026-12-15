@@ -119,3 +119,40 @@ test('application pack is prepared for candidate review and is never submitted o
   assert.equal(result.pack.submissionStatus, 'NOT_SUBMITTED');
   assert.equal(result.pack.screeningAnswers[0].answer, null);
 });
+
+
+test('runtime employment adapter binds the request to a trusted actor profile', async () => {
+  const calls = [];
+  const adapter = (await import('../src/core/adapters/employmentAdapter.js')).createEmploymentCapabilityAdapter({
+    db: { prepare() { throw new Error('search is not expected'); } },
+    async resolveCandidateProfile(actorId) {
+      calls.push(actorId);
+      return actorId === 'actor:1' ? profile : null;
+    }
+  });
+  const result = await adapter.prepare({
+    actorId: 'actor:1', intent: 'CV_REQUEST', action: 'PREPARE_CV'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'CV_DRAFT_PREPARED');
+  assert.deepEqual(calls, ['actor:1']);
+
+  const missing = await adapter.prepare({
+    actorId: 'actor:other', intent: 'CV_REQUEST', action: 'PREPARE_CV'
+  });
+  assert.deepEqual(missing, { ok: false, code: 'CANDIDATE_PROFILE_NOT_FOUND' });
+});
+
+test('runtime employment adapter refuses employer and direct submission actions', async () => {
+  const adapter = (await import('../src/core/adapters/employmentAdapter.js')).createEmploymentCapabilityAdapter({
+    async resolveCandidateProfile() { return profile; }
+  });
+  const result = await adapter.prepare({
+    actorId: 'actor:1', intent: 'JOB_SEEKING', action: 'UNLOCK_CANDIDATE_FOR_EMPLOYER'
+  });
+  assert.deepEqual(result, { ok: false, code: 'EMPLOYMENT_ACTION_NOT_ALLOWED_IN_PHASE_1' });
+  const submit = await adapter.prepare({
+    actorId: 'actor:1', intent: 'JOB_SEEKING', action: 'SUBMIT_APPLICATION'
+  });
+  assert.deepEqual(submit, { ok: false, code: 'EMPLOYMENT_ACTION_NOT_ALLOWED_IN_PHASE_1' });
+});
