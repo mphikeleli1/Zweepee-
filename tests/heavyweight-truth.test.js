@@ -21,6 +21,37 @@ function cacheAnswer(engine, text) {
 }
 
 
+test('one-shot heavyweight dispatch must match the durable active task record', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    pendingOrchestration: {
+      activeTaskId: 1,
+      tasks: [{
+        id: 1,
+        status: 'ACTIVE',
+        intent: 'COMPLAINT_DISPUTE',
+        evidence: 'My landlord is withholding my rental deposit',
+        route: { dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'RENTAL_HOUSING' }
+      }]
+    }
+  };
+  const dispatch = {
+    taskId: 1,
+    intent: 'COMPLAINT_DISPUTE',
+    evidence: 'My landlord is withholding my rental deposit',
+    dispatch: 'HEAVYWEIGHT_GUIDE',
+    destinationId: 'RENTAL_HOUSING'
+  };
+  const started = engine.processHeavyweightRuleBookRequest('27820000000', 'Rental housing disputes', session, {}, dispatch);
+  assert.equal(started?.type, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(session.heavyweightJourney?.destinationId, 'RENTAL_HOUSING');
+
+  const forged = engine.processHeavyweightRuleBookRequest('27820000000', 'Flights and travel', session, {}, {
+    ...dispatch, intent: 'TRAVEL_BOOKING', destinationId: 'TRAVEL'
+  });
+  assert.equal(forged, null, 'a dispatch that does not match the active task record must fail closed');
+});
+
 test('housing intake never claims a filing or invented attorney match', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const request = 'My landlord refuses to fix the geyser and wants to keep my deposit';
