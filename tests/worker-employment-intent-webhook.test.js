@@ -693,6 +693,7 @@ test('a grounded health referral mentioning a hotel cannot be rerouted to travel
   const result = await sendWhatsAppMessage({
     text: userText,
     initialState: completedState(),
+    additionalUserKv: { [`users:${sender}`]: JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' }) },
     aiResults: [{
       language: 'en',
       tasks: [{
@@ -738,6 +739,7 @@ test('health intent retains authority when its text also mentions hotel, KFC, al
   const result = await sendWhatsAppMessage({
     text: userText,
     initialState: completedState(),
+    additionalUserKv: { [`users:${sender}`]: JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' }) },
     aiResults: [interpretation]
   });
   assert.equal(result.response.status, 200);
@@ -752,6 +754,7 @@ test('a grounded travel task remains travel when it mentions a clinic', async ()
   const result = await sendWhatsAppMessage({
     text: userText,
     initialState: completedState(),
+    additionalUserKv: { [`users:${sender}`]: JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' }) },
     aiResults: [{
       language: 'en',
       tasks: [{
