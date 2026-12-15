@@ -1407,6 +1407,8 @@ test('a new job request parks an active Rule Book flow without consuming its sav
 test('concurrent real WhatsApp webhook requests for one sender cannot process against the same session snapshot', async () => {
   const namespace = makeSenderNamespace();
   const original = completedState();
+  const sharedUsersKv = makeKv({ [stateKey]: JSON.stringify(original) });
+  const sharedSessionsKv = makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [] }) });
   let markStarted;
   let releaseFirst;
   const started = new Promise(resolve => { markStarted = resolve; });
@@ -1416,6 +1418,8 @@ test('concurrent real WhatsApp webhook requests for one sender cannot process ag
     text: 'Find me a job as a drone specialist pilot',
     initialState: original,
     senderNamespace: namespace,
+    usersKv: sharedUsersKv,
+    sessionsKv: sharedSessionsKv,
     beforeAI: async () => {
       if (firstAiCall) { firstAiCall = false; markStarted(); await blocked; }
     },
@@ -1431,6 +1435,8 @@ test('concurrent real WhatsApp webhook requests for one sender cannot process ag
     text: 'Get me KFC',
     initialState: original,
     senderNamespace: namespace,
+    usersKv: sharedUsersKv,
+    sessionsKv: sharedSessionsKv,
     aiResults: [noTask]
   });
   assert.equal(second.response.status, 503, 'the second request must be asked to retry, not run concurrently');
