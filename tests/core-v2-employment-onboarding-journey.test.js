@@ -123,3 +123,24 @@ test('answer cannot be applied to a different actor or a different journey adapt
   wrongAdapter.data.adapter = 'another.adapter';
   assert.equal(resolveEmploymentOnboardingAnswerSchema(wrongAdapter), null);
 });
+
+
+test('a grounded role from the new job request is retained instead of asking the candidate to repeat it', async () => {
+  const store = memoryStore();
+  const started = await startEmploymentOnboardingJourney({
+    journeyStore: store,
+    actorId: 'actor:1',
+    taskId: 'task-role',
+    initialRole: 'Drone Specialist Pilot'
+  });
+  assert.equal(started.ok, true);
+  assert.equal(started.journey.data.onboardingState.data.targetRole, 'Drone Specialist Pilot');
+  assert.equal(started.journey.currentQuestion.questionId, 'employment:CORE_AWAITING_NAME');
+  const next = await prepareEmploymentOnboardingAnswer({
+    journey: started.journey,
+    actorId: 'actor:1',
+    answer: 'Thabo Example'
+  });
+  assert.equal(next.nextQuestion.questionId, 'employment:AWAITING_CV');
+  assert.equal(next.nextData.onboardingState.data.targetRole, 'Drone Specialist Pilot');
+});
