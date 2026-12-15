@@ -74,6 +74,19 @@ async function coordinateClaimedInboundMessage({
   if (active.length > 1) return fail('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
   const currentJourney = active[0] || null;
 
+  // Provider delivery can be delayed. Never apply an old free-text answer
+  // to a question that was created after the message was sent.
+  const STALE_MESSAGE_SKEW_MS = 30000;
+  if (currentJourney && Number.isFinite(currentJourney.updatedAt) &&
+      eventTimestamp + STALE_MESSAGE_SKEW_MS < currentJourney.updatedAt) {
+    return {
+      ok: true,
+      outcome: 'STALE_MESSAGE_CLARIFICATION_REQUIRED',
+      journeyId: currentJourney.journeyId,
+      question: currentJourney.currentQuestion
+    };
+  }
+
   let answerSchema = null;
   if (currentJourney) {
     if (typeof resolveAnswerSchema !== 'function') return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
@@ -300,7 +313,7 @@ export async function coordinateInboundMessage(input = {}) {
 
   const messageHash = await digest(message);
   const claimed = await eventStore.claim({
-    provider, eventId, actorId, messageHash, now: now()
+    provider, eventId, actorId, messageHash, message, eventTimestamp, now: now()
   });
   if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
   if (claimed.recovery === true) {
@@ -314,6 +327,22 @@ export async function coordinateInboundMessage(input = {}) {
         previousResult: claimed.previousResult,
         now: now()
       });
+      // A hard isolate termination before any durable effect leaves no result
+      // to replay. Re-run the original message through the same universal gate.
+      if (claimed.previousResult == null &&
+          recovered?.outcome === 'INBOUND_EVENT_NO_DURABLE_EFFECT') {
+        if (typeof claimed.message !== 'string' ||
+            !Number.isSafeInteger(claimed.eventTimestamp)) {
+          recovered = fail('INBOUND_EVENT_PAYLOAD_UNAVAILABLE', { retrySafe: true });
+        } else {
+          recovered = await coordinateClaimedInboundMessage({
+            ...input,
+            message: claimed.message,
+            eventTimestamp: claimed.eventTimestamp,
+            messageHash
+          });
+        }
+      }
     } catch (_) {
       recovered = fail('INBOUND_EVENT_RECOVERY_FAILED', { retrySafe: true });
     }
