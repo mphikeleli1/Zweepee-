@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CORE_V2_FEATURE_CATALOG, getFeatureById, getFeaturesForIntent } from '../src/core/planning/featureCatalog.js';
 
 test('feature migration catalogue has unique stable IDs and explicit truthful statuses', () => {
@@ -26,6 +28,26 @@ test('every catalogued legacy module and regression test exists in the repositor
       }
     }
   }
+  assert.deepEqual(missing, []);
+});
+
+test('every legacy source file is represented in the preservation catalogue', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const sourceRoot = resolve(root, 'src');
+  const files = [];
+  function walk(directory) {
+    for (const item of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = resolve(directory, item.name);
+      if (item.isDirectory()) {
+        if (relative(sourceRoot, absolute) !== 'core') walk(absolute);
+      } else if (item.isFile()) {
+        files.push(relative(root, absolute).split('\\\\').join('/'));
+      }
+    }
+  }
+  walk(sourceRoot);
+  const catalogued = new Set(CORE_V2_FEATURE_CATALOG.flatMap((feature) => feature.sourceModules));
+  const missing = files.filter((file) => !catalogued.has(file));
   assert.deepEqual(missing, []);
 });
 
