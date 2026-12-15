@@ -106,7 +106,7 @@ export function createD1InboundEventStore(db) {
       if (!encoded || encoded.length > 120000) return fail('INBOUND_EVENT_RESULT_TOO_LARGE');
       const updated = await db.prepare(`
         UPDATE ${TABLE}
-        SET status = 'COMPLETED', result_json = ?, claim_token = NULL, lease_expires_at = NULL, updated_at = ?
+        SET status = 'COMPLETED', result_json = ?, message_text = NULL, claim_token = NULL, lease_expires_at = NULL, updated_at = ?
         WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
           AND status = 'PROCESSING' AND claim_token = ?
       `).bind(encoded, now, provider, eventId, actorId, messageHash, token).run();
