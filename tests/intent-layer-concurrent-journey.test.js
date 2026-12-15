@@ -232,3 +232,56 @@ test('business clarification expires after ten minutes and cannot remain a stale
   assert.equal(isPendingBusinessOperationClarificationFresh({ createdAt: now + 1 }, now), false);
   assert.equal(isPendingBusinessOperationClarificationFresh({}, now), false);
 });
+
+
+test('business clarification exact choices are deterministically owned by the pending journey', async () => {
+  const context = {
+    activeJourney: {
+      type: 'business-operation-clarification',
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+    },
+    activeJourneys: [{
+      type: 'business-operation-clarification',
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+    }]
+  };
+  for (const [message, expected] of [
+    ['a quote', 'quote'],
+    ['a trades quote', 'trades_quote'],
+    ['an invoice', 'invoice'],
+    ['something else', 'other']
+  ]) {
+    const result = await interpretMessage(null, message, context);
+    assert.equal(result.ok, true, message);
+    assert.equal(result.model, 'deterministic-choice', message);
+    assert.equal(result.interpretation.active_journey_response.is_answer, true, message);
+    assert.equal(result.interpretation.active_journey_response.answer_value, expected, message);
+    assert.equal(result.interpretation.active_journey_response.journey_type, 'business-operation-clarification', message);
+  }
+});
+
+test('a separate request cannot be consumed as a business clarification choice', async () => {
+  const result = await interpretMessage(envReturning({
+    language: 'en',
+    tasks: [{
+      intent: 'FOOD_GROCERY_ORDER', summary: 'order food',
+      evidence: 'Get me KFC', entities: {}, missing: [], confidence: 0.98
+    }],
+    active_journey_response: {
+      is_answer: false, is_help_request: false, evidence: 'Get me KFC'
+    },
+    clarifying_question: null
+  }), 'Get me KFC', {
+    activeJourney: {
+      type: 'business-operation-clarification',
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+    },
+    activeJourneys: [{
+      type: 'business-operation-clarification',
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other'] }
+    }]
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.equal(result.interpretation.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+});
