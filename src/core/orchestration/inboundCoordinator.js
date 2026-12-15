@@ -249,6 +249,24 @@ async function coordinateClaimedInboundMessage({
   });
   if (!plan.ok) return fail(plan.code, { taskId: plan.taskId || null, intent: plan.intent || null });
 
+  // The runtime currently has no durable queue consumer. Refuse to persist work
+  // that it cannot start, or batches that would leave later tasks stranded.
+  if (taskAdapters) {
+    if (plan.tasks.length > 1) {
+      return fail('MULTI_TASK_DISPATCH_NOT_CONFIGURED', { taskCount: plan.tasks.length });
+    }
+    const unsupported = plan.tasks.find((task) =>
+      typeof taskAdapters[task.capabilityId]?.start !== 'function'
+    );
+    if (unsupported) {
+      return fail('CAPABILITY_ADAPTER_UNAVAILABLE', {
+        capabilityId: unsupported.capabilityId,
+        intent: unsupported.intent,
+        taskId: unsupported.taskId
+      });
+    }
+  }
+
   const persisted = await createTaskBatch(
     taskStore,
     plan,
