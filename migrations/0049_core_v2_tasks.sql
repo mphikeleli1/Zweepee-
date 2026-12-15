@@ -3,6 +3,11 @@ CREATE TABLE IF NOT EXISTS core_v2_tasks (
   task_id TEXT NOT NULL,
   actor_id TEXT NOT NULL,
   interpretation_id TEXT NOT NULL,
+  inbound_event_id TEXT,
+  inbound_message_hash TEXT,
+  interrupted_journey_id TEXT,
+  interrupted_journey_version INTEGER,
+  journey_disposition TEXT NOT NULL DEFAULT 'NONE',
   capability_id TEXT NOT NULL,
   intent TEXT NOT NULL,
   task_order INTEGER NOT NULL CHECK (task_order >= 0),
@@ -22,3 +27,6 @@ CREATE INDEX IF NOT EXISTS idx_core_v2_tasks_actor_interpretation_order
 
 CREATE INDEX IF NOT EXISTS idx_core_v2_tasks_actor_status_updated
   ON core_v2_tasks (actor_id, status, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_core_v2_tasks_actor_inbound_event_order
+  ON core_v2_tasks (actor_id, inbound_event_id, task_order);
