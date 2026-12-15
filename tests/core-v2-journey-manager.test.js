@@ -48,14 +48,14 @@ function newJourney(overrides = {}) {
   };
 }
 
-test('creates a versioned durable journey with a single exact pending question', async () => {
+test('creates a versioned durable journey with a single exact pending question and adapter state', async () => {
   const store = memoryStore();
-  const result = await createJourney(store, newJourney(), 100);
+  const result = await createJourney(store, newJourney({ data: { adapter: 'employment', step: 'AWAITING_INTENT' } }), 100);
   assert.equal(result.ok, true);
   assert.equal(result.journey.version, 1);
   assert.equal(result.journey.status, 'ACTIVE');
   assert.equal(result.journey.currentQuestion.questionId, 'q-1');
-  assert.deepEqual(result.journey.confirmedAnswers, []);
+  assert.deepEqual(result.journey.confirmedAnswers, []);\n  assert.deepEqual(result.journey.data, { adapter: 'employment', step: 'AWAITING_INTENT' });
 });
 
 test('does not overwrite an existing journey ID', async () => {
@@ -213,4 +213,33 @@ test('fails closed when persistence cannot complete a transition', async () => {
   });
   assert.equal(result.code, 'JOURNEY_PERSISTENCE_FAILED');
   assert.equal(store.records.get('wa:27820000000:journey-1').status, 'ACTIVE');
+});
+
+
+test('adapter-owned journey data advances atomically with the exact answer version', async () => {
+  const store = memoryStore();
+  await createJourney(store, newJourney({ data: { onboarding: { step: 'TARGET_ROLE', data: { name: 'Thabo' } } } }));
+  const nextQuestion = {
+    questionId: 'q-2',
+    text: 'Where are you based?',
+    answerContract: { type: 'text', required: true }
+  };
+  const advanced = await advanceJourney(store, {
+    actorId: 'wa:27820000000',
+    journeyId: 'journey-1',
+    expectedVersion: 1,
+    questionId: 'q-1',
+    answer: 'Store Manager',
+    validateAnswer: () => true,
+    nextQuestion,
+    nextData: { onboarding: { step: 'CONSTRAINT_LOCATION', data: { name: 'Thabo', targetRole: 'Store Manager' } } }
+  });
+  assert.equal(advanced.ok, true);
+  assert.deepEqual(advanced.journey.data.onboarding.data, {
+    name: 'Thabo', targetRole: 'Store Manager'
+  });
+  const parked = await interruptJourney(store, {
+    actorId: 'wa:27820000000', journeyId: 'journey-1', interruptingTaskId: 'task-2'
+  });
+  assert.deepEqual(parked.journey.data, advanced.journey.data);
 });
