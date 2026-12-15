@@ -147,6 +147,7 @@ test('application-pack journey persists screening answers, review and safe prepa
   const approvalCalls = [];
   const adapter = createApplicationPackJourneyAdapter({
     deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db, ...store,
     applicationEngine: {
       async approveApplication(actorId, ref) {
@@ -192,7 +193,7 @@ test('application-pack journey persists screening answers, review and safe prepa
   });
   assert.equal(reviewed.ok, true);
   assert.equal(reviewed.outcome, 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW');
-  assert.equal(reviewed.journey.data.reviewedAt, undefined);
+  assert.equal(reviewed.journey.data.reviewedAt, null);
   assert.equal(reviewed.journey.data.stage, 'AWAITING_CANDIDATE_PACK_REVIEW');
   const applicationRow = [...db.applications.values()][0];
   assert.equal(applicationRow.application_pack_version, 'core2-application-pack-v1');
@@ -257,6 +258,7 @@ test('application-pack start fails closed for unverified or stale vacancies', as
   const store = stores();
   store.tasks.set('wa:27820000000:task-application-1', plannedTask());
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db: makeDb({ verified: 0 }), ...store,
     async resolveCandidateProfile() { return profile; }
   });
@@ -272,6 +274,7 @@ test('application pack cannot request approval when candidate document delivery 
   store.tasks.set('wa:27820000000:task-application-1', task);
   const db = makeDb({ questions: [] });
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db, ...store,
     async resolveCandidateProfile() { return profile; }
   });
@@ -307,6 +310,7 @@ test('application pack refreshes candidate-owned documents before accepting revi
   store.tasks.set('wa:27820000000:task-application-1', plannedTask());
   let profileReads = 0;
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db: makeDb({ questions: [], documents: ['Matric certificate'] }),
     ...store,
     async resolveCandidateProfile() {
@@ -343,6 +347,7 @@ test('application answer correction is vacancy-bound, replay-safe and resumes th
   const originalTask = plannedTask();
   store.tasks.set('wa:27820000000:task-application-1', originalTask);
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db: makeDb(), ...store, async resolveCandidateProfile() { return profile; }
   });
   const started = await adapter.start({
@@ -420,6 +425,7 @@ test('candidate can reapply to the same vacancy with a fresh application referen
   const db = makeDb({ questions: [] });
   store.tasks.set('wa:27820000000:task-application-1', plannedTask());
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db, ...store,
     applicationEngine: {
       async declineApplication(actorId, ref) {
@@ -462,6 +468,7 @@ test('application is not queued when its action-specific approval audit is unava
   const task = plannedTask();
   store.tasks.set('wa:27820000000:' + task.taskId, task);
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db: makeDb({ questions: [] }), ...store,
     applicationEngine: {
       async approveApplication() { return { success: false, status: 'APPROVAL_AUDIT_PENDING' }; },
@@ -491,6 +498,7 @@ test('replayed question-selection event cannot be mistaken for the replacement a
   const originalTask = plannedTask();
   store.tasks.set('wa:27820000000:task-application-1', originalTask);
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db: makeDb(), ...store, async resolveCandidateProfile() { return profile; }
   });
   const started = await adapter.start({ actorId: 'wa:27820000000', task: originalTask, now: 100 });
@@ -545,6 +553,7 @@ test('replayed screening answer cannot be applied to the next employer question'
   const task = plannedTask();
   store.tasks.set('wa:27820000000:' + task.taskId, task);
   const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db: makeDb({ questions: [
       'Do you have a valid driver licence?',
       'Can you work weekends?'
