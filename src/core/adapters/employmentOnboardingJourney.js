@@ -12,6 +12,7 @@ import {
   getWorkHistoryInterviewQuestion
 } from '../../employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../../employment/journeyEngine.js';
+import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
 import {
   advanceJourney,
   createJourney,
@@ -261,6 +262,19 @@ export async function advanceEmploymentOnboardingJourney({
         retrySafe: true
       });
     }
+    let identityProfile;
+    try {
+      identityProfile = await createWhatsAppCandidateProfileResolver({ db })(actorId);
+    } catch (_) {
+      return fail('CANDIDATE_IDENTITY_LINK_PENDING', {
+        journey: advanced.journey, candidateId: saved.candidateId, retrySafe: true
+      });
+    }
+    if (!identityProfile) {
+      return fail('CANDIDATE_IDENTITY_LINK_PENDING', {
+        journey: advanced.journey, candidateId: saved.candidateId, retrySafe: true
+      });
+    }
     const recorded = await updateJourneyData(journeyStore, {
       actorId,
       journeyId: advanced.journey.journeyId,
@@ -268,6 +282,7 @@ export async function advanceEmploymentOnboardingJourney({
       data: {
         ...advanced.journey.data,
         candidateId: saved.candidateId,
+        identityId: identityProfile.identityId,
         candidateProfileSaved: true
       }
     }, now);
@@ -330,6 +345,15 @@ export async function reconcileEmploymentCandidateProfileSave({
       retrySafe: true
     });
   }
+  let identityProfile;
+  try {
+    identityProfile = await createWhatsAppCandidateProfileResolver({ db })(actorId);
+  } catch (_) {
+    return fail('CANDIDATE_IDENTITY_LINK_PENDING', { candidateId: saved.candidateId, retrySafe: true });
+  }
+  if (!identityProfile) {
+    return fail('CANDIDATE_IDENTITY_LINK_PENDING', { candidateId: saved.candidateId, retrySafe: true });
+  }
   const recorded = await updateJourneyData(journeyStore, {
     actorId,
     journeyId,
@@ -337,6 +361,7 @@ export async function reconcileEmploymentCandidateProfileSave({
     data: {
       ...journey.data,
       candidateId: saved.candidateId,
+      identityId: identityProfile.identityId,
       candidateProfileSaved: true
     }
   }, now);
