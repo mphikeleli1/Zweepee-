@@ -157,3 +157,63 @@ export const EMPLOYMENT_PHASE_1_CAPABILITIES = Object.freeze([
   'vacancy_matching',
   'application_pack_preparation'
 ]);
+
+
+/**
+ * Runtime adapter factory. The core supplies its own actor-to-candidate
+ * identity resolver; this module never assumes a WhatsApp phone is a D1 ID.
+ * Only candidate-owned preparation and public vacancy reads are exposed.
+ */
+export function createEmploymentCapabilityAdapter({ db, resolveCandidateProfile } = {}) {
+  if (typeof resolveCandidateProfile !== 'function') {
+    throw new TypeError('A trusted actor-to-candidate profile resolver is required');
+  }
+  return Object.freeze({
+    capabilityIds: Object.freeze(['employment.candidate', 'employment.cv']),
+    async prepare({ actorId, intent, action, input = {} } = {}) {
+      if (typeof actorId !== 'string' || !actorId.trim()) {
+        return { ok: false, code: 'ACTOR_ID_REQUIRED' };
+      }
+      let profile;
+      try {
+        profile = await resolveCandidateProfile(actorId);
+      } catch (_) {
+        return { ok: false, code: 'CANDIDATE_PROFILE_LOOKUP_FAILED' };
+      }
+      if (!profile) return { ok: false, code: 'CANDIDATE_PROFILE_NOT_FOUND' };
+
+      if (intent === 'CV_REQUEST' && action === 'PREPARE_CV') {
+        return prepareCandidateCv({ profile, version: input.version || 'master' });
+      }
+      if (intent === 'JOB_SEEKING' && action === 'SEARCH_VACANCIES') {
+        return searchCandidateVacancies({
+          db, profile, role: input.role, location: input.location, limit: input.limit
+        });
+      }
+      if (intent === 'JOB_SEEKING' && action === 'PREPARE_APPLICATION_PACK') {
+        const vacancyId = clean(input.vacancyId, 160);
+        if (!vacancyId || !db?.prepare) return { ok: false, code: 'EXACT_VACANCY_ID_REQUIRED' };
+        let row;
+        try {
+          row = await db.prepare(`
+            SELECT vacancy_id, title, company_name, location, description,
+              application_url, application_method, source_name, source_reference,
+              source_verified, posted_at, expires_at, raw_json
+            FROM employment_vacancies
+            WHERE vacancy_id = ? AND status = 'ACTIVE'
+              AND (expires_at IS NULL OR expires_at > ?)
+            LIMIT 1
+          `).bind(vacancyId, Date.now()).first();
+        } catch (_) {
+          return { ok: false, code: 'VACANCY_LOOKUP_FAILED' };
+        }
+        if (!row) return { ok: false, code: 'VACANCY_NOT_AVAILABLE' };
+        const vacancy = normaliseVacancy(row);
+        vacancy.raw_json = row.raw_json;
+        return prepareCandidateApplication({ profile, vacancy });
+      }
+      // No employer-side candidate unlock, recruitment, fees or direct lodging.
+      return { ok: false, code: 'EMPLOYMENT_ACTION_NOT_ALLOWED_IN_PHASE_1' };
+    }
+  });
+}
