@@ -127,7 +127,7 @@ def main():
             ).fetchall()))
     assert ("candidate_id", "vacancy_id") not in unique_columns
     assert ("application_ref",) in unique_columns
-    print("Migration 0052 passed: prior records preserved, foreign keys valid, repeat application allowed.")
+    print("Migrations 0052 and 0053 passed: prior records preserved, foreign keys valid, repeat application allowed, reviewed-pack columns present.")
 
 
 if __name__ == "__main__":
