@@ -15,6 +15,45 @@ const parseJson = (value, fallback = {}) => {
 const normalise = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP_WORDS = new Set(['and', 'the', 'for', 'with', 'from', 'have', 'has', 'had', 'you', 'your', 'are', 'was', 'were', 'this', 'that', 'job', 'work', 'looking', 'experience', 'years', 'year']);
 const words = (value) => normalise(value).split(' ').filter((word) => word.length > 2 && !STOP_WORDS.has(word));
+async function verifyApplicationPackSnapshot(row) {
+  if (!row?.application_pack_version) return { ok: true, applicationPack: null };
+  if (typeof row.application_pack_json !== 'string' ||
+      !row.application_pack_json ||
+      !row.application_pack_reviewed_at ||
+      typeof row.application_pack_sha256 !== 'string') {
+    return { ok: false, reason: 'APPLICATION_PACK_SNAPSHOT_MISSING' };
+  }
+  let digest;
+  try {
+    const bytes = new TextEncoder().encode(row.application_pack_json);
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    digest = [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch (_) {
+    return { ok: false, reason: 'APPLICATION_PACK_HASH_UNAVAILABLE' };
+  }
+  if (digest !== row.application_pack_sha256) return { ok: false, reason: 'APPLICATION_PACK_HASH_MISMATCH' };
+  const snapshot = parseJson(row.application_pack_json, null);
+  const pack = snapshot?.pack;
+  const artifacts = Array.isArray(snapshot?.generatedArtifacts) ? snapshot.generatedArtifacts : [];
+  const hasCv = artifacts.some((item) => item.classification === 'CV' && item.objectKey && item.sha256);
+  const hasCoverLetter = artifacts.some((item) => item.classification === 'COVER_LETTER' && item.objectKey && item.sha256);
+  if (!snapshot || snapshot.packVersion !== row.application_pack_version ||
+      Number(snapshot.reviewedAt) !== Number(row.application_pack_reviewed_at) ||
+      snapshot.candidateId !== row.candidate_id ||
+      snapshot.vacancyId !== row.vacancy_id ||
+      snapshot.profileSnapshot?.candidateId !== row.candidate_id ||
+      pack?.candidateId !== row.candidate_id ||
+      pack?.vacancyId !== row.vacancy_id ||
+      pack?.readyForSubmission !== true ||
+      pack?.submissionStatus !== 'NOT_SUBMITTED' ||
+      !Array.isArray(pack?.screeningAnswers) ||
+      pack.screeningAnswers.some((item) => typeof item?.answer !== 'string' || !item.answer.trim()) ||
+      !hasCv || !hasCoverLetter) {
+    return { ok: false, reason: 'APPLICATION_PACK_SNAPSHOT_INVALID' };
+  }
+  return { ok: true, applicationPack: snapshot };
+}
+
 const containsTerm = (text, term) => {
   const haystack = ' ' + normalise(text) + ' ';
   const needle = normalise(term);
