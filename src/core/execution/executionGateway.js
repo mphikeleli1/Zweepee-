@@ -1,0 +1,196 @@
+/**
+ * Core 2.0 guarded gateway over the existing universal ExecutionService.
+ * Provider adapters remain in the existing execution layer; this boundary
+ * adds task/action/payload-bound single-use approvals before writes.
+ */
+
+import { createApproval, consumeApproval } from '../policy/approvalManager.js';
+
+function stableValue(value) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('Non-finite numbers cannot be hashed');
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const result = {};
+    for (const key of Object.keys(value).sort()) {
+      if (value[key] === undefined) throw new TypeError('Undefined values cannot be hashed');
+      result[key] = stableValue(value[key]);
+    }
+    return result;
+  }
+  throw new TypeError('Only JSON-compatible action data can be hashed');
+}
+
+function stableJson(value) {
+  return JSON.stringify(stableValue(value));
+}
+
+async function sha256(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(stableJson(value)));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function actionBinding(item, taskId) {
+  const actionId = [item.provider, item.domain, item.action].join(':');
+  const targetRef = JSON.stringify({
+    provider: item.provider,
+    domain: item.domain,
+    accountId: item.accountId || null
+  });
+  return { actionId, targetRef, taskId };
+}
+
+export async function prepareCoreAction({
+  executionService,
+  approvalStore,
+  actorId,
+  taskId,
+  approvalId,
+  expiresAt,
+  provider,
+  domain,
+  action,
+  input,
+  accountId,
+  now = Date.now()
+}) {
+  if (!executionService || typeof executionService.prepare !== 'function' ||
+      !executionService.store || typeof executionService.store.get !== 'function') {
+    return { ok: false, code: 'EXECUTION_SERVICE_UNAVAILABLE' };
+  }
+  if (typeof actorId !== 'string' || !actorId.trim() ||
+      typeof taskId !== 'string' || !taskId.trim() ||
+      typeof approvalId !== 'string' || !approvalId.trim()) {
+    return { ok: false, code: 'INVALID_ACTION_OWNERSHIP' };
+  }
+
+  let prepared;
+  let stored;
+  try {
+    prepared = await executionService.prepare({
+      userId: actorId, provider, domain, action, input, accountId
+    });
+    stored = await executionService.store.get(prepared.id);
+  } catch (_) {
+    return { ok: false, code: 'ACTION_PREPARATION_FAILED' };
+  }
+  if (!stored || stored.userId !== actorId || stored.state !== 'PREPARED') {
+    return { ok: false, code: 'PREPARED_ACTION_NOT_DURABLE' };
+  }
+
+  let payloadHash;
+  let previewHash;
+  try {
+    payloadHash = await sha256(stored.operation);
+    previewHash = await sha256(stored.preview);
+  } catch (_) {
+    return { ok: false, code: 'ACTION_HASH_FAILED' };
+  }
+
+  const binding = actionBinding(stored, taskId);
+  const approval = await createApproval(approvalStore, {
+    approvalId,
+    actorId,
+    taskId,
+    actionId: binding.actionId,
+    targetRef: binding.targetRef,
+    payloadHash,
+    previewHash,
+    stateVersion: stored.previewVersion,
+    expiresAt
+  }, now);
+  if (!approval.ok) return { ok: false, code: approval.code, execution: prepared };
+
+  return {
+    ok: true,
+    execution: prepared,
+    approval: {
+      approvalId,
+      taskId,
+      actionId: binding.actionId,
+      targetRef: binding.targetRef,
+      payloadHash,
+      previewHash,
+      stateVersion: stored.previewVersion,
+      expiresAt
+    }
+  };
+}
+
+export async function executeCoreAction({
+  executionService,
+  approvalStore,
+  actorId,
+  taskId,
+  executionId,
+  approvalId,
+  now = Date.now()
+}) {
+  if (!executionService || typeof executionService.approveAndExecute !== 'function' ||
+      !executionService.store || typeof executionService.store.get !== 'function') {
+    return { ok: false, code: 'EXECUTION_SERVICE_UNAVAILABLE' };
+  }
+  if (typeof actorId !== 'string' || !actorId.trim() ||
+      typeof taskId !== 'string' || !taskId.trim() ||
+      typeof executionId !== 'string' || !executionId.trim() ||
+      typeof approvalId !== 'string' || !approvalId.trim()) {
+    return { ok: false, code: 'INVALID_ACTION_OWNERSHIP' };
+  }
+
+  let item;
+  try { item = await executionService.store.get(executionId); } catch (_) {
+    return { ok: false, code: 'EXECUTION_LOOKUP_FAILED' };
+  }
+  if (!item || item.userId !== actorId) return { ok: false, code: 'EXECUTION_NOT_FOUND' };
+  if (item.state !== 'PREPARED') return { ok: false, code: 'EXECUTION_NOT_PREPARED', state: item.state };
+
+  let payloadHash;
+  let previewHash;
+  try {
+    payloadHash = await sha256(item.operation);
+    previewHash = await sha256(item.preview);
+  } catch (_) {
+    return { ok: false, code: 'ACTION_HASH_FAILED' };
+  }
+  const binding = actionBinding(item, taskId);
+  const consumed = await consumeApproval(approvalStore, {
+    approvalId,
+    actorId,
+    taskId,
+    actionId: binding.actionId,
+    targetRef: binding.targetRef,
+    payloadHash,
+    previewHash,
+    stateVersion: item.previewVersion
+  }, now);
+  if (!consumed.ok) return consumed;
+
+  try {
+    const result = await executionService.approveAndExecute({
+      executionId,
+      userId: actorId,
+      approval: true,
+      previewVersion: item.previewVersion
+    });
+    return {
+      ok: true,
+      execution: result,
+      outcome: result?.state === 'SUCCEEDED' ? 'VERIFIED_SUCCESS' :
+        result?.state === 'UNKNOWN' ? 'UNCERTAIN_REQUIRES_RECONCILIATION' :
+        result?.state === 'FAILED' ? 'FAILED' : 'NOT_VERIFIED'
+    };
+  } catch (_) {
+    // The approval is consumed. Never retry blindly; reconcile the execution record.
+    let latest = null;
+    try { latest = await executionService.store.get(executionId); } catch (_) {}
+    return {
+      ok: false,
+      code: 'EXECUTION_OUTCOME_UNCERTAIN',
+      execution: latest,
+      retryAllowed: false
+    };
+  }
+}
