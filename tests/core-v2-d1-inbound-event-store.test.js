@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createD1InboundEventStore } from '../src/core/orchestration/d1InboundEventStore.js';
+
+function fakeDb() {
+  const rows = new Map();
+  return {
+    rows,
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async run() {
+              if (sql.includes('INSERT OR IGNORE')) {
+                const [provider, eventId, actorId, messageHash, token, createdAt, updatedAt] = values;
+                const key = provider + ':' + eventId;
+                if (rows.has(key)) return { meta: { changes: 0 } };
+                rows.set(key, {
+                  provider, event_id: eventId, actor_id: actorId, message_hash: messageHash,
+                  status: 'PROCESSING', claim_token: token, result_json: null,
+                  created_at: createdAt, updated_at: updatedAt
+                });
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('UPDATE core_v2_inbound_events')) {
+                const [resultJson, updatedAt, provider, eventId, actorId, messageHash, token] = values;
+                const row = rows.get(provider + ':' + eventId);
+                if (!row || row.actor_id !== actorId || row.message_hash !== messageHash ||
+                    row.status !== 'PROCESSING' || row.claim_token !== token) {
+                  return { meta: { changes: 0 } };
+                }
+                row.status = sql.includes("status = 'COMPLETED'") ? 'COMPLETED' : 'RECOVERY_REQUIRED';
+                row.result_json = resultJson;
+                row.claim_token = null;
+                row.updated_at = updatedAt;
+                return { meta: { changes: 1 } };
+              }
+              throw new Error('Unexpected SQL');
+            },
+            async first() {
+              const [provider, eventId] = values;
+              return rows.get(provider + ':' + eventId) || null;
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+const identity = {
+  provider: 'GREEN_API',
+  eventId: 'message-1',
+  actorId: '27820000000@c.us',
+  messageHash: 'a'.repeat(64)
+};
+
+test('claims a new inbound event once and blocks concurrent duplicate processing', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  const first = await store.claim(identity);
+  assert.equal(first.ok, true);
+  assert.equal(first.claimed, true);
+  const duplicate = await store.claim(identity);
+  assert.deepEqual(duplicate, { ok: false, code: 'INBOUND_EVENT_ALREADY_PROCESSING' });
+});
+
+test('completed inbound events replay the recorded result without reprocessing', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  const claim = await store.claim(identity);
+  const result = { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED', journeyId: 'journey-1' };
+  assert.equal((await store.complete({ ...identity, token: claim.token, result })).ok, true);
+  const replay = await store.claim(identity);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replay, true);
+  assert.deepEqual(replay.result, result);
+});
+
+test('event identity cannot be transferred to another actor or changed content', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  const claim = await store.claim(identity);
+  await store.complete({ ...identity, token: claim.token, result: { ok: true } });
+  assert.equal((await store.claim({ ...identity, actorId: '27829999999@c.us' })).code, 'INBOUND_EVENT_IDENTITY_CONFLICT');
+  assert.equal((await store.claim({ ...identity, messageHash: 'b'.repeat(64) })).code, 'INBOUND_EVENT_IDENTITY_CONFLICT');
+});
+
+test('recovery-required events replay the recovery result and never re-enter interpretation', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  const claim = await store.claim(identity);
+  const result = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
+  await store.markRecoveryRequired({ ...identity, token: claim.token, result });
+  const replay = await store.claim(identity);
+  assert.equal(replay.replay, true);
+  assert.equal(replay.recoveryRequired, true);
+  assert.deepEqual(replay.result, result);
+});
+
+test('a stale or forged claim token cannot complete an inbound event', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  await store.claim(identity);
+  const result = await store.complete({ ...identity, token: 'wrong-token', result: { ok: true } });
+  assert.deepEqual(result, { ok: false, code: 'INBOUND_EVENT_COMPLETION_NOT_RECORDED' });
+});
