@@ -523,3 +523,56 @@ test('temporary universal-gate failure preserves the original inbound payload fo
   assert.equal(stored.message, message);
   assert.equal(stored.eventTimestamp, base.eventTimestamp);
 });
+
+
+test('concurrent answer version conflict returns the latest question instead of silently dropping the answer', async () => {
+  const active = activeJourney();
+  active.capability = 'employment.candidate';
+  const latest = structuredClone(active);
+  latest.version += 1;
+  latest.currentQuestion = {
+    questionId: 'question-5',
+    text: 'What type of work arrangement do you want?',
+    answerContract: { type: 'free_text' }
+  };
+  const store = {
+    async listByActor() { return [structuredClone(active)]; },
+    async get() { return structuredClone(latest); }
+  };
+  const message = 'Permanent';
+  const result = await coordinateInboundMessage({
+    ...base,
+    message,
+    env: {
+      AI: {
+        async run() {
+          return { response: JSON.stringify({
+            schemaVersion: '2.0',
+            interpretationId: 'concurrent-answer',
+            language: 'en',
+            tasks: [],
+            journey: {
+              disposition: 'ANSWER',
+              journeyId: active.journeyId,
+              questionId: active.currentQuestion.questionId,
+              stateVersion: active.version,
+              answer: { value: message, evidence: { start: 0, end: message.length, text: message } }
+            }
+          }) };
+        }
+      }
+    },
+    journeyStore: store,
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: () => true }),
+    journeyAdapters: {
+      'employment.candidate': {
+        async advance() { return { ok: false, code: 'JOURNEY_QUESTION_VERSION_MISMATCH' }; }
+      }
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'ANSWER_ARRIVED_AFTER_QUESTION_CHANGED');
+  assert.equal(result.currentQuestion.questionId, 'question-5');
+  assert.match(result.message, /question has moved on/i);
+});
