@@ -15,7 +15,8 @@ import { EmploymentJourneyEngine } from '../../employment/journeyEngine.js';
 import {
   advanceJourney,
   createJourney,
-  getJourney
+  getJourney,
+  updateJourneyData
 } from '../journeys/journeyManager.js';
 
 const ADAPTER = 'employment.job_seeker_onboarding';
@@ -167,31 +168,18 @@ export async function prepareEmploymentOnboardingAnswer({
   const nextState = await engine.getOnboardingState(actorId);
 
   if (response?.completed === true || response?.profileUpdateCompleted === true) {
-    if (!db || typeof db.prepare !== 'function') return fail('CANDIDATE_PROFILE_STORE_UNAVAILABLE');
-    const profile = nextState.data || {};
-    const saved = await new EmploymentJourneyEngine(db).upsertCandidate({
-      phone: actorId,
-      name: profile.name,
-      profile
-    });
-    if (!saved?.success) {
-      return fail('CANDIDATE_PROFILE_PERSISTENCE_FAILED', {
-        reason: saved?.status || 'UNKNOWN',
-        missing: saved?.missing || []
-      });
-    }
     return {
       ok: true,
       completed: true,
-      candidateId: saved.candidateId,
+      candidateProfile: nextState.data || {},
       nextQuestion: null,
       nextData: {
         adapter: ADAPTER,
         onboardingState: nextState,
-        candidateId: saved.candidateId,
-        candidateProfileSaved: true
+        candidateProfile: nextState.data || {},
+        candidateProfileSaved: false
       },
-      message: response.text || 'Your candidate profile has been saved.'
+      message: response.text || 'Your candidate profile is ready to be saved.'
     };
   }
 
@@ -232,12 +220,114 @@ export async function advanceEmploymentOnboardingJourney({
     nextData: prepared.nextData
   }, now);
   if (!advanced.ok) return advanced;
+
+  if (prepared.completed) {
+    if (!db || typeof db.prepare !== 'function') {
+      return fail('CANDIDATE_PROFILE_SAVE_PENDING', {
+        journey: advanced.journey, retrySafe: true
+      });
+    }
+    let saved;
+    try {
+      saved = await new EmploymentJourneyEngine(db).upsertCandidate({
+        phone: actorId,
+        name: prepared.candidateProfile?.name,
+        profile: prepared.candidateProfile || {}
+      });
+    } catch (_) {
+      return fail('CANDIDATE_PROFILE_SAVE_PENDING', {
+        journey: advanced.journey, retrySafe: true
+      });
+    }
+    if (!saved?.success) {
+      return fail('CANDIDATE_PROFILE_SAVE_PENDING', {
+        journey: advanced.journey,
+        reason: saved?.status || 'UNKNOWN',
+        missing: saved?.missing || [],
+        retrySafe: true
+      });
+    }
+    const recorded = await updateJourneyData(journeyStore, {
+      actorId,
+      journeyId: advanced.journey.journeyId,
+      expectedVersion: advanced.journey.version,
+      data: {
+        ...advanced.journey.data,
+        candidateId: saved.candidateId,
+        candidateProfileSaved: true
+      }
+    }, now);
+    if (!recorded.ok) {
+      return fail('CANDIDATE_PROFILE_SAVE_RECORD_PENDING', {
+        journey: advanced.journey,
+        candidateId: saved.candidateId,
+        retrySafe: true
+      });
+    }
+    return {
+      ok: true,
+      outcome: 'CANDIDATE_PROFILE_SAVED',
+      journey: recorded.journey,
+      candidateId: saved.candidateId,
+      message: prepared.message || 'Your candidate profile has been saved.',
+      answerEvidence: evidence
+    };
+  }
+
   return {
     ok: true,
-    outcome: prepared.completed ? 'CANDIDATE_PROFILE_SAVED' : 'EMPLOYMENT_QUESTION_ADVANCED',
+    outcome: 'EMPLOYMENT_QUESTION_ADVANCED',
     journey: advanced.journey,
-    candidateId: prepared.candidateId || null,
-    message: prepared.message || null,
+    candidateId: null,
+    message: null,
     answerEvidence: evidence
   };
+}
+
+export async function reconcileEmploymentCandidateProfileSave({
+  journeyStore,
+  actorId,
+  journeyId,
+  db,
+  now = Date.now()
+} = {}) {
+  const found = await getJourney(journeyStore, actorId, journeyId);
+  if (!found.ok) return found;
+  const journey = found.journey;
+  if (journey.status !== 'COMPLETED' || journey.data?.adapter !== ADAPTER ||
+      journey.data?.candidateProfileSaved === true || !isRecord(journey.data?.candidateProfile)) {
+    return fail('CANDIDATE_PROFILE_SAVE_NOT_PENDING');
+  }
+  if (!db || typeof db.prepare !== 'function') return fail('CANDIDATE_PROFILE_STORE_UNAVAILABLE');
+  let saved;
+  try {
+    saved = await new EmploymentJourneyEngine(db).upsertCandidate({
+      phone: actorId,
+      name: journey.data.candidateProfile.name,
+      profile: journey.data.candidateProfile
+    });
+  } catch (_) {
+    return fail('CANDIDATE_PROFILE_SAVE_PENDING', { retrySafe: true });
+  }
+  if (!saved?.success) {
+    return fail('CANDIDATE_PROFILE_SAVE_PENDING', {
+      reason: saved?.status || 'UNKNOWN',
+      missing: saved?.missing || [],
+      retrySafe: true
+    });
+  }
+  const recorded = await updateJourneyData(journeyStore, {
+    actorId,
+    journeyId,
+    expectedVersion: journey.version,
+    data: {
+      ...journey.data,
+      candidateId: saved.candidateId,
+      candidateProfileSaved: true
+    }
+  }, now);
+  if (!recorded.ok) return fail('CANDIDATE_PROFILE_SAVE_RECORD_PENDING', {
+    candidateId: saved.candidateId, retrySafe: true
+  });
+  return { ok: true, outcome: 'CANDIDATE_PROFILE_SAVED', journey: recorded.journey, candidateId: saved.candidateId };
 }
