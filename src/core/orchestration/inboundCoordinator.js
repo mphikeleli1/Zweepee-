@@ -22,6 +22,7 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
  * followed by the next planned task. The task store remains the source of truth.
  */
 export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext = {}, now = () => Date.now() } = {}) {
+  if (!taskAdapters) return { ok: true, startedTasks: [], waitingForUser: false, queuedTaskIds: [] };
   if (!taskStore || typeof taskStore.listByActor !== 'function') {
     return fail('TASK_DISPATCH_STORE_UNAVAILABLE', { retrySafe: true });
   }
