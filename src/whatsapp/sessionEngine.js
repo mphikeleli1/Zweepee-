@@ -4461,7 +4461,9 @@ export class WhatsAppSessionEngine {
       );
       return { text: `🔎 *Your latest verified matches*\n\n${opportunities.length ? opportunities.join('\n\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\n\nYou approve each application separately. Nothing is sent automatically.` };
     }
-    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
+    const resumeParkedJobOnboarding = this._lastAiInterpretation?.text === String(text).trim() &&
+      (this._lastAiInterpretation.result?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME' && Number(task.confidence) >= 0.6);
+    if (!buttonPayload && resumeParkedJobOnboarding && session.parkedJobOnboarding && !session.flow && !session.parkedFlow) {
       session.parkedJobOnboarding = false;
       session.jobOnboardingActive = true;
       await this.saveSession(waId, session);
@@ -4696,7 +4698,9 @@ export class WhatsAppSessionEngine {
     const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
     // Resume a paused flow ("continue")
-    if (session.parkedFlow && !buttonPayload && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
+    const resumeParkedFlow = this._lastAiInterpretation?.text === String(text).trim() &&
+      (this._lastAiInterpretation.result?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME' && Number(task.confidence) >= 0.6);
+    if (session.parkedFlow && !buttonPayload && resumeParkedFlow) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
       session.flow = null;
       const prb = RULEBOOK_FLOWS[pf.rb];
