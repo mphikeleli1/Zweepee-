@@ -45,6 +45,8 @@ test('universal journey checkpoint durably stores parked journeys and active com
     pendingAgentExecution: { approvalId: 'approval-123', status: 'AWAITING_APPROVAL' },
     employerRegistrationDraft: { step: 'REVIEW', draftId: 'employer-123' },
     pendingUniversalExecution: { actionId: 'google-write-123', status: 'AWAITING_APPROVAL' },
+    pendingBusinessOperationClarification: { taskId: 'business-task-1', evidence: 'make me a quote', createdAt: 123456 },
+    foodRecommendationBudgetCents: 12500,
     cart: [{ id: 'item-2', storeId: 'store-2' }],
     deliveryQuote: { quoteId: 'quote-2' },
     transactionId: 'food-tx-2',
@@ -63,6 +65,9 @@ test('universal journey checkpoint durably stores parked journeys and active com
   assert.equal(restored.state.pendingAgentExecution.approvalId, 'approval-123');
   assert.equal(restored.state.employerRegistrationDraft.draftId, 'employer-123');
   assert.equal(restored.state.pendingUniversalExecution.actionId, 'google-write-123');
+  assert.equal(restored.state.pendingBusinessOperationClarification.taskId, 'business-task-1');
+  assert.equal(restored.state.pendingBusinessOperationClarification.evidence, 'make me a quote');
+  assert.equal(restored.state.foodRecommendationBudgetCents, 12500);
 });
 
 test('universal journey checkpoint clears stale checkout data after a basket is parked', async () => {
