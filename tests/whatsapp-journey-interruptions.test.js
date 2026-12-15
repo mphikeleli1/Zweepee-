@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { startFlow } from '../src/lib/ruleBookEngine.js';
+import { QUOTE } from '../src/lib/quoteRuleBook.js';
 
 function cacheResume(engine, text) {
   engine._lastAiInterpretation = { text, result: { ok: true, interpretation: {
@@ -236,4 +238,32 @@ test('a validated Google Drive search task uses only its structured query', asyn
 
   assert.match(result.text, /no drive files matched/i);
   assert.equal(searchedQuery, 'client contracts');
+});
+
+
+test('parked job onboarding resumes only with a validated JOURNEY_CONTROL intent', async () => {
+  const session = { parkedJobOnboarding: true, jobOnboardingActive: false };
+  const engine = makeEngine(session);
+  let receivedCommand = null;
+  engine.jobOnboardingEngine = {
+    async handleJobSeekerMessage(_waId, command) { receivedCommand = command; return { text: 'The saved job interview is back.' }; }
+  };
+  cacheResume(engine, 'continue');
+  const result = await engine.handleIncomingMessage('27820000000', 'continue');
+  assert.equal(receivedCommand, 'RESUME');
+  assert.equal(session.parkedJobOnboarding, false);
+  assert.equal(session.jobOnboardingActive, true);
+  assert.match(result.text, /saved job interview is back/i);
+});
+
+test('parked Rule Book flow resumes only with a validated JOURNEY_CONTROL intent', async () => {
+  const started = startFlow(QUOTE, 'I need a quote for a roof repair');
+  assert.ok(started.state?.problem);
+  const session = { parkedFlow: { ...started.state, parkedAt: Date.now() } };
+  const engine = makeEngine(session);
+  cacheResume(engine, 'continue');
+  const result = await engine.handleIncomingMessage('27820000000', 'continue');
+  assert.equal(session.flow.rb, 'QUOTE');
+  assert.equal(session.parkedFlow, null);
+  assert.match(result.text, /carry on/i);
 });
