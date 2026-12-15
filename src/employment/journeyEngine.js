@@ -102,10 +102,12 @@ export class EmploymentJourneyEngine {
         return !location;
       }) };
     }
-    const candidateId = `candidate_${phoneNumber}`;
     const existingCandidate = await this.db.prepare(
-      'SELECT profile_json, application_mandate, employer_outreach_consent, consent_version, consent_at, consent_revoked_at FROM employment_candidates WHERE phone_number = ?'
+      'SELECT candidate_id, profile_json, application_mandate, employer_outreach_consent, consent_version, consent_at, consent_revoked_at FROM employment_candidates WHERE phone_number = ?'
     ).bind(phoneNumber).first();
+    // Candidate identity is opaque and independent of contact details. Reuse the
+    // canonical existing ID on profile refreshes; never derive a new ID from phone.
+    const candidateId = existingCandidate?.candidate_id || `candidate_${crypto.randomUUID()}`;
     const existingProfile = parseJson(existingCandidate?.profile_json, {});
     // Treat a profile refresh as a patch, not a replacement. Missing/blank values
     // must not erase information already supplied by the candidate.
