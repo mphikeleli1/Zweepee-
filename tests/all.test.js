@@ -1,5 +1,5 @@
 import { buildCv } from '../src/employment/cvBuilder.js';
-import { interpretMessage, buildMessages, normalizeInterpretation } from '../src/intentLayer.js';
+import { interpretMessage, buildMessages, normalizeInterpretation, buildOrchestrationTasks } from '../src/intentLayer.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -1644,22 +1644,25 @@ test('50. Verification of 15 Additional Complex Request Flows (Requests 16-30)',
   }
 });
 
-test('Rule books answer with an honest message, never silence and never invented specifics', async () => {
-  const { renderRuleBook } = await import('../src/whatsapp/ruleBookRender.js');
+test('NSFAS and CCMA enter only through their classified service routes', () => {
   const engine = new WhatsAppSessionEngine();
-  setClassifiedIntent(engine, 'NSFAS', 'my nsfas allowance never came, what now');
-  const match = engine.processHeavyweightRuleBookRequest('27829990000', 'my nsfas allowance never came, what now', {}, { name: 'Busani' });
-  assert.ok(match, 'NSFAS must match a rule book');
-  const text = renderRuleBook(match);
-  assert.ok(text && text.includes('NSFAS'), 'renders real text');
-  assert.ok(text.includes('Nothing has been prepared, filed, sent or paid'));
-  assert.ok(!/pre-filled|GAJB|ready for/i.test(text), 'no invented specifics');
-  const ccma = engine.processHeavyweightRuleBookRequest('27829990000', 'Unfair dismissal CCMA LRA 7.11 and UIF claim', {}, { name: 'B' });
-  assert.equal(ccma.type, 'HEAVYWEIGHT_GUIDE');
+  const nsfasRequest = 'my nsfas allowance never came, what now';
+  const built = buildOrchestrationTasks({
+    tasks: [{ intent: 'NSFAS', summary: 'NSFAS allowance enquiry', evidence: nsfasRequest, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(built.length, 1);
+  assert.equal(built[0].route.dispatch, 'NSFAS_FLOW');
+  setClassifiedIntent(engine, 'NSFAS', nsfasRequest);
+  assert.equal(engine.processHeavyweightRuleBookRequest('27829990000', nsfasRequest, {}, { name: 'Busani' }), null,
+    'NSFAS must not enter through the legacy heavyweight router');
+
+  const ccmaRequest = 'Unfair dismissal CCMA LRA 7.11 and UIF claim';
+  setClassifiedIntent(engine, 'LEGAL_HELP', ccmaRequest);
+  const ccma = engine.processHeavyweightRuleBookRequest('27829990000', ccmaRequest, {}, { name: 'B' });
+  assert.equal(ccma?.type, 'HEAVYWEIGHT_GUIDE');
   assert.ok(ccma.finalRenderText.includes('official provider connection is not live yet'));
   assert.doesNotMatch(ccma.finalRenderText, /referred|lodged|submitted/i);
 });
-
 
 test('Configured provider adapters are not marked active before a verified response', () => {
   const configured = new SAApiStackManager({ adapters: { flash: { queryPrepaid: async () => ({ status: 'QUOTE', verified: false, priceCents: 1234 }) } } });
