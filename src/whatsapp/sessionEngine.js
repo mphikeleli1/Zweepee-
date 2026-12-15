@@ -281,6 +281,24 @@ export class WhatsAppSessionEngine {
   // scenario packs often contain demo prices, named recipients, fleet claims or
   // invented confirmations. A declared provider gap must override that payload.
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+    const cached = this._lastAiInterpretation?.text === String(rawText)
+      ? this._lastAiInterpretation.result
+      : null;
+    // When the universal gate has classified this message, only its grounded
+    // HEAVYWEIGHT_GUIDE dispatch may enter a new destination guide. Use the
+    // dispatch's destination ID, never a destination guessed from raw wording.
+    if (cached?.ok && !session?.heavyweightJourney) {
+      const authorisedTask = buildOrchestrationTasks(cached.interpretation).find(task =>
+        task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
+        task.route?.destinationId &&
+        Number(task.confidence) >= 0.6 &&
+        typeof task.evidence === 'string' && task.evidence.trim()
+      );
+      if (!authorisedTask) return null;
+      const authorisedDestination = getDestination(authorisedTask.route.destinationId);
+      if (!authorisedDestination) return null;
+      rawText = authorisedDestination.label;
+    }
     const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile);
     if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
     // These legacy scenario objects are demo render-shapes, not provider
@@ -5526,9 +5544,7 @@ export class WhatsAppSessionEngine {
     }
 
     // 5d. Heavyweight Request & Rule Book Render Dispatcher Intercept
-    const heavyweightMatch = session.heavyweightJourney
-      ? this.processHeavyweightRuleBookRequest(waId, text, session, userProfile)
-      : null;
+    const heavyweightMatch = this.processHeavyweightRuleBookRequest(waId, text, session, userProfile);
     if (heavyweightMatch) {
       // Completed packs enter the shared execution ledger. SUBMIT is a separate
       // approval step; provider completion still requires verifiable provider proof.
