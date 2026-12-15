@@ -332,15 +332,16 @@ test('a new Rule Book destination parks standalone progress and explicit continu
   const interrupted = engine.processHeavyweightRuleBookRequest(
     '27820000000', 'Help me with my SASSA disability grant', session, {}
   );
-  assert.ok(interrupted);
-  assert.equal(session.heavyweightJourney.destinationId, 'SASSA');
+  // The active journey layer parks the old guide but does not execute the new
+  // destination; the universal front door owns the SASSA task dispatch.
+  assert.equal(interrupted, null);
+  assert.equal(session.heavyweightJourney, null);
   assert.equal(session.parkedHeavyweightJourney.destinationId, 'RENTAL_HOUSING');
   assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
   assert.deepEqual(session.parkedHeavyweightJourney.answers, {
     province: 'Gauteng', role: 'Tenant'
   });
 
-  engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
   const resumed = engine.processHeavyweightRuleBookRequest(
     '27820000000', 'continue', session, {}
   );
