@@ -763,7 +763,6 @@ test('Gmail reply uses the selected message thread and requires explicit approva
   await engine.handleIncomingMessage('27820000000','check my inbox');
   const opened = await engine.handleIncomingMessage('27820000000','1');
   assert.match(opened.text,/REPLY/);
-  console.log('GMAIL_SELECTED_DEBUG', JSON.stringify(engine.session.selectedGmailMessage));
   const started = await engine.handleIncomingMessage('27820000000','REPLY');
   assert.match(started.text,/Replying to/);
   const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
