@@ -1308,6 +1308,8 @@ export default {
         }
         if (s.workspaceDraft) activeJourneyContexts.push({ type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null });
         if (s.universalEmailDraft) activeJourneyContexts.push({ type: 'google-email-draft', step: s.universalEmailDraft.step || null });
+        if (s.gmailInboxResults) activeJourneyContexts.push({ type: 'google-gmail-inbox', count: s.gmailInboxResults.messages?.length || 0 });
+        if (s.selectedGmailMessage) activeJourneyContexts.push({ type: 'google-gmail-selected-message', subject: s.selectedGmailMessage.subject || null, step: 'SELECTED_MESSAGE' });
         if (s.driveManagementDraft) activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
         if (s.driveBrowseDraft) activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
         if (s.driveFileResults) activeJourneyContexts.push({ type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 });

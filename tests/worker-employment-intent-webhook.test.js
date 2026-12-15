@@ -1419,6 +1419,9 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
     'check my calendar',
     'check my inbox',
     'send an email',
+    'archive this email',
+    'delete this email',
+    'reply to this email',
     'create a file in my Google Drive',
     'edit a file in my Google Drive',
     'rename a file in my Google Drive',
@@ -1443,6 +1446,10 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
     const saved = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
     for (const field of ['googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'pendingUniversalExecution', 'driveWriteDraft', 'driveManagementDraft', 'driveBrowseDraft', 'driveFolderDraft']) {
       assert.equal(saved[field], undefined, `${message} must not open ${field}`);
+    }
+    if (/archive|trash|delete|reply/i.test(message)) {
+      const selected = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}').selectedGmailMessage;
+      assert.ok(selected, `${message} must not consume the selected Gmail message without a validated action`);
     }
     const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
     assert.equal(replies.length, 1, `${message} should receive one safe response`);
