@@ -128,7 +128,7 @@ async function coordinateClaimedInboundMessage({
           answer: envelope.journey.answer.value,
           evidence: envelope.journey.answer.evidence,
           expectedVersion: currentJourney.version,
-          inboundEventId: eventId,
+          inboundEventId: provider + ':' + eventId,
           now: now()
         });
       } catch (_) {
@@ -139,7 +139,7 @@ async function coordinateClaimedInboundMessage({
           questionId: currentJourney.currentQuestion.questionId,
           answer: envelope.journey.answer.value,
           evidence: envelope.journey.answer.evidence,
-          inboundEventId: eventId
+          inboundEventId: provider + ':' + eventId
         });
       }
       if (!handled?.ok) {
@@ -193,7 +193,7 @@ async function coordinateClaimedInboundMessage({
     plan,
     actorId,
     eventTimestamp,
-    { inboundEventId: eventId, inboundMessageHash, interpretationId: stableInterpretationId, interruptedJourneyId: currentJourney?.journeyId || null, interruptedJourneyVersion: currentJourney?.version ?? null, journeyDisposition: disposition }
+    { inboundEventId: provider + ':' + eventId, inboundMessageHash, interpretationId: stableInterpretationId, interruptedJourneyId: currentJourney?.journeyId || null, interruptedJourneyVersion: currentJourney?.version ?? null, journeyDisposition: disposition }
   );
   if (!persisted.ok) {
     return fail(persisted.code, {
