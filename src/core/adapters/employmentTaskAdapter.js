@@ -58,7 +58,7 @@ async function setTaskPrepared(taskStore, actorId, taskId, preparedActionRef) {
   });
 }
 
-export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}) {
+export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
