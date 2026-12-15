@@ -61,6 +61,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
   let aiCalls = 0;
+  const aiInputs = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : {};
@@ -77,7 +78,8 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
     AI: {
-      run: async () => {
+      run: async (_model, input) => {
+        aiInputs.push(input);
         const result = aiResults[Math.min(aiCalls, aiResults.length - 1)];
         aiCalls += 1;
         return { response: JSON.stringify(result || { language: 'en', tasks: [], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: 'Please clarify.' }) };
@@ -111,6 +113,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       sessionKvValues: Object.fromEntries(sessionsKv.values),
       outbound,
       aiCalls,
+      aiInputs,
       usersKv,
       sessionsKv
     };
@@ -945,8 +948,11 @@ test('bare YES is not intercepted by completed employment consent while checkout
   assert.equal(result.response.status, 200);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.doesNotMatch(reply, /job-search permission is already saved/i);
+  assert.doesNotMatch(reply, /Which task are you answering/i);
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.deepEqual(session.cart, [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }]);
+  assert.match(JSON.stringify(result.aiInputs), /food-order-checkout/,
+    'the universal intent gate must receive checkout as the active journey when interpreting YES');
 });
 
 
