@@ -778,6 +778,7 @@ test('Google email draft is parked and restored when a different task arrives', 
   const emailCheckpoint = (engine.session.parkedSessionJourneys || []).find(item => item.fields?.universalEmailDraft?.step === 'to');
   assert.ok(emailCheckpoint, 'the exact email draft must be retained in the shared interruption checkpoint');
 
+  setJourneyControl(engine, 'continue');
   const resumed = await engine.handleIncomingMessage('27820000000','continue');
   assert.match(resumed.text,/previous task has been restored/i);
   assert.equal(engine.session.universalEmailDraft.step,'to');
