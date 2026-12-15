@@ -252,7 +252,8 @@ test('a grounded structured trades-quote operation starts the trades quote flow 
   });
 
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(savedSession.flow?.rb, 'TRADES', result.outbound.filter(item => item.url.includes('/sendMessage/'))[0]?.body.message);
+  console.log('TRADES_DEBUG', JSON.stringify(savedSession), JSON.stringify(result.outbound.filter(item => item.url.includes('/sendMessage/'))));
+  assert.equal(savedSession.flow?.rb, 'TRADES');
   assert.match(result.outbound.filter(item => item.url.includes('/sendMessage/'))[0].body.message, /quote|quotation|business|trade/i);
 });
 
@@ -274,7 +275,8 @@ test('a grounded structured general quote operation starts the general quote flo
   });
 
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(savedSession.flow?.rb, 'QUOTE', result.outbound.filter(item => item.url.includes('/sendMessage/'))[0]?.body.message);
+  console.log('QUOTE_DEBUG', JSON.stringify(savedSession), JSON.stringify(result.outbound.filter(item => item.url.includes('/sendMessage/'))));
+  assert.equal(savedSession.flow?.rb, 'QUOTE');
 });
 
 test('job requests are not routed by a job phrase recogniser', async () => {
