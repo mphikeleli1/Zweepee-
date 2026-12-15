@@ -3,6 +3,26 @@
  */
 const TABLE = 'core_v2_tasks';
 
+const IMMUTABLE_TASK_FIELDS = Object.freeze([
+  'schemaVersion', 'taskId', 'actorId', 'interpretationId', 'inboundEventId',
+  'inboundMessageHash', 'order', 'intent', 'capabilityId', 'availability',
+  'requiresApproval', 'featureIds', 'evidence', 'entities', 'missing'
+]);
+
+function sameTaskIdentity(existingJson, incoming) {
+  if (typeof existingJson !== 'string') return false;
+  try {
+    const existing = JSON.parse(existingJson);
+    return IMMUTABLE_TASK_FIELDS.every((field) => {
+      const left = field === 'inboundMessageHash' ? (existing[field] || null) : existing[field];
+      const right = field === 'inboundMessageHash' ? (incoming[field] || null) : incoming[field];
+      return JSON.stringify(left) === JSON.stringify(right);
+    });
+  } catch (_) {
+    return false;
+  }
+}
+
 function decode(row) {
   if (!row || typeof row.record_json !== 'string') return null;
   try {
@@ -28,7 +48,10 @@ export function createD1TaskStore(db) {
       ).bind(record.actorId, record.taskId).first()));
       const found = existing.filter(Boolean).length;
       if (found === records.length) {
-        return existing.every((row, index) => row.record_json === JSON.stringify(records[index]));
+        // A provider may replay the original inbound event after the task has
+        // advanced. Accept only the same immutable intent/evidence identity;
+        // mutable lifecycle fields are deliberately not reset to PLANNED.
+        return existing.every((row, index) => sameTaskIdentity(row.record_json, records[index]));
       }
       if (found !== 0) return false;
       const statements = records.map((record) => db.prepare(
@@ -50,7 +73,7 @@ export function createD1TaskStore(db) {
         `SELECT record_json FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
       ).bind(record.actorId, record.taskId).first()));
       return after.length === records.length && after.every((row, index) =>
-        row?.record_json === JSON.stringify(records[index]));
+        row && sameTaskIdentity(row.record_json, records[index]));
     },
 
     async get(actorId, taskId) {
