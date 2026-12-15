@@ -681,7 +681,7 @@ test('a grounded grocery request mentioning NSFAS cannot start the NSFAS destina
   });
 
   assert.equal(result.response.status, 200);
-  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
-  assert.equal(replies.length, 1);
-  assert.doesNotMatch(replies[0].body.message, /NSFAS Appeal|National Student Financial Aid|school fee exemption/i);
+  const persistedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.notEqual(persistedSession.flow?.rb, 'NSFAS');
+  assert.doesNotMatch(JSON.stringify(result.sessionKvValues), /NSFAS Appeal|National Student Financial Aid|school fee exemption/i);
 });
