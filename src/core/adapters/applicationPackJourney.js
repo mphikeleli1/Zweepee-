@@ -167,6 +167,9 @@ async function reconcileApplicationDecision({ db, engine, actorId, data, answer,
     return fail('APPLICATION_DECISION_PENDING', { retrySafe: true });
   }
   if (!result?.success) {
+    if (['APPROVAL_AUDIT_PENDING', 'APPLICATION_APPROVAL_TRANSACTION_FAILED', 'DECLINE_AUDIT_PENDING', 'APPLICATION_DECLINE_TRANSACTION_FAILED'].includes(result?.status)) {
+      return fail('APPLICATION_DECISION_AUDIT_PENDING', { retrySafe: true });
+    }
     let row;
     try {
       row = await db.prepare(`
