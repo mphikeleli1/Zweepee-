@@ -224,7 +224,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         return fail('APPLICATION_JOURNEY_NOT_OWNED_BY_ADAPTER');
       }
       const data = structuredClone(journey.data);
-      const pack = data.pack;
+      let pack = data.pack;
       const stage = data.stage;
       let nextQuestion;
       let outcome;
@@ -244,6 +244,36 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           nextQuestion = journey.currentQuestion;
           outcome = 'APPLICATION_REVIEW_NOT_CONFIRMED';
         } else {
+          // Refresh candidate-owned facts/documents at review time. A file or
+          // profile update made after pack creation must be reflected before
+          // completeness is decided; only exact employer-wording answers carry forward.
+          let refreshedProfile;
+          try { refreshedProfile = await resolveProfile(actorId); } catch (_) {
+            return fail('APPLICATION_PROFILE_REFRESH_PENDING', { retrySafe: true });
+          }
+          if (!refreshedProfile || refreshedProfile.candidateId !== data.profile?.candidateId ||
+              refreshedProfile.identityId !== data.profile?.identityId) {
+            return fail('APPLICATION_PROFILE_OWNER_CHANGED');
+          }
+          const exactAnswers = Object.fromEntries((pack.screeningAnswers || [])
+            .filter((item) => item?.question && item?.answer)
+            .map((item) => [item.question, item.answer]));
+          const refreshed = buildApplicationPack({
+            ...refreshedProfile,
+            leverAnswers: { ...(refreshedProfile.leverAnswers || {}), ...exactAnswers }
+          }, data.vacancy, {
+            candidateId: clean(refreshedProfile.candidateId, 128),
+            vacancyId: clean(data.vacancyReference, 160),
+            version: pack.packVersion || '1'
+          });
+          const histories = new Map((pack.screeningAnswers || []).map((item) => [item.question, item.answerHistory || []]));
+          refreshed.screeningAnswers = refreshed.screeningAnswers.map((item) => ({
+            ...item,
+            answerHistory: histories.get(item.question) || []
+          }));
+          data.profile = refreshedProfile;
+          data.pack = refreshed;
+          pack = refreshed;
           const missing = Array.isArray(pack.missingCandidateInput) ? pack.missingCandidateInput : [];
           if (pack.readyForSubmission !== true || missing.length) {
             return fail('APPLICATION_PACK_INCOMPLETE', { missing });
