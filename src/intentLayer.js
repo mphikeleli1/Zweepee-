@@ -560,7 +560,7 @@ export function resolveOrchestrationRoute(intent, evidence = '') {
   if (binding.handler === 'RULEBOOK_FLOW' && !getRuleBookFlow(binding.ruleBookId)) {
     return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined };
   }
-  return { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' };
+  return { ...binding, ...(matchedDestination ? { destinationId: matchedDestination.id } : {}), dispatch: binding.dispatch || 'SESSION_DISPATCH' };
 }
 
 /**
