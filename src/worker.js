@@ -1044,6 +1044,7 @@ const worker = {
             return new Proxy(tracked, {
               get(target, property) {
                 if (property === 'sendMessage') return async (...args) => {
+                  if (senderLock?.lost) throw new Error('SENDER_LOCK_LOST');
                   inboundPhase = 'SIDE_EFFECT';
                   await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
                   return target.sendMessage(...args);
