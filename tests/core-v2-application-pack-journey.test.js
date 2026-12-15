@@ -266,6 +266,27 @@ test('application-pack start fails closed for unverified or stale vacancies', as
   assert.equal(store.journeys.size, 0);
 });
 
+test('application pack cannot request approval when candidate document delivery is unavailable', async () => {
+  const store = stores();
+  const task = plannedTask();
+  store.tasks.set('wa:27820000000:task-application-1', task);
+  const db = makeDb({ questions: [] });
+  const adapter = createApplicationPackJourneyAdapter({
+    db, ...store,
+    async resolveCandidateProfile() { return profile; }
+  });
+  const started = await adapter.start({ actorId: 'wa:27820000000', task, now: 100 });
+  assert.equal(started.ok, true);
+  const review = await adapter.advance({
+    actorId: 'wa:27820000000', journey: started.journey, answer: 'yes', now: 200
+  });
+  assert.equal(review.ok, false);
+  assert.equal(review.code, 'APPLICATION_PACK_DELIVERY_UNAVAILABLE');
+  assert.equal(store.journeys.size, 1);
+  assert.equal(db.applications.size, 0);
+  assert.equal(review.journey, undefined);
+});
+
 test('application-pack answer schema is tied to this adapter and exact stage contract', async () => {
   const { resolveApplicationPackAnswerSchema } = await import('../src/core/adapters/applicationPackJourney.js');
   const schema = resolveApplicationPackAnswerSchema({
