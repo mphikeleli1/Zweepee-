@@ -212,3 +212,21 @@ test('refreshes the single pending question without leaving the waiting state', 
   assert.equal(refreshed.task.version, 3);
   assert.equal(refreshed.task.pendingQuestion.questionId, 'q-2');
 });
+
+
+test('records the exact interrupted journey target and inbound message identity on each task', async () => {
+  const store = memoryStore();
+  const result = await createTaskBatch(store, makePlan(), 'wa:1', 100, {
+    inboundEventId: 'GREEN_API:event-1',
+    inboundMessageHash: 'a'.repeat(64),
+    interruptedJourneyId: 'journey-old',
+    interruptedJourneyVersion: 7,
+    journeyDisposition: 'NEW_REQUEST'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.tasks[0].inboundEventId, 'GREEN_API:event-1');
+  assert.equal(result.tasks[0].inboundMessageHash, 'a'.repeat(64));
+  assert.equal(result.tasks[0].interruptedJourneyId, 'journey-old');
+  assert.equal(result.tasks[0].interruptedJourneyVersion, 7);
+  assert.equal(result.tasks[0].journeyDisposition, 'NEW_REQUEST');
+});
