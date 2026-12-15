@@ -174,3 +174,26 @@ test('replayed onboarding event cannot be applied to the next interview question
   assert.equal(replay.journey.currentQuestion.questionId, 'employment:AWAITING_INTENT');
   assert.equal(replay.journey.confirmedAnswers.length, 1);
 });
+
+
+test('greetings and pause commands do not consume or advance the pending onboarding question', async () => {
+  for (const answer of ['hello', 'pause']) {
+    const store = memoryStore();
+    const started = await startEmploymentOnboardingJourney({
+      journeyStore: store, actorId: 'actor:1', taskId: 'task-' + answer, candidateName: 'Thabo Example'
+    });
+    const result = await advanceEmploymentOnboardingJourney({
+      journeyStore: store,
+      journey: started.journey,
+      actorId: 'actor:1',
+      answer,
+      inboundEventId: 'GREEN_API:' + answer,
+      evidence: { start: 0, end: answer.length, text: answer }
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.outcome, 'EMPLOYMENT_ANSWER_NOT_ACCEPTED');
+    assert.equal(result.journey.version, started.journey.version);
+    assert.equal(result.journey.currentQuestion.questionId, started.journey.currentQuestion.questionId);
+    assert.equal(result.journey.confirmedAnswers.length, 0);
+  }
+});
