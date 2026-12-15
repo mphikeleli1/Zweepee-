@@ -142,3 +142,34 @@ test('employment task adapter refuses to start a task owned by another actor', a
   });
   assert.deepEqual(result, { ok: false, code: 'INVALID_EMPLOYMENT_TASK' });
 });
+
+
+test('duplicate task dispatch adopts the existing deterministic journey after a crash', async () => {
+  const db = noCandidateDb();
+  const journeys = journeyStore();
+  const tasks = taskStore();
+  tasks.seed(plannedTask());
+  const adapter = createEmploymentTaskAdapter({ db, journeyStore: journeys, taskStore: tasks });
+  const first = await adapter.start({ actorId: plannedTask().actorId, task: plannedTask() });
+  assert.equal(first.ok, true);
+  const key = plannedTask().actorId + ':' + plannedTask().taskId;
+  tasks.records.set(key, { ...tasks.records.get(key), status: 'PLANNED', version: 1, pendingQuestion: null });
+  const replay = await adapter.start({ actorId: plannedTask().actorId, task: plannedTask() });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replay, true);
+  assert.equal(replay.journey.journeyId, first.journey.journeyId);
+  assert.equal(tasks.records.get(key).status, 'WAITING_FOR_USER_INPUT');
+});
+
+test('transient deterministic journey lookup failures remain retryable', async () => {
+  const journeys = journeyStore();
+  journeys.get = async () => { throw new Error('temporary D1 failure'); };
+  const tasks = taskStore();
+  tasks.seed(plannedTask());
+  const adapter = createEmploymentTaskAdapter({ db: noCandidateDb(), journeyStore: journeys, taskStore: tasks });
+  const result = await adapter.start({ actorId: plannedTask().actorId, task: plannedTask() });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'EMPLOYMENT_JOURNEY_LOOKUP_PENDING');
+  assert.equal(result.retrySafe, true);
+  assert.equal(tasks.records.get(plannedTask().actorId + ':' + plannedTask().taskId).status, 'PLANNED');
+});
