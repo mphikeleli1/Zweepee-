@@ -1,4 +1,4 @@
-import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
+import { INTENT_MODES, CompilerEngine } from '../lib/router.js';
 import { RuleBookDataLoader } from '../agents/factory.js';
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
@@ -3798,7 +3798,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Universal open-world business discovery: national chains, independents and specialist retailers.
-    if (!buttonPayload) {
+    if (!buttonPayload && groundedIntents.some(task => task.intent === 'RETAIL_SHOPPING' || task.intent === 'FOOD_GROCERY_ORDER')) {
       const anyBusinessMatch = menuText.match(/^(?:find|search|order from|click and collect from|click & collect from)\s+(.+?)\s+(?:in|near)\s+(.+)$/i);
       if (anyBusinessMatch && !/^(?:jobs?|work)$/i.test(anyBusinessMatch[1].trim())) {
         const query = anyBusinessMatch[1].trim();
@@ -4513,30 +4513,6 @@ export class WhatsAppSessionEngine {
       }
       return onboardingResult.screen;
     }
-    // Composite retail + travel requests are gated before any legacy or AI route.
-    // Age verification is real; prices, stock, hotel/car rates and courier quotes are
-    // never inferred or hard-coded into a checkout.
-    const compositeTravelRequest = /\b(hotel|guest ?house|car rental|rental car|car hire|accommodation)\b/i.test(text);
-    const compositeRetailRequest = /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    const compositeAlcoholRequest = /\b(beer|liquor|wine)\b/i.test(text);
-    if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
-      const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-      if (!ageCheck.isAdult) return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-      userProfile = await this.onboardingEngine.saveUserProfile(waId, { ...userProfile, rsaIdVerified: true });
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-    if (compositeTravelRequest && compositeRetailRequest) {
-      if (compositeAlcoholRequest && !userProfile.rsaIdVerified) {
-        session.pendingCompositeText = text;
-        await this.saveSession(waId, session);
-        return { text: `🔞 *Age Gate Verification Required*\n\nYour request includes alcohol (*Beer*). South African law requires age verification before a liquor purchase. Please reply with your 13-digit RSA ID number to verify your age. No order, booking or payment has been made.` };
-      }
-      return { text: 'I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
-    }
-
     const isGreeting = looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
@@ -5616,72 +5592,22 @@ export class WhatsAppSessionEngine {
       if (rendered) return { ...heavyweightMatch, text: rendered };
     }
 
-    // 6. Text Message NLU Intent & Advice Prohibition Intercept
+    // Legacy session dispatch is subordinate to the universal front-door task.
+    // Raw words such as "hotel", "rates" or "KFC" cannot select another service.
     const maskedText = this.scamEngine.maskOffPlatformContacts(text);
-    const intentMode = classifyIntent(maskedText);
+    const hasTaskIntent = (...intents) => groundedIntents.some(task => intents.includes(task.intent));
+    const intentMode = hasTaskIntent('BUSINESS_HELP') ? INTENT_MODES.BUSINESS_AGENCY_REQUEST
+      : hasTaskIntent('HEALTH_REFERRAL', 'LEGAL_HELP', 'INSURANCE') ? INTENT_MODES.SERVICE_REFERRAL
+      : hasTaskIntent('SELL_ITEM') ? INTENT_MODES.A2A_SELL
+      : hasTaskIntent('CV_REQUEST', 'GOV_APPLICATION') ? INTENT_MODES.EMPLOYMENT_PACK
+      : null;
 
-    // MULTI-VERTICAL COMPOSITE INTENT HANDLING (Food + Flowers + Alcohol + Airtime + Car Hire + Hotel)
-    const hasTravel = maskedText.toLowerCase().includes('hotel') || maskedText.toLowerCase().includes('car rental') || maskedText.toLowerCase().includes('car hire');
-    const hasRetail = maskedText.toLowerCase().includes('kfc') || maskedText.toLowerCase().includes('flowers') || maskedText.toLowerCase().includes('beer') || maskedText.toLowerCase().includes('airtime');
-
-    if (hasTravel && hasRetail) {
-      // 1. Age Gate Verification Check for Alcohol
-      if (maskedText.toLowerCase().includes('beer') || maskedText.toLowerCase().includes('liquor') || maskedText.toLowerCase().includes('wine')) {
-        if (!userProfile.rsaIdVerified) {
-          if (/^\d{13}$/.test(text.trim())) {
-            const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-            if (!ageCheck.isAdult) {
-              return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-            }
-            userProfile.rsaIdVerified = true;
-            await this.onboardingEngine.saveUserProfile(waId, userProfile);
-          } else {
-            session.pendingCompositeText = text;
-            await this.saveSession(waId, session);
-
-            return {
-              text: `🔞 *Age Gate Verification Required*\n` +
-                `───────────────\n\n` +
-                `Your request includes alcohol (*Beer*). Under South African law, you must be 18+ to purchase liquor.\n\n` +
-                `Please reply with your 13-digit RSA ID number (e.g. *9505125800088*) to verify your age and unlock checkout.`
-            };
-          }
-        }
-      }
-
-      // Do not construct a composite checkout from guessed catalogue prices or dates.
-      // The age gate is real; pricing, inventory, travel and courier availability must
-      // each come from live providers before a payable total can ever be shown.
-      return {
-        text: 'Your age check is complete. I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.'
-      };
-    }
-
-    // Pending Composite Text Continuation after Age Verification
-    if (session.pendingCompositeText) {
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-
-    // Travel is only offered when a verified provider adapter returns live data.
-    if (hasTravel) {
+    // Travel can only be selected by a grounded TRAVEL_BOOKING task.
+    if (hasTaskIntent('TRAVEL_BOOKING')) {
       const travelRes = await this.saStack.queryAmadeusTravel({ origin: null, destination: null, hotelCity: null });
       if (!travelRes.executed) {
         return {
           text: "✈️ I can help organise flights, accommodation and car hire, but live travel-provider search is not connected yet. I will not invent prices, hotels or availability. Tell me your origin, destination and travel dates and I can prepare the search details."
-        };
-      }
-    }
-
-    // Municipal bill payments require a live bill lookup; never invent account details or balances.
-    if (/\b(tshwane|joburg|rates|traffic fine|municipal bill|electricity bill|water bill)\b/i.test(maskedText)) {
-      const billRes = await this.saStack.queryPayAtMunicipalBills({});
-      if (!billRes.executed) {
-        return {
-          text: "🏛️ I can help with municipal rates, utilities and traffic fines. The municipal payment gateway is not connected yet, so I cannot verify your account, balance or payment reference, and I will not request approval for a made-up amount. Tell me your municipality and bill type and I can prepare the information needed for the official channel."
         };
       }
     }
@@ -5914,8 +5840,13 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Default: Search catalog
-    let items = await this.commerce.searchCatalog(maskedText);
+    // Catalog access is available only to grounded commerce tasks. Unsupported
+    // or unrelated requests must reach the AI response/clarification path, not
+    // become a product search merely because the text contains a product word.
+    const commerceTaskAuthorized = groundedIntents.some(task =>
+      ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER'].includes(task.intent)
+    );
+    let items = commerceTaskAuthorized ? await this.commerce.searchCatalog(maskedText) : [];
     // Several asks in one message ("nandos and kfc pls"): answer what we have, say what we don't.
     if (items.length === 0) {
       const parts = String(maskedText).split(/\band\b|&|,|\+|\bplus\b|;/i)
@@ -6024,7 +5955,7 @@ export class WhatsAppSessionEngine {
 
           const foodPreferenceUpdate = extractFoodPreferences(text, userProfile.foodPreferences || {});
           if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });
-          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: async (q) => { const matches = await this.commerce.searchCatalog(q); return session.foodRecommendationBudgetCents ? matches.filter((item) => Number(item.priceCents) <= session.foodRecommendationBudgetCents) : matches; } });
+          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: async (q) => { if (!commerceTaskAuthorized) return []; const matches = await this.commerce.searchCatalog(q); return session.foodRecommendationBudgetCents ? matches.filter((item) => Number(item.priceCents) <= session.foodRecommendationBudgetCents) : matches; } });
           if (composed && composed.kind === 'CATALOG') {
             session.cart = [];
             await this.saveSession(waId, session);
