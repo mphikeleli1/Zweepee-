@@ -1260,7 +1260,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !isWorkHistoryFlowMessage) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1282,8 +1282,8 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
-        const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !isWorkHistoryFlowMessage) {
+        const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1459,7 +1459,9 @@ export default {
           const isNotCvDocument = /^(?:other|no(?:,? this is not my cv)?|not my cv)$/i.test(cvJourneyAnswer);
           const isCvDetailsApproval = /^(?:yes|y|yeah|yep|correct|looks right|add (?:them|these details)|confirm)$/i.test(cvJourneyAnswer);
           const isCvDetailsDecline = /^(?:no|n|nope|cv only|attach (?:the )?cv only|do not add|don't add|leave them out)$/i.test(cvJourneyAnswer);
-          if (activeJourneyHelpRequested && onboardingActive) {
+          if (onboardingActive && !isActiveJourneyAnswer && !activeJourneyHelpRequested && frontDoorTasks.length === 0) {
+            employmentReply = 'I could not safely tell whether that message answers your saved question or starts something new. Your progress is unchanged. Please answer the current question, or tell me clearly what new task you want to start.';
+          } else if (activeJourneyHelpRequested && onboardingActive) {
             // Help is not an answer. Preserve the exact saved step and repeat
             // its current deterministic guidance; never advance or save the request.
             const currentQuestion = getJobSeekerCurrentQuestion(onboardingState.step);
@@ -1666,7 +1668,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
-          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand) {
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && isActiveJourneyAnswer && !regenerateCvCommand) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
