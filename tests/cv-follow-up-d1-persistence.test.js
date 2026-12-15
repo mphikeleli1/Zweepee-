@@ -71,3 +71,21 @@ test('a restarted WhatsApp session restores cvAwaiting from D1 and clears it aft
   const completed = await secondRestart.getSession(phone);
   assert.equal(completed.cvAwaiting, false, 'completed CV follow-up must not reappear after another restart');
 });
+
+
+test('selected Gmail message context survives the D1 universal journey save and restore path', async () => {
+  const engine = new EmploymentJourneyEngine(makeJourneyDb());
+  const selectedGmailMessage = {
+    id: 'gmail-message-123',
+    threadId: 'gmail-thread-456',
+    from: 'sender@example.com',
+    subject: 'Project update',
+    snippet: 'The requested update'
+  };
+
+  const saved = await engine.saveUniversalJourneyState('27820000002', { selectedGmailMessage });
+  assert.equal(saved.success, true);
+
+  const restored = await engine.getUniversalJourneyState('27820000002');
+  assert.deepEqual(restored.state.selectedGmailMessage, selectedGmailMessage);
+});

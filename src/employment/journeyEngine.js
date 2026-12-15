@@ -112,7 +112,7 @@ export class EmploymentJourneyEngine {
       // Interruptions must survive KV expiry/restarts, including commerce checkout.
       'parkedSessionJourneys',
       'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
-      'universalEmailDraft', 'gmailInboxResults', 'workspaceDraft',
+      'universalEmailDraft', 'gmailInboxResults', 'selectedGmailMessage', 'workspaceDraft',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
       'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
