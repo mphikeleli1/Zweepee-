@@ -331,6 +331,7 @@ export class WhatsAppSessionEngine {
       !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6 &&
       typeof task.evidence === 'string' && task.evidence.trim()
     );
+    const hasMatchingClassification = this._lastAiInterpretation?.text === incoming;
     const ambiguousJourneyMessage = !!cachedJourneyIntent &&
       !cachedJourneyIntent.active_journey_response?.is_answer &&
       !cachedJourneyIntent.active_journey_response?.is_help_request &&
@@ -376,14 +377,15 @@ export class WhatsAppSessionEngine {
         return { type: 'HEAVYWEIGHT_GUIDE', text: cachedJourneyIntent.clarifying_question ||
           'I have kept your preparation unchanged. Are you answering the current question, or asking me to start something different?' };
       }
-      if (classifiedNewTasks.length &&
+      const newlyDetected = hasMatchingClassification ? null : resolveDestination(incoming);
+      if ((classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) &&
           activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
           text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
         };
       }
-      if (classifiedNewTasks.length) {
+      if (classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) {
         // A standalone Rule Book journey has no orchestration task ID to own
         // its checkpoint. Park the complete state before routing the new request.
         // Never discard answers or silently reinterpret the new request as an answer.
@@ -393,7 +395,7 @@ export class WhatsAppSessionEngine {
           pausedAt: new Date().toISOString()
         };
         session.heavyweightJourney = null;
-        return null;
+        if (hasMatchingClassification) return null;
       } else {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
         const steps = guide?.steps || [];
@@ -1427,6 +1429,25 @@ export class WhatsAppSessionEngine {
     }
 
     // NSFAS is handled only by the validated NSFAS_FLOW dispatch above.
+    // Request 28: School Exemption Subsidy & National Student Financial Aid (NSFAS) Appeal
+    if (lower.includes('nsfas') || (lower.includes('school exemption') && lower.includes('subsidy'))) {
+      return {
+        ruleBooksLoaded: ['EDUCATION_RULE_BOOK', 'SASSA_BRIDGE'],
+        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['parent_income_tax', 'student_results'], TOOLS: ['nsfas_appeals_portal', 'dept_education_subsidy'], UNTIL: 'revoked' },
+        fourVerbs: { understand: 'NSFAS bursary appeal & SASA school fee exemption application', locate: 'NSFAS Financial Aid Board, Department of Basic Education', prepare: 'NSFAS Appeals Dossier & SASA Section 39 School Fee Exemption Form', track: 'Bursary funding decision & school fee waiver' },
+        sentinelPause: 'N',
+        sentinelPauseLocation: 'None (R0.00 free educational aid service)',
+        fetcherOutputOrGap: 'NSFAS Portal API (DECLARED_GAP). Exemption forms prepared.',
+        finalRenderText: `🎓 *NSFAS Appeal & School Fee Exemption Pack*\n` +
+          `───────────────\n\n` +
+          `📋 *1. NSFAS Appeal:* Financial hardship appeal dossier pre-filled (SASA Section 39).\n` +
+          `🏫 *2. School Fee Exemption:* Full school fee waiver application ready for SGB.\n\n` +
+          `🆓 *Service Cost:* Free by law (R0.00).`,
+        matchesDeclaredShape: true,
+        defaultCartFallback: 'N'
+      };
+    }
+
     // Request 29: Cross-Border Remittance, SADC Customs & Mukuru Transfer
     if (lower.includes('remittance') || (lower.includes('mukuru') && lower.includes('cross-border'))) {
       return {
