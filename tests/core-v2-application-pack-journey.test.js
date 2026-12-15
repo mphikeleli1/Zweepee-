@@ -53,22 +53,50 @@ function stores() {
 }
 
 function makeDb({ verified = 1, questions = ['Do you have a valid driver licence?'], documents = [] } = {}) {
+  const applications = new Map();
   return {
+    applications,
     prepare(sql) {
-      assert.match(sql, /FROM employment_vacancies/);
-      return { bind(id, now) {
-        assert.equal(id, 'vac-1');
-        return { async first() {
-          return verified ? {
-            vacancy_id: 'vac-1', title: 'Store Manager', company_name: 'Example Retail',
-            location: 'Sandton', description: 'Manage stock control.',
-            requirements: 'Retail experience', application_url: 'https://example.com/apply',
-            source_name: 'Verified feed', source_reference: 'feed:vac-1',
-            source_verified: verified, expires_at: null,
-            raw_json: JSON.stringify({ applicationQuestions: questions, requiredDocuments: documents })
-          } : null;
-        } };
-      } };
+      return {
+        bind(...values) {
+          return {
+            async first() {
+              if (/FROM employment_vacancies/.test(sql)) {
+                assert.equal(values[0], 'vac-1');
+                return verified ? {
+                  vacancy_id: 'vac-1', title: 'Store Manager', company_name: 'Example Retail',
+                  location: 'Sandton', description: 'Manage stock control.',
+                  requirements: 'Retail experience', application_url: 'https://example.com/apply',
+                  source_name: 'Verified feed', source_reference: 'feed:vac-1',
+                  source_verified: verified, expires_at: null,
+                  raw_json: JSON.stringify({ applicationQuestions: questions, requiredDocuments: documents })
+                } : null;
+              }
+              if (/FROM employment_applications WHERE application_id/.test(sql)) {
+                return applications.get(values[0]) || null;
+              }
+              if (/FROM employment_applications WHERE application_ref/.test(sql)) {
+                return [...applications.values()].find(item => item.application_ref === values[0]) || null;
+              }
+              if (/FROM employment_candidates/.test(sql)) return { application_mandate: 1 };
+              return null;
+            },
+            async run() {
+              if (/INSERT OR IGNORE INTO employment_applications/.test(sql)) {
+                const [applicationId, applicationRef, createdAt, updatedAt, vacancyId, candidateId] = values;
+                applications.set(applicationId, {
+                  application_id: applicationId, application_ref: applicationRef,
+                  candidate_id: candidateId, vacancy_id: vacancyId,
+                  status: 'AWAITING_APPROVAL', approval_status: 'PENDING',
+                  created_at: createdAt, updated_at: updatedAt
+                });
+                return { meta: { changes: 1 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
     }
   };
 }
@@ -85,8 +113,25 @@ function plannedTask() {
 test('application-pack journey persists screening answers, review and safe prepared boundary in D1 journey state', async () => {
   const store = stores();
   store.tasks.set('wa:27820000000:task-application-1', plannedTask());
+  const db = makeDb();
+  const approvalCalls = [];
   const adapter = createApplicationPackJourneyAdapter({
-    db: makeDb(), ...store, async resolveCandidateProfile(actorId) {
+    db, ...store,
+    applicationEngine: {
+      async approveApplication(actorId, ref) {
+        approvalCalls.push({ decision: 'approve', actorId, ref });
+        const row = [...db.applications.values()].find(item => item.application_ref === ref);
+        row.status = 'QUEUED'; row.approval_status = 'APPROVED';
+        return { success: true, applicationRef: ref };
+      },
+      async declineApplication(actorId, ref) {
+        approvalCalls.push({ decision: 'decline', actorId, ref });
+        const row = [...db.applications.values()].find(item => item.application_ref === ref);
+        row.status = 'DECLINED'; row.approval_status = 'DECLINED';
+        return { success: true, applicationRef: ref };
+      }
+    },
+    async resolveCandidateProfile(actorId) {
       assert.equal(actorId, 'wa:27820000000'); return profile;
     }
   });
@@ -114,19 +159,29 @@ test('application-pack journey persists screening answers, review and safe prepa
     actorId: 'wa:27820000000', journey: answered.journey, answer: 'yes', now: 300
   });
   assert.equal(reviewed.ok, true);
-  assert.equal(reviewed.outcome, 'APPLICATION_PACK_REVIEWED_NOT_SUBMITTED');
+  assert.equal(reviewed.outcome, 'APPLICATION_PACK_REVIEWED_AWAITING_EXPLICIT_APPROVAL');
   assert.equal(reviewed.journey.data.reviewedAt, 300);
-  assert.match(reviewed.journey.currentQuestion.text, /Nothing has been submitted/);
+  assert.match(reviewed.journey.currentQuestion.text, new RegExp('APPROVE ' + reviewed.journey.data.applicationRef));
+  assert.equal(reviewed.journey.data.applicationRef.startsWith('MR-'), true);
 
-  const acknowledged = await adapter.advance({
-    actorId: 'wa:27820000000', journey: reviewed.journey, answer: 'understood', now: 400
+  const bareYes = await adapter.advance({
+    actorId: 'wa:27820000000', journey: reviewed.journey, answer: 'yes', now: 350
   });
-  assert.equal(acknowledged.ok, true);
-  assert.equal(acknowledged.outcome, 'APPLICATION_PACK_PREPARED_NOT_SUBMITTED');
-  assert.equal(acknowledged.journey.status, 'COMPLETED');
-  assert.equal(acknowledged.task.status, 'PREPARED');
-  assert.equal(acknowledged.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
-  assert.equal(acknowledged.submitted, false);
+  assert.equal(bareYes.ok, false);
+  assert.equal(bareYes.code, 'EXACT_APPLICATION_APPROVAL_REQUIRED');
+
+  const approved = await adapter.advance({
+    actorId: 'wa:27820000000', journey: reviewed.journey,
+    answer: 'APPROVE ' + reviewed.journey.data.applicationRef, now: 400
+  });
+  assert.equal(approved.ok, true);
+  assert.equal(approved.outcome, 'APPLICATION_APPROVED_AND_QUEUED');
+  assert.equal(approved.journey.status, 'COMPLETED');
+  assert.equal(approved.task.status, 'PREPARED');
+  assert.equal(approved.task.preparedActionRef.kind, 'APPLICATION_APPROVED_FOR_SUBMISSION');
+  assert.equal(approved.task.preparedActionRef.submissionStatus, 'QUEUED');
+  assert.equal(approved.submitted, false);
+  assert.deepEqual(approvalCalls.map(item => item.decision), ['approve']);
 });
 
 test('application-pack start fails closed for unverified or stale vacancies', async () => {
@@ -187,7 +242,7 @@ test('application pack refreshes candidate-owned documents before accepting revi
     actorId: 'wa:27820000000', journey: started.journey, answer: 'yes', now: 200
   });
   assert.equal(reviewed.ok, true);
-  assert.equal(reviewed.outcome, 'APPLICATION_PACK_REVIEWED_NOT_SUBMITTED');
+  assert.equal(reviewed.outcome, 'APPLICATION_PACK_REVIEWED_AWAITING_EXPLICIT_APPROVAL');
   assert.equal(reviewed.journey.data.pack.readyForSubmission, true);
   assert.equal(reviewed.journey.data.pack.documentChecklist[0].status, 'AVAILABLE_CANDIDATE_DOCUMENT');
   assert.equal(profileReads, 2);
