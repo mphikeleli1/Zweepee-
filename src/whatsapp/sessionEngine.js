@@ -339,8 +339,10 @@ export class WhatsAppSessionEngine {
     // Natural-language heavyweight scenarios are never available without the
     // exact cached front-door classification for this same message. Only explicit
     // controls may operate a previously saved guide without a new task.
-    if ((!hasMatchingClassification || !cached?.ok) && !validatedTask &&
-        (!explicitJourneyControl || (!session?.heavyweightJourney && !session?.parkedHeavyweightJourney))) return null;
+    // Even exact journey controls must pass through the universal front-door
+    // classifier for this same inbound message. Never resume/cancel a saved
+    // journey solely because raw text matches a legacy control phrase.
+    if ((!hasMatchingClassification || !cached?.ok) && !validatedTask) return null;
     // When the universal gate has classified this message, only its grounded
     // HEAVYWEIGHT_GUIDE dispatch may enter a new destination guide. Use the
     // dispatch's destination ID, never a destination guessed from raw wording.

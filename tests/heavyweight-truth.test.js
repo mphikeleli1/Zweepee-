@@ -372,6 +372,7 @@ test('a new Rule Book destination parks standalone progress and explicit continu
     province: 'Gauteng', role: 'Tenant'
   });
 
+  cacheTask(engine, 'continue', 'OTHER');
   const resumed = engine.processHeavyweightRuleBookRequest(
     '27820000000', 'continue', session, {}
   );
@@ -384,6 +385,28 @@ test('a new Rule Book destination parks standalone progress and explicit continu
   assert.match(resumed.text, /Your Rental Housing Tribunal preparation is restored/i);
 });
 
+
+test('an unclassified raw continue command cannot resume a parked heavyweight journey', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    parkedHeavyweightJourney: {
+      destinationId: 'RENTAL_HOUSING',
+      destinationLabel: 'Rental Housing Tribunal',
+      stepIndex: 2,
+      answers: { province: 'Gauteng', role: 'Tenant' }
+    }
+  };
+  const result = engine.processHeavyweightRuleBookRequest(
+    '27820000000', 'continue', session, {}
+  );
+  assert.equal(result, null);
+  assert.equal(session.heavyweightJourney, undefined);
+  assert.equal(session.parkedHeavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {
+    province: 'Gauteng', role: 'Tenant'
+  });
+});
 
 test('a classified new intent parks a standalone Rule Book journey instead of consuming it as an answer', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
