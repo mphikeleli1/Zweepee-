@@ -106,6 +106,9 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
           journey: existingJourney.journey, task: waiting.task, replay: true };
       }
       if (existingJourney.ok) return fail('EMPLOYMENT_JOURNEY_STATE_REQUIRES_RECONCILIATION', { retrySafe: true });
+      if (existingJourney.code !== 'JOURNEY_NOT_FOUND') {
+        return fail('EMPLOYMENT_JOURNEY_LOOKUP_PENDING', { reason: existingJourney.code, retrySafe: true });
+      }
 
       let profile = null;
       try { profile = await resolveCandidateProfile(actorId); }
@@ -155,6 +158,9 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
         // A concurrent duplicate dispatcher may have won the unique journey
         // insert. Re-read by the deterministic ID and adopt only the exact task.
         const raced = await getJourney(journeyStore, actorId, deterministicJourneyId);
+        if (!raced.ok && raced.code !== 'JOURNEY_NOT_FOUND') {
+          return fail('EMPLOYMENT_JOURNEY_LOOKUP_PENDING', { reason: raced.code, retrySafe: true });
+        }
         if (raced.ok && raced.journey.status === 'ACTIVE' && raced.journey.taskId === task.taskId) {
           const waiting = await setTaskWaiting(taskStore, actorId, task.taskId, raced.journey.currentQuestion);
           if (!waiting.ok) return fail('EMPLOYMENT_JOURNEY_TASK_LINK_PENDING', {
