@@ -2571,7 +2571,7 @@ export class WhatsAppSessionEngine {
     const googleWorkspaceActionTask = gateTasks.find(task =>
       task.intent === 'GOOGLE_WORKSPACE_ACTION' &&
       typeof task.evidence === 'string' && task.evidence.trim() &&
-      ['DOCS_CREATE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(task.entities?.workspace_operation)
+      ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(task.entities?.workspace_operation)
     );
     const driveSearchTask = gateTasks.find(task =>
       task.intent === 'GOOGLE_DRIVE_SEARCH' &&
@@ -3365,17 +3365,14 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|add|schedule) (a )?(calendar )?(event|appointment)[.! ]*$/i.test(normalisedMessage) ||
-        /^create calendar event[.! ]*$/i.test(normalisedMessage) ||
-        /^schedule an? (event|appointment)[.! ]*$/i.test(normalisedMessage) ||
-        /^create (a )?(google )?document[.! ]*$/i.test(normalisedMessage)) {
+    if (['CALENDAR_CREATE_EVENT', 'DOCS_CREATE'].includes(googleWorkspaceActionTask?.entities?.workspace_operation)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Workspace is not configured yet. Connect your Google account first. Nothing has been created.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to create the event or document.' };
-      const isDocs = /document/i.test(normalisedMessage);
+      const isDocs = googleWorkspaceActionTask.entities.workspace_operation === 'DOCS_CREATE';
       intakeSession.workspaceDraft = { kind: isDocs ? 'docs' : 'calendar', step: 'title', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: isDocs ? 'What should the document be called?' : 'What is the event or appointment title?' };

@@ -195,6 +195,13 @@ test('Google connector registers email, calendar and documents when configured',
   }]);
 });
 
+function setWorkspaceIntent(engine, message, operation) {
+  engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',confidence:0.98,evidence:message,entities:{workspace_operation:operation},missing:[]}],
+    active_journey_response:{is_answer:false,is_help_request:false}, clarifying_question:null
+  }}};
+}
+
 function whatsappEmailHarness() {
   const engine = Object.create(WhatsAppSessionEngine.prototype);
   engine.session = {};
@@ -254,6 +261,7 @@ function whatsappEmailHarness() {
 
 test('WhatsApp Drive folder creation requires explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'create a folder in my Google Drive', 'DRIVE_CREATE_FOLDER');
   const start = await engine.handleIncomingMessage('27820000000','create a folder in my Google Drive');
   assert.match(start.text,/What should the new folder be called/);
   const preview = await engine.handleIncomingMessage('27820000000','Client Contracts');
@@ -269,6 +277,7 @@ test('WhatsApp Drive folder creation requires explicit approval', async () => {
 
 test('WhatsApp can browse files inside a selected Drive folder read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'show files in a folder in my Google Drive', 'DRIVE_BROWSE_FOLDER');
   const start = await engine.handleIncomingMessage('27820000000','show files in a folder in my Google Drive');
   assert.match(start.text,/Which Drive folder should I open/);
   const matches = await engine.handleIncomingMessage('27820000000','Client Contracts');
@@ -302,6 +311,7 @@ test('WhatsApp Drive search lists professional files and retrieves a selected fi
 
 test('WhatsApp Drive file creation requires an exact preview and explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'create file in my Google Drive', 'DRIVE_CREATE_FILE');
   const start = await engine.handleIncomingMessage('27820000000','create file in my Google Drive');
   assert.match(start.text,/What should the file be called/);
   const named = await engine.handleIncomingMessage('27820000000','Quarterly plan.txt');
@@ -442,6 +452,7 @@ test('WhatsApp email flow can cancel without executing', async () => {
 
 test('WhatsApp Calendar flow collects exact times and requires approval before creating event', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'create calendar event', 'CALENDAR_CREATE_EVENT');
   await engine.handleIncomingMessage('27820000000','create calendar event');
   await engine.handleIncomingMessage('27820000000','Supplier meeting');
   await engine.handleIncomingMessage('27820000000','2026-12-15T09:00:00+02:00');
@@ -457,6 +468,7 @@ test('WhatsApp Calendar flow collects exact times and requires approval before c
 
 test('WhatsApp Docs flow prepares a document preview and waits for explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'create document', 'DOCS_CREATE');
   await engine.handleIncomingMessage('27820000000','create document');
   await engine.handleIncomingMessage('27820000000','Supplier agreement draft');
   const preview = await engine.handleIncomingMessage('27820000000','This is the draft agreement text.');
@@ -531,7 +543,9 @@ test('D1 execution store refuses to start without a strong encryption secret', (
 
 test('WhatsApp Drive rename requires file selection, exact preview and explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
+  setWorkspaceIntent(engine, 'rename a file in my Google Drive', 'DRIVE_RENAME_FILE');
+  const start = setWorkspaceIntent(engine, 'rename a file in my Google Drive', 'DRIVE_RENAME_FILE');
+  await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
   assert.match(start.text,/Which Drive file should I rename/);
   const results = await engine.handleIncomingMessage('27820000000','Project proposal');
   assert.match(results.text,/Which file should I rename/);
@@ -552,6 +566,7 @@ test('WhatsApp Drive rename requires file selection, exact preview and explicit 
 
 test('WhatsApp Drive rename can be cancelled before approval without changing Drive', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'rename a file in my Google Drive', 'DRIVE_RENAME_FILE');
   await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
   await engine.handleIncomingMessage('27820000000','Project proposal');
   await engine.handleIncomingMessage('27820000000','1');
@@ -567,6 +582,7 @@ test('WhatsApp Drive text editing reads the original and requires approval befor
     id:fileId,name:'Notes.txt',mimeType:'text/plain',content:'Original notes',
     webViewLink:'https://drive.google.com/file/d/drive-1/view'
   });
+  setWorkspaceIntent(engine, 'edit a file in my Google Drive', 'DRIVE_EDIT_FILE');
   const start = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
   assert.match(start.text,/Which Drive text file should I edit/);
   const results = await engine.handleIncomingMessage('27820000000','Notes');
@@ -587,6 +603,7 @@ test('WhatsApp Drive text editing reads the original and requires approval befor
 
 test('WhatsApp Drive editing refuses unsupported non-text files without preparing a write', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'edit a file in my Google Drive', 'DRIVE_EDIT_FILE');
   const result = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
   await engine.handleIncomingMessage('27820000000','Project proposal');
   const selected = await engine.handleIncomingMessage('27820000000','1');

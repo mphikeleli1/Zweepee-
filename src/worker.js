@@ -1766,7 +1766,10 @@ export default {
           const isNotCvDocument = /^(?:other|no(?:,? this is not my cv)?|not my cv)$/i.test(cvJourneyAnswer);
           const isCvDetailsApproval = /^(?:yes|y|yeah|yep|correct|looks right|add (?:them|these details)|confirm)$/i.test(cvJourneyAnswer);
           const isCvDetailsDecline = /^(?:no|n|nope|cv only|attach (?:the )?cv only|do not add|don't add|leave them out)$/i.test(cvJourneyAnswer);
-          if (isEmploymentJourneyHelp && onboardingActive) {
+          if (resumeJobSearch) {
+            const resumed = await jobOnboarding.handleJobSeekerMessage(sender, 'resume job search');
+            employmentReply = resumed.text;
+          } else if (isEmploymentJourneyHelp && onboardingActive) {
             // Help is not an answer. Preserve the exact saved step and repeat
             // its current deterministic guidance; never advance or save the request.
             const currentQuestion = getJobSeekerCurrentQuestion(onboardingState.step);
@@ -2266,7 +2269,7 @@ export default {
                 ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
-          } else if (startJobSearch || (onboardingActive && isEmploymentJourneyAnswer) || resumeJobSearch) {
+          } else if (startJobSearch || (onboardingActive && isEmploymentJourneyAnswer)) {
             if (startJobSearch && hasSavedJobState && onboardingState.isPaused) {
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);

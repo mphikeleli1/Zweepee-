@@ -1444,3 +1444,24 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
       `${message} must not reach a Google workflow entry point`);
   }
 });
+
+
+test('a validated Google Workspace operation reaches its deterministic handler', async () => {
+  const message = 'Create a Google Doc';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        ...task('GOOGLE_WORKSPACE_ACTION', message, 'create a Google Doc'),
+        entities: { workspace_operation: 'DOCS_CREATE' }
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Google Docs is not configured|What should the Google Doc be called/i,
+    'validated structured intent should enter the Docs handler, not generic fallback');
+});

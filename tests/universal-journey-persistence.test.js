@@ -31,6 +31,7 @@ test('active and parked WhatsApp journeys survive a fresh session through D1', a
   const original = new WhatsAppSessionEngine(null, null, null, db, {});
   const session = {
     waId: '27820000000',
+    step: 'GOOGLE_WORKSPACE_DRAFT',
     restaurantMenuStep: 'ITEMS',
     restaurantMenuDraft: { restaurantName: 'Busi Kitchen', items: [{ name: 'Chips', price: 25 }] },
     parkedRestaurantMenu: { step: 'ADDRESS', draft: { restaurantName: 'Busi Kitchen' } },
@@ -55,6 +56,7 @@ test('active and parked WhatsApp journeys survive a fresh session through D1', a
   const restoredEngine = new WhatsAppSessionEngine(null, null, null, db, {});
   const restored = await restoredEngine.getSession(session.waId);
 
+  assert.equal(restored.step, session.step, 'the session step must be included in the same durable snapshot as active journey fields');
   for (const key of [
     'restaurantMenuStep',
     'restaurantMenuDraft',
