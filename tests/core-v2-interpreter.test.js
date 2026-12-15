@@ -105,8 +105,9 @@ test('does not advance an active journey when independent models disagree', asyn
   };
   const env = { AI: { run: async () => { calls += 1; return calls === 1 ? answer : unclear; } } };
   const result = await interpretInboundMessage(env, message, { activeJourney });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.disposition, 'UNCLEAR');
+  assert.notEqual(result.value.journey.disposition, 'ANSWER');
 });
 
 test('keeps mixed requests separate from the active journey answer', async () => {
