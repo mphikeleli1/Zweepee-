@@ -60,7 +60,7 @@ test('new candidate IDs are opaque and never contain the phone number', async ()
         bind(...values) {
           return {
             first: async () => {
-              if (sql.includes('SELECT candidate_id, profile_json')) {
+              if (sql.includes('SELECT profile_json, application_mandate')) {
                 candidateLookupCount += 1;
                 return null;
               }
