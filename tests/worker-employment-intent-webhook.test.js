@@ -665,3 +665,23 @@ test('an unfamiliar short reply does not get saved as CV work history', async ()
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /could not reliably understand|cannot identify the request reliably|clarify/i);
 });
+
+
+test('a grounded grocery request mentioning NSFAS cannot start the NSFAS destination flow', async () => {
+  const userText = 'Please help me order groceries; NSFAS is written on the bag.';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('FOOD_GROCERY_ORDER', userText, 'Order groceries')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.doesNotMatch(replies[0].body.message, /NSFAS Appeal|National Student Financial Aid|school fee exemption/i);
+});
