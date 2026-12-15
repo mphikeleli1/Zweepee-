@@ -76,3 +76,6 @@ Unknowns must be marked `NOT YET VERIFIED`, never guessed. No feature may be mar
 ## Core 2.0 migration catalogue
 
 A machine-readable capability catalogue now exists at `src/core/planning/featureCatalog.js`. It enumerates the retained feature families, their existing source modules, regression tests, intent associations, and explicit `NOT_YET_VERIFIED` / `NOT_STARTED` migration statuses. `tests/core-v2-feature-catalog.test.js` checks that every listed source module and regression test still exists. Passing that inventory test proves repository preservation only; it does not prove a capability has been connected to Core 2.0.
+
+
+The catalogue now also has a repository-wide coverage test: every legacy source file under `src/` (excluding the newly added `src/core/`) must appear in at least one preservation entry. This is stronger than checking a hand-picked list of feature names. The catalogue deliberately marks all Core 2.0 migrations `NOT_STARTED` and all availability `NOT_YET_VERIFIED` until adapter parity and end-to-end evidence exist.
