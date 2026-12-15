@@ -1409,3 +1409,38 @@ test('real WhatsApp webhook pauses a Store Manager interview before an early Goo
   assert.equal(resumed.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
   assert.deepEqual(resumed.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
 });
+
+
+test('raw Google Workspace phrases cannot open Docs or Drive workflows without a validated workspace intent', async () => {
+  const messages = [
+    'create a Google Doc',
+    'create a file in my Google Drive',
+    'edit a file in my Google Drive',
+    'rename a file in my Google Drive',
+    'show files in a folder in my Google Drive',
+    'create a folder in my Google Drive',
+    'share a file in my Google Drive',
+    'move a file in my Google Drive',
+    'trash a file in my Google Drive'
+  ];
+  for (const message of messages) {
+    const result = await sendWhatsAppMessage({
+      text: message,
+      initialState: completedState(),
+      aiResults: [{
+        language: 'en',
+        tasks: [task('OTHER', message, 'unclassified request')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: 'What would you like me to do?'
+      }]
+    });
+    const saved = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+    for (const field of ['googleDocDraft', 'driveWriteDraft', 'driveManagementDraft', 'driveBrowseDraft', 'driveFolderDraft']) {
+      assert.equal(saved[field], undefined, `${message} must not open ${field}`);
+    }
+    const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+    assert.equal(replies.length, 1, `${message} should receive one safe response`);
+    assert.doesNotMatch(replies[0].body.message || '', /Google (?:Docs|Drive) is not configured|What should the (?:Google Doc|file|folder) be called|Which Drive/i,
+      `${message} must not reach a Google workflow entry point`);
+  }
+});

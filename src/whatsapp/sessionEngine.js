@@ -268,6 +268,9 @@ export class WhatsAppSessionEngine {
       'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress'
     ];
+    // `step` is persisted by saveUniversalJourneyState as part of the complete snapshot
+    // whenever any durable journey field below triggers a checkpoint. It is deliberately
+    // not a standalone trigger, which would write every ordinary idle session to D1.
     const hasDurableCheckpoint = durableFields.some((field) => {
       const value = session?.[field];
       // An explicit null clears the durable application pack; do not leave a
@@ -2565,6 +2568,11 @@ export class WhatsAppSessionEngine {
     // Drive search/list is dispatched only from the validated universal intent.
     // Raw message phrases are evidence, never authority to enter a service handler.
     const earlyDriveSession = await this.getSession(waId);
+    const googleWorkspaceActionTask = gateTasks.find(task =>
+      task.intent === 'GOOGLE_WORKSPACE_ACTION' &&
+      typeof task.evidence === 'string' && task.evidence.trim() &&
+      ['DOCS_CREATE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(task.entities?.workspace_operation)
+    );
     const driveSearchTask = gateTasks.find(task =>
       task.intent === 'GOOGLE_DRIVE_SEARCH' &&
       typeof task.evidence === 'string' && task.evidence.trim() &&
@@ -2742,8 +2750,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|make) (a )?(new )?(google )?doc(ument)?(?: called)?[.! ]*$/i.test(normalisedMessage) ||
-        /^(create|make) (a )?(new )?google doc(ument)? called .{1,180}$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DOCS_CREATE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Docs is not configured. Nothing has been created.' };
@@ -2972,8 +2979,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|make|save) (a )?(file|text file) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^create drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_CREATE_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Connect your Google account first; nothing has been created.' };
@@ -2985,8 +2991,7 @@ export class WhatsAppSessionEngine {
       return { text: `I will create the file in ${accounts[0].email}. What should the file be called?` };
     }
 
-    if (/^(edit|update|replace contents of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^edit drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_EDIT_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
@@ -2998,8 +3003,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace the complete contents only after your approval.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(rename|change name of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^rename drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_RENAME_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
@@ -3011,8 +3015,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(show|list|open) (the )?files (in|inside) (a )?(folder|directory) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^browse drive folder[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_BROWSE_FOLDER') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -3023,8 +3026,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive folder should I open? Send its name or part of its name.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(create|make) (a )?(new )?folder (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^create drive folder[.! ]*$/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'DRIVE_CREATE_FOLDER') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been created.' };
@@ -3036,20 +3038,16 @@ export class WhatsAppSessionEngine {
       return { text: `What should the new folder be called? It will be created in My Drive (root) under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
-    if (/^(share|give access to) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^share drive file[.! ]*$/i.test(normalisedMessage) ||
-        /^(move) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^move drive file[.! ]*$/i.test(normalisedMessage) ||
-        /^(delete|trash|remove) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^(delete|trash) drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (['DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(googleWorkspaceActionTask?.entities?.workspace_operation)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const mode = /^(share|give access)/i.test(normalisedMessage) || /^share drive/i.test(normalisedMessage) ? 'share' :
-        /^move/i.test(normalisedMessage) ? 'move' : 'delete';
+      const workspaceOperation = googleWorkspaceActionTask.entities.workspace_operation;
+      const mode = workspaceOperation === 'DRIVE_SHARE_FILE' ? 'share' :
+        workspaceOperation === 'DRIVE_MOVE_FILE' ? 'move' : 'delete';
       intakeSession.driveManagementDraft = { step: 'query', mode, accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `Which Drive file should I ${mode === 'share' ? 'share' : 'move to Trash'}? Send its filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };

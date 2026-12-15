@@ -2003,12 +2003,14 @@ export class JobSeekerOnboardingEngine {
       await this.saveOnboardingState(waId, state);
       return { text: '⏸️ Your progress is saved. Reply RESUME when you are ready to continue.' };
     }
-    if (state.isPaused) {
-      if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME to continue.' };
-      state.isPaused = false;
-      await this.saveOnboardingState(waId, state);
+    if (/^(resume|continue)( job search)?$/i.test(input)) {
+      if (state.isPaused) {
+        state.isPaused = false;
+        await this.saveOnboardingState(waId, state);
+      }
       return { text: `▶️ Welcome back. ${QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT}` };
     }
+    if (state.isPaused) return { text: 'Your job profile is paused. Reply RESUME to continue.' };
     // A greeting is not an onboarding answer. Keep the saved step unchanged
     // and show the user the question they still need to answer.
     if (/^(hi|hello|hey|hiya|howzit|good morning|good afternoon|good evening)[!.?, ]*$/i.test(input)) {

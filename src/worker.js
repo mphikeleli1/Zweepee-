@@ -2011,7 +2011,7 @@ export default {
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              frontDoorTasks.length > 0) {
+              !resumeJobSearchCommand && frontDoorTasks.length > 0) {
             // Snapshot legacy question banks before any other task can alter the
             // profile context used to generate role-specific questions.
             onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
@@ -2267,10 +2267,6 @@ export default {
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
           } else if (startJobSearch || (onboardingActive && isEmploymentJourneyAnswer) || resumeJobSearch) {
-            if (resumeJobSearch) {
-              onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
-            }
             if (startJobSearch && hasSavedJobState && onboardingState.isPaused) {
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
@@ -2291,7 +2287,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
             // RESUME is a control command, never an answer to the current profile question.
-          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isEmploymentJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
+          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, resumeJobSearch ? 'resume job search' : (startJobSearch ? '' : (isEmploymentJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming)));
             if (stepResult.completed) {
               employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
