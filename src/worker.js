@@ -17,6 +17,8 @@ import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
+import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
+import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
@@ -139,7 +141,7 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
   }
 }
 
-export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null) {
+export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null, recoveryToken = null) {
   const source = String(provider || '');
   const id = String(messageId || '').trim();
   if (!id) return { claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID' };
@@ -148,6 +150,13 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
   }
   if (!db?.prepare) throw new Error('DURABLE_INBOUND_DEDUPLICATION_UNAVAILABLE');
   const now = Date.now();
+  if (recoveryToken) {
+    const recovery = await db.prepare("SELECT status, processing_token FROM whatsapp_inbound_events WHERE provider=? AND message_id=? LIMIT 1").bind(source, id).first();
+    if (recovery?.status === 'PROCESSING' && recovery.processing_token === recoveryToken) {
+      return { claimed: true, deduplicated: true, duplicate: false, token: recoveryToken, recovered: true };
+    }
+    return { claimed: false, deduplicated: true, duplicate: true, record: { status: recovery?.status || 'UNCERTAIN' } };
+  }
   const token = crypto.randomUUID();
   const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
     ? JSON.stringify({
@@ -157,7 +166,8 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
         location: payload.location && typeof payload.location === 'object'
           ? { latitude: Number(payload.location.latitude), longitude: Number(payload.location.longitude) }
           : null,
-        receivedAt: now
+        receivedAt: now,
+        replayableText: payload.replayableText === true
       })
     : null;
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
@@ -166,7 +176,8 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
     .bind(source, id, now, token, now, safePayload).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token };
   const reclaimed = await db.prepare(`UPDATE whatsapp_inbound_events
-    SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL
+    SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL,
+        processing_phase='SAFE_PREPARATION'
     WHERE provider=? AND message_id=? AND status='RETRYABLE'`)
     .bind(token, now, source, id).run();
   if (Number(reclaimed?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token, reclaimed: true };
@@ -205,6 +216,15 @@ export async function completeWhatsAppInboundEvent(db, provider, messageId, toke
     processing_token=NULL, completed_at=?, updated_at=?
     WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
     .bind(Date.now(), Date.now(), provider, messageId, token).run();
+}
+
+export async function markWhatsAppInboundEventPhase(db, provider, messageId, token, phase) {
+  if (!token || !['SAFE_PREPARATION', 'SESSION_MUTATION', 'SIDE_EFFECT'].includes(phase)) return;
+  await db.prepare(`UPDATE whatsapp_inbound_events
+    SET processing_phase=CASE WHEN processing_phase='SIDE_EFFECT' THEN 'SIDE_EFFECT' ELSE ? END,
+        updated_at=?
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+    .bind(phase, Date.now(), provider, messageId, token).run();
 }
 
 export async function failWhatsAppInboundEvent(db, provider, messageId, token, retryable, error) {
@@ -478,7 +498,7 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
   return { booking };
 }
 
-export default {
+const worker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -1017,6 +1037,22 @@ export default {
             }
             return new Response(...args);
           };
+
+          const trackInboundTransport = (adapter) => {
+            if (!inboundEventClaim?.token || !inboundMessageId) return adapter;
+            const tracked = createInboundActionTrackedTransport(adapter, env?.DB, providerType, inboundMessageId);
+            return new Proxy(tracked, {
+              get(target, property) {
+                if (property === 'sendMessage') return async (...args) => {
+                  inboundPhase = 'SIDE_EFFECT';
+                  await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
+                  return target.sendMessage(...args);
+                };
+                const value = Reflect.get(target, property, target);
+                return typeof value === 'function' ? value.bind(target) : value;
+              }
+            });
+          };
           let sender;
           let messageText;
           let buttonPayload;
@@ -1042,33 +1078,49 @@ export default {
                 status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
               });
             }
-            const lockToken = crypto.randomUUID();
             const lockId = lockNamespace.idFromName('whatsapp:' + String(sender).replace(/[^0-9]/g, ''));
             const lockStub = lockNamespace.get(lockId);
-            const lockResponse = await lockStub.fetch('https://user-passport-do/inbound-lock/acquire', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ token: lockToken })
-            });
-            if (!lockResponse.ok) {
-              return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_SESSION_BUSY' }), {
-                status: 503, headers: { 'Retry-After': '2', 'Content-Type': 'application/json' }
+            const suppliedLockToken = request.headers.get('x-mrai-sender-lock-token');
+            const suppliedFence = Number(request.headers.get('x-mrai-sender-lock-fence'));
+            let lockToken = suppliedLockToken || crypto.randomUUID();
+            let lockGrant = null;
+            if (suppliedLockToken) {
+              const verified = await lockStub.fetch('https://user-passport-do/inbound-lock/verify', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: suppliedLockToken })
               });
-            }
-            let lockGrant;
-            try { lockGrant = await lockResponse.json(); } catch (_) { lockGrant = null; }
-            if (!Number.isSafeInteger(lockGrant?.fence) || lockGrant.fence < 1) {
-              return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_LOCK_INVALID_GRANT' }), {
-                status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
+              try { lockGrant = await verified.json(); } catch (_) { lockGrant = null; }
+              if (!verified.ok || !Number.isSafeInteger(suppliedFence) || lockGrant?.fence !== suppliedFence) {
+                return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_LOCK_OWNERSHIP_INVALID' }), {
+                  status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
+                });
+              }
+              senderLock = { stub: lockStub, token: suppliedLockToken, fence: suppliedFence, lost: false, externallyOwned: true };
+            } else {
+              const lockResponse = await lockStub.fetch('https://user-passport-do/inbound-lock/acquire', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: lockToken })
               });
+              if (!lockResponse.ok) {
+                return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_SESSION_BUSY' }), {
+                  status: 503, headers: { 'Retry-After': '2', 'Content-Type': 'application/json' }
+                });
+              }
+              try { lockGrant = await lockResponse.json(); } catch (_) { lockGrant = null; }
+              if (!Number.isSafeInteger(lockGrant?.fence) || lockGrant.fence < 1) {
+                return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_LOCK_INVALID_GRANT' }), {
+                  status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
+                });
+              }
+              senderLock = { stub: lockStub, token: lockToken, fence: lockGrant.fence, lost: false, externallyOwned: false };
             }
-            senderLock = { stub: lockStub, token: lockToken, fence: lockGrant.fence, lost: false };
             // A live request renews every 30 seconds. A crashed isolate stops
             // renewing and the 90-second lease can be recovered by the next delivery.
             senderLock.heartbeat = setInterval(async () => {
               try {
                 const renewed = await lockStub.fetch('https://user-passport-do/inbound-lock/renew', {
                   method: 'POST', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ token: lockToken })
+                  body: JSON.stringify({ token: senderLock.token })
                 });
                 if (!renewed.ok) {
                   senderLock.lost = true;
@@ -1092,8 +1144,9 @@ export default {
           inboundProvider = providerType;
           inboundMessageIdForOutcome = inboundMessageId;
           inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
-            sender, messageText, buttonPayload, location: locationObj
-          });
+            sender, messageText, buttonPayload, location: locationObj,
+            replayableText: !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia && (!metaMessage || metaMessage.type === 'text')
+          }, request.headers.get('x-mrai-inbound-replay-token'));
           if (!inboundEventClaim.claimed) {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
@@ -1113,9 +1166,10 @@ export default {
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
-          const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
+          const earlyTransport = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
           if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
             inboundPhase = 'SIDE_EFFECT';
+            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
             await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
           }
@@ -1128,6 +1182,7 @@ export default {
               console.error(`[voice] transcription failed: ${heard.reason}`);
               try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
               inboundPhase = 'SIDE_EFFECT';
+            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
               await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
               return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
             }
@@ -1144,6 +1199,10 @@ export default {
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         if (senderLock) {
           sessionEngine.assertWriteOwnership = async () => {
+            if (inboundEventClaim?.token && inboundMessageId) {
+              inboundPhase = 'SESSION_MUTATION';
+              await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SESSION_MUTATION');
+            }
             if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
             const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1160,8 +1219,14 @@ export default {
             }
           };
         }
-        const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
-        inboundPhase = 'SIDE_EFFECT';
+        const executionService = sessionEngine.universalExecution?.service;
+        wrapInboundExecutionService(executionService, async () => {
+          inboundPhase = 'SIDE_EFFECT';
+          if (inboundEventClaim?.token && inboundMessageId) {
+            await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
+          }
+        });
+        const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
@@ -1222,7 +1287,6 @@ export default {
           await transportAdapter.sendMessage(sender, { text: reply });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
           if (ownerSession.restaurantMenuStep !== 'ITEMS') {
@@ -1481,6 +1545,21 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        const replaySafeIntents = new Set(['GOOGLE_ACCOUNT_STATUS','SMALL_TALK_GREETING']);
+        const hasPotentialSideEffectTask = frontDoorTasks.some(task => {
+          if (replaySafeIntents.has(task.intent)) return false;
+          if (task.intent === 'GOOGLE_DRIVE') return !['LIST','SEARCH','READ'].includes(String(task.entities?.operation || '').toUpperCase());
+          if (task.intent === 'GOOGLE_GMAIL_READ') return !['LIST','SEARCH','READ'].includes(String(task.entities?.operation || '').toUpperCase());
+          if (task.intent === 'GOOGLE_CALENDAR') return String(task.entities?.operation || '').toUpperCase() !== 'LIST';
+          return true;
+        });
+        if (hasPotentialSideEffectTask) {
+          inboundPhase = 'SIDE_EFFECT';
+          if (inboundEventClaim?.token && inboundMessageId) {
+            await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
+          }
+        }
+
 
         // A classifier clarification is a real response, not an empty route.
         // Return it before any journey handler can consume the message as an answer.
@@ -1565,8 +1644,7 @@ export default {
           frontDoorInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
         if (!buttonPayload && !locationObj && googleAccountEvidenceMatches &&
             googleAccountTask.intent === 'GOOGLE_ACCOUNT_STATUS') {
-          inboundPhase = 'SIDE_EFFECT';
-          try {
+            try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
               await transportAdapter.sendMessage(sender, { text: 'Google account linking is not configured yet.' });
@@ -1588,6 +1666,7 @@ export default {
             googleAccountTask.intent === 'GOOGLE_ACCOUNT_CONNECT') {
           // OAuth consent happens at Google; no password or token is requested in chat.
           inboundPhase = 'SIDE_EFFECT';
+            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
@@ -2978,14 +3057,12 @@ export default {
             return result;
           };
         }
-        inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
           const entries = await readInterpretations(env?.SESSIONS_KV, sender);
           const dbg = { text: formatInterpretations(entries) };
           const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
           return await inboundResponse(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
-        inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
         // Carry the already-computed front-door classification into the session engine.
         // Active onboarding must not hide a new, independently classified request.
@@ -3118,7 +3195,7 @@ export default {
           } finally {
             if (senderLock) {
               if (senderLock.heartbeat) clearInterval(senderLock.heartbeat);
-              try {
+              if (!senderLock.externallyOwned) try {
                 await senderLock.stub.fetch('https://user-passport-do/inbound-lock/release', {
                   method: 'POST', headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ token: senderLock.token })
@@ -4079,6 +4156,114 @@ export default {
       }
     });
     tasks.push(inboundDedupeCleanupTask);
+
+    const inboundRecoveryTask = await runScheduledTask({
+      db: env?.DB, runId, taskName: 'whatsapp_inbound_recovery', scheduledAt,
+      work: async () => reconcileStaleWhatsAppInboundEvents(env?.DB, {
+        acquireSenderLock: async ({ sender }) => {
+          const namespace = env?.USER_PASSPORT_DO;
+          if (!namespace) return null;
+          const id = namespace.idFromName('whatsapp:' + String(sender).replace(/[^0-9]/g, ''));
+          const stub = namespace.get(id);
+          const token = crypto.randomUUID();
+          const response = await stub.fetch('https://user-passport-do/inbound-lock/acquire', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token })
+          });
+          if (!response.ok) return null;
+          let grant;
+          try { grant = await response.json(); } catch (_) { grant = null; }
+          if (!Number.isSafeInteger(grant?.fence) || grant.fence < 1) {
+            await stub.fetch('https://user-passport-do/inbound-lock/release', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
+            });
+            return null;
+          }
+          const lock = { stub, token, fence: grant.fence, lost: false };
+          lock.heartbeat = setInterval(async () => {
+            try {
+              const renewed = await stub.fetch('https://user-passport-do/inbound-lock/renew', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
+              });
+              if (!renewed.ok) { lock.lost = true; return; }
+              const current = await renewed.json();
+              if (current?.fence !== lock.fence) lock.lost = true;
+            } catch (_) { lock.lost = true; }
+          }, 30 * 1000);
+          return lock;
+        },
+        releaseSenderLock: async lock => {
+          if (lock.heartbeat) clearInterval(lock.heartbeat);
+          const response = await lock.stub.fetch('https://user-passport-do/inbound-lock/release', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: lock.token })
+          });
+          if (!response.ok && response.status !== 409) throw new Error('SENDER_LOCK_RELEASE_FAILED');
+        },
+        replay: async ({ provider, messageId, token, payload, senderLock }) => {
+          if (senderLock?.lost) throw new Error('SENDER_LOCK_LOST_BEFORE_REPLAY');
+          let replayBody;
+          let replayPath;
+          const headers = new Headers({ 'Content-Type': 'application/json', 'x-mrai-inbound-replay-token': token,
+            'x-mrai-sender-lock-token': senderLock.token, 'x-mrai-sender-lock-fence': String(senderLock.fence) });
+          if (provider === 'GREEN_API' && env?.GREEN_API_WEBHOOK_TOKEN) {
+            replayPath = '/api/v25/webhook/greenapi';
+            headers.set('Authorization', `Bearer ${env.GREEN_API_WEBHOOK_TOKEN}`);
+            replayBody = {
+              typeWebhook: 'incomingMessageReceived', idMessage: messageId,
+              senderData: { chatId: `${payload.sender}@c.us` },
+              messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: payload.messageText } }
+            };
+          } else if (provider === 'META_WEBHOOK' && env?.META_APP_SECRET) {
+            replayPath = '/api/v25/webhook/whatsapp';
+            replayBody = { object: 'whatsapp_business_account', entry: [{ changes: [{ value: {
+              messages: [{ id: messageId, from: payload.sender, type: 'text', text: { body: payload.messageText } }]
+            } }] }] };
+            const raw = JSON.stringify(replayBody);
+            const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.META_APP_SECRET),
+              { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+            const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)));
+            const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+            headers.set('x-hub-signature-256', `sha256=${hex}`);
+          } else {
+            throw new Error('PROVIDER_REPLAY_AUTH_NOT_CONFIGURED');
+          }
+          return await worker.fetch(new Request(`https://mrai.internal${replayPath}`, {
+            method: 'POST', headers, body: JSON.stringify(replayBody)
+          }), env, ctx);
+        },
+        notify: async ({ provider, messageId, sender, text, senderLock }) => {
+          if (senderLock?.lost) throw new Error('SENDER_LOCK_LOST_BEFORE_NOTICE');
+          const fingerprint = JSON.stringify({ recipient: sender, text });
+          const actionKey = 'inbound-recovery-notice-v1';
+          const action = await claimWhatsAppInboundAction(env.DB, provider, messageId,
+            actionKey, 'WHATSAPP_RECOVERY_NOTICE', fingerprint);
+          if (!action.claimed) return action.completed === true;
+          try {
+            const transport = new WhatsAppTransportAdapter(provider, env);
+            const sent = await transport.sendMessage(sender, { text });
+            await completeWhatsAppInboundAction(env.DB, provider, messageId, actionKey,
+              action.token, sent?.messageId || sent?.idMessage || null);
+            return true;
+          } catch (sendError) {
+            await markWhatsAppInboundActionUncertain(env.DB, provider, messageId, actionKey,
+              action.token, sendError?.message || 'RECOVERY_NOTICE_OUTCOME_UNKNOWN');
+            throw sendError;
+          }
+        }
+      })
+    });
+    tasks.push(inboundRecoveryTask);
+    // The five-minute cron exists only to recover WhatsApp events. Do not run
+    // the six-hour employment/feed maintenance jobs on every recovery tick.
+    if (event?.cron === '*/5 * * * *') {
+      console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
+        runId,
+        dedupeCleanupSuccess: inboundDedupeCleanupTask.success,
+        recoverySuccess: inboundRecoveryTask.success
+      }));
+      return;
+    }
     let draftResult = null;
     let govPostsResult = null;
     let seekerRoleTerms = [];
@@ -4470,7 +4655,10 @@ export default {
 
     console.log('[scheduled] run completed', JSON.stringify({
       runId,
-      tasks: tasks.map((task, index) => ({ name: ['draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','greenhouse_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
+      tasks: tasks.map((task, index) => ({ name: ['whatsapp_inbound_dedupe_cleanup','whatsapp_inbound_recovery','draft_cleanup','govposts_feed','official_dpsa_document_index','seeker_role_rotation','adzuna_feed','lever_feed','greenhouse_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
       failed: tasks.filter(task => !task.success).length
     }));
-  }};
+  }
+};
+
+export default worker;
