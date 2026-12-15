@@ -5,6 +5,7 @@
  */
 
 import { createApproval, consumeApproval } from '../policy/approvalManager.js';
+import { issueVerifiedCompletionEvidence } from './completionEvidence.js';
 
 function stableValue(value) {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
@@ -180,7 +181,16 @@ export async function executeCoreAction({
       execution: result,
       outcome: result?.state === 'SUCCEEDED' ? 'VERIFIED_SUCCESS' :
         result?.state === 'UNKNOWN' ? 'UNCERTAIN_REQUIRES_RECONCILIATION' :
-        result?.state === 'FAILED' ? 'FAILED' : 'NOT_VERIFIED'
+        result?.state === 'FAILED' ? 'FAILED' : 'NOT_VERIFIED',
+      completionEvidence: result?.state === 'SUCCEEDED' &&
+        typeof (result.providerReceipt || result.receiptId || result.id) === 'string'
+        ? issueVerifiedCompletionEvidence({
+            kind: 'provider_receipt',
+            reference: result.providerReceipt || result.receiptId || result.id,
+            taskId,
+            executionId
+          })
+        : null
     };
   } catch (_) {
     // The approval is consumed. Never retry blindly; reconcile the execution record.
