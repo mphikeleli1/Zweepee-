@@ -88,6 +88,18 @@ async function uploadStoredCandidateDocument(store, document, headers, fetchImpl
     const end = Math.min(binary.length, offset + 0x8000);
     for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
   }
+  if (document.sha256) {
+    let actual;
+    try {
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      actual = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    } catch {
+      return { success: false, status: 'CANDIDATE_DOCUMENT_INTEGRITY_UNAVAILABLE' };
+    }
+    if (actual !== clean(document.sha256).toLowerCase()) {
+      return { success: false, status: 'CANDIDATE_DOCUMENT_INTEGRITY_FAILED' };
+    }
+  }
   const fileName = clean(document.fileName) || 'candidate-document.pdf';
   const contentType = clean(document.contentType) || 'application/pdf';
   const uploadForm = new FormData();
@@ -193,7 +205,17 @@ export class LeverApplicationAdapter {
     return this.legacyApiKey;
   }
 
-  async submitApplication({ vacancy, candidate } = {}) {
+  async submitApplication({ vacancy, candidate, applicationPack } = {}) {
+    const reviewedProfile = applicationPack?.profileSnapshot;
+    if (applicationPack && (!reviewedProfile || reviewedProfile.candidateId !== candidate?.candidateId ||
+        applicationPack?.pack?.candidateId !== candidate?.candidateId ||
+        applicationPack?.pack?.vacancyId !== vacancy?.vacancy_id)) {
+      return { success: false, status: 'APPLICATION_PACK_OWNER_OR_VACANCY_MISMATCH' };
+    }
+    if (applicationPack) {
+      candidate = { ...candidate, fullName: reviewedProfile.fullName || reviewedProfile.name,
+        phone: reviewedProfile.phone, profile: reviewedProfile };
+    }
     const raw = (() => {
       try { return JSON.parse(vacancy?.raw_json || '{}'); } catch { return {}; }
     })();
