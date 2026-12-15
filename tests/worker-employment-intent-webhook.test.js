@@ -947,3 +947,110 @@ test('bare YES is not intercepted by completed employment consent while checkout
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.deepEqual(session.cart, [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }]);
 });
+
+
+test('business clarification answer "a quote" is owned and dispatches the validated quote flow', async () => {
+  const pending = { taskId: 'business-task-1', evidence: 'Make me a quote', createdAt: Date.now() };
+  const message = 'a quote';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    initialSession: { pendingBusinessOperationClarification: pending },
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: message,
+        answer_value: 'quote', journey_type: 'business-operation-clarification'
+      },
+      clarifying_question: null
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.equal(session.orchestrationDispatch, undefined, 'one-shot dispatch must be consumed by the quote flow');
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
+});
+
+test('business clarification answer "an invoice" clears the question instead of repeating it', async () => {
+  const pending = { taskId: 'business-task-2', evidence: 'Help with my business documents', createdAt: Date.now() };
+  const message = 'an invoice';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    initialSession: { pendingBusinessOperationClarification: pending },
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: message,
+        answer_value: 'invoice', journey_type: 'business-operation-clarification'
+      },
+      clarifying_question: null
+    }]
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Invoice preparation is not connected/i);
+  assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
+});
+
+test('business clarification answer "something else" clears the question and asks what the user needs', async () => {
+  const pending = { taskId: 'business-task-3', evidence: 'Help with my business', createdAt: Date.now() };
+  const message = 'something else';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    initialSession: { pendingBusinessOperationClarification: pending },
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: message,
+        answer_value: 'other', journey_type: 'business-operation-clarification'
+      },
+      clarifying_question: null
+    }]
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /What would you like to prepare or do for your business/i);
+  assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
+});
+
+test('expired business clarification is removed before a checkout YES is interpreted', async () => {
+  const message = 'Yes';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    initialSession: {
+      pendingBusinessOperationClarification: {
+        taskId: 'stale-business-task', evidence: 'Make me a quote',
+        createdAt: Date.now() - 3 * 24 * 60 * 60 * 1000
+      },
+      cart: [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }],
+      step: 'STATE_AWAITING_APPROVAL',
+      deliveryQuote: { providerName: 'test courier', rawQuoteCents: 1000 },
+      transactionId: 'food-checkout-1'
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: message,
+        answer_value: 'yes', journey_type: 'food-order-checkout'
+      },
+      clarifying_question: null
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.deepEqual(session.cart, [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }]);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.doesNotMatch(reply, /Which task are you answering|job-search permission is already saved|What would you like to prepare/i);
+});
