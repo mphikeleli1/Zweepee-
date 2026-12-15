@@ -5617,7 +5617,9 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Professional career tools: deterministic outputs grounded in the saved candidate profile.
+    // Career tools may use deterministic profile rendering only after the universal gate
+    // classifies the request as job seeking or a CV operation.
+    const careerTaskAuthorized = hasTaskIntent('JOB_SEEKING', 'CV_REQUEST');
     const careerCommand = String(text || '').trim();
     const careerProfile = {
       ...(userProfile.jobProfile || {}),
@@ -5721,7 +5723,7 @@ export class WhatsAppSessionEngine {
         '\n\nI only use facts you provide.' };
     }
     const tailorMatch = careerCommand.match(/^(?:tailor my cv|create tailored cv|make tailored cv)(?:\s+for\s+(.+))?$/i);
-    if (tailorMatch) {
+    if (careerTaskAuthorized && tailorMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(tailorMatch[1] || careerProfile.targetRole || careerProfile.intent || '').trim();
       const cv = generateProfessionalCv(careerProfile, { vacancy: role ? { title: role } : null, version: role || 'master' });
@@ -5730,14 +5732,14 @@ export class WhatsAppSessionEngine {
         'Review every detail before sending. I have not invented missing information.' };
     }
     const letterMatch = careerCommand.match(/^(?:cover letter|write my cover letter|prepare cover letter)(?:\s+for\s+(.+))?$/i);
-    if (letterMatch) {
+    if (careerTaskAuthorized && letterMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(letterMatch[1] || careerProfile.targetRole || careerProfile.intent || 'the advertised position').trim();
       return { text: '✉️ *COVER LETTER — ' + role + '*\n\n' + generateCoverLetter(careerProfile, { title: role }) +
         '\n\nReview and personalise this before submission.' };
     }
     const interviewMatch = careerCommand.match(/^(?:prepare me for interview|interview preparation|mock interview)(?:\s+for\s+(.+))?$/i);
-    if (interviewMatch) {
+    if (careerTaskAuthorized && interviewMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(interviewMatch[1] || careerProfile.targetRole || careerProfile.intent || 'your target role').trim();
       const prep = buildInterviewPrep(careerProfile, { title: role });
