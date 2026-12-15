@@ -1044,7 +1044,25 @@ const worker = {
             return new Proxy(tracked, {
               get(target, property) {
                 if (property === 'sendMessage') return async (...args) => {
-                  if (senderLock?.lost) throw new Error('SENDER_LOCK_LOST');
+                  if (senderLock) {
+                    if (senderLock.lost) throw new Error('SENDER_LOCK_LOST');
+                    // The local heartbeat flag can lag behind lease expiry. Renew
+                    // atomically immediately before every provider send so an expired
+                    // or superseded owner cannot emit a stale reply.
+                    const renewed = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/renew', {
+                      method: 'POST', headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ token: senderLock.token })
+                    });
+                    if (!renewed.ok) {
+                      senderLock.lost = true;
+                      throw new Error('SENDER_LOCK_LOST');
+                    }
+                    const grant = await renewed.json();
+                    if (grant?.fence !== senderLock.fence) {
+                      senderLock.lost = true;
+                      throw new Error('SENDER_LOCK_LOST');
+                    }
+                  }
                   inboundPhase = 'SIDE_EFFECT';
                   await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
                   return target.sendMessage(...args);
