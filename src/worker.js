@@ -1451,7 +1451,9 @@ export default {
         const hasSessionJourney = interruptibleFields.some(field =>
           hasActiveSessionField(savedWhatsAppSession, field)
         );
-        if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask &&
+        const isSelectedGmailAction = !!savedWhatsAppSession?.selectedGmailMessage && frontDoorTasks.length === 1 &&
+          ['GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'].includes(frontDoorTasks[0].intent);
+        if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask && !isSelectedGmailAction &&
             hasSessionJourney && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           const fields = {};
           for (const field of interruptibleFields) {

@@ -60,7 +60,7 @@ export function isPendingBusinessOperationClarificationFresh(pending, now = Date
 }
 
 export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
-  'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'gmailInboxResults',
+  'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'gmailInboxResults', 'selectedGmailMessage',
   'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
   'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
   'pendingOrchestration', 'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'cvAwaiting',
@@ -194,7 +194,7 @@ export class WhatsAppSessionEngine {
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'universalEmailDraft',
-        'gmailInboxResults',
+        'gmailInboxResults', 'selectedGmailMessage',
       'workspaceDraft',
       'pendingUniversalExecution',
       'pendingAgentExecution', 'employerRegistrationDraft',
@@ -237,7 +237,7 @@ export class WhatsAppSessionEngine {
       'jobOnboardingActive',
       'parkedJobOnboarding',
       'universalEmailDraft',
-        'gmailInboxResults',
+        'gmailInboxResults', 'selectedGmailMessage',
       'workspaceDraft',
       'pendingUniversalExecution',
       'pendingAgentExecution', 'employerRegistrationDraft',
@@ -2512,7 +2512,8 @@ export class WhatsAppSessionEngine {
     }
     const isApprovalControl = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
     const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
-    if (!buttonPayload && !isApprovalControl && isGroundedNewTask && hasInterruptibleSessionJourney(gateSession) &&
+    const isSelectedGmailAction = !!gateSession.selectedGmailMessage && gateTasks.some(task => ['GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'].includes(task.intent));
+    if (!buttonPayload && !isApprovalControl && isGroundedNewTask && !isSelectedGmailAction && hasInterruptibleSessionJourney(gateSession) &&
         gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
       const fields = {};
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
@@ -3042,14 +3043,81 @@ export class WhatsAppSessionEngine {
       if (!selected) return { text: 'That message number is not in the latest inbox list. Ask me to check your inbox again.' };
       try {
         const message = await this.universalExecution.googleOAuth.getGmailMessage({
-          userId:waId,email:gmailInboxSelection.email,messageId:selected.id
+          userId: waId, email: gmailInboxSelection.email, messageId: selected.id
         });
+        intakeSession.selectedGmailMessage = {
+          id: message.id || selected.id,
+          email: gmailInboxSelection.email,
+          subject: message.subject || selected.subject || '',
+          from: message.from || selected.from || '',
+          senderAddress: message.senderAddress || '',
+          threadId: message.threadId || selected.threadId || '',
+          rfc822MessageId: message.rfc822MessageId || '',
+          references: message.references || ''
+        };
+        await this.saveSession(waId, intakeSession);
         const attachmentText = message.attachments?.length
-          ? '\\n\\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
+          ? '\n\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
           : '';
-        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nThis was read-only. Nothing was changed in Gmail.` };
+        return { text: '✉️ *' + message.subject + '*\nFrom: ' + message.from + '\nTo: ' + message.to + '\nDate: ' + message.date + '\n\n' +
+          String(message.body || message.snippet || '').slice(0, 5000) + attachmentText +
+          '\n\nYou can ask me to prepare a reply, archive this message, or move it to Trash. I will show the exact action and ask for your approval before changing Gmail.' };
       } catch (_) {
         return { text: 'I could not open that Gmail message. Your mailbox has not been changed.' };
+      }
+    }
+
+    const gmailActionResult = this._lastAiInterpretation?.text === String(incomingText || '').trim()
+      ? this._lastAiInterpretation.result : null;
+    const gmailActionTask = gmailActionResult?.ok
+      ? (gmailActionResult.interpretation.tasks || []).find(task =>
+          ['GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'].includes(task.intent) &&
+          Number(task.confidence) >= 0.6 &&
+          String(task.evidence || '').trim() === normalisedMessage &&
+          (!Array.isArray(task.missing) || task.missing.length === 0)
+        )
+      : null;
+    if (gmailActionTask) {
+      const selectedMessage = intakeSession.selectedGmailMessage;
+      if (!selectedMessage) {
+        return { text: 'First ask me to check your Gmail inbox and open the message you want to act on. I will not guess which email you mean.' };
+      }
+      if (gmailActionTask.intent === 'GOOGLE_GMAIL_REPLY') {
+        if (!selectedMessage.senderAddress || !selectedMessage.rfc822MessageId || !selectedMessage.threadId) {
+          return { text: 'I cannot safely reply because Gmail did not provide the original sender or message/thread reference. Nothing was sent.' };
+        }
+        intakeSession.universalEmailDraft = {
+          mode: 'reply', step: 'body', to: selectedMessage.senderAddress,
+          subject: /^re:/i.test(selectedMessage.subject) ? selectedMessage.subject : 'Re: ' + selectedMessage.subject,
+          accountEmail: selectedMessage.email, messageId: selectedMessage.id, threadId: selectedMessage.threadId,
+          rfc822MessageId: selectedMessage.rfc822MessageId, references: selectedMessage.references || ''
+        };
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Replying to *' + selectedMessage.from + '* about *' + selectedMessage.subject + '*. Send the reply text. I will show you the exact message before sending.' };
+      }
+      if (!this.universalExecution?.service) {
+        return { text: 'Gmail changes are not configured. Nothing has been archived or deleted.' };
+      }
+      const action = gmailActionTask.intent === 'GOOGLE_GMAIL_TRASH' ? 'gmail.trash' : 'gmail.archive';
+      try {
+        const prepared = await this.universalExecution.service.prepare({
+          userId: waId, provider: 'google-workspace', domain: 'email', action,
+          accountId: selectedMessage.email,
+          input: { email: selectedMessage.email, message: {
+            messageId: selectedMessage.id, subject: selectedMessage.subject, from: selectedMessage.from
+          }}
+        });
+        intakeSession.pendingUniversalExecution = {
+          id: prepared.id, previewVersion: prepared.previewVersion, service: 'Gmail',
+          action: action === 'gmail.trash' ? 'move email to Trash' : 'archive email'
+        };
+        delete intakeSession.selectedGmailMessage;
+        await this.saveSession(waId, intakeSession);
+        return { text: action === 'gmail.trash'
+          ? '🗑️ *Move email to Trash — not done yet*\n\nFrom: ' + selectedMessage.from + '\nSubject: ' + selectedMessage.subject + '\n\nReply *YES* to move this exact email to Trash, or *NO* to cancel.'
+          : '📥 *Archive email — not done yet*\n\nFrom: ' + selectedMessage.from + '\nSubject: ' + selectedMessage.subject + '\n\nReply *YES* to archive this exact email, or *NO* to cancel.' };
+      } catch (_) {
+        return { text: 'I could not prepare that Gmail action. Your mailbox has not been changed.' };
       }
     }
 
@@ -3167,9 +3235,16 @@ export class WhatsAppSessionEngine {
             const service = pending.service || 'Gmail';
             const reference = evidence.messageId || evidence.eventId || evidence.documentId || evidence.fileId || result.submission?.messageId || result.submission?.eventId || result.submission?.documentId || result.submission?.fileId;
             const action = pending.action || 'send email';
-            return { text: service === 'Gmail'
-              ? `✅ Gmail confirms your email was sent.\\nMessage reference: ${reference || 'confirmed by Google'}.`
-              : `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
+            const gmailConfirmation = service === 'Gmail' && action === 'archive email'
+              ? 'Gmail confirms the email was archived.'
+              : service === 'Gmail' && action === 'move email to Trash'
+                ? 'Gmail confirms the email was moved to Trash.'
+                : service === 'Gmail' && action === 'send reply'
+                  ? 'Gmail confirms your reply was sent.'
+                  : service === 'Gmail' ? 'Gmail confirms your email was sent.' : null;
+            return { text: gmailConfirmation
+              ? '✅ ' + gmailConfirmation + '\nMessage reference: ' + (reference || 'confirmed by Google') + '.'
+              : '✅ ' + service + ' confirms: ' + action + ' completed.\nReference: ' + (reference || 'confirmed by Google') + '.' };
           }
           return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
         } catch (error) {
@@ -3205,25 +3280,31 @@ export class WhatsAppSessionEngine {
       }
       if (draft.step === 'body') {
         try {
+          const isReply = draft.mode === 'reply';
           const prepared = await this.universalExecution.service.prepare({
             userId: waId,
             provider: 'google-workspace',
             domain: 'email',
-            action: 'gmail.send',
+            action: isReply ? 'gmail.reply' : 'gmail.send',
             accountId: draft.accountEmail,
             input: {
               email: draft.accountEmail,
-              message: { to: draft.to, subject: draft.subject, text: normalisedMessage }
+              message: isReply
+                ? { to: draft.to, subject: draft.subject, text: normalisedMessage,
+                    threadId: draft.threadId, inReplyTo: draft.rfc822MessageId, references: draft.references }
+                : { to: draft.to, subject: draft.subject, text: normalisedMessage }
             }
           });
           intakeSession.pendingUniversalExecution = {
-            id: prepared.id,
-            previewVersion: prepared.previewVersion
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Gmail', action: isReply ? 'send reply' : 'send email'
           };
           delete intakeSession.universalEmailDraft;
           await this.saveSession(waId, intakeSession);
           return {
-            text: `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
+            text: (isReply ? '↩️ *Reply preview — not sent*' : '✉️ *Email preview — not sent*') +
+              '\n\nFrom: ' + draft.accountEmail + '\nTo: ' + draft.to + '\nSubject: ' + draft.subject +
+              '\n\n' + normalisedMessage + '\n\nReply *YES* to send this exact ' + (isReply ? 'reply' : 'email') + ', or *NO* to cancel.'
           };
         } catch (error) {
           return { text: 'I could not prepare that email. Please check the recipient address and try again. Nothing was sent.' };

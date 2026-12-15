@@ -22,6 +22,9 @@ function mockGoogleFetch() {
     let payload = {};
     if (String(url).includes('/messages/send')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
     else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
+    else if (String(url).includes('/messages/archive-me/modify') || String(url).includes('/messages/trash-me/trash')) payload = { id:'ok' };
+    else if (String(url).includes('/messages/archive-me?')) payload = { id:'archive-me', labelIds:['IMPORTANT'] };
+    else if (String(url).includes('/messages/trash-me?')) payload = { id:'trash-me', labelIds:['TRASH'] };
     else if (String(url).includes('/calendar/v3/calendars/primary/events') && options.method === 'POST') payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/calendar/v3/calendars/primary/events/event-1')) payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/docs/v1/documents') && options.method === 'POST' && !String(url).includes(':batchUpdate')) payload = { documentId:'doc-1', title:'CV' };
@@ -188,6 +191,20 @@ test('Google connector registers email, calendar and documents when configured',
   }]);
 });
 
+function setGmailActionIntent(engine, text, intent) {
+  engine._lastAiInterpretation = {
+    text,
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{ intent, summary: intent, evidence: text, missing: [], confidence: 0.98 }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    }
+  };
+}
+
 function whatsappEmailHarness() {
   const engine = Object.create(WhatsAppSessionEngine.prototype);
   engine.session = {};
@@ -209,7 +226,7 @@ function whatsappEmailHarness() {
       },
       async getGmailMessage(args) {
         calls.readArgs = args;
-        return {subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[]};
+        return {id:'inbox-1',subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[],senderAddress:'accounts@example.com',threadId:'thread-1',rfc822MessageId:'<original-123@example.com>',references:'<prior-123@example.com>'};
       },
       async listCalendarEvents(args) {
         calls.calendarArgs = args;
@@ -684,6 +701,7 @@ test('Gmail reply uses the selected message thread and requires explicit approva
   await engine.handleIncomingMessage('27820000000','check my inbox');
   const opened = await engine.handleIncomingMessage('27820000000','1');
   assert.match(opened.text,/REPLY/);
+  setGmailActionIntent(engine, 'REPLY', 'GOOGLE_GMAIL_REPLY');
   const started = await engine.handleIncomingMessage('27820000000','REPLY');
   assert.match(started.text,/Replying to/);
   const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
@@ -694,7 +712,7 @@ test('Gmail reply uses the selected message thread and requires explicit approva
   assert.equal(calls.preparedInput.input.message.inReplyTo,'<original-123@example.com>');
   assert.equal(calls.execute,0);
   const sent = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(sent.text,/Gmail confirms your email was sent/);
+  assert.match(sent.text,/Gmail confirms your reply was sent/);
   assert.equal(calls.execute,1);
 });
 
@@ -750,6 +768,7 @@ test('WhatsApp Gmail archive and trash require exact preview and explicit approv
     id:'mail-77',threadId:'thread-77',from:'Accounts <accounts@example.com>',
     senderAddress:'accounts@example.com',subject:'Old invoice',email:'b@example.com'
   };
+  setGmailActionIntent(engine, 'archive this email', 'GOOGLE_GMAIL_ARCHIVE');
   const archive=await engine.handleIncomingMessage('27820000000','archive this email');
   assert.match(archive.text,/Archive email — not done yet/);
   assert.match(archive.text,/Old invoice/);
@@ -763,6 +782,7 @@ test('WhatsApp Gmail archive and trash require exact preview and explicit approv
     id:'mail-88',threadId:'thread-88',from:'Accounts <accounts@example.com>',
     senderAddress:'accounts@example.com',subject:'Spam invoice',email:'b@example.com'
   };
+  setGmailActionIntent(engine, 'delete this email', 'GOOGLE_GMAIL_TRASH');
   const trash=await engine.handleIncomingMessage('27820000000','delete this email');
   assert.match(trash.text,/Move email to Trash — not done yet/);
   assert.equal(calls.preparedInput.action,'gmail.trash');
