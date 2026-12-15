@@ -6,6 +6,7 @@ import {
   prepareCandidateApplication,
   EMPLOYMENT_PHASE_1_CAPABILITIES
 } from '../src/core/adapters/employmentAdapter.js';
+import { createWhatsAppCandidateProfileResolver } from '../src/core/adapters/whatsappCandidateIdentity.js';
 
 const profile = {
   candidateId: 'candidate-1',
@@ -155,4 +156,80 @@ test('runtime employment adapter refuses employer and direct submission actions'
     actorId: 'actor:1', intent: 'JOB_SEEKING', action: 'SUBMIT_APPLICATION'
   });
   assert.deepEqual(submit, { ok: false, code: 'EMPLOYMENT_ACTION_NOT_ALLOWED_IN_PHASE_1' });
+});
+
+
+test('WhatsApp identity resolver uses an active opaque identity-to-candidate link, not phone-as-ID', async () => {
+  let sql = '';
+  let bound = [];
+  const db = {
+    prepare(value) {
+      sql = value;
+      return {
+        bind(...values) {
+          bound = values;
+          return { async all() { return { results: [{
+            identity_id: 'identity_opaque_1',
+            candidate_id: 'candidate_legacy_1',
+            full_name: 'Thabo Example',
+            phone_number: '27123456789',
+            target_role: 'Store Manager',
+            location: 'Sandton',
+            profile_json: JSON.stringify({ skills: ['stock control'] })
+          }] }; } };
+        }
+      };
+    }
+  };
+  const resolve = createWhatsAppCandidateProfileResolver({ db });
+  const resolved = await resolve('27123456789@c.us');
+  assert.equal(bound[0], '27123456789');
+  assert.match(sql, /employment_candidate_identities/);
+  assert.match(sql, /i\.legacy_candidate_id/);
+  assert.match(sql, /i\.status = 'ACTIVE'/);
+  assert.equal(resolved.identityId, 'identity_opaque_1');
+  assert.equal(resolved.candidateId, 'candidate_legacy_1');
+  assert.equal(resolved.phone, '+27123456789');
+  assert.equal(resolved.targetRole, 'Store Manager');
+  assert.equal(await resolve('unknown-actor'), null);
+});
+
+test('WhatsApp identity resolver fails closed on duplicate identity mappings and malformed profile data', async () => {
+  const rows = [{
+    identity_id: 'identity_1', candidate_id: 'candidate_1', full_name: 'A',
+    phone_number: '27123456789', target_role: 'Driver', location: 'Joburg',
+    profile_json: '{}'
+  }];
+  const makeDb = (results) => ({ prepare() { return { bind() { return { async all() { return { results }; } }; } }; } });
+  const resolveAmbiguous = createWhatsAppCandidateProfileResolver({ db: makeDb([rows[0], rows[0]]) });
+  await assert.rejects(() => resolveAmbiguous('27123456789'), /AMBIGUOUS/);
+  const malformed = createWhatsAppCandidateProfileResolver({
+    db: makeDb([{ ...rows[0], profile_json: '[]' }])
+  });
+  await assert.rejects(() => malformed('27123456789'), /PROFILE_DATA_INVALID/);
+});
+
+test('runtime employment adapter can resolve a legacy candidate through its opaque identity link', async () => {
+  const db = {
+    prepare(sql) {
+      if (sql.includes('employment_candidate_identities')) {
+        return { bind() { return { async all() { return { results: [{
+          identity_id: 'identity_opaque_2',
+          candidate_id: 'candidate_legacy_2',
+          full_name: profile.fullName,
+          phone_number: '27123456789',
+          target_role: profile.targetRole,
+          location: profile.location,
+          profile_json: JSON.stringify(profile)
+        }] }; } }; } };
+      }
+      throw new Error('Unexpected vacancy query');
+    }
+  };
+  const adapter = (await import('../src/core/adapters/employmentAdapter.js')).createEmploymentCapabilityAdapter({ db });
+  const result = await adapter.prepare({
+    actorId: '27123456789@c.us', intent: 'CV_REQUEST', action: 'PREPARE_CV'
+  });
+  assert.equal(result.ok, true);
+  assert.match(result.cv.text, /Thabo Example/);
 });
