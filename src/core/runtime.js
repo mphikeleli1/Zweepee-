@@ -67,6 +67,48 @@ export function createCoreV2Runtime({ env } = {}) {
       } else if (journey.status !== 'PARKED' || journey.interruptedByTaskId !== taskId) {
         return { ok: false, code: 'INBOUND_EVENT_JOURNEY_RECOVERY_CONFLICT' };
       }
+    } else if (previousResult.code === 'JOURNEY_ANSWER_APPLY_PENDING') {
+      if (!previousResult.journeyId || !previousResult.questionId ||
+          !Number.isSafeInteger(previousResult.expectedJourneyVersion) ||
+          typeof previousResult.inboundEventId !== 'string') {
+        return { ok: false, code: 'INBOUND_EVENT_ANSWER_RECOVERY_DATA_MISSING' };
+      }
+      const foundJourney = await getJourney(journeyStore, actorId, previousResult.journeyId);
+      if (!foundJourney.ok) return { ok: false, code: 'INBOUND_EVENT_ANSWER_RECOVERY_PENDING', retrySafe: true };
+      const journey = foundJourney.journey;
+      const alreadyApplied = Array.isArray(journey.confirmedAnswers) &&
+        journey.confirmedAnswers.some((item) => item?.inboundEventId === previousResult.inboundEventId);
+      if (!alreadyApplied &&
+          (journey.version !== previousResult.expectedJourneyVersion ||
+           journey.currentQuestion?.questionId !== previousResult.questionId ||
+           journey.status !== 'ACTIVE')) {
+        return { ok: false, code: 'INBOUND_EVENT_ANSWER_RECOVERY_CONFLICT' };
+      }
+      const adapter = journeyAdapters[journey.capability];
+      if (!adapter) return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE' };
+      let advanced;
+      if (journey.status === 'COMPLETED' && journey.data?.candidateProfileSaved !== true &&
+          typeof adapter.reconcile === 'function') {
+        advanced = await adapter.reconcile({ actorId, journeyId: journey.journeyId, now });
+      } else if (typeof adapter.advance === 'function') {
+        advanced = await adapter.advance({
+          actorId,
+          journey,
+          answer: previousResult.answer,
+          evidence: previousResult.evidence,
+          inboundEventId: previousResult.inboundEventId,
+          now
+        });
+      } else {
+        return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE' };
+      }
+      if (!advanced?.ok) return {
+        ok: false,
+        code: 'INBOUND_EVENT_ANSWER_RECOVERY_PENDING',
+        reason: advanced?.code || 'ADAPTER_FAILED',
+        retrySafe: advanced?.retrySafe === true
+      };
+      return { ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECOVERED', result: advanced };
     } else if (previousResult.code !== 'TASK_ADAPTER_START_PENDING') {
       return { ok: false, code: 'INBOUND_EVENT_RECOVERY_NOT_SUPPORTED' };
     }
