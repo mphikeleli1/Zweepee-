@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareCoreAction, executeCoreAction } from '../src/core/execution/executionGateway.js';
+import { isVerifiedCompletionEvidence } from '../src/core/execution/completionEvidence.js';
 
 function memoryApprovalStore() {
   const records = new Map();
@@ -57,7 +58,7 @@ function executionService(overrides = {}) {
       assert.equal(item.userId, userId);
       assert.equal(approval, true);
       assert.equal(previewVersion, item.previewVersion);
-      const result = { ...item, state: overrides.state || 'SUCCEEDED' };
+      const result = { ...item, state: overrides.state || 'SUCCEEDED', evidence: overrides.evidence || null };
       items.set(executionId, structuredClone(result));
       return result;
     }
@@ -163,4 +164,38 @@ test('never executes if preparation or approval persistence is unavailable', asy
   });
   assert.equal(result.ok, false);
   assert.equal(service.executes, 0);
+});
+
+
+test('issues task-bound completion proof only from provider-verified receipt evidence', async () => {
+  const service = executionService({ evidence: { reference: 'provider-receipt-77' } });
+  const approvalStore = memoryApprovalStore();
+  await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-verified',
+    approvalId: 'approval-verified', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, now: 100
+  });
+  const result = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-verified',
+    executionId: 'execution-1', approvalId: 'approval-verified', now: 200
+  });
+  assert.equal(result.outcome, 'VERIFIED_SUCCESS');
+  assert.equal(isVerifiedCompletionEvidence(result.completionEvidence, 'task-verified'), true);
+  assert.equal(isVerifiedCompletionEvidence(result.completionEvidence, 'another-task'), false);
+});
+
+test('does not issue completion proof when provider verification has no receipt reference', async () => {
+  const service = executionService({ evidence: { verified: true } });
+  const approvalStore = memoryApprovalStore();
+  await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-no-receipt',
+    approvalId: 'approval-no-receipt', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, now: 100
+  });
+  const result = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-no-receipt',
+    executionId: 'execution-1', approvalId: 'approval-no-receipt', now: 200
+  });
+  assert.equal(result.outcome, 'VERIFIED_SUCCESS');
+  assert.equal(result.completionEvidence, null);
 });
