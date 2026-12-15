@@ -108,6 +108,7 @@ test('a classified new request parks a Google Docs draft and explicit continue r
   const checkpoint = (session.parkedSessionJourneys || []).find(item => item.fields?.googleDocDraft?.step === 'body');
   assert.ok(checkpoint, 'Docs draft must be retained in the shared interruption checkpoint');
 
+  cacheResume(engine, 'continue');
   const resumed = await engine.handleIncomingMessage('27820000000', 'continue');
   assert.match(resumed.text, /previous task has been restored/i);
   assert.equal(session.googleDocDraft.step, 'body');
