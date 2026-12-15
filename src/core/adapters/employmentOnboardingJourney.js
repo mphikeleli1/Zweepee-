@@ -224,6 +224,7 @@ export async function advanceEmploymentOnboardingJourney({
     expectedVersion: journey.version,
     questionId: journey.currentQuestion?.questionId,
     answer,
+    answerEvidence: evidence,
     validateAnswer: (value) => schema?.validate(value) === true,
     nextQuestion: prepared.nextQuestion,
     nextData: prepared.nextData
