@@ -623,3 +623,36 @@ test('a write-ahead validated answer is recovered without a second AI interpreta
   assert.equal(result.outcome, 'INBOUND_EVENT_ANSWER_RECOVERED');
   assert.equal(completed.token, 'recovery-token');
 });
+
+
+test('repeated recovery attempts retain the original durable failure payload', async () => {
+  const events = memoryEventStore();
+  const message = 'Find me a job as a drone pilot';
+  const journeys = { async listByActor() { throw new Error('temporary D1 read failure'); } };
+  const input = {
+    ...base,
+    eventStore: events,
+    env: modelEnv(message),
+    message,
+    journeyStore: journeys,
+    taskStore: taskStore()
+  };
+  const first = await coordinateInboundMessage(input);
+  assert.equal(first.code, 'JOURNEY_PERSISTENCE_FAILED');
+  assert.equal(first.retrySafe, true);
+
+  const seen = [];
+  input.recoverInboundEvent = async ({ previousResult }) => {
+    seen.push(structuredClone(previousResult));
+    if (seen.length === 1) return { ok: false, code: 'PROFILE_RECONCILIATION_PENDING', retrySafe: true };
+    return { ok: true, outcome: 'ORIGINAL_EVENT_RECOVERED' };
+  };
+  const second = await coordinateInboundMessage(input);
+  assert.equal(second.code, 'PROFILE_RECONCILIATION_PENDING');
+  assert.equal(second.retrySafe, true);
+
+  const third = await coordinateInboundMessage(input);
+  assert.equal(third.ok, true);
+  assert.equal(third.outcome, 'ORIGINAL_EVENT_RECOVERED');
+  assert.deepEqual(seen, [first, first]);
+});
