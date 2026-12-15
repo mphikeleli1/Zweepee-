@@ -130,6 +130,7 @@ export async function advanceJourney(store, {
   expectedVersion,
   questionId,
   answer,
+  answerEvidence = null,
   validateAnswer,
   nextQuestion = null,
   nextData = undefined
@@ -158,6 +159,7 @@ export async function advanceJourney(store, {
       {
         questionId,
         value: structuredClone(answer),
+        ...(isRecord(answerEvidence) ? { evidence: structuredClone(answerEvidence) } : {}),
         confirmedAt: now,
         journeyVersion: current.version
       }
