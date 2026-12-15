@@ -145,3 +145,32 @@ test('a grounded role from the new job request is retained instead of asking the
   assert.equal(next.nextQuestion.questionId, 'employment:AWAITING_CV');
   assert.equal(next.nextData.onboardingState.data.targetRole, 'Drone Specialist Pilot');
 });
+
+
+test('replayed onboarding event cannot be applied to the next interview question', async () => {
+  const store = memoryStore();
+  const started = await startEmploymentOnboardingJourney({
+    journeyStore: store, actorId: 'actor:1', taskId: 'task-1'
+  });
+  const first = await advanceEmploymentOnboardingJourney({
+    journeyStore: store,
+    journey: started.journey,
+    actorId: 'actor:1',
+    answer: 'Thabo Example',
+    inboundEventId: 'GREEN_API:event-1',
+    evidence: { start: 0, end: 12, text: 'Thabo Example' }
+  });
+  assert.equal(first.ok, true);
+  const replay = await advanceEmploymentOnboardingJourney({
+    journeyStore: store,
+    journey: first.journey,
+    actorId: 'actor:1',
+    answer: 'Retail store manager',
+    inboundEventId: 'GREEN_API:event-1'
+  });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replay, true);
+  assert.equal(replay.outcome, 'EMPLOYMENT_QUESTION_ALREADY_APPLIED');
+  assert.equal(replay.journey.currentQuestion.questionId, 'employment:AWAITING_INTENT');
+  assert.equal(replay.journey.confirmedAnswers.length, 1);
+});
