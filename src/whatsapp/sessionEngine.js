@@ -53,7 +53,7 @@ import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND 
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
 
-const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
+export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
   'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
   'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
@@ -3805,9 +3805,22 @@ export class WhatsAppSessionEngine {
       return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\n\n${options}\n\nReply with a number or service name. Nothing has started.` };
     }
     if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.intent === 'BUSINESS_HELP' &&
-        !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route?.dispatch) &&
-        frontDoorInterpretation?.clarifying_question) {
-      return { text: String(frontDoorInterpretation.clarifying_question) };
+        !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route?.dispatch)) {
+      session.pendingBusinessOperationClarification = {
+        taskId: singleFrontDoorTask.id,
+        evidence: singleFrontDoorTask.evidence,
+        createdAt: Date.now()
+      };
+      await this.saveSession(waId, session);
+      return { text: 'What would you like to prepare: a quote, an invoice, or something else?' };
+    }
+    if (session.pendingBusinessOperationClarification &&
+        ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask?.route?.dispatch) &&
+        singleFrontDoorTask?.intent === 'BUSINESS_HELP' &&
+        (singleFrontDoorTask.entities?.business_operation === 'CREATE_QUOTE' ||
+         singleFrontDoorTask.entities?.business_operation === 'CREATE_TRADES_QUOTE')) {
+      delete session.pendingBusinessOperationClarification;
+      await this.saveSession(waId, session);
     }
     if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.route?.dispatch &&
         ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route.dispatch)) {
@@ -5599,9 +5612,14 @@ export class WhatsAppSessionEngine {
               return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\\n\\n${options}\\n\\nReply with a number or service name. Nothing has started.` };
             }
             if (incomingTask.intent === 'BUSINESS_HELP' &&
-                !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch) &&
-                ai.interpretation?.clarifying_question) {
-              return { text: String(ai.interpretation.clarifying_question) };
+                !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch)) {
+              session.pendingBusinessOperationClarification = {
+                taskId: incomingTask.id,
+                evidence: incomingTask.evidence,
+                createdAt: Date.now()
+              };
+              await this.saveSession(waId, session);
+              return { text: 'What would you like to prepare: a quote, an invoice, or something else?' };
             }
             if (['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch) && !orchestrationDispatch) {
               session.orchestrationDispatch = {
