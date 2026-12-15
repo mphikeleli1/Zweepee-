@@ -152,7 +152,7 @@ async function ensurePendingApplication({ db, actorId, candidateId, vacancyId, t
     status: existing.status, approvalStatus: existing.approval_status };
 }
 
-async function reconcileApplicationDecision({ db, engine, actorId, data, answer, now }) {
+async function reconcileApplicationDecision({ engine, actorId, data, answer, now }) {
   const match = clean(answer, 100).match(/^(approve|decline)\s+(MR-[A-Z0-9-]+)$/i);
   if (!match || match[2].toUpperCase() !== data.applicationRef) {
     return fail('EXACT_APPLICATION_APPROVAL_REQUIRED', { applicationReference: data.applicationRef });
@@ -170,25 +170,10 @@ async function reconcileApplicationDecision({ db, engine, actorId, data, answer,
     if (['APPROVAL_AUDIT_PENDING', 'APPLICATION_APPROVAL_TRANSACTION_FAILED', 'DECLINE_AUDIT_PENDING', 'APPLICATION_DECLINE_TRANSACTION_FAILED'].includes(result?.status)) {
       return fail('APPLICATION_DECISION_AUDIT_PENDING', { retrySafe: true });
     }
-    let row;
-    try {
-      row = await db.prepare(`
-        SELECT application_id, candidate_id, vacancy_id, status, approval_status
-        FROM employment_applications WHERE application_ref = ? LIMIT 1
-      `).bind(data.applicationRef).first();
-    } catch (_) {
-      return fail('APPLICATION_DECISION_RECONCILIATION_PENDING', { retrySafe: true });
-    }
-    const expected = decision === 'approve'
-      ? row?.status === 'QUEUED' && row?.approval_status === 'APPROVED'
-      : row?.status === 'DECLINED' && row?.approval_status === 'DECLINED';
-    if (!expected || row?.candidate_id !== data.profile?.candidateId ||
-        row?.vacancy_id !== data.vacancyReference) {
-      return fail('APPLICATION_DECISION_NOT_ACCEPTED', {
-        reason: result?.status || 'UNKNOWN',
-        retrySafe: result?.status === 'DECLARED_GAP'
-      });
-    }
+    return fail('APPLICATION_DECISION_NOT_ACCEPTED', {
+      reason: result?.status || 'UNKNOWN',
+      retrySafe: result?.status === 'DECLARED_GAP'
+    });
   }
   return {
     ok: true,
@@ -666,7 +651,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         }
       } else if (stage === 'AWAITING_APPLICATION_APPROVAL') {
         const decision = await reconcileApplicationDecision({
-          db, engine: applicationEngine, actorId, data, answer, now
+          engine: applicationEngine, actorId, data, answer, now
         });
         if (!decision.ok) return decision;
         data.stage = decision.decision === 'approve' ? 'APPROVED_QUEUED' : 'DECLINED';
