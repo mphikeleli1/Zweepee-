@@ -47,6 +47,7 @@ export async function createTaskBatch(store, plan, actorId, now = Date.now(), op
       actorId,
       interpretationId: options.interpretationId || plan.interpretationId,
       inboundEventId: options.inboundEventId || null,
+      inboundMessageHash: options.inboundMessageHash || null,
       order: task.order,
       intent: task.intent,
       capabilityId: task.capabilityId,
