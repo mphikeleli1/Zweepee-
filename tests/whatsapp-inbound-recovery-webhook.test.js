@@ -456,9 +456,14 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
   const ai = { calls: 0 };
   const sent = [];
   const originalSend = WhatsAppTransportAdapter.prototype.sendTextMessage;
+  const originalInteractiveSend = WhatsAppTransportAdapter.prototype.sendInteractiveMessage;
   WhatsAppTransportAdapter.prototype.sendTextMessage = async function (to, text) {
     sent.push({ to, text });
     return { success: true, to, type: 'TEXT', body: text };
+  };
+  WhatsAppTransportAdapter.prototype.sendInteractiveMessage = async function (to, payload) {
+    sent.push({ to, text: payload?.text || '', payload });
+    return { success: true, to, type: payload?.type || 'INTERACTIVE', payload };
   };
   const env = {
     DB: db,
@@ -518,5 +523,6 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     assert.equal(sent.length, 1, 'completed Meta event must not send a duplicate reply');
   } finally {
     WhatsAppTransportAdapter.prototype.sendTextMessage = originalSend;
+    WhatsAppTransportAdapter.prototype.sendInteractiveMessage = originalInteractiveSend;
   }
 });
