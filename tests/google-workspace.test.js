@@ -790,3 +790,26 @@ test('WhatsApp Gmail archive and trash require exact preview and explicit approv
   await engine.handleIncomingMessage('27820000000','YES');
   assert.equal(calls.execute,2);
 });
+
+
+test('Gmail archive cannot override a current-step answer classification', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.session.selectedGmailMessage = {
+    id: 'mail-99', threadId: 'thread-99', from: 'Accounts <accounts@example.com>',
+    senderAddress: 'accounts@example.com', subject: 'Current invoice', email: 'b@example.com'
+  };
+  engine._lastAiInterpretation = {
+    text: 'archive this email',
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{ intent: 'GOOGLE_GMAIL_ARCHIVE', summary: 'archive selected email', evidence: 'archive this email', missing: [], confidence: 0.98 }],
+        active_journey_response: { is_answer: true, is_help_request: false, evidence: 'archive this email' },
+        clarifying_question: null
+      }
+    }
+  };
+  await engine.handleIncomingMessage('27820000000', 'archive this email');
+  assert.equal(calls.prepare, 0, 'a message classified as an answer must never trigger Gmail archive');
+  assert.equal(calls.execute, 0);
+});
