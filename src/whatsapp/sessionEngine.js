@@ -2543,7 +2543,7 @@ export class WhatsAppSessionEngine {
         ? 'Your CV work-history question is restored: tell me your work history and practical skills in your own words, or say *skip*. Your saved information is unchanged.'
         : 'Your previous task has been restored. Your saved answers and approvals are unchanged. Please continue with the question or step shown before.' };
     }
-    const isApprovalControl = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
+    const isApprovalControl = /^(?:yes|y|approve|send it|no|n|decline|resume task \\d{1,2})[.! ]*$/i.test(gateText) || hasJourneyControl;
     const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
     const keepSelectedGmailMessageForAction = !!gateSession.selectedGmailMessage && gateTasks.some(task =>
       task.intent === 'GOOGLE_WORKSPACE_ACTION' &&
@@ -4707,11 +4707,10 @@ export class WhatsAppSessionEngine {
     // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
     if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
-      const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const flowIntent = this._lastAiInterpretation?.text === String(text) && this._lastAiInterpretation.result?.ok
         ? this._lastAiInterpretation.result.interpretation
         : null;
-      const flowNewTasks = (flowIntent?.tasks || []).filter(task =>
+      const fexit = (flowIntent?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
         !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
       );
       const flowAmbiguous = !!flowIntent && !flowIntent.active_journey_response?.is_answer &&
@@ -4899,18 +4898,18 @@ export class WhatsAppSessionEngine {
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
-      const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const cachedIntent = this._lastAiInterpretation?.text === String(text)
         ? this._lastAiInterpretation.result
         : null;
+      const exitWords = (cachedIntent?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
       const classifiedTasks = cachedIntent?.ok
         ? buildOrchestrationTasks(cachedIntent.interpretation)
         : [];
       const classifiedUnrelatedTask = classifiedTasks.some(task =>
         !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)
       );
-      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
-        classifiedUnrelatedTask;
+      const isJourneyControl = (cachedIntent?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
+      const unrelatedNewTask = !exitWords && !isJourneyControl && classifiedUnrelatedTask;
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
