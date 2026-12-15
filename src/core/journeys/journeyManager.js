@@ -75,10 +75,11 @@ export async function getJourney(store, actorId, journeyId) {
   }
 }
 
-export async function interruptJourney(store, { actorId, journeyId, interruptingTaskId }, now = Date.now()) {
+export async function interruptJourney(store, { actorId, journeyId, interruptingTaskId, expectedVersion = null }, now = Date.now()) {
   const found = await getJourney(store, actorId, journeyId);
   if (!found.ok) return found;
   const current = found.journey;
+  if (expectedVersion !== null && current.version !== expectedVersion) return fail('JOURNEY_VERSION_CONFLICT');
   if (current.status !== ACTIVE) return fail('JOURNEY_NOT_ACTIVE');
   if (typeof interruptingTaskId !== 'string' || !interruptingTaskId.trim() || interruptingTaskId === current.taskId) {
     return fail('INVALID_INTERRUPT_OWNER');
