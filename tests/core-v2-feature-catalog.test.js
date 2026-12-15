@@ -20,7 +20,7 @@ test('every catalogued legacy module and regression test exists in the repositor
   const missing = [];
   for (const feature of CORE_V2_FEATURE_CATALOG) {
     for (const path of [...feature.sourceModules, ...feature.regressionTests]) {
-      if (!existsSync(new URL('../..' + '/' + path, import.meta.url))) {
+      if (!existsSync(new URL('../' + path, import.meta.url))) {
         missing.push({ feature: feature.id, path });
       }
     }
