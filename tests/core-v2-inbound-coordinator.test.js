@@ -803,3 +803,39 @@ test('completing an active journey automatically starts the next durable queued 
   assert.equal(tasks.records.get(base.actorId + ':queued-cv-task').status, 'PREPARED');
   assert.equal(result.followOnDispatch.startedTasks[0].taskId, 'queued-cv-task');
 });
+
+
+test('drained queued task batch resumes the exact parked journey owner', async () => {
+  const tasks = taskStore();
+  const parked = {
+    schemaVersion: 1, actorId: base.actorId, journeyId: 'journey-parked', taskId: 'original-task',
+    capability: 'employment.candidate', status: 'PARKED', version: 3,
+    currentQuestion: { questionId: 'q-resume', text: 'Continue here?', answerContract: { type: 'text' } },
+    data: {}, confirmedAnswers: [], interruptedByTaskId: 'batch-task-1',
+    createdAt: 1, updatedAt: 2
+  };
+  const journeys = {
+    record: structuredClone(parked),
+    async listByActor(actorId) { return actorId === base.actorId ? [structuredClone(this.record)] : []; },
+    async get(actorId, journeyId) { return actorId === base.actorId && journeyId === this.record.journeyId ? structuredClone(this.record) : null; },
+    async compareAndSwap(actorId, journeyId, expectedVersion, next) {
+      if (actorId !== base.actorId || journeyId !== this.record.journeyId || expectedVersion !== this.record.version) return false;
+      this.record = structuredClone(next); return true;
+    }
+  };
+  for (const [taskId, order] of [['batch-task-1', 0], ['batch-task-2', 1]]) {
+    tasks.records.set(base.actorId + ':' + taskId, {
+      taskId, actorId: base.actorId, capabilityId: 'employment.candidate', intent: 'JOB_SEEKING',
+      status: 'PREPARED', version: 2, order, createdAt: 100,
+      interruptedJourneyId: 'journey-parked'
+    });
+  }
+  const result = await dispatchPlannedTasks({
+    actorId: base.actorId, taskStore: tasks, taskAdapters: {}, journeyStore: journeys
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.resumedJourney.journeyId, 'journey-parked');
+  assert.equal(result.resumedJourney.status, 'ACTIVE');
+  assert.equal(result.resumedJourney.interruptedByTaskId, null);
+  assert.equal(journeys.record.status, 'ACTIVE');
+});
