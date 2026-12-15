@@ -314,7 +314,7 @@ export async function coordinateInboundMessage(input = {}) {
   const messageHash = await digest(message);
   const claimed = await eventStore.claim({
     provider, eventId, actorId, messageHash, message,
-    eventTimestamp: eventTimestamp < 1e12 ? eventTimestamp * 1000 : eventTimestamp,
+    eventTimestamp,
     now: now()
   });
   if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
