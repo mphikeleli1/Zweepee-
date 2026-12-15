@@ -65,7 +65,7 @@ export function resolveEmploymentOnboardingAnswerSchema(journey) {
       if (!answer || answer.length > 1000) return false;
       if (step === 'CORE_AWAITING_NAME') return answer.length <= 160;
       if (step === 'EMAIL') return /^(skip|none|prefer not to disclose)$/i.test(answer) ||
-        /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(answer);
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answer);
       if (contract?.type === 'choice') {
         return Array.isArray(contract.values) && contract.values.includes(answer.toLowerCase());
       }
