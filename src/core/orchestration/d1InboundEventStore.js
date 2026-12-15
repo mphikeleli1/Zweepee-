@@ -56,19 +56,22 @@ export function createD1InboundEventStore(db) {
         return { ok: true, replay: true, result, recoveryRequired: row.status === 'RECOVERY_REQUIRED' };
       }
       if (row.status === 'PROCESSING' && Number(row.lease_expires_at || 0) <= now) {
-        const previousResult = parseResult(row.result_json);
-        if (!previousResult) return fail('INBOUND_EVENT_PROCESSING_STALE');
+        const previousResult = row.result_json == null ? null : parseResult(row.result_json);
+        if (row.result_json != null && !previousResult) return fail('INBOUND_EVENT_RESULT_CORRUPT');
         const recoveryToken = crypto.randomUUID();
         const reclaimed = await db.prepare(`
           UPDATE ${TABLE}
           SET claim_token = ?, lease_expires_at = ?, updated_at = ?
           WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
-            AND status = 'PROCESSING' AND lease_expires_at <= ? AND result_json IS NOT NULL
+            AND status = 'PROCESSING' AND lease_expires_at <= ?
         `).bind(
           recoveryToken, leaseExpiresAt, now, provider, eventId, actorId, messageHash, now
         ).run();
         if (Number(reclaimed?.meta?.changes || 0) !== 1) return fail('INBOUND_EVENT_ALREADY_PROCESSING');
-        return { ok: true, claimed: true, recovery: true, token: recoveryToken, previousResult };
+        return {
+          ok: true, claimed: true, recovery: true, staleInitial: previousResult === null,
+          token: recoveryToken, previousResult
+        };
       }
       return fail('INBOUND_EVENT_ALREADY_PROCESSING');
     },
