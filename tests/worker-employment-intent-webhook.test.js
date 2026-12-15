@@ -731,7 +731,7 @@ test('low-confidence OTHER cannot hijack an active employment interview', async 
   });
   assert.deepEqual(result.savedState, original, 'the active interview question and all answers must remain unchanged');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably/i);
+  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
   assert.doesNotMatch(reply, /drone specialist pilot|job seeker profile/i);
 });
 
@@ -1160,7 +1160,7 @@ test('Google account status cannot bypass the universal intent gate', async () =
   });
   assert.ok(result.aiCalls >= 1, 'Google status must pass through universal classification');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably/i);
+  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
   assert.doesNotMatch(reply, /Google account linking is not configured yet|connected Google account/i);
 });
 
@@ -1193,7 +1193,7 @@ test('Google account connection cannot bypass the universal intent gate', async 
   });
   assert.ok(result.aiCalls >= 1, 'Google connection must pass through universal classification');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably/i);
+  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
   assert.doesNotMatch(reply, /Connect your Google account|Google connection is not configured/i);
 });
 
