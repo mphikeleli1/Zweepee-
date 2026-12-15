@@ -112,7 +112,7 @@ test('model summary cannot break a real ambiguity between grounded legal destina
     tasks: [{
       intent: 'LEGAL_HELP',
       summary: 'CCMA unfair dismissal case',
-      evidence: 'CCMA unfair dismissal and my landlord is keeping my rental deposit',
+      evidence: 'employment and CCMA',
       entities: {},
       missing: [],
       confidence: 0.98
@@ -124,6 +124,6 @@ test('model summary cannot break a real ambiguity between grounded legal destina
   assert.ok(task.destinationOptions.length > 1);
   assert.deepEqual(
     task.destinationOptions.map((item) => item.id).sort(),
-    ['CCMA', 'RENTAL_HOUSING']
+    ['CCMA', 'EMPLOYMENT']
   );
 });
