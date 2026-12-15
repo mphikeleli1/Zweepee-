@@ -2571,7 +2571,7 @@ export class WhatsAppSessionEngine {
     const googleWorkspaceActionTask = gateTasks.find(task =>
       task.intent === 'GOOGLE_WORKSPACE_ACTION' &&
       typeof task.evidence === 'string' && task.evidence.trim() &&
-      ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(task.entities?.workspace_operation)
+      ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'CALENDAR_LIST_EVENTS', 'GMAIL_LIST_MESSAGES', 'GMAIL_SEND_EMAIL', 'GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'].includes(task.entities?.workspace_operation)
     );
     const driveSearchTask = gateTasks.find(task =>
       task.intent === 'GOOGLE_DRIVE_SEARCH' &&
@@ -3058,7 +3058,7 @@ export class WhatsAppSessionEngine {
     // Gmail inbox reading is read-only; selecting/opening a message never changes
     // mailbox state and never enters the send/approval execution queue.
     const gmailInboxSelection = intakeSession.gmailInboxResults;
-    if (gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (validatedWorkspaceContinuation && gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = gmailInboxSelection.messages?.[selectedIndex];
       if (!selected) return { text: 'That message number is not in the latest inbox list. Ask me to check your inbox again.' };
@@ -3082,7 +3082,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (validatedWorkspaceContinuation && intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
@@ -3100,8 +3100,7 @@ export class WhatsAppSessionEngine {
     }
 
     const calendarCommand = normalisedMessage.toLowerCase();
-    if (calendarCommand === 'check my calendar' || calendarCommand === 'show my calendar' ||
-        calendarCommand === 'what is on my calendar' || calendarCommand === 'upcoming calendar events') {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'CALENDAR_LIST_EVENTS') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Calendar is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -3120,18 +3119,13 @@ export class WhatsAppSessionEngine {
     }
 
     const gmailCommand = normalisedMessage.toLowerCase();
-    if (gmailCommand === 'check my inbox' || gmailCommand === 'show my inbox' ||
-        gmailCommand === 'read my inbox' || gmailCommand === 'check gmail' ||
-        gmailCommand === 'show gmail' || gmailCommand === 'check my gmail' ||
-        gmailCommand.startsWith('search my gmail ') || gmailCommand.startsWith('search gmail ') ||
-        gmailCommand.startsWith('search my email ') || gmailCommand.startsWith('search inbox ')) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'GMAIL_LIST_MESSAGES') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
-      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\s*(?:for)?\s*(.*)$/i);
-      const query = queryMatch?.[1]?.trim() || '';
+      const query = String(googleWorkspaceActionTask.entities?.query || '').trim();
       try {
         const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.gmailInboxResults = {email:accounts[0].email,messages:result.messages || []};
@@ -3185,12 +3179,12 @@ export class WhatsAppSessionEngine {
 
     const gmailSelectedAction = normalisedMessage.toLowerCase().replace(/[.!]+$/g, '').trim();
     if (intakeSession.selectedGmailMessage &&
-        /^(?:archive|archive this email|archive this message|move this email to archive|trash|delete this email|delete this message|move this email to trash)$/.test(gmailSelectedAction)) {
+        ['GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE'].includes(googleWorkspaceActionTask?.entities?.workspace_operation)) {
       const selected = intakeSession.selectedGmailMessage;
       if (!selected.id || !selected.email || !this.universalExecution?.service) {
         return {text:'I cannot safely change this email because its Gmail message reference is missing. Nothing was changed.'};
       }
-      const action = /^(?:trash|delete|delete this email|delete this message|move this email to trash)$/.test(gmailSelectedAction)
+      const action = googleWorkspaceActionTask.entities.workspace_operation === 'GMAIL_TRASH_MESSAGE'
         ? 'gmail.trash' : 'gmail.archive';
       try {
         const prepared = await this.universalExecution.service.prepare({
@@ -3208,7 +3202,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(?:reply|respond)(?: to this email)?[.! ]*$/i.test(normalisedMessage) && intakeSession.selectedGmailMessage) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'GMAIL_REPLY_MESSAGE' && intakeSession.selectedGmailMessage) {
       const selected = intakeSession.selectedGmailMessage;
       if (!selected.senderAddress || !selected.rfc822MessageId || !selected.threadId) {
         return {text:'I cannot safely reply because Gmail did not provide the original sender or message/thread reference. Nothing was sent.'};
@@ -3275,8 +3269,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(send|write|compose) (an? )?email[.! ]*$/i.test(normalisedMessage) ||
-        /^send an email to\s+/i.test(normalisedMessage)) {
+    if (googleWorkspaceActionTask?.entities?.workspace_operation === 'GMAIL_SEND_EMAIL') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) {
         return { text: 'Google email is not configured yet. Connect your Google account first; no email has been sent.' };

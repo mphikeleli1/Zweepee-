@@ -380,6 +380,7 @@ test('Google Drive adapter searches files and retrieves text content without wri
 
 test('WhatsApp Calendar flow lists upcoming events without changing them', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'check my calendar', 'CALENDAR_LIST_EVENTS');
   const result = await engine.handleIncomingMessage('27820000000','check my calendar');
   assert.match(result.text,/Upcoming Google Calendar events/);
   assert.match(result.text,/Supplier meeting/);
@@ -409,6 +410,7 @@ test('Google Calendar adapter lists upcoming events read-only', async () => {
 
 test('WhatsApp Gmail inbox flow lists messages and opens a selected message read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'check my inbox', 'GMAIL_LIST_MESSAGES');
   const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
   assert.match(inbox.text,/Gmail/);
   assert.match(inbox.text,/Invoice/);
@@ -421,6 +423,7 @@ test('WhatsApp Gmail inbox flow lists messages and opens a selected message read
 
 test('WhatsApp email flow prepares a preview and does not send before YES', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
   assert.match((await engine.handleIncomingMessage('27820000000','send an email')).text,/Who should receive/);
   assert.match((await engine.handleIncomingMessage('27820000000','sales@example.com')).text,/subject/i);
   assert.match((await engine.handleIncomingMessage('27820000000','Partnership enquiry')).text,/complete message/i);
@@ -435,6 +438,7 @@ test('WhatsApp email flow prepares a preview and does not send before YES', asyn
 
 test('WhatsApp email flow sends only after explicit YES and reports verified reference', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
   await engine.handleIncomingMessage('27820000000','send an email');
   await engine.handleIncomingMessage('27820000000','sales@example.com');
   await engine.handleIncomingMessage('27820000000','Partnership enquiry');
@@ -448,6 +452,7 @@ test('WhatsApp email flow sends only after explicit YES and reports verified ref
 
 test('WhatsApp email flow can cancel without executing', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
   await engine.handleIncomingMessage('27820000000','send an email');
   await engine.handleIncomingMessage('27820000000','sales@example.com');
   await engine.handleIncomingMessage('27820000000','Partnership enquiry');
@@ -720,6 +725,7 @@ test('Google Drive response reader preserves complete small text', async () => {
 
 test('Gmail inbox selection is parked for a new request and restored on explicit resume', async () => {
   const { engine } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'check my inbox', 'GMAIL_LIST_MESSAGES');
   const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
   assert.match(inbox.text,/Gmail/);
   assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
@@ -770,6 +776,7 @@ test('Google email draft is parked and restored when a different task arrives', 
 
 test('pending Google approval cannot be displaced by a new request', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
   await engine.handleIncomingMessage('27820000000','send an email');
   await engine.handleIncomingMessage('27820000000','sales@example.com');
   await engine.handleIncomingMessage('27820000000','Partnership enquiry');
