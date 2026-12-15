@@ -152,22 +152,31 @@ export async function interpretInboundMessage(env, message, context = {}, option
   const messages = buildCoreInterpretationMessages(message, context);
   const validation = validationOptions(context, options);
   const errors = [];
+  const checkedByModel = new Map();
 
-  for (const model of models) {
+  async function getCheckedModel(model) {
+    if (checkedByModel.has(model)) return checkedByModel.get(model);
     let raw;
     try {
       raw = await env.AI.run(model, { messages, max_tokens: 1400, temperature: 0 });
     } catch (error) {
+      const result = { ok: false, code: 'MODEL_UNAVAILABLE' };
       errors.push({ model, reason: String(error?.message || error).slice(0, 120) });
-      continue;
+      checkedByModel.set(model, result);
+      return result;
     }
 
     const parsed = parseObject(raw);
     const checked = validateInterpretationEnvelope(parsed, message, validation);
-    if (!checked.ok) {
-      errors.push({ model, reason: checked.code });
-      continue;
-    }
+    if (!checked.ok) errors.push({ model, reason: checked.code });
+    const result = checked.ok ? { ok: true, value: checked.value } : { ok: false, code: checked.code };
+    checkedByModel.set(model, result);
+    return result;
+  }
+
+  for (const model of models) {
+    const checked = await getCheckedModel(model);
+    if (!checked.ok) continue;
 
     const disposition = checked.value.journey.disposition;
     const requiresIndependentAgreement =
@@ -177,20 +186,10 @@ export async function interpretInboundMessage(env, message, context = {}, option
     if (requiresIndependentAgreement) {
       let agreed = false;
       for (const verifierModel of models.filter((candidate) => candidate !== model)) {
-        try {
-          const verifyRaw = await env.AI.run(verifierModel, {
-            messages,
-            max_tokens: 1400,
-            temperature: 0
-          });
-          const verifyParsed = parseObject(verifyRaw);
-          const verify = validateInterpretationEnvelope(verifyParsed, message, validation);
-          if (verify.ok && independentAgreement(checked.value, verify.value)) {
-            agreed = true;
-            break;
-          }
-        } catch (error) {
-          errors.push({ model: verifierModel, reason: String(error?.message || error).slice(0, 120) });
+        const verify = await getCheckedModel(verifierModel);
+        if (verify.ok && independentAgreement(checked.value, verify.value)) {
+          agreed = true;
+          break;
         }
       }
       if (!agreed) {
