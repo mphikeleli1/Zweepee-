@@ -316,6 +316,7 @@ test('routes a validated answer only to the adapter owning the exact active jour
   assert.equal(calls[0].journey.journeyId, active.journeyId);
   assert.equal(calls[0].answer, message);
   assert.equal(calls[0].expectedVersion, active.version);
+  assert.equal(calls[0].inboundEventId, base.provider + ':' + base.eventId);
 });
 
 test('does not claim adapter success when the registered task adapter fails', async () => {
