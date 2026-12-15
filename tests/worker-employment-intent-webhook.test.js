@@ -237,6 +237,7 @@ test('an ambiguous business quote request asks a question and cannot start a quo
 test('a grounded structured trades-quote operation starts the trades quote flow without a phrase trigger', async () => {
   const userText = 'Prepare a quote for my plumber customer';
   const result = await sendWhatsAppMessage({
+    additionalUserKv: { [`users:${sender}`]: JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' }) },
     text: userText,
     initialState: completedState(),
     aiResults: [{
@@ -252,7 +253,6 @@ test('a grounded structured trades-quote operation starts the trades quote flow 
   });
 
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  console.log('TRADES_DEBUG', JSON.stringify(savedSession), JSON.stringify(result.outbound.filter(item => item.url.includes('/sendMessage/'))));
   assert.equal(savedSession.flow?.rb, 'TRADES');
   assert.match(result.outbound.filter(item => item.url.includes('/sendMessage/'))[0].body.message, /quote|quotation|business|trade/i);
 });
@@ -260,6 +260,7 @@ test('a grounded structured trades-quote operation starts the trades quote flow 
 test('a grounded structured general quote operation starts the general quote flow', async () => {
   const userText = 'Prepare a quote for my customer';
   const result = await sendWhatsAppMessage({
+    additionalUserKv: { [`users:${sender}`]: JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' }) },
     text: userText,
     initialState: completedState(),
     aiResults: [{
@@ -275,7 +276,6 @@ test('a grounded structured general quote operation starts the general quote flo
   });
 
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  console.log('QUOTE_DEBUG', JSON.stringify(savedSession), JSON.stringify(result.outbound.filter(item => item.url.includes('/sendMessage/'))));
   assert.equal(savedSession.flow?.rb, 'QUOTE');
 });
 
