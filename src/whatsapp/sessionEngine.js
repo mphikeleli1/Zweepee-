@@ -285,13 +285,16 @@ export class WhatsAppSessionEngine {
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const hasMatchingClassification = this._lastAiInterpretation?.text === String(rawText);
     const cached = hasMatchingClassification ? this._lastAiInterpretation.result : null;
+    const explicitJourneyControl = /^(?:cancel|stop|continue|resume)(?: my (?:task|journey))?[.! ]*$/i.test(String(rawText || '').trim());
     // Natural-language heavyweight scenarios are never available without the
-    // exact cached front-door classification for this same message.
-    if (!hasMatchingClassification || !cached?.ok) return null;
+    // exact cached front-door classification for this same message. Only explicit
+    // controls may operate a previously saved guide without a new task.
+    if ((!hasMatchingClassification || !cached?.ok) &&
+        (!explicitJourneyControl || (!session?.heavyweightJourney && !session?.parkedHeavyweightJourney))) return null;
     // When the universal gate has classified this message, only its grounded
     // HEAVYWEIGHT_GUIDE dispatch may enter a new destination guide. Use the
     // dispatch's destination ID, never a destination guessed from raw wording.
-    if (cached?.ok && !session?.heavyweightJourney) {
+    if (!session?.heavyweightJourney && !explicitJourneyControl) {
       const authorisedTask = buildOrchestrationTasks(cached.interpretation).find(task =>
         task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
         task.route?.destinationId &&
