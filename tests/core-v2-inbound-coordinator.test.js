@@ -584,3 +584,42 @@ test('concurrent answer version conflict returns the latest question instead of 
   assert.equal(result.currentQuestion.questionId, 'question-5');
   assert.match(result.message, /question has moved on/i);
 });
+
+
+test('a write-ahead validated answer is recovered without a second AI interpretation', async () => {
+  const preparedAnswer = {
+    code: 'VALIDATED_JOURNEY_ANSWER',
+    journeyId: 'journey-cv',
+    questionId: 'question-4',
+    expectedJourneyVersion: 4,
+    answer: 'Thabo Example',
+    evidence: { start: 0, end: 12, text: 'Thabo Example' },
+    inboundEventId: base.provider + ':' + base.eventId
+  };
+  let completed = null;
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: {
+      async claim() {
+        return {
+          ok: true, claimed: true, recovery: true,
+          token: 'recovery-token', previousResult: preparedAnswer
+        };
+      },
+      async complete(input) { completed = input; return { ok: true }; },
+      async markRecoveryRequired() { return { ok: true }; }
+    },
+    env: { AI: { async run() { throw new Error('Must not reinterpret a validated answer'); } } },
+    message: 'Thabo Example',
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: taskStore(),
+    async recoverInboundEvent(input) {
+      assert.deepEqual(input.previousResult, preparedAnswer);
+      return { ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECOVERED' };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.recovered, true);
+  assert.equal(result.outcome, 'INBOUND_EVENT_ANSWER_RECOVERED');
+  assert.equal(completed.token, 'recovery-token');
+});
