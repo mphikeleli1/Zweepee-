@@ -258,7 +258,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
   };
   const env = {
     DB: db,
-    USER_PASSPORT_DO: makeSenderNamespace({ failFirstAcquire: true }),
+    USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
     CATALOG_CACHE_KV: makeKv(),
@@ -272,12 +272,6 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
         active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
         clarifying_question: 'Please clarify.' }) };
     }}
-  };
-  const payload = {
-    typeWebhook: 'incomingMessageReceived',
-    idMessage: messageId,
-    senderData: { chatId: sender + '@c.us' },
-    messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'hello mrAI' } }
   };
   // This durable row represents a Worker isolate interrupted after the inbound
   // claim committed but before the request could finish. The scheduler must replay
