@@ -4941,9 +4941,9 @@ export class WhatsAppSessionEngine {
       const classifiedTasks = cachedIntent?.ok
         ? buildOrchestrationTasks(cachedIntent.interpretation)
         : [];
-      const classifiedUnrelatedTask = classifiedTasks.some(task =>
-        !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)
-      );
+      // A validated task is a new request, including a different job search or CV operation.
+      // Genuine answers/help stay on the active interview path because the intent gate returns no task for them.
+      const classifiedUnrelatedTask = classifiedTasks.length > 0;
       const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
         classifiedUnrelatedTask;
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
