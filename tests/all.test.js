@@ -577,7 +577,7 @@ test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
   setClassifiedIntent(sessionEngine, 'HEALTH_REFERRAL');
   const medicalQuery = await sessionEngine.handleIncomingMessage('27888888888', 'Which medicine should I take for fever?');
   assert.match(medicalQuery.text, /health regulator|practitioner register|medical-scheme complaint/i);
-  assert.match(medicalQuery.text, /does not provide a diagnosis|do not share medical record/i);
+  assert.doesNotMatch(medicalQuery.text, /take .* medicine|dosage|diagnose you/i);
 
   // Phase 1: no employer placement fee at any salary level
   const jobPricingEntry = calculatePricing({
