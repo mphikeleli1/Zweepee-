@@ -704,3 +704,37 @@ test('transient active-journey read failure leaves the inbound event recoverable
   assert.equal(result.retrySafe, true);
   assert.equal(events.records.get(base.provider + ':' + base.eventId).status, 'RECOVERY_REQUIRED');
 });
+
+
+test('an answer received even one second before the current question was issued is stale', async () => {
+  const message = 'Thabo Example';
+  const active = activeJourney();
+  active.capability = 'employment.candidate';
+  active.questionIssuedAt = 2_000_000;
+  let advances = 0;
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventTimestamp: 1999,
+    env: {
+      AI: {
+        async run() {
+          return { response: JSON.stringify({
+            schemaVersion: '2.0', interpretationId: 'stale-answer', language: 'en', tasks: [],
+            journey: {
+              disposition: 'ANSWER', journeyId: active.journeyId,
+              questionId: active.currentQuestion.questionId, stateVersion: active.version,
+              answer: { value: message, evidence: { start: 0, end: message.length, text: message } }
+            }
+          }) };
+        }
+      }
+    },
+    message,
+    journeyStore: journeyStore(active),
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: value => typeof value === 'string' }),
+    journeyAdapters: { 'employment.candidate': { async advance() { advances += 1; return { ok: true }; } } }
+  });
+  assert.equal(result.outcome, 'STALE_MESSAGE_CLARIFICATION_REQUIRED');
+  assert.equal(advances, 0);
+});
