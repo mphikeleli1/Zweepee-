@@ -5,7 +5,7 @@
  * and independent review prove it works through Core 2.0.
  */
 
-const entry = (id, name, intent, sourceModules, regressionTests, approval = 'ACTION_SPECIFIC_WHEN_WRITING') => Object.freeze({
+const entry = (id, name, intent, sourceModules, regressionTests, approval = 'ACTION_SPECIFIC_WHEN_WRITING', phaseScope = 'PHASE_1_OR_LATER') => Object.freeze({
   id, name, intent,
   sourceModules: Object.freeze(sourceModules),
   regressionTests: Object.freeze(regressionTests),
@@ -16,7 +16,7 @@ const entry = (id, name, intent, sourceModules, regressionTests, approval = 'ACT
 
 export const CORE_V2_FEATURE_CATALOG = Object.freeze([
   entry('employment.cv_profile', 'Candidate onboarding, CV profile and CV editing', ['JOB_SEEKING', 'CV_REQUEST'],
-    ['src/employment/jobOnboarding.js', 'src/employment/candidateAccess.js', 'src/employment/cvBuilder.js', 'src/employment/cvProfileExtraction.js', 'src/employment/resumeStorage.js'],
+    ['src/employment/jobOnboarding.js', 'src/employment/commands.js', 'src/employment/journeyEngine.js', 'src/employment/candidateAccess.js', 'src/employment/cvBuilder.js', 'src/employment/cvProfileExtraction.js', 'src/employment/professionalCareer.js', 'src/employment/resumeStorage.js'],
     ['tests/employment-cv-profile-extraction.test.js', 'tests/employment-cv-academic.test.js', 'tests/resume-storage.test.js']),
   entry('employment.cv_documents', 'ATS CV generation in PDF and DOCX', ['CV_REQUEST'],
     ['src/employment/cvPdf.js', 'src/employment/cvDocx.js'],
@@ -37,7 +37,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/commerce/publicClickCollect.js'],
     ['tests/publicClickCollect.test.js', 'tests/portal-handoff-whatsapp.test.js']),
   entry('food.delivery_checkout', 'Food cart, pricing, courier delivery, checkout and order fulfilment', ['FOOD_GROCERY_ORDER', 'GIFT_OR_DELIVERY_TO_OTHER'],
-    ['src/commerce/foodPricing.js', 'src/commerce/aggregator.js', 'src/commerce/adapters', 'src/transport/aggregator.js'],
+    ['src/commerce/foodPricing.js', 'src/commerce/foodPreferences.js', 'src/commerce/aggregator.js', 'src/commerce/adapters/interface.js', 'src/commerce/adapters/onecart.js', 'src/commerce/adapters/universal.js', 'src/transport/aggregator.js'],
     ['tests/foodCheckout.test.js', 'tests/foodPricing.test.js', 'tests/paystack-courier-retry.test.js']),
   entry('food.payments_refunds', 'Food payment settlement, refunds and reconciliation', ['FOOD_GROCERY_ORDER', 'MONEY_PAYMENTS'],
     ['src/commerce/foodPaymentSettlement.js', 'src/commerce/foodRefunds.js', 'src/commerce/foodSettlementReconciliation.js', 'src/payments/paystack.js'],
@@ -70,7 +70,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/commerce/adapters', 'src/commerce/aggregator.js', 'src/transport/aggregator.js'],
     ['tests/foodCheckout.test.js', 'tests/paystack-courier-retry.test.js']),
   entry('travel.flights', 'Flight search, booking preparation, check-in and disruption handling', ['TRAVEL_BOOKING'],
-    ['src/commerce/aeronologyAdapter.js', 'src/commerce/duffelFlight.js', 'src/commerce/consortiumFlight.js', 'src/commerce/checkinAdapter.js', 'src/commerce/checkinWorker.js', 'src/commerce/disruptionMonitor.js', 'src/commerce/flightIssue.js'],
+    ['src/commerce/aeronologyAdapter.js', 'src/commerce/duffelFlight.js', 'src/commerce/consortiumFlight.js', 'src/commerce/checkinAdapter.js', 'src/commerce/checkinWorker.js', 'src/commerce/disruptionMonitor.js', 'src/commerce/flightIssue.js', 'src/commerce/changeHandler.js'],
     ['tests/execution.test.js']),
   entry('communication.whatsapp', 'WhatsApp inbound/outbound, onboarding, branding and interactive UI', ['OTHER'],
     ['src/worker.js', 'src/whatsapp/transport.js', 'src/whatsapp/onboarding.js', 'src/whatsapp/branding.js', 'src/whatsapp/uiBuilder.js', 'src/whatsapp/inboundActionLedger.js'],
@@ -96,8 +96,16 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
   entry('automation.scheduled', 'Scheduled jobs, reminders and automated runs', ['WORK_ASSISTANT'],
     ['src/execution/runtime.js'],
     ['tests/scheduled-jobs.test.js']),
+  entry('employment.employer_legacy', 'Legacy employer registration, recruitment and contract modules retained for compatibility; excluded from Phase 1 candidate-facing scope', [],
+    ['src/employment/employerRecruitment.js', 'src/employment/msaContract.js'],
+    ['tests/employer-recruitment.test.js', 'tests/lever-employer-credentials.test.js'],
+    'NO_PHASE_1_USER_ACTION', 'OUT_OF_SCOPE_PHASE_1_PRESERVE_ONLY'),
+  entry('platform.browser_automation', 'Cloudflare Browser Run and bounded browser automation', [],
+    ['src/commerce/cloudflareBrowserRun.js'],
+    ['tests/browser-run-ssrf-containment.test.js'],
+    'ACTION_SPECIFIC_WHEN_WRITING', 'FOUNDATIONAL_PLATFORM_CAPABILITY'),
   entry('trust.security_privacy', 'Anti-abuse, scam prevention, disputes, privacy, erasure and rate limits', ['COMPLAINT_DISPUTE', 'OTHER'],
-    ['src/trust/antiAbuse.js', 'src/trust/scamPrevention.js', 'src/trust/disputes.js', 'src/privacy/accountErasure.js', 'src/security/apiRateLimit.js', 'src/sentinel/sentinel.js'],
+    ['src/trust/antiAbuse.js', 'src/trust/scamPrevention.js', 'src/trust/disputes.js', 'src/trust/p2pFeatures.js', 'src/privacy/accountErasure.js', 'src/security/apiRateLimit.js', 'src/sentinel/sentinel.js'],
     ['tests/privacy-account-erasure.test.js', 'tests/api-rate-limit.test.js', 'tests/browser-run-ssrf-containment.test.js']),
   entry('execution.audit_reconciliation', 'Idempotency, action ledger, execution audit and reconciliation', ['MONEY_PAYMENTS', 'BUSINESS_HELP'],
     ['src/execution/d1Store.js', 'src/execution/index.js', 'src/execution/runtime.js', 'src/whatsapp/inboundActionLedger.js'],
