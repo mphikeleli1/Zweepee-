@@ -109,9 +109,11 @@ async function coordinateClaimedInboundMessage({
   // WhatsApp providers commonly send Unix seconds; internal journey clocks
   // use milliseconds. Normalize once before persistence and stale-answer checks.
   const eventTimeMs = eventTimestamp < 1e12 ? eventTimestamp * 1000 : eventTimestamp;
+  const questionIssuedAt = Number.isFinite(currentJourney?.questionIssuedAt)
+    ? currentJourney.questionIssuedAt
+    : currentJourney?.updatedAt;
   if (disposition === 'ANSWER' && currentJourney &&
-      Number.isFinite(currentJourney.updatedAt) &&
-      eventTimeMs + 30000 < currentJourney.updatedAt) {
+      Number.isFinite(questionIssuedAt) && eventTimeMs < questionIssuedAt) {
     return {
       ok: true,
       outcome: 'STALE_MESSAGE_CLARIFICATION_REQUIRED',
