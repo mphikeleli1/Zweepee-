@@ -27,6 +27,47 @@ function modelEnv(message, disposition = 'NONE') {
   };
 }
 
+function memoryEventStore() {
+  const records = new Map();
+  return {
+    records,
+    async claim({ provider, eventId, actorId, messageHash }) {
+      const key = provider + ':' + eventId;
+      const existing = records.get(key);
+      if (existing) {
+        if (existing.actorId !== actorId || existing.messageHash !== messageHash) {
+          return { ok: false, code: 'INBOUND_EVENT_IDENTITY_CONFLICT' };
+        }
+        if (existing.status === 'COMPLETED' || existing.status === 'RECOVERY_REQUIRED') {
+          return { ok: true, replay: true, result: structuredClone(existing.result), recoveryRequired: existing.status === 'RECOVERY_REQUIRED' };
+        }
+        return { ok: false, code: 'INBOUND_EVENT_ALREADY_PROCESSING' };
+      }
+      const token = 'claim-' + eventId;
+      records.set(key, { provider, eventId, actorId, messageHash, token, status: 'PROCESSING', result: null });
+      return { ok: true, claimed: true, token };
+    },
+    async complete({ provider, eventId, actorId, messageHash, token, result }) {
+      const row = records.get(provider + ':' + eventId);
+      if (!row || row.token !== token || row.actorId !== actorId || row.messageHash !== messageHash) {
+        return { ok: false, code: 'INBOUND_EVENT_COMPLETION_NOT_RECORDED' };
+      }
+      row.status = 'COMPLETED';
+      row.result = structuredClone(result);
+      return { ok: true };
+    },
+    async markRecoveryRequired({ provider, eventId, actorId, messageHash, token, result }) {
+      const row = records.get(provider + ':' + eventId);
+      if (!row || row.token !== token || row.actorId !== actorId || row.messageHash !== messageHash) {
+        return { ok: false, code: 'INBOUND_EVENT_RECOVERY_NOT_RECORDED' };
+      }
+      row.status = 'RECOVERY_REQUIRED';
+      row.result = structuredClone(result);
+      return { ok: true };
+    }
+  };
+}
+
 function taskStore() {
   const records = new Map();
   return {
@@ -94,7 +135,8 @@ const base = {
   provider: 'GREEN_API',
   eventId: 'provider-message-123',
   eventTimestamp: 1000,
-  capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY
+  capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY,
+  get eventStore() { return memoryEventStore(); }
 };
 
 test('creates deterministic tasks through the universal gate with no active journey', async () => {
@@ -145,10 +187,11 @@ test('recovers safely when tasks persist but journey parking initially fails', a
   assert.equal(journeys.record.status, 'ACTIVE');
 
   const retry = await coordinateInboundMessage(input);
-  assert.equal(retry.ok, true);
-  assert.equal(retry.outcome, 'TASKS_CREATED_JOURNEY_PARKED');
+  assert.equal(retry.ok, false);
+  assert.equal(retry.code, 'TASKS_PERSISTED_JOURNEY_PARK_PENDING');
+  assert.equal(retry.replayed, true);
   assert.equal(tasks.records.size, 1);
-  assert.equal(journeys.record.status, 'PARKED');
+  assert.equal(journeys.record.status, 'ACTIVE');
 });
 
 
@@ -172,18 +215,19 @@ test('same inbound event identity with changed message content fails closed', as
   const tasks = taskStore();
   const journeyStoreStub = { async listByActor() { return []; } };
   const firstMessage = 'Find me a job as a drone pilot';
+  const events = memoryEventStore();
   const first = await coordinateInboundMessage({
-    ...base, env: modelEnv(firstMessage), message: firstMessage,
+    ...base, eventStore: events, env: modelEnv(firstMessage), message: firstMessage,
     journeyStore: journeyStoreStub, taskStore: tasks
   });
   const changedMessage = 'Find me a job as a store manager';
   const changed = await coordinateInboundMessage({
-    ...base, env: modelEnv(changedMessage), message: changedMessage,
+    ...base, eventStore: events, env: modelEnv(changedMessage), message: changedMessage,
     journeyStore: journeyStoreStub, taskStore: tasks
   });
   assert.equal(first.ok, true);
   assert.equal(changed.ok, false);
-  assert.equal(changed.code, 'TASK_BATCH_PERSISTENCE_FAILED');
+  assert.equal(changed.code, 'INBOUND_EVENT_IDENTITY_CONFLICT');
   assert.equal(tasks.records.size, 1);
 });
 
