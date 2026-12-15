@@ -128,15 +128,35 @@ async function coordinateClaimedInboundMessage({
           answer: envelope.journey.answer.value,
           evidence: envelope.journey.answer.evidence,
           expectedVersion: currentJourney.version,
+          inboundEventId: eventId,
           now: now()
         });
       } catch (_) {
-        return fail('JOURNEY_ADAPTER_FAILED', { retrySafe: true });
+        return fail('JOURNEY_ANSWER_APPLY_PENDING', {
+          retrySafe: true,
+          journeyId: currentJourney.journeyId,
+          expectedJourneyVersion: currentJourney.version,
+          questionId: currentJourney.currentQuestion.questionId,
+          answer: envelope.journey.answer.value,
+          evidence: envelope.journey.answer.evidence,
+          inboundEventId: eventId
+        });
       }
-      if (!handled?.ok) return fail(handled?.code || 'JOURNEY_ADAPTER_FAILED', {
-        retrySafe: handled?.retrySafe === true,
-        details: handled
-      });
+      if (!handled?.ok) {
+        const retryable = handled?.retrySafe === true ||
+          ['JOURNEY_PERSISTENCE_FAILED', 'TASK_PERSISTENCE_FAILED'].includes(handled?.code);
+        return fail('JOURNEY_ANSWER_APPLY_PENDING', {
+          retrySafe: retryable,
+          cause: handled?.code || 'JOURNEY_ADAPTER_FAILED',
+          journeyId: currentJourney.journeyId,
+          expectedJourneyVersion: currentJourney.version,
+          questionId: currentJourney.currentQuestion.questionId,
+          answer: envelope.journey.answer.value,
+          evidence: envelope.journey.answer.evidence,
+          inboundEventId: eventId,
+          details: handled
+        });
+      }
       return { ...handled, ok: true };
     }
     return {
