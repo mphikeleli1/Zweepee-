@@ -61,7 +61,7 @@ const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'restaurantMenuStep', 'restaurantMenuDraft',
   'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
   'flow', 'heavyweightJourney', 'foodRecommendationPending',
-  'foodRecommendationAwaitingFoodType',
+  'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
   // Commerce checkout is a journey too: preserve the basket, quote and
   // transaction identity when another request temporarily takes priority.
   'cart', 'deliveryQuote', 'pricing', 'transactionId',
@@ -195,7 +195,7 @@ export class WhatsAppSessionEngine {
       'parkedSessionJourneys',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
       'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedFlow',
       'flow',
       'parkedSessionJourneys',
@@ -237,7 +237,7 @@ export class WhatsAppSessionEngine {
       'pendingAgentExecution', 'employerRegistrationDraft',
       'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
       'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress'
     ];
@@ -4758,7 +4758,6 @@ export class WhatsAppSessionEngine {
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
     const startBackOffice = async (rb, textIn, validatedEntities = {}) => {
-      if (String(textIn).includes('plumber') || String(textIn).includes('customer')) console.log('BUSINESS_START_DEBUG', rb.id, JSON.stringify(validatedEntities));
       const prof = await loadBizProfile(this.kvUsers, waId);
       const fl = fastLane(textIn);
       const pre = {};
