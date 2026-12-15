@@ -366,3 +366,32 @@ test('candidate can reapply to the same vacancy with a fresh application referen
   assert.notEqual(secondReview.journey.data.applicationRef, firstRef);
   assert.equal(secondReview.journey.data.applicationId === firstReview.journey.data.applicationId, false);
 });
+
+test('application is not queued when its action-specific approval audit is unavailable', async () => {
+  const store = stores();
+  const task = plannedTask();
+  store.tasks.set('wa:27820000000:' + task.taskId, task);
+  const adapter = createApplicationPackJourneyAdapter({
+    db: makeDb({ questions: [] }), ...store,
+    applicationEngine: {
+      async approveApplication() { return { success: false, status: 'APPROVAL_AUDIT_PENDING' }; },
+      async declineApplication() { return { success: false, status: 'DECLINE_AUDIT_PENDING' }; }
+    },
+    async resolveCandidateProfile() { return profile; }
+  });
+  const started = await adapter.start({ actorId: 'wa:27820000000', task, now: 100 });
+  const reviewed = await adapter.advance({
+    actorId: 'wa:27820000000', journey: started.journey, answer: 'yes', now: 200
+  });
+  const approval = await adapter.advance({
+    actorId: 'wa:27820000000', journey: reviewed.journey,
+    answer: 'APPROVE ' + reviewed.journey.data.applicationRef, now: 300
+  });
+  assert.equal(approval.ok, false);
+  assert.equal(approval.code, 'APPLICATION_DECISION_AUDIT_PENDING');
+  const latest = await store.journeyStore.get('wa:27820000000', reviewed.journey.journeyId);
+  assert.equal(latest.status, 'ACTIVE');
+  assert.equal(latest.data.stage, 'AWAITING_APPLICATION_APPROVAL');
+  const currentTask = await store.taskStore.get('wa:27820000000', task.taskId);
+  assert.equal(currentTask.status, 'WAITING_FOR_USER_INPUT');
+});
