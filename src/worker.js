@@ -1427,7 +1427,7 @@ export default {
           frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
           (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
-        const isJourneyControl = frontDoorTasks.some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
+        const isJourneyControl = frontDoorTasks.some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE'].includes(task.entities?.operation));
         const isResumeControl = frontDoorTasks.some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME');
         if (!buttonPayload && !locationObj && !isResumeControl && hasUnresolvedIntent && !frontDoorClarification) {
           await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });

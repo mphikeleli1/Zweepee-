@@ -410,6 +410,15 @@ export class WhatsAppSessionEngine {
       session.heavyweightJourney = session.parkedHeavyweightJourney;
       delete session.parkedHeavyweightJourney;
       activeJourney = session.heavyweightJourney;
+      const resumedTaskId = activeJourney.orchestrationTaskId;
+      const resumedPlan = session.pendingOrchestration;
+      const resumedTask = resumedPlan?.tasks?.find(item => item.id === resumedTaskId);
+      if (resumedTask) {
+        resumedTask.status = 'ACTIVE';
+        resumedTask.updatedAt = Date.now();
+        resumedPlan.activeTaskId = resumedTaskId;
+        resumedPlan.status = 'IN_PROGRESS';
+      }
       const guide = getHeavyweightGuide(activeJourney.destinationId);
       const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
       if (currentStep) {
@@ -420,7 +429,7 @@ export class WhatsAppSessionEngine {
       }
     }
     if (activeJourney?.destinationId) {
-      if (['CANCEL', 'PAUSE', 'RESTART'].includes(journeyControlOperation)) {
+      if (['CANCEL', 'PAUSE'].includes(journeyControlOperation)) {
         const taskId = activeJourney.orchestrationTaskId;
         const plan = session.pendingOrchestration;
         const task = plan?.tasks?.find((item) => item.id === taskId);
@@ -430,8 +439,13 @@ export class WhatsAppSessionEngine {
           if (plan.activeTaskId === taskId) plan.activeTaskId = null;
           plan.status = 'AWAITING_TASK_SELECTION';
         }
+        session.parkedHeavyweightJourney = {
+          ...activeJourney,
+          answers: { ...(activeJourney.answers || {}) },
+          pausedAt: new Date().toISOString()
+        };
         session.heavyweightJourney = null;
-        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
+        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have paused this preparation journey. Your question and previous answers are saved and can be resumed. Nothing was submitted or changed with the official provider.' };
       }
       if (cachedJourneyIntent?.active_journey_response?.is_help_request === true) {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
@@ -2516,7 +2530,7 @@ export class WhatsAppSessionEngine {
       typeof task.evidence === 'string' && task.evidence.trim()
     );
     const resumeParkedJourney = gateTasks.some(task => task.intent === 'JOURNEY_CONTROL' && task.entities?.operation === 'RESUME');
-    const hasJourneyControl = gateTasks.some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
+    const hasJourneyControl = gateTasks.some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE'].includes(task.entities?.operation));
     if (!buttonPayload && resumeParkedJourney &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
       const parked = gateSession.parkedSessionJourneys.pop();
@@ -4717,7 +4731,7 @@ export class WhatsAppSessionEngine {
       const flowNewTasks = (flowIntent?.tasks || []).filter(task =>
         !['OTHER', 'SMALL_TALK_GREETING', 'JOURNEY_CONTROL'].includes(task.intent) && Number(task.confidence) >= 0.6
       );
-      const fexit = (flowIntent?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
+      const fexit = (flowIntent?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE'].includes(task.entities?.operation));
       const flowAmbiguous = !!flowIntent && !flowIntent.active_journey_response?.is_answer &&
         !flowIntent.active_journey_response?.is_help_request && flowNewTasks.length === 0;
       const frb = RULEBOOK_FLOWS[session.flow.rb];
@@ -4738,10 +4752,21 @@ export class WhatsAppSessionEngine {
         const note = '\n\n_(Your unfinished request is paused. Say *continue* to carry on, or ignore this and it will expire.)_';
         return inner && typeof inner.text === 'string' ? { ...inner, text: inner.text + note } : inner;
       }
-      if (fexit || isGreeting || !frb) {
+      if (fexit) {
+        const controlOperation = (flowIntent?.tasks || []).find(task => task.intent === 'JOURNEY_CONTROL')?.entities?.operation;
+        if (controlOperation === 'PAUSE') {
+          session.parkedFlow = { ...session.flow, parkedAt: Date.now() };
+          session.flow = null;
+          await this.saveSession(waId, session);
+          return { text: '⏸️ I have paused that task. Your answers are saved. Say *continue* when you want to resume.' };
+        }
         session.flow = null;
         await this.saveSession(waId, session);
-        if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
+        return { text: `No problem, I've stopped that task. Tell me whenever you want to start again. 👍` };
+      }
+      if (isGreeting || !frb) {
+        session.flow = null;
+        await this.saveSession(waId, session);
       } else {
         const flowCtx = session.flow.ctx || {};
         const fres = stepFlow(frb, session.flow, text);
@@ -4906,14 +4931,14 @@ export class WhatsAppSessionEngine {
       const cachedIntent = this._lastAiInterpretation?.text === String(text)
         ? this._lastAiInterpretation.result
         : null;
-      const exitWords = (cachedIntent?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
+      const exitWords = (cachedIntent?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['CANCEL', 'PAUSE'].includes(task.entities?.operation));
       const classifiedTasks = cachedIntent?.ok
         ? buildOrchestrationTasks(cachedIntent.interpretation)
         : [];
       const classifiedUnrelatedTask = classifiedTasks.some(task =>
         !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)
       );
-      const isJourneyControl = (cachedIntent?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE', 'RESTART'].includes(task.entities?.operation));
+      const isJourneyControl = (cachedIntent?.interpretation?.tasks || []).some(task => task.intent === 'JOURNEY_CONTROL' && ['RESUME', 'CANCEL', 'PAUSE'].includes(task.entities?.operation));
       const unrelatedNewTask = !exitWords && !isJourneyControl && classifiedUnrelatedTask;
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
@@ -4929,11 +4954,24 @@ export class WhatsAppSessionEngine {
           ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
           : otherTask;
       }
-      if (exitWords || (isGreeting && !jstate.isPaused)) {
+      if (exitWords) {
+        const controlOperation = (cachedIntent?.interpretation?.tasks || []).find(task => task.intent === 'JOURNEY_CONTROL')?.entities?.operation;
+        session.jobOnboardingActive = false;
+        if (controlOperation === 'PAUSE') {
+          jstate.isPaused = true;
+          await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
+          session.parkedJobOnboarding = true;
+          await this.saveSession(waId, session);
+          return { text: '⏸️ Your job profile is paused. Your answers are saved. Say *continue* when you want to resume.' };
+        }
+        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.saveSession(waId, session);
+        return { text: `No problem, I've stopped the job profile. You can start a new one whenever you are ready. 👍` };
+      }
+      if (isGreeting && !jstate.isPaused) {
         session.jobOnboardingActive = false;
         await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
         await this.saveSession(waId, session);
-        if (exitWords) return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
       } else {
         const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, isGreeting ? 'RESUME' : text);
         if (jres.completed) {
