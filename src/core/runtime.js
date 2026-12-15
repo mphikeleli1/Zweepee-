@@ -10,6 +10,8 @@ import { createD1TaskStore } from './tasks/d1TaskStore.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage } from './orchestration/inboundCoordinator.js';
+import { interruptJourney, getJourney } from './journeys/journeyManager.js';
+import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 
@@ -35,6 +37,65 @@ export function createCoreV2Runtime({ env } = {}) {
     [employment.capabilityId]: employment
   });
 
+  async function recoverInboundEvent({ actorId, previousResult, now = Date.now() } = {}) {
+    if (!previousResult || typeof previousResult !== 'object') {
+      return { ok: false, code: 'INBOUND_EVENT_RECOVERY_RESULT_INVALID' };
+    }
+
+    let taskId = previousResult.taskId ||
+      (Array.isArray(previousResult.taskIds) ? previousResult.taskIds[0] : null);
+
+    if (previousResult.code === 'TASKS_PERSISTED_JOURNEY_PARK_PENDING') {
+      if (!taskId || !previousResult.journeyId ||
+          !Number.isSafeInteger(previousResult.expectedJourneyVersion)) {
+        return { ok: false, code: 'INBOUND_EVENT_PARK_RECOVERY_DATA_MISSING' };
+      }
+      const found = await getJourney(journeyStore, actorId, previousResult.journeyId);
+      if (!found.ok) return { ok: false, code: 'INBOUND_EVENT_JOURNEY_RECOVERY_FAILED', retrySafe: true };
+      const journey = found.journey;
+      if (journey.status === 'ACTIVE') {
+        if (journey.version !== previousResult.expectedJourneyVersion) {
+          return { ok: false, code: 'INBOUND_EVENT_JOURNEY_VERSION_CONFLICT' };
+        }
+        const parked = await interruptJourney(journeyStore, {
+          actorId,
+          journeyId: journey.journeyId,
+          interruptingTaskId: taskId,
+          expectedVersion: previousResult.expectedJourneyVersion
+        }, now);
+        if (!parked.ok) return { ok: false, code: 'INBOUND_EVENT_JOURNEY_PARK_RECOVERY_PENDING', retrySafe: true };
+      } else if (journey.status !== 'PARKED' || journey.interruptedByTaskId !== taskId) {
+        return { ok: false, code: 'INBOUND_EVENT_JOURNEY_RECOVERY_CONFLICT' };
+      }
+    } else if (previousResult.code !== 'TASK_ADAPTER_START_PENDING') {
+      return { ok: false, code: 'INBOUND_EVENT_RECOVERY_NOT_SUPPORTED' };
+    }
+
+    if (!taskId) return { ok: false, code: 'INBOUND_EVENT_TASK_ID_MISSING' };
+    const foundTask = await getTask(taskStore, actorId, taskId);
+    if (!foundTask.ok) return { ok: false, code: 'INBOUND_EVENT_TASK_RECOVERY_PENDING', retrySafe: true };
+    const adapter = taskAdapters[foundTask.task.capabilityId];
+    if (!adapter || typeof adapter.start !== 'function') {
+      return { ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_UNAVAILABLE' };
+    }
+    const started = await adapter.start({ actorId, task: foundTask.task, now });
+    if (!started?.ok) {
+      return {
+        ok: false,
+        code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
+        reason: started?.code || 'ADAPTER_FAILED',
+        retrySafe: started?.retrySafe === true
+      };
+    }
+    return {
+      ok: true,
+      outcome: 'INBOUND_EVENT_RECOVERED',
+      taskId,
+      startedTask: started,
+      interruptedJourneyId: previousResult.journeyId || previousResult.interruptedJourneyId || null
+    };
+  }
+
   return Object.freeze({
     journeyStore,
     taskStore,
@@ -58,6 +119,7 @@ export function createCoreV2Runtime({ env } = {}) {
         eventTimestamp,
         now,
         eventStore,
+        recoverInboundEvent,
         journeyStore,
         taskStore,
         capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY,
