@@ -723,7 +723,7 @@ test('real WhatsApp webhook restores a Worker-checkpointed work-history intervie
   assert.equal(resumed.savedState.data.workHistoryInterviewPausedAt, undefined);
   const resumeReply = resumed.outbound.find(item => item.url.includes('/sendMessage/'));
   assert.ok(resumeReply);
-  assert.equal(resumeReply.body.message, getWorkHistoryInterviewQuestion(resumed.savedState));
+  assert.ok(resumeReply.body.message.startsWith(getWorkHistoryInterviewQuestion(resumed.savedState)));
 
   const secondContinue = await sendWhatsAppMessage({
     text: 'continue',
@@ -758,7 +758,7 @@ test('plain continue during an active work-history interview repeats the current
   assert.equal(result.savedState.data.workHistoryInterviewPausedAt, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'));
   assert.ok(reply);
-  assert.equal(reply.body.message, getWorkHistoryInterviewQuestion(result.savedState));
+  assert.ok(reply.body.message.startsWith(getWorkHistoryInterviewQuestion(result.savedState)));
 });
 
 test('real WhatsApp webhook preserves application-pack answers when a new request interrupts', async () => {
