@@ -217,6 +217,7 @@ export async function advanceEmploymentOnboardingJourney({
   actorId,
   answer,
   evidence = null,
+  inboundEventId = null,
   db,
   now = Date.now()
 } = {}) {
@@ -230,6 +231,7 @@ export async function advanceEmploymentOnboardingJourney({
     questionId: journey.currentQuestion?.questionId,
     answer,
     answerEvidence: evidence,
+    inboundEventId,
     validateAnswer: (value) => schema?.validate(value) === true,
     nextQuestion: prepared.nextQuestion,
     nextData: prepared.nextData
