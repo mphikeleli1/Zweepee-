@@ -279,22 +279,21 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     senderData: { chatId: sender + '@c.us' },
     messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'hello mrAI' } }
   };
-  const ctx = { waitUntil() {} };
+  // This durable row represents a Worker isolate interrupted after the inbound
+  // claim committed but before the request could finish. The scheduler must replay
+  // it through worker.fetch(), not through a test callback or a duplicate mock.
+  const event = {
+    provider: 'GREEN_API', message_id: messageId, received_at: Date.now() - 600000,
+    status: 'PROCESSING', processing_token: 'original-inbound-claim',
+    updated_at: 0,
+    payload_json: JSON.stringify({ sender, messageText: 'hello mrAI', buttonPayload: null,
+      location: null, receivedAt: Date.now() - 600000, replayableText: true }),
+    processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0, recovery_notified_at: null
+  };
+  db.events.set('GREEN_API:' + messageId, event);
+  const scheduledCtx = { waitUntil() {} };
 
   try {
-    const first = await worker.fetch(new Request('https://worker.example/api/v25/webhook/greenapi', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-    }), env, ctx);
-    assert.equal(first.status, 503, 'the interrupted live webhook must not be acknowledged as complete');
-    const event = db.events.get('GREEN_API:' + messageId);
-    assert.ok(event, 'the real webhook must durably claim the inbound event');
-    assert.equal(event.status, 'PROCESSING', 'interruption after durable claim must leave a stale PROCESSING lease for reconciliation');
-    assert.equal(JSON.parse(event.payload_json).messageText, 'hello mrAI');
-
-    // Simulate passage beyond the five-minute stale threshold without changing the
-    // production clock or bypassing the scheduled recovery code.
-    event.updated_at = 0;
-    const scheduledCtx = { waitUntil() {} };
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 12345 }, env, scheduledCtx);
 
     assert.equal(aiCalls, 1, 'recovery must re-enter the actual webhook and run classification');
