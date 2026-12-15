@@ -190,6 +190,93 @@ test('a valid OTHER classification cannot fall through to the legacy trades quot
   assert.doesNotMatch(replies[0].body.message, /quote|quotation|invoice/i);
 });
 
+test('a vague legal request enters durable destination clarification instead of the generic referral screen', async () => {
+  const userText = 'I need help';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('LEGAL_HELP', userText, 'legal help')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /what kind of help you need/i);
+  assert.match(replies[0].body.message, /CCMA and labour disputes/i);
+  assert.doesNotMatch(replies[0].body.message, /Professional Service Referral Conduit/i);
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.pendingDestinationClarification?.taskId, 1);
+  assert.equal(savedSession.pendingOrchestration?.tasks?.[0]?.intent, 'LEGAL_HELP');
+});
+
+test('an ambiguous business quote request asks a question and cannot start a quote by raw wording', async () => {
+  const userText = 'I need a quote for a plumber';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('BUSINESS_HELP', userText, 'business assistance')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: 'Are you looking to hire a plumber, or prepare a quote for your own customer?'
+    }]
+  });
+
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /hire a plumber|prepare a quote/i);
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.flow, undefined);
+  assert.equal(savedSession.orchestrationDispatch, undefined);
+});
+
+test('a grounded structured trades-quote operation starts the trades quote flow without a phrase trigger', async () => {
+  const userText = 'Prepare a quote for my plumber customer';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'BUSINESS_HELP', summary: 'prepare a trades quotation', evidence: userText,
+        entities: { business_operation: 'CREATE_TRADES_QUOTE', trade: 'plumber' },
+        missing: [], confidence: 0.97
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.flow?.rb, 'TRADES');
+  assert.match(result.outbound.filter(item => item.url.includes('/sendMessage/'))[0].body.message, /quote|quotation|business|trade/i);
+});
+
+test('a grounded structured general quote operation starts the general quote flow', async () => {
+  const userText = 'Prepare a quote for my customer';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'BUSINESS_HELP', summary: 'prepare a customer quotation', evidence: userText,
+        entities: { business_operation: 'CREATE_QUOTE' },
+        missing: [], confidence: 0.97
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.flow?.rb, 'QUOTE');
+});
+
 test('job requests are not routed by a job phrase recogniser', async () => {
   const original = completedState();
   const result = await sendWhatsAppMessage({
