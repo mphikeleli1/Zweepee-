@@ -328,6 +328,7 @@ test('a new Rule Book destination parks standalone progress and explicit continu
     }
   };
 
+  cacheTask(engine, 'Help me with my SASSA disability grant', 'SASSA');
   const interrupted = engine.processHeavyweightRuleBookRequest(
     '27820000000', 'Help me with my SASSA disability grant', session, {}
   );
