@@ -1,0 +1,307 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../src/worker.js';
+import { UserPassportDO } from '../src/agents/personalAgent.js';
+
+function makeKv() {
+  const values = new Map();
+  return {
+    values,
+    async get(key) { return values.has(key) ? values.get(key) : null; },
+    async put(key, value) { values.set(key, value); },
+    async delete(key) { values.delete(key); }
+  };
+}
+
+function makeSenderNamespace() {
+  const instances = new Map();
+  return {
+    idFromName(name) { return name; },
+    get(id) {
+      if (!instances.has(id)) {
+        const values = new Map();
+        let tail = Promise.resolve();
+        const state = { storage: { transaction(callback) {
+          const next = tail.then(() => callback({
+            get: async key => values.get(key),
+            put: async (key, value) => values.set(key, value),
+            delete: async key => values.delete(key)
+          }));
+          tail = next.catch(() => {});
+          return next;
+        }}};
+        instances.set(id, new UserPassportDO(state, {}));
+      }
+      const instance = instances.get(id);
+      return { fetch: (input, init) => instance.fetch(input instanceof Request ? input : new Request(input, init)) };
+    }
+  };
+}
+
+// A shared, stateful D1 substitute: the original webhook and scheduled recovery
+// operate on exactly the same durable rows, rather than independent Maps.
+function makeRecoveryD1() {
+  const events = new Map();
+  const actions = new Map();
+  const scheduled = new Map();
+  const eventKey = (provider, messageId) => [provider, messageId].join(':');
+  return {
+    events, actions, scheduled,
+    prepare(sql) {
+      const query = sql.replace(/\s+/g, ' ').trim();
+      return {
+        bind(...args) {
+          return {
+            async run() {
+              if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+                const [provider, messageId, receivedAt, token, updatedAt, payloadJson] = args;
+                const key = eventKey(provider, messageId);
+                if (events.has(key)) return { success: true, meta: { changes: 0 } };
+                events.set(key, { provider, message_id: messageId, received_at: receivedAt,
+                  status: 'PROCESSING', processing_token: token, updated_at: updatedAt,
+                  payload_json: payloadJson, processing_phase: 'SAFE_PREPARATION',
+                  recovery_attempts: 0, recovery_notified_at: null });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.includes("SET status='PROCESSING'") && query.includes("status='RETRYABLE'")) {
+                const [token, updatedAt, provider, messageId] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (row?.status !== 'RETRYABLE') return { success: true, meta: { changes: 0 } };
+                Object.assign(row, { status: 'PROCESSING', processing_token: token,
+                  updated_at: updatedAt, last_error: null, processing_phase: 'SAFE_PREPARATION' });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.includes("SET status='UNCERTAIN'") && query.includes("status='PROCESSING'") && query.includes('updated_at < ?')) {
+                const [updatedAt, provider, messageId, cutoff] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (row?.status === 'PROCESSING' && row.updated_at < cutoff) {
+                  Object.assign(row, { status: 'UNCERTAIN', processing_token: null,
+                    updated_at: updatedAt, last_error: row.last_error || 'PROCESSING_LEASE_EXPIRED' });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes("SET status='COMPLETED'") && query.includes('whatsapp_inbound_events')) {
+                const [completedAt, updatedAt, provider, messageId, token] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'COMPLETED', processing_token: null,
+                    completed_at: completedAt, updated_at: updatedAt });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes('SET processing_phase=CASE')) {
+                const [phase, updatedAt, provider, messageId, token] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  if (row.processing_phase !== 'SIDE_EFFECT') row.processing_phase = phase;
+                  row.updated_at = updatedAt;
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes('SET status=?') && query.includes('last_error=?') && query.includes('whatsapp_inbound_events')) {
+                const [status, updatedAt, lastError, provider, messageId, token] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status, processing_token: null, updated_at: updatedAt, last_error: lastError });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes('SET status=\'PROCESSING\'') && query.includes('recovery_attempts=recovery_attempts+1')) {
+                const [token, updatedAt, provider, messageId, candidateUpdatedAt] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (row && ['PROCESSING','UNCERTAIN','RETRYABLE'].includes(row.status) &&
+                    row.updated_at === candidateUpdatedAt && row.recovery_notified_at == null) {
+                  Object.assign(row, { status: 'PROCESSING', processing_token: token,
+                    updated_at: updatedAt, recovery_attempts: row.recovery_attempts + 1 });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes("SET status='UNCERTAIN'") && query.includes('recovery_notified_at=?')) {
+                const [updatedAt, notifiedAt, lastError, provider, messageId, token] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'UNCERTAIN', processing_token: null,
+                    updated_at: updatedAt, recovery_notified_at: notifiedAt, last_error: lastError });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes("SET status='UNCERTAIN'") && query.includes("last_error='RECOVERY_REPLAY_DID_NOT_COMPLETE'")) {
+                const [updatedAt, provider, messageId, token] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'UNCERTAIN', processing_token: null, updated_at: updatedAt,
+                    last_error: 'RECOVERY_REPLAY_DID_NOT_COMPLETE' });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.startsWith('INSERT OR IGNORE INTO scheduled_job_runs')) {
+                const [runKey, taskName, scheduledAt, startedAt] = args;
+                if (scheduled.has(runKey)) return { success: true, meta: { changes: 0 } };
+                scheduled.set(runKey, { run_key: runKey, task_name: taskName, scheduled_at: scheduledAt,
+                  status: 'RUNNING', started_at: startedAt });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('UPDATE scheduled_job_runs')) {
+                const [status, ...rest] = args;
+                const runKey = rest[rest.length - 1];
+                const row = scheduled.get(runKey);
+                if (row) row.status = status;
+                return { success: true, meta: { changes: row ? 1 : 0 } };
+              }
+              if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
+                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt] = args;
+                const key = [provider, messageId, actionKey].join(':');
+                if (actions.has(key)) return { success: true, meta: { changes: 0 } };
+                actions.set(key, { provider, message_id: messageId, action_key: actionKey,
+                  action_type: actionType, request_hash: requestHash, status: 'PROCESSING',
+                  processing_token: token, created_at: createdAt, updated_at: updatedAt });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.includes("UPDATE whatsapp_inbound_actions SET status='COMPLETED'")) {
+                const [providerReference, completedAt, updatedAt, provider, messageId, actionKey, token] = args;
+                const row = actions.get([provider, messageId, actionKey].join(':'));
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'COMPLETED', processing_token: null,
+                    provider_reference: providerReference, completed_at: completedAt, updated_at: updatedAt });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes("UPDATE whatsapp_inbound_actions SET status='UNCERTAIN'")) {
+                const [errorCode, updatedAt, provider, messageId, actionKey, token] = args;
+                const row = actions.get([provider, messageId, actionKey].join(':'));
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'UNCERTAIN', processing_token: null,
+                    error_code: errorCode, updated_at: updatedAt });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.startsWith('DELETE FROM whatsapp_inbound_events')) return { success: true, meta: { changes: 0 } };
+              return { success: true, meta: { changes: 0 } };
+            },
+            async first() {
+              if (query.includes('FROM whatsapp_inbound_events') && query.includes('COUNT(*)')) {
+                const [provider, messageId] = args;
+                return { count: [...actions.values()].filter(row => row.provider === provider && row.message_id === messageId).length };
+              }
+              if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*)')) {
+                const [provider, messageId] = args;
+                return { count: [...actions.values()].filter(row => row.provider === provider && row.message_id === messageId).length };
+              }
+              if (query.includes('FROM whatsapp_inbound_actions')) {
+                const [provider, messageId, actionKey] = args;
+                const row = actions.get([provider, messageId, actionKey].join(':'));
+                return row ? { action_type: row.action_type, request_hash: row.request_hash,
+                  status: row.status, provider_reference: row.provider_reference,
+                  error_code: row.error_code, updated_at: row.updated_at } : null;
+              }
+              if (query.includes('FROM whatsapp_inbound_events')) {
+                const [provider, messageId] = args;
+                const row = events.get(eventKey(provider, messageId));
+                if (!row) return null;
+                if (query.includes('processing_phase')) return { provider: row.provider, message_id: row.message_id,
+                  processing_token: row.processing_token, processing_phase: row.processing_phase,
+                  recovery_attempts: row.recovery_attempts, payload_json: row.payload_json };
+                return { status: row.status, processing_token: row.processing_token };
+              }
+              return null;
+            },
+            async all() {
+              if (query.includes('FROM whatsapp_inbound_events')) {
+                const [cutoff] = args;
+                const results = [...events.values()].filter(row =>
+                  ['PROCESSING','UNCERTAIN','RETRYABLE'].includes(row.status) &&
+                  row.updated_at < cutoff && row.recovery_notified_at == null)
+                  .sort((a,b) => a.updated_at - b.updated_at).slice(0,50)
+                  .map(row => ({ provider: row.provider, message_id: row.message_id,
+                    status: row.status, updated_at: row.updated_at, payload_json: row.payload_json }));
+                return { results };
+              }
+              return { results: [] };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+test('real Green-API webhook crash is recovered through the actual scheduled handler without a configured webhook token', async () => {
+  const db = makeRecoveryD1();
+  const usersKv = makeKv();
+  const sessionsKv = makeKv();
+  const sender = '27820000000';
+  const messageId = 'real-webhook-recovery-no-token-1';
+  let aiCalls = 0;
+  const outbound = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    outbound.push({ url: String(url), body });
+    return Response.json({ idMessage: 'mock-outbound-message' });
+  };
+  const env = {
+    DB: db,
+    USER_PASSPORT_DO: makeSenderNamespace(),
+    USERS_KV: usersKv,
+    SESSIONS_KV: sessionsKv,
+    CATALOG_CACHE_KV: makeKv(),
+    GREEN_API_INSTANCE_ID: 'test-instance',
+    GREEN_API_TOKEN: 'test-api-token',
+    GREEN_API_URL: 'https://green-api.example',
+    // Deliberately no GREEN_API_WEBHOOK_TOKEN: this reproduces legacy live configuration.
+    AI: { async run() {
+      aiCalls++;
+      if (aiCalls === 1) throw new Error('simulated isolate crash during safe preparation');
+      return { response: JSON.stringify({ language: 'en', tasks: [],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: 'Please clarify.' }) };
+    }}
+  };
+  const payload = {
+    typeWebhook: 'incomingMessageReceived',
+    idMessage: messageId,
+    senderData: { chatId: sender + '@c.us' },
+    messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'hello mrAI' } }
+  };
+  const ctx = { waitUntil() {} };
+
+  try {
+    const first = await worker.fetch(new Request('https://worker.example/api/v25/webhook/greenapi', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    }), env, ctx);
+    assert.equal(first.status, 503, 'the interrupted live webhook must not be acknowledged as complete');
+    const event = db.events.get('GREEN_API:' + messageId);
+    assert.ok(event, 'the real webhook must durably claim the inbound event');
+    assert.equal(event.status, 'RETRYABLE', 'failure during safe preparation must be marked retryable');
+    assert.equal(JSON.parse(event.payload_json).messageText, 'hello mrAI');
+
+    // Simulate passage beyond the five-minute stale threshold without changing the
+    // production clock or bypassing the scheduled recovery code.
+    event.updated_at = 0;
+    const scheduledCtx = { waitUntil() {} };
+    await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 12345 }, env, scheduledCtx);
+
+    assert.equal(aiCalls, 2, 'recovery must re-enter the actual webhook and rerun classification');
+    assert.equal(event.status, 'COMPLETED', 'the recovered webhook must persist completion');
+    assert.equal(event.recovery_attempts, 1);
+    assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
+      'the recovered webhook must produce one normal WhatsApp reply');
+    assert.match(outbound.find(item => item.url.includes('/sendMessage/')).body.message, /please clarify/i);
+
+    await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 23456 }, env, scheduledCtx);
+    assert.equal(aiCalls, 2, 'a later scheduled pass must not replay the completed event');
+    assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
+      'a later scheduled pass must not duplicate the reply');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
