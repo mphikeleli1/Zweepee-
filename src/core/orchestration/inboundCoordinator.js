@@ -114,7 +114,8 @@ async function coordinateClaimedInboundMessage({
       ok: true,
       outcome: 'STALE_MESSAGE_CLARIFICATION_REQUIRED',
       journeyId: currentJourney.journeyId,
-      question: currentJourney.currentQuestion
+      question: currentJourney.currentQuestion,
+      message: 'That message may belong to an earlier question. Please answer the current question: ' + currentJourney.currentQuestion.text
     };
   }
   if (disposition === 'UNCLEAR') {
