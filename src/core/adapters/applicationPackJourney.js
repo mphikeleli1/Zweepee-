@@ -456,7 +456,7 @@ export function resolveApplicationPackAnswerSchema(journey) {
   });
 }
 
-export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile, applicationEngine: suppliedApplicationEngine, resumesStore } = {}) {
+export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile, applicationEngine: suppliedApplicationEngine, resumesStore, deliverApplicationPack } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
@@ -878,6 +878,31 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             reviewedAt: now
           });
           if (!artifacts.ok) return artifacts;
+          if (typeof deliverApplicationPack !== 'function') {
+            return fail('APPLICATION_PACK_DELIVERY_UNAVAILABLE', { retrySafe: true });
+          }
+          let delivery;
+          try {
+            delivery = await deliverApplicationPack({
+              actorId,
+              idempotencyKey: 'application-pack-review:' + data.applicationIdentity.applicationId,
+              applicationRef: data.applicationIdentity.applicationRef,
+              vacancy: data.vacancy,
+              pack,
+              profileSnapshot: artifacts.profileSnapshot,
+              generatedArtifacts: artifacts.snapshot.generatedArtifacts,
+              resumesStore
+            });
+          } catch (_) {
+            return fail('APPLICATION_PACK_DELIVERY_PENDING', { retrySafe: true });
+          }
+          if (!delivery?.success || typeof delivery.receiptId !== 'string' || !delivery.receiptId.trim()) {
+            return fail('APPLICATION_PACK_DELIVERY_PENDING', {
+              retrySafe: true, reason: delivery?.status || 'DELIVERY_RECEIPT_REQUIRED'
+            });
+          }
+          data.deliveryReceiptId = delivery.receiptId;
+          data.deliveryAcceptedAt = now;
           data.profile = artifacts.profileSnapshot;
           const pending = await ensurePendingApplication({
             db,
@@ -894,7 +919,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           data.stage = 'AWAITING_APPLICATION_APPROVAL';
           nextQuestion = {
             questionId: 'application:approval:' + pending.applicationRef,
-            text: 'You have reviewed the complete application for ' + data.vacancy.title +
+            text: 'Your complete application pack for ' + data.vacancy.title + ' has been delivered for your review. After checking the CV, cover letter and answers, reply PACK REVIEWED ' + pending.applicationRef + '. Then you must separately approve this application.\n\nTo decline, reply DECLINE ' + pending.applicationRef + '.\n\nA plain YES is not approval. ' +
               ' at ' + data.vacancy.company_name + '. To authorise only this application, reply APPROVE ' +
               pending.applicationRef + '. To decline only this application, reply DECLINE ' +
               pending.applicationRef + '. A plain YES is not approval. The application will be queued only after the exact approval is confirmed.',
