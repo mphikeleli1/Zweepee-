@@ -281,9 +281,9 @@ export class WhatsAppSessionEngine {
   // scenario packs often contain demo prices, named recipients, fleet claims or
   // invented confirmations. A declared provider gap must override that payload.
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
-    const cached = this._lastAiInterpretation?.text === String(rawText)
-      ? this._lastAiInterpretation.result
-      : null;
+    const hasMatchingClassification = this._lastAiInterpretation?.text === String(rawText);
+    const cached = hasMatchingClassification ? this._lastAiInterpretation.result : null;
+    if (hasMatchingClassification && !cached?.ok) return null;
     // When the universal gate has classified this message, only its grounded
     // HEAVYWEIGHT_GUIDE dispatch may enter a new destination guide. Use the
     // dispatch's destination ID, never a destination guessed from raw wording.
