@@ -40,4 +40,12 @@ test('CV follow-up state survives the D1 universal journey save and restore path
   assert.equal(restored.success, true);
   assert.equal(restored.state.cvAwaiting, true);
   assert.deepEqual(restored.state.parkedSessionJourneys, session.parkedSessionJourneys);
+
+  const cleared = await engine.saveUniversalJourneyState('27820000000', {
+    cvAwaiting: false,
+    parkedSessionJourneys: []
+  });
+  assert.equal(cleared.success, true);
+  const afterCompletion = await engine.getUniversalJourneyState('27820000000');
+  assert.equal(afterCompletion.state.cvAwaiting, false, 'explicit completion must clear the old durable prompt');
 });
