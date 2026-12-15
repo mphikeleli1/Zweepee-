@@ -261,6 +261,7 @@ test('parked Rule Book flow resumes only with a validated JOURNEY_CONTROL intent
   assert.ok(started.state?.problem);
   const session = { parkedFlow: { ...started.state, parkedAt: Date.now() } };
   const engine = makeEngine(session);
+  engine.onboardingEngine.getUserProfile = async () => ({ name: 'Test User' });
   cacheResume(engine, 'continue');
   const result = await engine.handleIncomingMessage('27820000000', 'continue');
   assert.equal(session.flow.rb, 'QUOTE');
