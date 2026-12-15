@@ -449,3 +449,32 @@ test('replayed question-selection event cannot be mistaken for the replacement a
   const target = await store.journeyStore.get('wa:27820000000', parked.journey.journeyId);
   assert.equal(target.data.pack.screeningAnswers[0].answer, 'No, I do not hold a valid driver licence.');
 });
+
+test('replayed screening answer cannot be applied to the next employer question', async () => {
+  const store = stores();
+  const task = plannedTask();
+  store.tasks.set('wa:27820000000:' + task.taskId, task);
+  const adapter = createApplicationPackJourneyAdapter({
+    db: makeDb({ questions: [
+      'Do you have a valid driver licence?',
+      'Can you work weekends?'
+    ] }),
+    ...store,
+    async resolveCandidateProfile() { return profile; }
+  });
+  const started = await adapter.start({ actorId: 'wa:27820000000', task, now: 100 });
+  const first = await adapter.advance({
+    actorId: 'wa:27820000000', journey: started.journey,
+    answer: 'Yes, I hold a valid driver licence.', inboundEventId: 'event:screening-replay', now: 200
+  });
+  assert.equal(first.journey.currentQuestion.text, 'Can you work weekends?');
+  const replay = await adapter.advance({
+    actorId: 'wa:27820000000', journey: first.journey,
+    answer: 'Yes, I hold a valid driver licence.', inboundEventId: 'event:screening-replay', now: 300
+  });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replay, true);
+  assert.equal(replay.journey.data.pack.screeningAnswers[0].answer, 'Yes, I hold a valid driver licence.');
+  assert.equal(replay.journey.data.pack.screeningAnswers[1].answer, null);
+  assert.equal(replay.task.pendingQuestion.text, 'Can you work weekends?');
+});
