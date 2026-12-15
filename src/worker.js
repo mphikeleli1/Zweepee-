@@ -18,7 +18,7 @@ import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
-import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS } from './whatsapp/sessionEngine.js';
+import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
@@ -1274,8 +1274,7 @@ export default {
         // Business-operation clarification is short-lived. Expire it before it
         // can compete with a later checkout or approval response.
         if (s.pendingBusinessOperationClarification) {
-          const createdAt = Number(s.pendingBusinessOperationClarification.createdAt || 0);
-          if (!createdAt || Date.now() - createdAt > 10 * 60 * 1000) {
+          if (!isPendingBusinessOperationClarificationFresh(s.pendingBusinessOperationClarification)) {
             delete s.pendingBusinessOperationClarification;
             await sessionEngine.saveSession(sender, s);
           }
