@@ -11,6 +11,7 @@ import {
   startEmploymentOnboardingJourney
 } from './employmentOnboardingJourney.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
+import { getJourney } from '../journeys/journeyManager.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const text = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -77,6 +78,23 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore } = {}
       let profile = null;
       try { profile = await resolveCandidateProfile(actorId); }
       catch (_) { return fail('CANDIDATE_IDENTITY_LOOKUP_FAILED'); }
+
+      const existingTask = await getTask(taskStore, actorId, task.taskId);
+      if (!existingTask.ok) return existingTask;
+      if (existingTask.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'EMPLOYMENT_TASK_ALREADY_PREPARED', task: existingTask.task, replay: true };
+      }
+      if (existingTask.task.status === 'WAITING_FOR_USER_INPUT') {
+        const active = await getJourney(journeyStore, actorId, 'employment-' + task.taskId);
+        if (active.ok && active.journey.status === 'ACTIVE') {
+          return {
+            ok: true, outcome: 'EMPLOYMENT_ONBOARDING_ALREADY_ACTIVE',
+            journey: active.journey, task: existingTask.task, replay: true
+          };
+        }
+        return fail('EMPLOYMENT_JOURNEY_STATE_REQUIRES_RECONCILIATION', { retrySafe: true });
+      }
+      if (existingTask.task.status !== 'PLANNED') return fail('EMPLOYMENT_TASK_NOT_STARTABLE');
 
       const role = taskEntity(task, 'role') || text(profile?.targetRole, 120);
       const location = taskEntity(task, 'location') || text(profile?.location, 120);
