@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
+import { UserPassportDO } from '../src/agents/personalAgent.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { buildOrchestrationTasks } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
@@ -12,6 +13,31 @@ function makeKv(initial = {}) {
     async get(key) { return values.has(key) ? values.get(key) : null; },
     async put(key, value) { values.set(key, value); },
     async delete(key) { values.delete(key); }
+  };
+}
+
+function makeSenderNamespace() {
+  const instances = new Map();
+  return {
+    idFromName(name) { return name; },
+    get(id) {
+      if (!instances.has(id)) {
+        const values = new Map();
+        let tail = Promise.resolve();
+        const state = { storage: { transaction(callback) {
+          const next = tail.then(() => callback({
+            get: async key => values.get(key),
+            put: async (key, value) => values.set(key, value),
+            delete: async key => values.delete(key)
+          }));
+          tail = next.catch(() => {});
+          return next;
+        }}};
+        instances.set(id, new UserPassportDO(state, {}));
+      }
+      const instance = instances.get(id);
+      return { fetch: (...args) => instance.fetch(...args) };
+    }
   };
 }
 
@@ -56,7 +82,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -70,6 +96,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   };
   const env = {
     DB: makeDb(),
+    USER_PASSPORT_DO: senderNamespace,
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
     CATALOG_CACHE_KV: makeKv(),
@@ -79,6 +106,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_URL: 'https://green-api.example',
     AI: {
       run: async (_model, input) => {
+        if (beforeAI) await beforeAI();
         aiInputs.push(input);
         const result = aiResults[Math.min(aiCalls, aiResults.length - 1)];
         aiCalls += 1;
@@ -88,7 +116,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   };
   const payload = {
     typeWebhook: 'incomingMessageReceived',
-    idMessage: `integration-test-${Date.now()}-${Math.random()}`,
+    idMessage: messageId || `integration-test-${Date.now()}-${Math.random()}`,
     senderData: { chatId: `${sender}@c.us` },
     messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: text } }
   };
@@ -1374,3 +1402,41 @@ test('a new job request parks an active Rule Book flow without consuming its sav
   assert.deepEqual(checkpoint.fields.flow, flow);
 });
 
+
+
+test('concurrent real WhatsApp webhook requests for one sender cannot process against the same session snapshot', async () => {
+  const namespace = makeSenderNamespace();
+  const original = completedState();
+  let markStarted;
+  let releaseFirst;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const blocked = new Promise(resolve => { releaseFirst = resolve; });
+  let firstAiCall = true;
+  const first = sendWhatsAppMessage({
+    text: 'Find me a job as a drone specialist pilot',
+    initialState: original,
+    senderNamespace: namespace,
+    beforeAI: async () => {
+      if (firstAiCall) { firstAiCall = false; markStarted(); await blocked; }
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [{ ...task('JOB_SEEKING', 'Find me a job as a drone specialist pilot', 'drone pilot jobs'), entities: { target_role: 'drone specialist pilot' } }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  await started;
+  const second = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    senderNamespace: namespace,
+    aiResults: [noTask]
+  });
+  assert.equal(second.response.status, 503, 'the second request must be asked to retry, not run concurrently');
+  assert.deepEqual(second.savedState, original, 'the rejected concurrent request must not mutate the saved journey');
+  releaseFirst();
+  const firstResult = await first;
+  assert.equal(firstResult.response.status, 200);
+  assert.equal(firstResult.savedState.data.targetRole, 'drone specialist pilot');
+});
