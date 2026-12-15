@@ -13,4 +13,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm test
+      - name: Run full test suite
+        run: npm test
+      - name: Check Core 2.0 modules
+        run: |
+          node --check src/core/runtime.js
+          node --check src/core/adapters/applicationPackJourney.js
+          node --check src/core/adapters/employmentTaskAdapter.js
+      - name: Validate Worker bundle without deploying
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.json
