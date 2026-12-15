@@ -11,7 +11,8 @@ const entry = (id, name, intent, sourceModules, regressionTests, approval = 'ACT
   regressionTests: Object.freeze(regressionTests),
   availability: 'NOT_YET_VERIFIED',
   migrationStatus: 'NOT_STARTED',
-  approval
+  approval,
+  phaseScope
 });
 
 export const CORE_V2_FEATURE_CATALOG = Object.freeze([
