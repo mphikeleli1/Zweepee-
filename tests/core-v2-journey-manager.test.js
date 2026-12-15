@@ -244,3 +244,38 @@ test('adapter-owned journey data advances atomically with the exact answer versi
   });
   assert.deepEqual(parked.journey.data, advanced.journey.data);
 });
+
+
+test('a repeated inbound event ID cannot apply the same answer to a later question', async () => {
+  const store = memoryStore();
+  await createJourney(store, newJourney());
+  const first = await advanceJourney(store, {
+    actorId: 'wa:27820000000',
+    journeyId: 'journey-1',
+    expectedVersion: 1,
+    questionId: 'q-1',
+    answer: 'Store manager',
+    inboundEventId: 'provider:event-1',
+    validateAnswer: () => true,
+    nextQuestion: {
+      questionId: 'q-2', text: 'Where are you based?',
+      answerContract: { type: 'text', required: true }
+    }
+  });
+  assert.equal(first.ok, true);
+  const replay = await advanceJourney(store, {
+    actorId: 'wa:27820000000',
+    journeyId: 'journey-1',
+    expectedVersion: 2,
+    questionId: 'q-2',
+    answer: 'Sandton',
+    inboundEventId: 'provider:event-1',
+    validateAnswer: () => true,
+    nextQuestion: null
+  });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replay, true);
+  assert.equal(replay.journey.currentQuestion.questionId, 'q-2');
+  assert.equal(replay.journey.confirmedAnswers.length, 1);
+  assert.equal(replay.journey.confirmedAnswers[0].value, 'Store manager');
+});
