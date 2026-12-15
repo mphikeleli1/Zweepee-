@@ -15,6 +15,46 @@ const parseJson = (value, fallback = {}) => {
 const normalise = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP_WORDS = new Set(['and', 'the', 'for', 'with', 'from', 'have', 'has', 'had', 'you', 'your', 'are', 'was', 'were', 'this', 'that', 'job', 'work', 'looking', 'experience', 'years', 'year']);
 const words = (value) => normalise(value).split(' ').filter((word) => word.length > 2 && !STOP_WORDS.has(word));
+async function verifyApplicationPackSnapshot(row) {
+  if (!row?.application_pack_version) return { ok: true, applicationPack: null };
+  if (typeof row.application_pack_json !== 'string' ||
+      !row.application_pack_json ||
+      !row.application_pack_reviewed_at ||
+      typeof row.application_pack_sha256 !== 'string') {
+    return { ok: false, reason: 'APPLICATION_PACK_SNAPSHOT_MISSING' };
+  }
+  let digest;
+  try {
+    const bytes = new TextEncoder().encode(row.application_pack_json);
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    digest = [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch (_) {
+    return { ok: false, reason: 'APPLICATION_PACK_HASH_UNAVAILABLE' };
+  }
+  if (digest !== row.application_pack_sha256) return { ok: false, reason: 'APPLICATION_PACK_HASH_MISMATCH' };
+  const snapshot = parseJson(row.application_pack_json, null);
+  const pack = snapshot?.pack;
+  const artifacts = Array.isArray(snapshot?.generatedArtifacts) ? snapshot.generatedArtifacts : [];
+  const hasCv = artifacts.some((item) => item.classification === 'CV' && item.objectKey && item.sha256);
+  const hasCoverLetter = artifacts.some((item) => item.classification === 'COVER_LETTER' && item.objectKey && item.sha256);
+  if (!snapshot || snapshot.packVersion !== row.application_pack_version ||
+      Number(snapshot.reviewedAt) !== Number(row.application_pack_reviewed_at) ||
+      snapshot.candidateId !== row.candidate_id ||
+      snapshot.vacancyId !== row.vacancy_id ||
+      snapshot.profileSnapshot?.candidateId !== row.candidate_id ||
+      pack?.candidateId !== row.candidate_id ||
+      pack?.vacancyId !== row.vacancy_id ||
+      pack?.readyForSubmission !== true ||
+      pack?.submissionStatus !== 'NOT_SUBMITTED' ||
+      !Array.isArray(pack?.screeningAnswers) ||
+      pack.screeningAnswers.some((item) => typeof item?.answer !== 'string' || !item.answer.trim()) ||
+      !hasCv || !hasCoverLetter) {
+    return { ok: false, reason: 'APPLICATION_PACK_SNAPSHOT_INVALID' };
+  }
+  return { ok: true, applicationPack: snapshot };
+}
+
+
 const containsTerm = (text, term) => {
   const haystack = ' ' + normalise(text) + ' ';
   const needle = normalise(term);
@@ -751,7 +791,8 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, a.application_ref, a.approval_status,
+      SELECT a.application_id, a.candidate_id, a.vacancy_id, a.status, a.application_ref, a.approval_status,
+             a.application_pack_json, a.application_pack_version, a.application_pack_reviewed_at, a.application_pack_sha256,
              c.candidate_id, v.status AS vacancy_status, v.source_verified, v.expires_at,
              v.title, v.company_name, v.application_url
       FROM employment_applications a
@@ -760,6 +801,8 @@ export class EmploymentJourneyEngine {
       WHERE c.phone_number = ? AND a.application_ref = ?
     `).bind(phoneNumber, ref).first();
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    const packCheck = await verifyApplicationPackSnapshot(row);
+    if (!packCheck.ok) return { success: false, status: 'APPLICATION_PACK_INVALID', reason: packCheck.reason };
     const eventId = 'application_approved_' + row.application_id;
     const recordApprovalEvent = async () => this.db.prepare(`
       INSERT OR IGNORE INTO employment_application_events
@@ -1009,7 +1052,7 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const staleSubmissions = await this.reconcileStaleSubmissions();
     const refreshed = await this.refreshAuthorisedCampaigns();
-    const result = { staleSubmissionsReconciled: staleSubmissions.reconciled || 0, outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
+    const result = { staleSubmissionsReconciled: staleSubmissions.reconciled || 0, outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, applicationPackIntegrityFailures: 0, ...refreshed };
     const outreachRows = await this.db.prepare(`
       SELECT o.outreach_id, c.full_name, c.phone_number, c.profile_json, e.*
       FROM employment_outreach o
@@ -1024,7 +1067,8 @@ export class EmploymentJourneyEngine {
       try {
         sent = await this.employerOutreachAdapter.sendCandidateProfile({
           employer: row,
-          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+          candidate: { candidateId: row.candidate_id, fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) },
+          applicationPack
         });
       } catch (_) {
         result.waitingForOutreachIntegration++;
@@ -1039,7 +1083,9 @@ export class EmploymentJourneyEngine {
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      SELECT a.application_id, a.application_pack_json, a.application_pack_version,
+             a.application_pack_reviewed_at, a.application_pack_sha256,
+             c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -1052,6 +1098,31 @@ export class EmploymentJourneyEngine {
     `).bind(now(), applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
+      const packVerification = await verifyApplicationPackSnapshot(row);
+      if (!packVerification.ok) {
+        const quarantinedAt = now();
+        try {
+          await this.db.batch([
+            this.db.prepare(`
+              UPDATE employment_applications SET status='RECONCILIATION_REQUIRED',
+                approval_status='REVOKED', updated_at=?
+              WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
+            `).bind(quarantinedAt, row.application_id),
+            this.db.prepare(`
+              INSERT OR IGNORE INTO employment_application_events
+                (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+              SELECT ?, application_id, 'APPLICATION_PACK_INTEGRITY_FAILED', ?,
+                application_ref, ?
+              FROM employment_applications
+              WHERE application_id=? AND status='RECONCILIATION_REQUIRED'
+            `).bind('application_pack_integrity_' + row.application_id,
+              packVerification.reason, quarantinedAt, row.application_id)
+          ]);
+        } catch (_) {}
+        result.applicationPackIntegrityFailures = (result.applicationPackIntegrityFailures || 0) + 1;
+        continue;
+      }
+      const applicationPack = packVerification.applicationPack;
 
       // Atomically claim the approved application before any external request.
       // Concurrent scheduled/manual dispatchers cannot submit the same row twice.
