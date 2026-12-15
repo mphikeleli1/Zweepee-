@@ -5,7 +5,8 @@ const TABLE = 'core_v2_tasks';
 
 const IMMUTABLE_TASK_FIELDS = Object.freeze([
   'schemaVersion', 'taskId', 'actorId', 'interpretationId', 'inboundEventId',
-  'inboundMessageHash', 'order', 'intent', 'capabilityId', 'availability',
+  'inboundMessageHash', 'interruptedJourneyId', 'interruptedJourneyVersion',
+  'journeyDisposition', 'order', 'intent', 'capabilityId', 'availability',
   'requiresApproval', 'featureIds', 'evidence', 'entities', 'missing'
 ]);
 
@@ -82,6 +83,17 @@ export function createD1TaskStore(db) {
          FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
       ).bind(actorId, taskId).first();
       return decode(row);
+    },
+
+    async listByInboundEvent(actorId, inboundEventId) {
+      const result = await db.prepare(
+        `SELECT task_id, actor_id, interpretation_id, status, version, record_json
+         FROM ${TABLE}
+         WHERE actor_id = ? AND inbound_event_id = ?
+         ORDER BY task_order ASC`
+      ).bind(actorId, inboundEventId).all();
+      const rows = Array.isArray(result?.results) ? result.results : [];
+      return rows.map(decode).filter(Boolean);
     },
 
     async compareAndSwap(actorId, taskId, expectedVersion, expectedStatus, nextRecord) {
