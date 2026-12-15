@@ -456,7 +456,7 @@ export function resolveApplicationPackAnswerSchema(journey) {
   });
 }
 
-export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile, applicationEngine: suppliedApplicationEngine } = {}) {
+export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile, applicationEngine: suppliedApplicationEngine, resumesStore } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
