@@ -92,19 +92,15 @@ test('destination metadata never implies an unconnected provider is live', () =>
   assert.equal(resolveDestination('   '), null);
 });
 
-test('central gate blocks legacy municipal and unsupported employment mock outputs', () => {
+test('central gate refuses legacy municipal and unsupported employment routes without AI classification', () => {
   const engine = new WhatsAppSessionEngine();
   for (const request of ['Tshwane rates and valuation objection', 'Code 14 driver permanent job with CV and Z83', 'Import phone cases from China', 'My medical aid rejected a PMB claim', 'Used iPhone with escrow', 'Manage our stokvel payouts', 'Post to Slack']) {
     const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, { name: 'Test' });
-    assert.ok(result, request);
-    assert.equal(result.sentinelPause, 'Y');
-    assert.match(result.fetcherOutputOrGap, /not connected/i);
-    assert.match(result.finalRenderText, /not live yet/i);
-    assert.doesNotMatch(result.finalRenderText, /TSH_998821|0 outstanding|active Code 14|4 active|R370 Grant active|matched with accredited/i);
+    assert.equal(result, null, request);
   }
 });
 
-test('central heavyweight gate prevents legacy mock execution claims', () => {
+test('central heavyweight gate never starts a Rule Book from raw words alone', () => {
   const engine = new WhatsAppSessionEngine();
   for (const request of [
     'I need a Home Affairs passport renewal',
@@ -114,11 +110,7 @@ test('central heavyweight gate prevents legacy mock execution claims', () => {
     'Find me a government tender'
   ]) {
     const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, { name: 'Test' });
-    assert.ok(result, request);
-    assert.equal(result.sentinelPause, 'Y');
-    assert.match(result.finalRenderText, /not live yet/);
-    assert.match(result.fetcherOutputOrGap, /not connected/);
-    assert.doesNotMatch(result.finalRenderText, /pre-filled|submitted|booked|approved|issued|ready for payment/i);
+    assert.equal(result, null, request);
   }
 });
 
