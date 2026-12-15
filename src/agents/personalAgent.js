@@ -8,7 +8,7 @@ export class UserPassportDO {
 
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === '/inbound-lock/acquire' || url.pathname === '/inbound-lock/release') {
+    if (['/inbound-lock/acquire', '/inbound-lock/renew', '/inbound-lock/release'].includes(url.pathname)) {
       if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
       let body;
       try { body = await request.json(); } catch { return new Response('Invalid JSON body', { status: 400 }); }
@@ -21,10 +21,14 @@ export class UserPassportDO {
           const current = await txn.get(lockKey);
           if (url.pathname.endsWith('/acquire')) {
             if (current && Number(current.expiresAt) > now) return 'BUSY';
-            await txn.put(lockKey, { token, expiresAt: now + 30 * 60 * 1000 });
+            await txn.put(lockKey, { token, expiresAt: now + 5 * 60 * 1000 });
             return 'ACQUIRED';
           }
-          if (!current || current.token !== token) return 'NOT_OWNER';
+          if (!current || current.token !== token || Number(current.expiresAt) <= now) return 'NOT_OWNER';
+          if (url.pathname.endsWith('/renew')) {
+            await txn.put(lockKey, { token, expiresAt: now + 5 * 60 * 1000 });
+            return 'RENEWED';
+          }
           await txn.delete(lockKey);
           return 'RELEASED';
         });

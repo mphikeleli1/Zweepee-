@@ -1055,6 +1055,19 @@ export default {
               });
             }
             senderLock = { stub: lockStub, token: lockToken };
+            // Renew the sender lease while this request is alive. A crashed isolate
+            // stops renewing, so another request can recover after five minutes.
+            senderLock.heartbeat = setInterval(async () => {
+              try {
+                const renewed = await lockStub.fetch('https://user-passport-do/inbound-lock/renew', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ token: lockToken })
+                });
+                if (!renewed.ok) console.error('[whatsapp-inbound-lock] lease renewal rejected:', renewed.status);
+              } catch (renewError) {
+                console.error('[whatsapp-inbound-lock] lease renewal failed:', renewError?.message || 'unknown');
+              }
+            }, 60 * 1000);
           }
           const messageResult = await (async () => {
             try {
@@ -1397,7 +1410,23 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        // A numeric choice that resolves to an item in the sender's saved Google
+        // results is a state-bound continuation, not a new natural-language task.
+        // Let the session engine validate the index against those stored results;
+        // do not ask the classifier to reinterpret "1" or "01" as a fresh request.
+        const storedSelectionIndex = /^\d{1,2}$/.test(incomingForIntent)
+          ? Number(incomingForIntent) - 1
+          : -1;
+        const isStoredDriveSelection = storedSelectionIndex >= 0 &&
+          Array.isArray(savedWhatsAppSession?.driveFileResults?.files) &&
+          storedSelectionIndex < savedWhatsAppSession.driveFileResults.files.length;
+        const isStoredGmailSelection = storedSelectionIndex >= 0 &&
+          Array.isArray(savedWhatsAppSession?.gmailInboxResults?.messages) &&
+          storedSelectionIndex < savedWhatsAppSession.gmailInboxResults.messages.length;
+        const isStoredGoogleSelection = !buttonPayload && !locationObj &&
+          (isStoredDriveSelection || isStoredGmailSelection);
+
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -3054,6 +3083,7 @@ export default {
           }
             })();
           if (senderLock) {
+            if (senderLock.heartbeat) clearInterval(senderLock.heartbeat);
             try {
               await senderLock.stub.fetch('https://user-passport-do/inbound-lock/release', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },

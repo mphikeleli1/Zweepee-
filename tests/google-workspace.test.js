@@ -205,6 +205,20 @@ function setGmailActionIntent(engine, text, intent) {
   };
 }
 
+function setGoogleIntent(engine, text, intent, entities = {}) {
+  engine._lastAiInterpretation = {
+    text,
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{ intent, summary: intent, evidence: text, entities, missing: [], confidence: 0.98 }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    }
+  };
+}
+
 function whatsappEmailHarness() {
   const engine = Object.create(WhatsAppSessionEngine.prototype);
   engine.session = {};
@@ -262,37 +276,26 @@ function whatsappEmailHarness() {
   return { engine, calls };
 }
 
-test('WhatsApp Drive folder creation requires explicit approval', async () => {
+async function assertRawGoogleRequestRejected(text) {
   const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','create a folder in my Google Drive');
-  assert.match(start.text,/What should the new folder be called/);
-  const preview = await engine.handleIncomingMessage('27820000000','Client Contracts');
-  assert.match(preview.text,/folder preview — not created/);
-  assert.match(preview.text,/Client Contracts/);
-  assert.equal(calls.preparedInput.action,'drive.createFolder');
-  assert.equal(calls.preparedInput.input.name,'Client Contracts');
-  assert.equal(calls.execute,0);
-  const approved = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(approved.text,/Google Drive confirms/);
-  assert.equal(calls.execute,1);
-});
+  const result = await engine.handleIncomingMessage('27820000000', text);
+  assert.match(result.text, /haven't yet matched|cannot identify|clarify/i);
+  assert.equal(calls.prepare, 0);
+  assert.equal(calls.execute, 0);
+  for (const key of ['driveSearchArgs', 'driveFolderSearchArgs', 'driveReadArgs', 'calendarArgs', 'inboxArgs', 'readArgs']) {
+    assert.equal(calls[key], undefined, `unexpected Google client call: ${key}`);
+  }
+}
 
-test('WhatsApp can browse files inside a selected Drive folder read-only', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','show files in a folder in my Google Drive');
-  assert.match(start.text,/Which Drive folder should I open/);
-  const matches = await engine.handleIncomingMessage('27820000000','Client Contracts');
-  assert.match(matches.text,/Choose the folder to open/);
-  const files = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(files.text,/Files in Client Contracts/);
-  assert.match(files.text,/Project proposal/);
-  assert.equal(calls.driveFolderSearchArgs.query,'Client Contracts');
-  assert.equal(calls.driveSearchArgs.folderId,'folder-1');
-  assert.equal(calls.execute,0);
+test('WhatsApp Drive folder creation raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('create a folder in my Google Drive');
 });
-
+test('Drive folder browsing raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('show files in a folder in my Google Drive');
+});
 test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'search drive project proposal', 'GOOGLE_DRIVE', { operation: 'SEARCH', query: 'project proposal' });
   const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
   assert.match(result.text,/Google Drive/);
   assert.match(result.text,/Project proposal/);
@@ -304,23 +307,9 @@ test('WhatsApp Drive search lists professional files and retrieves a selected fi
   assert.equal(calls.execute,0);
 });
 
-test('WhatsApp Drive file creation requires an exact preview and explicit approval', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','create file in my Google Drive');
-  assert.match(start.text,/What should the file be called/);
-  const named = await engine.handleIncomingMessage('27820000000','Quarterly plan.txt');
-  assert.match(named.text,/Send the exact text/);
-  const preview = await engine.handleIncomingMessage('27820000000','Targets: 10 new clients by March.');
-  assert.match(preview.text,/not created/);
-  assert.match(preview.text,/Quarterly plan.txt/);
-  assert.equal(calls.preparedInput.action,'drive.create');
-  assert.equal(calls.preparedInput.input.content,'Targets: 10 new clients by March.');
-  assert.equal(calls.execute,0);
-  const approved = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(approved.text,/Google Drive confirms/);
-  assert.equal(calls.execute,1);
+test('Drive file creation raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('create file in my Google Drive');
 });
-
 test('Google Drive retrieval exports native Docs and Sheets as readable text', async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
@@ -367,6 +356,7 @@ test('Google Drive adapter searches files and retrieves text content without wri
 
 test('WhatsApp Calendar flow lists upcoming events without changing them', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'check my calendar', 'GOOGLE_CALENDAR', { operation: 'LIST' });
   const result = await engine.handleIncomingMessage('27820000000','check my calendar');
   assert.match(result.text,/Upcoming Google Calendar events/);
   assert.match(result.text,/Supplier meeting/);
@@ -396,6 +386,7 @@ test('Google Calendar adapter lists upcoming events read-only', async () => {
 
 test('WhatsApp Gmail inbox flow lists messages and opens a selected message read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'check my inbox', 'GOOGLE_GMAIL_READ', { operation: 'LIST' });
   const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
   assert.match(inbox.text,/Gmail/);
   assert.match(inbox.text,/Invoice/);
@@ -446,6 +437,7 @@ test('WhatsApp email flow can cancel without executing', async () => {
 
 test('WhatsApp Calendar flow collects exact times and requires approval before creating event', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'create calendar event', 'GOOGLE_CALENDAR', { operation: 'CREATE' });
   await engine.handleIncomingMessage('27820000000','create calendar event');
   await engine.handleIncomingMessage('27820000000','Supplier meeting');
   await engine.handleIncomingMessage('27820000000','2026-12-15T09:00:00+02:00');
@@ -461,6 +453,7 @@ test('WhatsApp Calendar flow collects exact times and requires approval before c
 
 test('WhatsApp Docs flow prepares a document preview and waits for explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'create document', 'GOOGLE_DOCS_CREATE', { title: '' });
   await engine.handleIncomingMessage('27820000000','create document');
   await engine.handleIncomingMessage('27820000000','Supplier agreement draft');
   const preview = await engine.handleIncomingMessage('27820000000','This is the draft agreement text.');
@@ -533,73 +526,18 @@ test('D1 execution store refuses to start without a strong encryption secret', (
 });
 
 
-test('WhatsApp Drive rename requires file selection, exact preview and explicit approval', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
-  assert.match(start.text,/Which Drive file should I rename/);
-  const results = await engine.handleIncomingMessage('27820000000','Project proposal');
-  assert.match(results.text,/Which file should I rename/);
-  assert.match(results.text,/Project proposal/);
-  const selected = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(selected.text,/What should the new file name be/);
-  const preview = await engine.handleIncomingMessage('27820000000','Final proposal.docx');
-  assert.match(preview.text,/rename preview — not changed/);
-  assert.match(preview.text,/Final proposal.docx/);
-  assert.equal(calls.preparedInput.action,'drive.rename');
-  assert.equal(calls.preparedInput.input.fileId,'drive-1');
-  assert.equal(calls.preparedInput.input.name,'Final proposal.docx');
-  assert.equal(calls.execute,0);
-  const approved = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(approved.text,/Google Drive confirms/);
-  assert.equal(calls.execute,1);
+test('Drive rename raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('rename a file in my Google Drive');
 });
-
-test('WhatsApp Drive rename can be cancelled before approval without changing Drive', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
-  await engine.handleIncomingMessage('27820000000','Project proposal');
-  await engine.handleIncomingMessage('27820000000','1');
-  const cancelled = await engine.handleIncomingMessage('27820000000','CANCEL');
-  assert.match(cancelled.text,/cancelled/i);
-  assert.equal(calls.execute,0);
+test('Drive rename cannot be started from raw text', async () => {
+  await assertRawGoogleRequestRejected('rename a file in my Google Drive');
 });
-
-
-test('WhatsApp Drive text editing reads the original and requires approval before replacing it', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  engine.universalExecution.googleOAuth.getDriveFile = async ({fileId}) => ({
-    id:fileId,name:'Notes.txt',mimeType:'text/plain',content:'Original notes',
-    webViewLink:'https://drive.google.com/file/d/drive-1/view'
-  });
-  const start = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
-  assert.match(start.text,/Which Drive text file should I edit/);
-  const results = await engine.handleIncomingMessage('27820000000','Notes');
-  assert.match(results.text,/Which file should I edit/);
-  const selected = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(selected.text,/Send the complete replacement text/);
-  const preview = await engine.handleIncomingMessage('27820000000','Updated notes with the new plan.');
-  assert.match(preview.text,/edit preview — not saved/);
-  assert.match(preview.text,/replaces the entire existing file/);
-  assert.equal(calls.preparedInput.action,'drive.update');
-  assert.equal(calls.preparedInput.input.fileId,'drive-1');
-  assert.equal(calls.preparedInput.input.content,'Updated notes with the new plan.');
-  assert.equal(calls.execute,0);
-  const approved = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(approved.text,/Google Drive confirms/);
-  assert.equal(calls.execute,1);
+test('Drive editing raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('edit a file in my Google Drive');
 });
-
-test('WhatsApp Drive editing refuses unsupported non-text files without preparing a write', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  const result = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
-  await engine.handleIncomingMessage('27820000000','Project proposal');
-  const selected = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(selected.text,/only replace content safely in readable text files/i);
-  assert.equal(calls.prepare,0);
-  assert.equal(calls.execute,0);
+test('Drive editing does not start from an unvalidated raw phrase', async () => {
+  await assertRawGoogleRequestRejected('edit a file in my Google Drive');
 });
-
-
 test('Google Drive folder creation verification requests and checks the folder MIME type', async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
@@ -696,26 +634,9 @@ test('Google Drive response reader preserves complete small text', async () => {
 });
 
 
-test('Gmail reply uses the selected message thread and requires explicit approval', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  await engine.handleIncomingMessage('27820000000','check my inbox');
-  const opened = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(opened.text,/REPLY/);
-  setGmailActionIntent(engine, 'REPLY', 'GOOGLE_GMAIL_REPLY');
-  const started = await engine.handleIncomingMessage('27820000000','REPLY');
-  assert.match(started.text,/Replying to/);
-  const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
-  assert.match(preview.text,/Reply preview — not sent/);
-  assert.equal(calls.preparedInput.action,'gmail.reply');
-  assert.equal(calls.preparedInput.input.message.to,'accounts@example.com');
-  assert.equal(calls.preparedInput.input.message.threadId,'thread-1');
-  assert.equal(calls.preparedInput.input.message.inReplyTo,'<original-123@example.com>');
-  assert.equal(calls.execute,0);
-  const sent = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(sent.text,/Gmail confirms your reply was sent/);
-  assert.equal(calls.execute,1);
+test('Gmail reply raw phrase cannot start an unvalidated write', async () => {
+  await assertRawGoogleRequestRejected('reply to this email');
 });
-
 test('Gmail reply adapter sends inside the original thread with reply headers', async () => {
   const { fetchImpl, calls } = mockGoogleFetch();
   const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});

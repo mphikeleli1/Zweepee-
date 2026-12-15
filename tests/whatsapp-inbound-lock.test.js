@@ -60,3 +60,27 @@ test('expired sender lock can be reclaimed after an interrupted Worker request',
   state.values.set('whatsapp-inbound-lock', { token: expiredToken, expiresAt: Date.now() - 1 });
   assert.equal((await lockRequest(instance, '/inbound-lock/acquire', nextToken)).status, 200);
 });
+
+test('active sender lock can be renewed only by its current owner', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const other = '22222222-2222-4222-8222-222222222222';
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', owner)).status, 200);
+  const before = state.values.get('whatsapp-inbound-lock').expiresAt;
+  assert.equal((await lockRequest(instance, '/inbound-lock/renew', other)).status, 409);
+  assert.equal((await lockRequest(instance, '/inbound-lock/renew', owner)).status, 200);
+  assert.ok(state.values.get('whatsapp-inbound-lock').expiresAt > before);
+});
+
+test('an expired owner cannot renew or release a reclaimed sender lock', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const expiredOwner = '11111111-1111-4111-8111-111111111111';
+  const newOwner = '22222222-2222-4222-8222-222222222222';
+  state.values.set('whatsapp-inbound-lock', { token: expiredOwner, expiresAt: Date.now() - 1 });
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', newOwner)).status, 200);
+  assert.equal((await lockRequest(instance, '/inbound-lock/renew', expiredOwner)).status, 409);
+  assert.equal((await lockRequest(instance, '/inbound-lock/release', expiredOwner)).status, 409);
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', expiredOwner)).status, 409);
+});

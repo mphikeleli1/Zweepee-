@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
+import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
+import { ExecutionService } from '../src/execution/index.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { buildOrchestrationTasks } from '../src/intentLayer.js';
+import { buildOrchestrationTasks, normalizeInterpretation } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
 
 function makeKv(initial = {}) {
@@ -82,7 +84,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -104,6 +106,13 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    ...(googleEnabled ? {
+      GOOGLE_CLIENT_ID: 'test-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+      GOOGLE_OAUTH_REDIRECT_URI: 'https://worker.example/google/callback',
+      GOOGLE_TOKEN_ENCRYPTION_KEY: 'test-google-token-encryption-key',
+      EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-data-encryption-key'
+    } : {}),
     AI: {
       run: async (_model, input) => {
         if (beforeAI) await beforeAI();
@@ -1297,6 +1306,128 @@ test('grounded Google account connection task reaches the OAuth handoff handler'
   assert.match(reply, /Google connection is not configured yet/i);
 });
 
+test('unvalidated Google Drive request cannot fall through to a legacy raw-text handler', async () => {
+  const original = completedState();
+  const message = 'Show my Drive files';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [task('SMALL_TALK_GREETING', message, 'small talk classification')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: 'I could not reliably classify that request. Please clarify.'
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original, 'an unvalidated Google request must not mutate the active profile');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.doesNotMatch(replies[0].body.message, /Google Drive is not configured|Google Drive —|No Drive files matched/i);
+  assert.doesNotMatch(replies[0].body.message, /Drive files|folder|connected Google account/i);
+});
+
+test('grounded structured Google Drive LIST intent reaches the Drive handler', async () => {
+  const message = 'Show my Drive files';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'GOOGLE_DRIVE', summary: 'list Google Drive files', evidence: message,
+        entities: { operation: 'LIST' }, missing: [], confidence: 0.97
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Google Drive is not configured|Connect your Google account/i);
+});
+
+test('Google Drive SEARCH without a grounded query is clarified before access', async () => {
+  const message = 'Search Google Drive';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'GOOGLE_DRIVE', summary: 'search Google Drive', evidence: message,
+        entities: { operation: 'SEARCH' }, missing: [], confidence: 0.97
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /search query|what should I search|clarify/i);
+  assert.doesNotMatch(reply, /Google Drive is not configured/i);
+});
+
+test('numbered Drive selection uses stored results and never starts a new search', async () => {
+  const originalGet = GoogleWorkspaceOAuth.prototype.getDriveFile;
+  const originalList = GoogleWorkspaceOAuth.prototype.listDriveFiles;
+  let getCalls = 0;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.getDriveFile = async ({ fileId }) => {
+    getCalls += 1;
+    assert.equal(fileId, 'file-1');
+    return { name: 'Client contract', mimeType: 'text/plain', content: 'Saved contract text' };
+  };
+  GoogleWorkspaceOAuth.prototype.listDriveFiles = async () => {
+    listCalls += 1;
+    return { files: [] };
+  };
+  try {
+    const result = await sendWhatsAppMessage({
+      text: '1',
+      initialState: completedState(),
+      googleEnabled: true,
+      initialSession: {
+        driveFileResults: { email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] }
+      },
+      aiResults: [{
+        language: 'en',
+        tasks: [task('SMALL_TALK_GREETING', '1', 'numbered selection')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Client contract/);
+    assert.equal(getCalls, 1, 'the selected saved file is retrieved');
+    assert.equal(listCalls, 0, 'a numbered selection must not start another Drive search');
+  } finally {
+    GoogleWorkspaceOAuth.prototype.getDriveFile = originalGet;
+    GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
+  }
+});
+
+test('Google intent normalization rejects unsupported operation enums and requires SEARCH query', () => {
+  const message = 'Search Google Drive';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'GOOGLE_DRIVE', summary: 'search Drive', evidence: message,
+      entities: { operation: 'SEARCH', query: '' }, missing: [], confidence: 0.9
+    }]
+  }, message);
+  assert.equal(result.tasks[0].entities.operation, 'SEARCH');
+  assert.ok(result.tasks[0].missing.includes('search query'));
+
+  const invalid = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'GOOGLE_DRIVE', summary: 'delete Drive file', evidence: message,
+      entities: { operation: 'DELETE_FILE' }, missing: [], confidence: 0.9
+    }]
+  }, message);
+  assert.equal(invalid.tasks[0].entities.operation, undefined);
+  assert.ok(invalid.tasks[0].missing.includes('Drive operation'));
+});
+
 test('exact misspelling "Get khc" during Store Manager interview is clarified without consuming the answer', async () => {
   const message = 'Get khc';
   const original = originalState();
@@ -1446,3 +1577,192 @@ test('concurrent real WhatsApp webhook requests for one sender cannot process ag
   assert.equal(firstResult.response.status, 200);
   assert.equal(firstResult.savedState.data.targetRole, 'drone specialist pilot');
 });
+
+
+test('raw Google phrases classified as non-Google tasks cannot invoke Workspace handlers', async () => {
+  const originals = {
+    listAccounts: GoogleWorkspaceOAuth.prototype.listAccounts,
+    listDriveFiles: GoogleWorkspaceOAuth.prototype.listDriveFiles,
+    listDriveFolders: GoogleWorkspaceOAuth.prototype.listDriveFolders,
+    getDriveFile: GoogleWorkspaceOAuth.prototype.getDriveFile,
+    listGmailMessages: GoogleWorkspaceOAuth.prototype.listGmailMessages,
+    listCalendarEvents: GoogleWorkspaceOAuth.prototype.listCalendarEvents,
+    prepare: ExecutionService.prototype.prepare
+  };
+  const calls = [];
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => { calls.push('listAccounts'); return [{ email: 'connected@example.com' }]; };
+  GoogleWorkspaceOAuth.prototype.listDriveFiles = async () => { calls.push('listDriveFiles'); return { files: [] }; };
+  GoogleWorkspaceOAuth.prototype.listDriveFolders = async () => { calls.push('listDriveFolders'); return { folders: [] }; };
+  GoogleWorkspaceOAuth.prototype.getDriveFile = async () => { calls.push('getDriveFile'); return { name: 'test.txt' }; };
+  GoogleWorkspaceOAuth.prototype.listGmailMessages = async () => { calls.push('listGmailMessages'); return { messages: [] }; };
+  GoogleWorkspaceOAuth.prototype.listCalendarEvents = async () => { calls.push('listCalendarEvents'); return { events: [] }; };
+  ExecutionService.prototype.prepare = async () => { calls.push('prepare'); return { id: 'test-execution', previewVersion: 1 }; };
+  try {
+    const phrases = [
+      'Show my Drive files',
+      'Create a Google Doc called Q4 Plan',
+      'Check my inbox',
+      'Check my calendar'
+    ];
+    for (const message of phrases) {
+      const result = await sendWhatsAppMessage({
+        text: message,
+        initialState: completedState(),
+        googleEnabled: true,
+        aiResults: [{
+          language: 'en',
+          tasks: [task('SMALL_TALK_GREETING', message, 'non-Google classification')],
+          active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+          clarifying_question: null
+        }]
+      });
+      assert.equal(result.response.status, 200);
+    }
+    assert.deepEqual(calls, [], 'non-Google classifications must not call any Google Workspace client method');
+  } finally {
+    Object.assign(GoogleWorkspaceOAuth.prototype, {
+      listAccounts: originals.listAccounts,
+      listDriveFiles: originals.listDriveFiles,
+      listDriveFolders: originals.listDriveFolders,
+      getDriveFile: originals.getDriveFile,
+      listGmailMessages: originals.listGmailMessages,
+      listCalendarEvents: originals.listCalendarEvents
+    });
+    ExecutionService.prototype.prepare = originals.prepare;
+  }
+});
+
+test('grounded structured Google Drive LIST intent calls the Drive client through the webhook', async () => {
+  const originalAccounts = GoogleWorkspaceOAuth.prototype.listAccounts;
+  const originalList = GoogleWorkspaceOAuth.prototype.listDriveFiles;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => [{ email: 'connected@example.com' }];
+  GoogleWorkspaceOAuth.prototype.listDriveFiles = async () => {
+    listCalls += 1;
+    return { files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] };
+  };
+  try {
+    const message = 'Show my Drive files';
+    const result = await sendWhatsAppMessage({
+      text: message, initialState: completedState(), googleEnabled: true,
+      aiResults: [{
+        language: 'en',
+        tasks: [{
+          intent: 'GOOGLE_DRIVE', summary: 'list Google Drive files', evidence: message,
+          entities: { operation: 'LIST' }, missing: [], confidence: 0.97
+        }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(listCalls, 1, 'a grounded structured task must invoke the Drive list handler once');
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Client contract/);
+  } finally {
+    GoogleWorkspaceOAuth.prototype.listAccounts = originalAccounts;
+    GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
+  }
+});
+
+test('grounded Google Gmail LIST intent calls the Gmail client through the webhook', async () => {
+  const originalAccounts = GoogleWorkspaceOAuth.prototype.listAccounts;
+  const originalList = GoogleWorkspaceOAuth.prototype.listGmailMessages;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => [{ email: 'connected@example.com' }];
+  GoogleWorkspaceOAuth.prototype.listGmailMessages = async () => {
+    listCalls += 1;
+    return { messages: [{ id: 'mail-1', subject: 'Invoice', from: 'supplier@example.com', date: 'today', snippet: 'Invoice attached' }] };
+  };
+  try {
+    const message = 'Check my inbox';
+    const result = await sendWhatsAppMessage({
+      text: message, initialState: completedState(), googleEnabled: true,
+      aiResults: [{
+        language: 'en',
+        tasks: [{
+          intent: 'GOOGLE_GMAIL_READ', summary: 'list inbox', evidence: message,
+          entities: { operation: 'LIST' }, missing: [], confidence: 0.97
+        }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(listCalls, 1);
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Invoice/);
+  } finally {
+    GoogleWorkspaceOAuth.prototype.listAccounts = originalAccounts;
+    GoogleWorkspaceOAuth.prototype.listGmailMessages = originalList;
+  }
+});
+
+test('grounded Google Calendar LIST intent calls the Calendar client through the webhook', async () => {
+  const originalAccounts = GoogleWorkspaceOAuth.prototype.listAccounts;
+  const originalList = GoogleWorkspaceOAuth.prototype.listCalendarEvents;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => [{ email: 'connected@example.com' }];
+  GoogleWorkspaceOAuth.prototype.listCalendarEvents = async () => {
+    listCalls += 1;
+    return { events: [{ id: 'event-1', summary: 'Project review', start: '2026-12-16T09:00:00+02:00', end: '2026-12-16T10:00:00+02:00' }] };
+  };
+  try {
+    const message = 'Check my calendar';
+    const result = await sendWhatsAppMessage({
+      text: message, initialState: completedState(), googleEnabled: true,
+      aiResults: [{
+        language: 'en',
+        tasks: [{
+          intent: 'GOOGLE_CALENDAR', summary: 'list upcoming calendar events', evidence: message,
+          entities: { operation: 'LIST' }, missing: [], confidence: 0.97
+        }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(listCalls, 1);
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Project review/);
+  } finally {
+    GoogleWorkspaceOAuth.prototype.listAccounts = originalAccounts;
+    GoogleWorkspaceOAuth.prototype.listCalendarEvents = originalList;
+  }
+});
+
+test('grounded Google Docs create intent prepares the structured title for approval', async () => {
+  const originalAccounts = GoogleWorkspaceOAuth.prototype.listAccounts;
+  const originalPrepare = ExecutionService.prototype.prepare;
+  let preparedInput = null;
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => [{ email: 'connected@example.com' }];
+  ExecutionService.prototype.prepare = async input => {
+    preparedInput = input;
+    return { id: 'docs-execution-1', previewVersion: 3 };
+  };
+  try {
+    const message = 'Create a Google Doc called Q4 Plan';
+    const result = await sendWhatsAppMessage({
+      text: message, initialState: completedState(), googleEnabled: true,
+      aiResults: [{
+        language: 'en',
+        tasks: [{
+          intent: 'GOOGLE_DOCS_CREATE', summary: 'create a Google Doc',
+          evidence: message, entities: { title: 'Q4 Plan' }, missing: [], confidence: 0.97
+        }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(preparedInput?.action, 'docs.create');
+    assert.equal(preparedInput?.input?.title, 'Q4 Plan');
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Q4 Plan/);
+    assert.match(reply, /Reply YES to create/i);
+  } finally {
+    GoogleWorkspaceOAuth.prototype.listAccounts = originalAccounts;
+    ExecutionService.prototype.prepare = originalPrepare;
+  }
+});
+
