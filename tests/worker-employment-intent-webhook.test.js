@@ -1147,6 +1147,62 @@ test('D1 round-trip restores business clarification and food recommendation budg
   assert.equal(restored.foodRecommendationBudgetCents, 25000);
 });
 
+test('real WhatsApp webhook parks and restores commerce and Google Workspace journeys without losing state', async () => {
+  const original = completedState();
+  const message = 'Find me a job as a drone specialist pilot';
+  const jobTask = {
+    ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+    entities: { target_role: 'drone specialist pilot' }
+  };
+  const active = {
+    restaurantMenuStep: 'ITEMS',
+    restaurantMenuDraft: { restaurantName: 'Busi Kitchen', items: [{ name: 'Chips', price: 25 }] },
+    driveManagementDraft: { step: 'select', accountEmail: 'owner@example.com' },
+    driveFileResults: { email: 'owner@example.com', files: [{ id: 'file-1', name: 'Budget.docx' }] },
+    googleDocDraft: { step: 'body', title: 'Quarterly report', accountEmail: 'owner@example.com' },
+    universalEmailDraft: { step: 'body', to: 'supplier@example.com', subject: 'Invoice query' },
+    gmailInboxResults: { email: 'owner@example.com', messages: [{ id: 'msg-1', subject: 'Invoice' }] },
+    cart: [{ itemId: 'chips', quantity: 1 }],
+    deliveryQuote: { courier: 'test-courier', totalCents: 5000 },
+    pricing: { subtotalCents: 2500, totalCents: 7500 },
+    transactionId: 'TX-INTERRUPT-1',
+    restaurantOrderId: 'ORDER-INTERRUPT-1',
+    activeAddress: '12 Main Road, Sandton',
+    step: 'STATE_CHECKOUT'
+  };
+  const first = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: active,
+    aiResults: [
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null },
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null }
+    ]
+  });
+  assert.equal(first.response.status, 200);
+  const parkedSession = JSON.parse(first.sessionKvValues[`session:${sender}`]);
+  const checkpoint = (parkedSession.parkedSessionJourneys || []).find(item =>
+    item.fields?.restaurantMenuStep === 'ITEMS' && item.fields?.gmailInboxResults
+  );
+  assert.ok(checkpoint, 'the webhook must checkpoint all active journeys before routing the new job task');
+  for (const key of Object.keys(active)) {
+    assert.deepEqual(checkpoint.fields[key], active[key], key + ' must be preserved in the parked checkpoint');
+  }
+
+  const resumed = await sendWhatsAppMessage({
+    text: 'continue',
+    initialState: original,
+    initialSession: parkedSession,
+    aiResults: [noTask]
+  });
+  assert.equal(resumed.response.status, 200);
+  const restored = JSON.parse(resumed.sessionKvValues[`session:${sender}`]);
+  for (const key of Object.keys(active)) {
+    assert.deepEqual(restored[key], active[key], key + ' must be restored exactly');
+  }
+  assert.equal(restored.parkedSessionJourneys?.length || 0, 0, 'the restored checkpoint must be removed only after restoration');
+});
+
 test('Google account status cannot bypass the universal intent gate', async () => {
   const message = 'Google status';
   const result = await sendWhatsAppMessage({

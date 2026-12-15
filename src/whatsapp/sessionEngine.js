@@ -60,7 +60,7 @@ export function isPendingBusinessOperationClarificationFresh(pending, now = Date
 }
 
 export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
-  'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+  'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'gmailInboxResults',
   'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
   'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
   'pendingOrchestration', 'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'cvAwaiting',

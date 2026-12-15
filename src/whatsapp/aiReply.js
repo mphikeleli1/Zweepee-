@@ -60,7 +60,7 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
     if ((t.intent === 'FOOD_GROCERY_ORDER' || t.intent === 'RETAIL_SHOPPING') && target) {
       const res = await searchCatalog(target);
       if (res.length) { found.push(...res); continue; }
-      lines.push(`• I don't have "${target}" yet.`);
+      lines.push(`• I couldn't match the exact name "${target}" to a supported store or item. Did you mean a different spelling, or another place? Please confirm the name. I won't silently correct it or start an order.`);
       continue;
     }
     const need = t.missing.length ? ` I would still need: ${t.missing.join('; ')}.` : '';
