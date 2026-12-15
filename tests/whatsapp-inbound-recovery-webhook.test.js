@@ -583,6 +583,9 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
     await firstPromise;
     assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
       'the former lease owner must not send after ownership has changed');
+    const staleEvent = db.events.get('GREEN_API:stale-lease-first');
+    assert.equal(staleEvent?.processing_phase, 'SAFE_PREPARATION',
+      'a request that lost sender ownership must not be recorded as having entered session mutation');
   } finally {
     releaseFirstAi?.();
     Date.now = nowReal;
