@@ -1186,23 +1186,7 @@ export default {
           }
           messageText = extracted.text;
         }
-        // AI is used for intent discovery, but an exact supported public restaurant
-        // request is already a grounded deterministic signal. Do not make the user
-        // wait for a model call before the existing restaurant journey asks for area.
-        const incomingForIntent = String(messageText || '').trim();
-        const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
-          isRecognizedPublicRestaurantRequest(incomingForIntent);
-        const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
-          isDeterministicJobSearchRequest(incomingForIntent);
-        // CV delivery is an explicit, exact candidate command. Route it
-        // deterministically just like other supported control commands so an
-        // unavailable AI classifier cannot block retrieval of a saved CV.
-        const deterministicCvDeliveryIntent = !buttonPayload && !locationObj &&
-          isCvDeliveryCommand(incomingForIntent);
-        const deterministicCvRegenerationIntent = !buttonPayload && !locationObj &&
-          isCvRegenerationCommand(incomingForIntent);
-        const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
-          /^(?:replace|update) my cv$/i.test(incomingForIntent);
+undefined
 
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
@@ -1213,12 +1197,6 @@ export default {
         // The work-history interview is a deterministic, persisted sub-journey.
         // Its answers belong to the exact active question and must not be blocked
         // by an unrelated front-door intent-classification failure.
-        const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
-          isWorkHistoryInterviewCommand(incomingForIntent);
-        const activeWorkHistoryInterview = !buttonPayload && !locationObj &&
-          savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
-          savedEmploymentState?.isPaused !== true;
-        const isWorkHistoryFlowMessage = deterministicWorkHistoryUpdateIntent || activeWorkHistoryInterview;
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
