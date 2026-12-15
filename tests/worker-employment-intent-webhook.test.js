@@ -1400,7 +1400,7 @@ test('real WhatsApp webhook pauses a Store Manager interview before an early Goo
     sessionsKv: result.sessionsKv,
     aiResults: [{
       ...noTask,
-      tasks: [task('JOB_SEEKING', 'resume job search', 'resume the saved job-search interview')]
+      tasks: [{ ...task('JOB_SEEKING', 'resume job search', 'resume the saved job-search interview'), entities: { operation: 'RESUME' } }]
     }]
   });
   assert.equal(resumed.response.status, 200);
