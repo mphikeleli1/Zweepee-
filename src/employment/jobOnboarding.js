@@ -1841,7 +1841,7 @@ const INTERVIEW_ANSWER_OPTIONS = {
   departmentAndProducts: 'grocery; fresh produce; liquor; general merchandise; building materials; wholesale/cash-and-carry; multiple departments; entire store',
   accountManagement: 'wholesale accounts; business customers; quotations; bulk orders; customer discounts; credit accounts; invoicing; key accounts',
   engineeringDiscipline: 'civil; mechanical; electrical; structural; chemical; mining; software; another discipline',
-  toolsAndSoftware: 'software; instruments; machinery; systems; technical methods; standards or codes actually used',
+  toolsAndSoftware: 'software; instruments; machinery; systems; technical methods; standards or codes actually used; modelling tools; programming languages; technical systems',
   achievements: 'sales targets met or exceeded; improved stock availability; reduced losses or wastage; maintained gross margin; improved customer service; improved operating efficiency; trained or developed staff; recognition or awards, with evidence where available',
   salesProspecting: 'referrals; walk-ins; cold calling; networking; online or social media leads; existing customer referrals; assigned leads',
   salesQualification: 'customer need; budget; decision-maker; timing; product fit; purchase readiness',
@@ -1850,7 +1850,7 @@ const INTERVIEW_ANSWER_OPTIONS = {
   salesResults: 'number of sales; revenue; target achievement; conversion rate; new accounts; repeat business; average deal size',
   projectScope: 'project type; approximate value or scale; project stage; my personal role; team size',
   technicalDesign: 'designs; calculations; specifications; drawings; models; technical reviews',
-  toolsAndSoftware: 'software; instruments; modelling tools; programming languages; technical systems',
+
   procurementSpend: 'monthly spend; annual spend; number of suppliers; purchase orders; sourcing events',
   marketingCampaigns: 'campaign objective; target audience; channels used; my personal contribution; measurable outcome',
   pmMethodsTools: 'Agile; Scrum; Waterfall; PRINCE2; MS Project; Jira; another method or tool',

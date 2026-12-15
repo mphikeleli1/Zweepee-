@@ -38,7 +38,7 @@ import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, parseTaskSelectionCommand } from '../intentLayer.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
-import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
+import { startFlow, stepFlow, flowExpired, reask } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from '../lib/heavyweightGuides.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
@@ -4680,7 +4680,7 @@ export class WhatsAppSessionEngine {
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
       const otherIntent = hasGroundedJobSeekingTask || /\\b(flights?|fly(ing)? to)\\b/i.test(text);
-      if (!fexit && !isGreeting && frb && (flowNewTasks.length > 0 || looksLikeNewRequest(text) || otherIntent) && !this._parking) {
+      if (!fexit && !isGreeting && frb && flowNewTasks.length > 0 && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
         this._parking = true;
@@ -4864,8 +4864,7 @@ export class WhatsAppSessionEngine {
         !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)
       );
       const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
-        (classifiedUnrelatedTask ||
-          (looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text)));
+        classifiedUnrelatedTask;
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);

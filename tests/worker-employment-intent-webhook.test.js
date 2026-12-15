@@ -1147,6 +1147,39 @@ test('D1 round-trip restores business clarification and food recommendation budg
   assert.equal(restored.foodRecommendationBudgetCents, 25000);
 });
 
+test('Google account status cannot bypass the universal intent gate', async () => {
+  const message = 'Google status';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.ok(result.aiCalls >= 1, 'Google status must pass through universal classification');
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /cannot identify the request reliably/i);
+  assert.doesNotMatch(reply, /Google account linking is not configured yet|connected Google account/i);
+});
+
+test('grounded Google account status task reaches the approved status handler', async () => {
+  const message = 'Check my Google accounts';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en', tasks: [task('GOOGLE_ACCOUNT_STATUS', message, 'check connected Google accounts')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.ok(result.aiCalls >= 1);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Google account linking is not configured yet/i);
+});
+
 test('exact misspelling "Get khc" during Store Manager interview is clarified without consuming the answer', async () => {
   const message = 'Get khc';
   const original = originalState();
@@ -1173,6 +1206,9 @@ test('exact misspelling "Get khc" during Store Manager interview is clarified wi
     'the exact Store Manager question index and all saved answers must remain unchanged');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /did you mean kfc/i);
+  const originalQuestion = getWorkHistoryInterviewQuestion(original);
+  assert.ok(originalQuestion, 'the Store Manager interview must have an open question');
+  assert.ok(!reply.includes(originalQuestion), 'the old Store Manager question must not be repeated as the answer to the KFC request');
 });
 
 test('a new job request parks a pending Google write approval without approving or executing it', async () => {
