@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { CORE_V2_FEATURE_CATALOG, getFeatureById, getFeaturesForIntent } from '../src/core/planning/featureCatalog.js';
+
+test('feature migration catalogue has unique stable IDs and explicit truthful statuses', () => {
+  const ids = CORE_V2_FEATURE_CATALOG.map((feature) => feature.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const feature of CORE_V2_FEATURE_CATALOG) {
+    assert.ok(feature.id && feature.name);
+    assert.ok(Array.isArray(feature.intent) && feature.intent.length > 0);
+    assert.ok(Array.isArray(feature.sourceModules) && feature.sourceModules.length > 0);
+    assert.ok(Array.isArray(feature.regressionTests) && feature.regressionTests.length > 0);
+    assert.equal(feature.availability, 'NOT_YET_VERIFIED');
+    assert.equal(feature.migrationStatus, 'NOT_STARTED');
+  }
+});
+
+test('every catalogued legacy module and regression test exists in the repository', () => {
+  const missing = [];
+  for (const feature of CORE_V2_FEATURE_CATALOG) {
+    for (const path of [...feature.sourceModules, ...feature.regressionTests]) {
+      if (!existsSync(new URL('../..' + '/' + path, import.meta.url))) {
+        missing.push({ feature: feature.id, path });
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('feature lookup is stable and intent lookup returns all mapped capabilities', () => {
+  assert.equal(getFeatureById('employment.cv_profile')?.name, 'Candidate onboarding, CV profile and CV editing');
+  assert.equal(getFeatureById('not-a-feature'), null);
+  assert.ok(getFeaturesForIntent('FOOD_GROCERY_ORDER').some((feature) => feature.id === 'food.delivery_checkout'));
+  assert.ok(getFeaturesForIntent('JOB_SEEKING').some((feature) => feature.id === 'employment.job_matching'));
+});
