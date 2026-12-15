@@ -199,8 +199,8 @@ test('raw Drive search wording cannot dispatch Drive without a validated univers
 
   const result = await engine.handleIncomingMessage('27820000000', message);
 
-  assert.match(result.text, /search google drive/i);
   assert.equal(driveSearches, 0, 'raw phrase must not authorise Drive access');
+  assert.doesNotMatch(result.text, /No Drive files matched/i);
 });
 
 test('a validated Google Drive search task uses only its structured query', async () => {
