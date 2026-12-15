@@ -4612,33 +4612,6 @@ export class WhatsAppSessionEngine {
         return { text: fres.text };
       }
     }
-    // Resolve tied standalone destinations before any legacy vertical can claim the message.
-    const hasCurrentClassification = this._lastAiInterpretation?.text === String(text);
-    const earlyDestinationMatch = !buttonPayload && !hasCurrentClassification ? resolveDestination(text) : null;
-    if (earlyDestinationMatch?.ambiguous) {
-      const existingTasks = session.pendingOrchestration?.tasks || [];
-      if (existingTasks.some((item) => ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) {
-        return { text: 'You already have saved tasks. Finish or review those first, or use *add request: ...* to add this request without losing your list.' };
-      }
-      const clarificationTask = {
-        id: 1,
-        intent: 'OTHER',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: earlyDestinationMatch.alternatives || [],
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: { handler: 'DESTINATION_CLARIFICATION', dispatch: 'DESTINATION_CLARIFICATION', candidates: earlyDestinationMatch.alternatives || [], capability: 'clarification-required', availability: 'AWAITING_USER_CHOICE' },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = { version: 1, tasks: [clarificationTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
-      await this.saveSession(waId, session);
-      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\n\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
-    }
-
     // Rule-book destinations are started only by a one-shot dispatch produced
     // from the universal intent gate. Raw message text never selects a destination.
     const requestedRuleBookId = orchestrationDispatch?.ruleBookId || null;
