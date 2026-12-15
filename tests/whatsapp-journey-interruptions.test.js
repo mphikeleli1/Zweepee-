@@ -76,7 +76,7 @@ test('a classified new request parks a Google Drive search and explicit continue
   assert.equal(checkpoint.fields.driveFileResults.files[0].id, 'file_1');
 
   const resumed = await engine.handleIncomingMessage('27820000000', 'continue');
-  assert.match(resumed.text, /Google Drive task is restored/i);
+  assert.match(resumed.text, /previous task has been restored/i);
   assert.equal(session.driveManagementDraft.step, 'query');
   assert.equal(session.driveFileResults.files[0].id, 'file_1');
   assert.equal(session.parkedSessionJourneys?.length || 0, 0);
@@ -101,7 +101,7 @@ test('a classified new request parks a Google Docs draft and explicit continue r
   assert.ok(checkpoint, 'Docs draft must be retained in the shared interruption checkpoint');
 
   const resumed = await engine.handleIncomingMessage('27820000000', 'continue');
-  assert.match(resumed.text, /Docs draft is restored/i);
+  assert.match(resumed.text, /previous task has been restored/i);
   assert.equal(session.googleDocDraft.step, 'body');
   assert.equal(session.googleDocDraft.title, 'Quarterly report');
   assert.equal(session.parkedSessionJourneys?.length || 0, 0);
