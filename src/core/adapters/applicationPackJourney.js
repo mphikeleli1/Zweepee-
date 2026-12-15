@@ -278,7 +278,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         const records = await journeyStore.listByActor(actorId);
         const targets = records.filter((item) =>
           item.data?.adapter === ADAPTER &&
-          item.data?.vacancyReference === vacancyReference &&
+          (item.data?.vacancyReference === vacancyReference || item.data?.applicationRef === vacancyReference) &&
           item.status === 'PARKED' &&
           item.interruptedByTaskId === task.taskId
         );
@@ -494,7 +494,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             if (!corrected.success) return fail('APPLICATION_CORRECTION_ANSWER_REJECTED', { reason: corrected.reason });
             targetData.pack = corrected.pack;
             targetData.reviewedAt = null;
-            if (targetData.stage === 'REVIEWED_NOT_SUBMITTED') {
+            if (['REVIEWED_NOT_SUBMITTED', 'AWAITING_APPLICATION_APPROVAL'].includes(targetData.stage)) {
               targetData.stage = 'CANDIDATE_REVIEW';
               refreshedQuestion = questionFor(targetData.pack, 'CANDIDATE_REVIEW').question;
             }
