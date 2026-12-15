@@ -150,3 +150,39 @@ test('recovers safely when tasks persist but journey parking initially fails', a
   assert.equal(tasks.records.size, 1);
   assert.equal(journeys.record.status, 'PARKED');
 });
+
+
+test('replayed inbound event reuses the exact persisted task identities', async () => {
+  const message = 'Find me a job as a drone pilot';
+  const tasks = taskStore();
+  const input = {
+    ...base, env: modelEnv(message), message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks
+  };
+  const first = await coordinateInboundMessage(input);
+  const replay = await coordinateInboundMessage(input);
+  assert.equal(first.ok, true);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.tasks[0].taskId, first.tasks[0].taskId);
+  assert.equal(tasks.records.size, 1);
+});
+
+test('same inbound event identity with changed message content fails closed', async () => {
+  const tasks = taskStore();
+  const journeyStoreStub = { async listByActor() { return []; } };
+  const firstMessage = 'Find me a job as a drone pilot';
+  const first = await coordinateInboundMessage({
+    ...base, env: modelEnv(firstMessage), message: firstMessage,
+    journeyStore: journeyStoreStub, taskStore: tasks
+  });
+  const changedMessage = 'Find me a job as a store manager';
+  const changed = await coordinateInboundMessage({
+    ...base, env: modelEnv(changedMessage), message: changedMessage,
+    journeyStore: journeyStoreStub, taskStore: tasks
+  });
+  assert.equal(first.ok, true);
+  assert.equal(changed.ok, false);
+  assert.equal(changed.code, 'TASK_BATCH_PERSISTENCE_FAILED');
+  assert.equal(tasks.records.size, 1);
+});
