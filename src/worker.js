@@ -1271,6 +1271,15 @@ export default {
         // A completed employment profile can still have an open CV review queue,
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
+        // Business-operation clarification is short-lived. Expire it before it
+        // can compete with a later checkout or approval response.
+        if (s.pendingBusinessOperationClarification) {
+          const createdAt = Number(s.pendingBusinessOperationClarification.createdAt || 0);
+          if (!createdAt || Date.now() - createdAt > 10 * 60 * 1000) {
+            delete s.pendingBusinessOperationClarification;
+            await sessionEngine.saveSession(sender, s);
+          }
+        }
         const activeJourneyContexts = [];
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
@@ -1357,6 +1366,13 @@ export default {
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
+        if (s.pendingBusinessOperationClarification) activeJourneyContexts.push({
+          type: 'business-operation-clarification',
+          journeyLabel: 'business document preparation',
+          currentQuestion: 'What would you like to prepare: a quote, an invoice, or something else?',
+          step: 'BUSINESS_OPERATION',
+          answerContract: { type: 'choice', values: ['quote', 'invoice', 'other'] }
+        });
         if (s.restaurantMenuStep) activeJourneyContexts.push({ type: 'restaurant-menu-setup', step: s.restaurantMenuStep });
         if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({ type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand });
         if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) activeJourneyContexts.push({ type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' });
