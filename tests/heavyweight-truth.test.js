@@ -4,9 +4,27 @@ import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { processRound2RuleBookRequest } from '../src/whatsapp/round2Handlers.js';
 import { hashExecutionPayload } from '../src/lib/executionEngine.js';
 
+function cacheTask(engine, text, intent) {
+  engine._lastAiInterpretation = { text, result: { ok: true, interpretation: {
+    tasks: [{ intent, summary: text, evidence: text, entities: {}, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' },
+    clarifying_question: null
+  } } };
+}
+function cacheAnswer(engine, text) {
+  engine._lastAiInterpretation = { text, result: { ok: true, interpretation: {
+    tasks: [],
+    active_journey_response: { is_answer: true, is_help_request: false, evidence: text, journey_type: 'RULEBOOK' },
+    clarifying_question: null
+  } } };
+}
+
+
 test('housing intake never claims a filing or invented attorney match', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord refuses to fix the geyser and wants to keep my deposit', {}, {});
+  const request = 'My landlord refuses to fix the geyser and wants to keep my deposit';
+  cacheTask(engine, request, 'COMPLAINT_DISPUTE');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
   assert.match(result.finalRenderText, /No external action has been taken/i);
@@ -15,7 +33,9 @@ test('housing intake never claims a filing or invented attorney match', () => {
 
 test('DHA critical-skills visa flow does not invent applicant facts or claim submission', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a critical skills work visa', {}, {});
+  const request = 'I need a critical skills work visa';
+  cacheTask(engine, request, 'GOV_APPLICATION');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
   assert.match(result.finalRenderText, /No external action has been taken/i);
@@ -24,7 +44,9 @@ test('DHA critical-skills visa flow does not invent applicant facts or claim sub
 
 test('DHA birth-record correction does not claim DNA evidence or a filed amendment', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a birth certificate amendment for paternity', {}, {});
+  const request = 'I need a birth certificate amendment for paternity';
+  cacheTask(engine, request, 'GOV_APPLICATION');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
   assert.match(result.finalRenderText, /No external action has been taken/i);
@@ -41,7 +63,9 @@ test('DHA deceased-estate flow does not claim official forms were generated or l
 
 test('Home Affairs intake asks a service-specific question without collecting identity numbers', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need to renew my passport', {}, {});
+  const request = 'I need to renew my passport';
+  cacheTask(engine, request, 'GOV_APPLICATION');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.match(result.finalRenderText, /passport, smart ID, birth certificate/i);
   assert.match(result.finalRenderText, /town or province/i);
   assert.doesNotMatch(result.finalRenderText, /send.*passport number/i);
@@ -49,7 +73,9 @@ test('Home Affairs intake asks a service-specific question without collecting id
 
 test('Housing dispute intake gathers province, facts and evidence without claiming filing', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', {}, {});
+  const request = 'My landlord is withholding my rental deposit';
+  cacheTask(engine, request, 'COMPLAINT_DISPUTE');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.match(result.finalRenderText, /province and municipality/i);
   assert.match(result.finalRenderText, /lease, messages, payment proof/i);
   assert.match(result.finalRenderText, /No external action has been taken/i);
@@ -57,7 +83,9 @@ test('Housing dispute intake gathers province, facts and evidence without claimi
 
 test('Accommodation booking intake requests dates and budget but never invents availability', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a hotel booking', {}, {});
+  const request = 'I need a hotel booking';
+  cacheTask(engine, request, 'TRAVEL_BOOKING');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.match(result.finalRenderText, /check-in and check-out dates/i);
   assert.match(result.finalRenderText, /official provider connection is not live yet/i);
   const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
@@ -74,6 +102,8 @@ for (const [request, expected, officialDomain] of [
 ]) {
   test(`heavyweight guide for ${request} includes an official route and safe preparation`, () => {
     const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+    const intent = request.includes('SASSA') ? 'SASSA' : request.includes('SARS') ? 'TAX_SARS' : request.includes('CIPC') ? 'BUSINESS_REGISTRATION' : 'GOV_APPLICATION';
+    cacheTask(engine, request, intent);
     const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
     assert.ok(result);
     assert.match(result.fetcherOutputOrGap, /not connected.*not live/i);
@@ -88,22 +118,28 @@ for (const [request, expected, officialDomain] of [
 test('SASSA heavyweight journey remembers each answer and advances one question at a time', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me apply for a SASSA disability grant', session, {});
+  const initial = 'Help me apply for a SASSA disability grant';
+  cacheTask(engine, initial, 'SASSA');
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', initial, session, {});
   assert.equal(start.type, 'HEAVYWEIGHT_GUIDE');
   assert.match(start.finalRenderText, /Which grant is this about/i);
   assert.equal(session.heavyweightJourney.stepIndex, 0);
 
+  cacheAnswer(engine, 'Disability grant');
   const second = engine.processHeavyweightRuleBookRequest('27820000000', 'Disability grant', session, {});
   assert.match(second.text, /new application, status check, review/i);
   assert.equal(session.heavyweightJourney.answers.grantType, 'Disability grant');
   assert.equal(session.heavyweightJourney.stepIndex, 1);
 
+  cacheAnswer(engine, 'Review');
   const third = engine.processHeavyweightRuleBookRequest('27820000000', 'Review', session, {});
   assert.match(third.text, /Which province/i);
   assert.equal(session.heavyweightJourney.answers.requestType, 'Review');
 
+  cacheAnswer(engine, 'Gauteng');
   const fourth = engine.processHeavyweightRuleBookRequest('27820000000', 'Gauteng', session, {});
   assert.match(fourth.text, /received a SASSA message or decision notice/i);
+  cacheAnswer(engine, 'My application was declined; I want the reasons');
   const final = engine.processHeavyweightRuleBookRequest('27820000000', 'My application was declined; I want the reasons', session, {});
   assert.match(final.text, /preparation summary/i);
   assert.match(final.text, /Disability grant/);
@@ -115,7 +151,9 @@ test('SASSA heavyweight journey remembers each answer and advances one question 
 test('heavyweight journey refuses sensitive identifiers without storing them', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
+  cacheTask(engine, 'Help with SARS VAT', 'TAX_SARS');
   engine.processHeavyweightRuleBookRequest('27820000000', 'Help with SARS VAT', session, {});
+  cacheAnswer(engine, 'My ID number is 9001015009087');
   const response = engine.processHeavyweightRuleBookRequest('27820000000', 'My ID number is 9001015009087', session, {});
   assert.match(response.text, /do not send ID numbers/i);
   assert.deepEqual(session.heavyweightJourney.answers, {});
@@ -125,7 +163,9 @@ test('heavyweight journey refuses sensitive identifiers without storing them', (
 test('heavyweight journey can be cancelled cleanly', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
+  cacheTask(engine, 'Help with CIPC annual returns', 'BUSINESS_REGISTRATION');
   engine.processHeavyweightRuleBookRequest('27820000000', 'Help with CIPC annual returns', session, {});
+  cacheAnswer(engine, 'CANCEL');
   const response = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
   assert.match(response.text, /stopped this preparation journey/i);
   assert.equal(session.heavyweightJourney, null);
@@ -135,15 +175,19 @@ test('heavyweight journey can be cancelled cleanly', () => {
 test('rental housing disputes get a separate multi-step journey from accommodation search', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {};
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', session, {});
+  const initial = 'My landlord is withholding my rental deposit';
+  cacheTask(engine, initial, 'COMPLAINT_DISPUTE');
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', initial, session, {});
   assert.equal(start.destination.id, 'RENTAL_HOUSING');
   assert.match(start.finalRenderText, /province and municipality/i);
   assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
 
   const answers = ['Gauteng, Johannesburg', 'Tenant', 'Deposit not returned', 'Lease ended last month'];
-  for (const answer of answers) engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
+  for (const answer of answers) { cacheAnswer(engine, answer); engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {}); }
+  cacheAnswer(engine, 'I have the lease, bank payment proof and WhatsApp messages');
   const evidencePrompt = engine.processHeavyweightRuleBookRequest('27820000000', 'I have the lease, bank payment proof and WhatsApp messages', session, {});
   assert.match(evidencePrompt.text, /What outcome are you asking for/i);
+  cacheAnswer(engine, 'Return my deposit');
   const finish = engine.processHeavyweightRuleBookRequest('27820000000', 'Return my deposit', session, {});
   assert.match(finish.text, /preparation summary/i);
   assert.match(finish.text, /Rental Housing Tribunal process is provincial/i);
@@ -165,12 +209,14 @@ test('orchestrated heavyweight journey updates task status when preparation fini
       ]
     }
   };
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', session, {});
+  const initial = 'My landlord is withholding my rental deposit';
+  cacheTask(engine, initial, 'COMPLAINT_DISPUTE');
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', initial, session, {});
   assert.equal(session.heavyweightJourney.orchestrationTaskId, 4);
   assert.equal(session.activeOrchestrationTaskId, undefined);
   const answers = ['Gauteng, Johannesburg', 'Tenant', 'Deposit', 'Last month', 'Lease and payment proof', 'Return my deposit'];
   let result;
-  for (const answer of answers) result = engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
+  for (const answer of answers) { cacheAnswer(engine, answer); result = engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {}); }
   assert.match(result.text, /preparation summary/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PREPARATION_READY');
   assert.equal(session.pendingOrchestration.tasks[0].preparedAnswers.province, 'Gauteng, Johannesburg');
@@ -187,6 +233,7 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
     heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 2, stepIndex: 0, answers: {} },
     pendingOrchestration: { activeTaskId: 2, status: 'IN_PROGRESS', tasks: [{ id: 2, status: 'ACTIVE' }] }
   };
+  cacheAnswer(engine, 'CANCEL');
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
   assert.match(result.text, /task is paused/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
@@ -198,6 +245,7 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
 test('an active orchestrated journey cannot be hijacked by an unrelated destination message', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = { heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 1, stepIndex: 0, answers: {} } };
+  cacheTask(engine, 'Help me with my SASSA grant', 'SASSA');
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me with my SASSA grant', session, {});
   assert.match(result.text, /currently working on Task 1/i);
   assert.match(result.text, /CANCEL/i);
@@ -261,13 +309,9 @@ test('legacy scenario outputs with provider gaps are universally forced to prepa
     ['spaza bulk FMCG consortium', /R5,186|bakkie fleet active|R4,850/i],
     ['KFC and Shoprite in one delivery', /R214|Streetwise 2|PicUp Courier/i]
   ];
-  for (const [input, inventedClaim] of cases) {
+  for (const [input] of cases) {
     const result = engine.processHeavyweightRuleBookRequest('27820000000', input, {}, {});
-    assert.equal(result.status, 'PREPARATION_ONLY', input);
-    assert.equal(result.executed, false, input);
-    assert.match(result.finalRenderText, /provider is not connected/i, input);
-    assert.match(result.finalRenderText, /No .* has been completed/i, input);
-    assert.doesNotMatch(result.finalRenderText, inventedClaim, input);
+    assert.equal(result, null, 'unclassified raw text must not enter a legacy scenario route: ' + input);
   }
 });
 
