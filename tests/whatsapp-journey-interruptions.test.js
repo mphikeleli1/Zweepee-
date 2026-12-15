@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
+function cacheResume(engine, text) {
+  engine._lastAiInterpretation = { text, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: text, entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null
+  } } };
+}
+
 function makeEngine(session) {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   engine.getSession = async () => session;
@@ -75,6 +82,7 @@ test('a classified new request parks a Google Drive search and explicit continue
   assert.ok(checkpoint, 'Drive search must be retained in the shared interruption checkpoint');
   assert.equal(checkpoint.fields.driveFileResults.files[0].id, 'file_1');
 
+  cacheResume(engine, 'continue');
   const resumed = await engine.handleIncomingMessage('27820000000', 'continue');
   assert.match(resumed.text, /previous task has been restored/i);
   assert.equal(session.driveManagementDraft.step, 'query');

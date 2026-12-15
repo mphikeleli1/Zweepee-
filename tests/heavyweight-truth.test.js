@@ -195,7 +195,10 @@ test('heavyweight journey can be cancelled cleanly', () => {
   const session = {};
   cacheTask(engine, 'Help with CIPC annual returns', 'BUSINESS_REGISTRATION');
   engine.processHeavyweightRuleBookRequest('27820000000', 'Help with CIPC annual returns', session, {});
-  cacheAnswer(engine, 'CANCEL');
+  engine._lastAiInterpretation = { text: 'CANCEL', result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'cancel saved task', evidence: 'CANCEL', entities: { operation: 'CANCEL' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' }, clarifying_question: null
+  } } };
   const response = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
   assert.match(response.text, /stopped this preparation journey/i);
   assert.equal(session.heavyweightJourney, null);
@@ -263,7 +266,10 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
     heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 2, stepIndex: 0, answers: {} },
     pendingOrchestration: { activeTaskId: 2, status: 'IN_PROGRESS', tasks: [{ id: 2, status: 'ACTIVE' }] }
   };
-  cacheAnswer(engine, 'CANCEL');
+  engine._lastAiInterpretation = { text: 'CANCEL', result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'cancel saved task', evidence: 'CANCEL', entities: { operation: 'CANCEL' }, missing: [], confidence: 0.98 }],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', journey_type: '' }, clarifying_question: null
+  } } };
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
   assert.match(result.text, /task is paused/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
@@ -497,6 +503,7 @@ test('explicit resume restores the saved session journey without treating the co
   };
   engine.getSession = async () => session;
   engine.saveSession = async () => {};
+  engine._lastAiInterpretation = { text: 'continue previous task', result: { ok: true, interpretation: { tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: 'continue previous task', entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null } } };
   const result = await engine.handleIncomingMessage('27820000000', 'continue previous task');
   assert.equal(session.restaurantMenuStep, 'ITEMS');
   assert.equal(session.restaurantMenuDraft.restaurantName, 'My Restaurant');
@@ -519,6 +526,7 @@ test('resuming an older session journey checkpoints the currently active journey
   };
   engine.getSession = async () => session;
   engine.saveSession = async () => {};
+  engine._lastAiInterpretation = { text: 'resume previous task', result: { ok: true, interpretation: { tasks: [{ intent: 'JOURNEY_CONTROL', summary: 'resume saved task', evidence: 'resume previous task', entities: { operation: 'RESUME' }, missing: [], confidence: 0.98 }], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null } } };
   const result = await engine.handleIncomingMessage('27820000000', 'resume previous task');
   assert.equal(session.googleDocDraft.step, 'body');
   assert.equal(session.restaurantMenuStep, undefined);
