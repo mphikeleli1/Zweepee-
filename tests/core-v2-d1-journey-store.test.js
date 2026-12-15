@@ -50,14 +50,14 @@ test('D1 journey store inserts into isolated Core 2.0 table', async () => {
 
 test('D1 journey store decodes only records with matching schema and version', async () => {
   const saved = record();
-  const db = fakeDb({ row: { version: 1, record_json: JSON.stringify(saved) } });
+  const db = fakeDb({ row: { actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1, record_json: JSON.stringify(saved) } });
   const store = createD1JourneyStore(db);
   assert.deepEqual(await store.get('wa:1', 'j-1'), saved);
 
   const corrupt = createD1JourneyStore(fakeDb({
-    row: { version: 2, record_json: JSON.stringify(saved) }
+    row: { actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 2, record_json: JSON.stringify(saved) }
   }));
-  assert.equal(await corrupt.get('wa:1', 'j-1'), null);
+  assert.equal(await corrupt.get('wa:1', 'j-1'), null);\n  const wrongOwner = createD1JourneyStore(fakeDb({ row: { actor_id: 'wa:other', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1, record_json: JSON.stringify(saved) } }));\n  assert.equal(await wrongOwner.get('wa:1', 'j-1'), null);
 });
 
 test('D1 compare-and-swap is bound to actor, journey and expected version', async () => {
