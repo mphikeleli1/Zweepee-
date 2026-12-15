@@ -155,7 +155,6 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     const cvSectionEnums = ['WORK_EXPERIENCE', 'EDUCATION', 'CONTACT_DETAILS', 'PRESENTATION', 'WHOLE_CV', 'OTHER'];
     const jobSeekingOperationEnums = ['RESUME'];
     if (intent === 'JOB_SEEKING' && entities.operation && !jobSeekingOperationEnums.includes(entities.operation)) delete entities.operation;
-    if (intent !== 'JOB_SEEKING') delete entities.operation;
     const workspaceOperationEnums = ['DOCS_CREATE', 'CALENDAR_CREATE_EVENT', 'CALENDAR_LIST_EVENTS', 'GMAIL_LIST_MESSAGES', 'GMAIL_SEND_EMAIL', 'GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE', 'DRIVE_CREATE_FILE', 'DRIVE_EDIT_FILE', 'DRIVE_RENAME_FILE', 'DRIVE_BROWSE_FOLDER', 'DRIVE_CREATE_FOLDER', 'DRIVE_SHARE_FILE', 'DRIVE_MOVE_FILE', 'DRIVE_TRASH_FILE'];
     if (intent === 'BUSINESS_HELP') {
       const businessOperations = ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'];

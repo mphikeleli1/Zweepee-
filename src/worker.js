@@ -1710,9 +1710,7 @@ export default {
           // A validated resume command is a control action, not a fresh job-search
           // request. Keep it out of the interruption path that parks work-history
           // interviews as COMPLETED before the resume handler can restore them.
-          const resumeJobSearchCommand = frontDoorTasks.some(task =>
-            task.intent === 'JOB_SEEKING' && task.entities?.operation === 'RESUME'
-          );
+          const resumeJobSearchCommand = /^(resume|continue) job search$/i.test(incoming);
           const startJobSearch = isJobSearchRequest && !resumeJobSearchCommand;
           // CV destination and operation come from the universal AI task, not
           // from a second phrase matcher after classification.
