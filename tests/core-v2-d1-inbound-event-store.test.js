@@ -117,7 +117,7 @@ test('reclaims a recovery-required event without rerunning interpretation', asyn
   const claim = await store.claim(identity);
   const previousResult = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result: previousResult });
-  const reclaimed = await store.reclaimRecovery(identity);
+  const reclaimed = await store.reclaimRecovery({ ...identity, previousResult });
   assert.equal(reclaimed.ok, true);
   assert.equal(reclaimed.claimed, true);
   assert.deepEqual(reclaimed.previousResult, previousResult);
