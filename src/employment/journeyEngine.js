@@ -1048,7 +1048,7 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const staleSubmissions = await this.reconcileStaleSubmissions();
     const refreshed = await this.refreshAuthorisedCampaigns();
-    const result = { staleSubmissionsReconciled: staleSubmissions.reconciled || 0, outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
+    const result = { staleSubmissionsReconciled: staleSubmissions.reconciled || 0, outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, applicationPackIntegrityFailures: 0, ...refreshed };
     const outreachRows = await this.db.prepare(`
       SELECT o.outreach_id, c.full_name, c.phone_number, c.profile_json, e.*
       FROM employment_outreach o
@@ -1078,7 +1078,9 @@ export class EmploymentJourneyEngine {
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      SELECT a.application_id, a.application_pack_json, a.application_pack_version,
+             a.application_pack_reviewed_at, a.application_pack_sha256,
+             c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -1091,6 +1093,35 @@ export class EmploymentJourneyEngine {
     `).bind(now(), applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
+      const packVerification = await verifyApplicationPackSnapshot(row);
+      if (!packVerification.ok) {
+        const quarantinedAt = now();
+        try {
+          await this.db.batch([
+            this.db.prepare(`
+              UPDATE employment_applications
+              SET status='RECONCILIATION_REQUIRED', approval_status='REVOKED', updated_at=?
+              WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
+            `).bind(quarantinedAt, row.application_id),
+            this.db.prepare(`
+              INSERT OR IGNORE INTO employment_application_events
+                (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+              SELECT ?, application_id, 'APPLICATION_PACK_INTEGRITY_FAILED', ?,
+                application_ref, ?
+              FROM employment_applications
+              WHERE application_id=? AND status='RECONCILIATION_REQUIRED'
+            `).bind(
+              'application_pack_integrity_' + row.application_id,
+              packVerification.reason, quarantinedAt, row.application_id
+            )
+          ]);
+        } catch (_) {
+          // The row remains queued but is never submitted without a verified pack.
+        }
+        result.applicationPackIntegrityFailures++;
+        continue;
+      }
+      const applicationPack = packVerification.applicationPack;
 
       // Atomically claim the approved application before any external request.
       // Concurrent scheduled/manual dispatchers cannot submit the same row twice.
@@ -1142,7 +1173,13 @@ export class EmploymentJourneyEngine {
       try {
         submitted = await this.applicationAdapter.submitApplication({
           vacancy: row,
-          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+          candidate: {
+            candidateId: row.candidate_id,
+            fullName: row.full_name,
+            phone: row.phone_number,
+            profile: parseJson(row.profile_json, {})
+          },
+          applicationPack
         });
       } catch (_) {
         // A thrown network/runtime error may occur after the provider accepted
