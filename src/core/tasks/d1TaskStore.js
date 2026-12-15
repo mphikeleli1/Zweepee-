@@ -23,6 +23,14 @@ export function createD1TaskStore(db) {
   return Object.freeze({
     async createBatch(records) {
       if (!Array.isArray(records) || records.length === 0) return false;
+      const existing = await Promise.all(records.map((record) => db.prepare(
+        `SELECT record_json FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
+      ).bind(record.actorId, record.taskId).first()));
+      const found = existing.filter(Boolean).length;
+      if (found === records.length) {
+        return existing.every((row, index) => row.record_json === JSON.stringify(records[index]));
+      }
+      if (found !== 0) return false;
       const statements = records.map((record) => db.prepare(
         `INSERT INTO ${TABLE}
          (task_id, actor_id, interpretation_id, capability_id, intent, task_order, status, version, record_json, created_at, updated_at)
@@ -32,9 +40,17 @@ export function createD1TaskStore(db) {
         record.intent, record.order, record.status, record.version,
         JSON.stringify(record), record.createdAt, record.updatedAt
       ));
-      const results = await db.batch(statements);
-      return Array.isArray(results) && results.length === records.length &&
-        results.every((result) => Number(result?.meta?.changes || 0) === 1);
+      try {
+        const results = await db.batch(statements);
+        if (Array.isArray(results) && results.length === records.length &&
+            results.every((result) => Number(result?.meta?.changes || 0) === 1)) return true;
+      } catch (_) {}
+      // A concurrent retry may have won the unique-key race. Accept only an exact full-batch match.
+      const after = await Promise.all(records.map((record) => db.prepare(
+        `SELECT record_json FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
+      ).bind(record.actorId, record.taskId).first()));
+      return after.length === records.length && after.every((row, index) =>
+        row?.record_json === JSON.stringify(records[index]));
     },
 
     async get(actorId, taskId) {
