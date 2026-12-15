@@ -9,7 +9,7 @@ function decode(row) {
   if (!row || typeof row.record_json !== 'string') return null;
   try {
     const record = JSON.parse(row.record_json);
-    if (record?.schemaVersion !== 1 || record.version !== row.version) return null;
+    if (record?.schemaVersion !== 1 || record.version !== row.version ||\n        record.actorId !== row.actor_id || record.journeyId !== row.journey_id ||\n        record.taskId !== row.task_id || record.status !== row.status) return null;
     return record;
   } catch (_) {
     return null;
@@ -41,7 +41,7 @@ export function createD1JourneyStore(db) {
 
     async get(actorId, journeyId) {
       const row = await db.prepare(
-        `SELECT version, record_json FROM ${TABLE} WHERE actor_id = ? AND journey_id = ? LIMIT 1`
+        `SELECT actor_id, journey_id, task_id, status, version, record_json FROM ${TABLE} WHERE actor_id = ? AND journey_id = ? LIMIT 1`
       ).bind(actorId, journeyId).first();
       return decode(row);
     },
@@ -66,7 +66,7 @@ export function createD1JourneyStore(db) {
 
     async listByActor(actorId) {
       const result = await db.prepare(
-        `SELECT version, record_json FROM ${TABLE} WHERE actor_id = ? ORDER BY updated_at DESC`
+        `SELECT actor_id, journey_id, task_id, status, version, record_json FROM ${TABLE} WHERE actor_id = ? ORDER BY updated_at DESC`
       ).bind(actorId).all();
       return (result?.results || []).map(decode).filter(Boolean);
     }
