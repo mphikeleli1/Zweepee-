@@ -283,6 +283,36 @@ export async function coordinateInboundMessage(input = {}) {
     provider, eventId, actorId, messageHash, now: now()
   });
   if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
+  if (claimed.recovery === true) {
+    if (typeof input.recoverInboundEvent !== 'function') {
+      return fail('INBOUND_EVENT_RECOVERY_HANDLER_REQUIRED', { retrySafe: true });
+    }
+    let recovered;
+    try {
+      recovered = await input.recoverInboundEvent({
+        actorId, provider, eventId, messageHash,
+        previousResult: claimed.previousResult,
+        now: now()
+      });
+    } catch (_) {
+      recovered = fail('INBOUND_EVENT_RECOVERY_FAILED', { retrySafe: true });
+    }
+    const stillPending = recovered?.retrySafe === true;
+    const recorded = stillPending
+      ? await eventStore.markRecoveryRequired({
+          provider, eventId, actorId, messageHash, token: claimed.token,
+          result: recovered, now: now()
+        })
+      : await eventStore.complete({
+          provider, eventId, actorId, messageHash, token: claimed.token,
+          result: recovered, now: now()
+        });
+    if (!recorded?.ok) return fail('INBOUND_EVENT_RECOVERY_RESULT_PENDING', {
+      retrySafe: true, result: recovered
+    });
+    return { ...recovered, recovered: true };
+  }
+
   if (claimed.replay) {
     if (claimed.recoveryRequired === true &&
         typeof input.recoverInboundEvent === 'function' &&
