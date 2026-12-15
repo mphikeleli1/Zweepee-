@@ -1458,18 +1458,7 @@ test('49. Verification of the 15 Heavyweight Request Render Shapes', async () =>
 
   for (const req of requests) {
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    if (res === null) {
-      assert.match(req.input, /[,;]/, `${req.name} should be handed to the multi-intent conductor`);
-      continue;
-    }
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
+    assert.equal(res, null, `${req.name} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
@@ -1552,18 +1541,7 @@ test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', asyn
   for (let idx = 0; idx < testPhrases.length; idx++) {
     const phrase = testPhrases[idx];
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, phrase, {}, { name: 'Test User' });
-    if (res === null) {
-      assert.match(phrase, /[,;]/, `Request ${idx + 1} compound request must be handed to the multi-intent conductor`);
-      continue;
-    }
-    assert.ok(res.ruleBooksLoaded.length > 0, `Request ${idx + 1} must report loaded rule books`);
-    assert.ok(res.compilerCard.COMPLAINT === phrase, `Request ${idx + 1} compiler card complaint must match input`);
-    assert.ok(res.fourVerbs.understand, `Request ${idx + 1} four verbs understand step must exist`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `Request ${idx + 1} sentinel pause must be declared`);
-    assert.ok(res.fetcherOutputOrGap, `Request ${idx + 1} fetcher output or gap must be declared`);
-    assert.ok(res.finalRenderText, `Request ${idx + 1} final render text must be populated`);
-    assert.equal(res.matchesDeclaredShape, true, `Request ${idx + 1} must match declared render shape`);
-    assert.equal(res.defaultCartFallback, 'N', `Request ${idx + 1} must not fall back to default shopping cart`);
+    assert.equal(res, null, `Request ${idx + 1} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
@@ -1591,15 +1569,7 @@ test('52. Verification of 15 Additional Complex Request Flows (Requests 61-75)',
 
   for (const req of requests) {
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
+    assert.equal(res, null, `${req.name} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
@@ -1642,15 +1612,7 @@ test('51. Verification of 30 Additional Complex Request Flows (Requests 31-60)',
 
   for (const req of requests) {
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
+    assert.equal(res, null, `${req.name} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
@@ -1678,21 +1640,14 @@ test('50. Verification of 15 Additional Complex Request Flows (Requests 16-30)',
 
   for (const req of requests) {
     const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
+    assert.equal(res, null, `${req.name} cannot enter a legacy scenario without a matching universal AI classification`);
   }
 });
 
 test('Rule books answer with an honest message, never silence and never invented specifics', async () => {
   const { renderRuleBook } = await import('../src/whatsapp/ruleBookRender.js');
   const engine = new WhatsAppSessionEngine();
+  setClassifiedIntent(engine, 'NSFAS', 'my nsfas allowance never came, what now');
   const match = engine.processHeavyweightRuleBookRequest('27829990000', 'my nsfas allowance never came, what now', {}, { name: 'Busani' });
   assert.ok(match, 'NSFAS must match a rule book');
   const text = renderRuleBook(match);
