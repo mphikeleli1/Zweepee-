@@ -12,7 +12,7 @@
 import { interpretInboundMessage } from '../interpretation/interpreter.js';
 import { planValidatedTasks } from '../planning/planner.js';
 import { createTaskBatch } from '../tasks/taskManager.js';
-import { interruptJourney } from '../journeys/journeyManager.js';
+import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
@@ -21,7 +21,7 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
  * owns the conversation until it completes; immediately prepared tasks may be
  * followed by the next planned task. The task store remains the source of truth.
  */
-export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext = {}, now = () => Date.now() } = {}) {
+export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore = null, adapterContext = {}, now = () => Date.now() } = {}) {
   if (!taskAdapters) return { ok: true, startedTasks: [], waitingForUser: false, queuedTaskIds: [] };
   if (!taskStore || typeof taskStore.listByActor !== 'function') {
     return fail('TASK_DISPATCH_STORE_UNAVAILABLE', { retrySafe: true });
@@ -64,7 +64,34 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, a
   let latest;
   try { latest = await taskStore.listByActor(actorId); }
   catch (_) { return fail('TASK_DISPATCH_STATE_LOOKUP_PENDING', { retrySafe: true, startedTasks: started }); }
-  return { ok: true, startedTasks: started, waitingForUser: false, queuedTaskIds: latest.filter((item) => item.status === 'PLANNED').map((item) => item.taskId) };
+  let resumedJourney = null;
+  if (journeyStore && typeof journeyStore.listByActor === 'function') {
+    let journeys;
+    try { journeys = await journeyStore.listByActor(actorId); }
+    catch (_) { return fail('TASK_DISPATCH_JOURNEY_LOOKUP_PENDING', { retrySafe: true, startedTasks: started }); }
+    const activeJourney = journeys.find((journey) => journey.status === 'ACTIVE');
+    if (!activeJourney) {
+      const interruptedIds = [...new Set(latest.map((task) => task.interruptedJourneyId).filter(Boolean))];
+      for (const interruptedJourneyId of interruptedIds) {
+        const batch = latest.filter((task) => task.interruptedJourneyId === interruptedJourneyId)
+          .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0) || Number(a.order || 0) - Number(b.order || 0));
+        if (!batch.length || batch.some((task) => !['PREPARED','COMPLETED','FAILED','CANCELLED'].includes(task.status))) continue;
+        const parked = journeys.find((journey) => journey.journeyId === interruptedJourneyId && journey.status === 'PARKED');
+        if (!parked || parked.interruptedByTaskId !== batch[0].taskId) continue;
+        const resumed = await resumeJourney(journeyStore, {
+          actorId, journeyId: parked.journeyId, resumingTaskId: batch[0].taskId
+        }, now());
+        if (!resumed.ok) return fail('INTERRUPTED_JOURNEY_RESUME_PENDING', {
+          retrySafe: true, journeyId: parked.journeyId, reason: resumed.code, startedTasks: started
+        });
+        resumedJourney = resumed.journey;
+        break;
+      }
+    }
+  }
+  return { ok: true, startedTasks: started, waitingForUser: false,
+    queuedTaskIds: latest.filter((item) => item.status === 'PLANNED').map((item) => item.taskId),
+    resumedJourney };
 }
 
 async function digest(value) {
@@ -272,7 +299,7 @@ async function coordinateClaimedInboundMessage({
         });
       }
       if (handled?.outcome === 'CANDIDATE_PROFILE_SAVED' || handled?.journey?.status === 'COMPLETED') {
-        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, now });
+        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext, now });
         if (!followOn.ok) return fail('FOLLOW_ON_TASK_DISPATCH_PENDING', {
           retrySafe: true, reason: followOn.code, completedJourneyId: currentJourney.journeyId
         });
