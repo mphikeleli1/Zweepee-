@@ -511,6 +511,8 @@ test('the exact work-history question bank survives a role change and resume', a
 test('a CV regeneration request interrupts and preserves an active work-history interview', async () => {
   const message = 'Regenerate my CV';
   const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: original,
@@ -543,8 +545,8 @@ test('a CV regeneration request interrupts and preserves an active work-history 
     'the stale WhatsApp interview flag must be cleared');
   assert.deepEqual(
     result.savedState.data.workHistoryInterview,
-    original.data.workHistoryInterview,
-    'CV regeneration must preserve the exact interview question and saved answers'
+    expectedInterview,
+    'CV regeneration must preserve the exact interview question bank, index and saved answers'
   );
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
