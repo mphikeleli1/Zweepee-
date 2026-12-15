@@ -1414,6 +1414,8 @@ test('real WhatsApp webhook pauses a Store Manager interview before an early Goo
 test('raw Google Workspace phrases cannot open Docs or Drive workflows without a validated workspace intent', async () => {
   const messages = [
     'create a Google Doc',
+    'create document',
+    'create calendar event',
     'create a file in my Google Drive',
     'edit a file in my Google Drive',
     'rename a file in my Google Drive',
@@ -1435,7 +1437,7 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
       }]
     });
     const saved = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-    for (const field of ['googleDocDraft', 'driveWriteDraft', 'driveManagementDraft', 'driveBrowseDraft', 'driveFolderDraft']) {
+    for (const field of ['googleDocDraft', 'workspaceDraft', 'driveWriteDraft', 'driveManagementDraft', 'driveBrowseDraft', 'driveFolderDraft']) {
       assert.equal(saved[field], undefined, `${message} must not open ${field}`);
     }
     const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));

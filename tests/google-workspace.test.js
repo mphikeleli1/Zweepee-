@@ -195,6 +195,12 @@ test('Google connector registers email, calendar and documents when configured',
   }]);
 });
 
+function setActiveJourneyAnswer(engine, message) {
+  engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
+    tasks:[], active_journey_response:{is_answer:true,is_help_request:false,evidence:message}, clarifying_question:null
+  }}};
+}
+
 function setWorkspaceIntent(engine, message, operation) {
   engine._lastAiInterpretation = { text:message, result:{ ok:true, interpretation:{
     tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',confidence:0.98,evidence:message,entities:{workspace_operation:operation},missing:[]}],
@@ -282,6 +288,7 @@ test('WhatsApp can browse files inside a selected Drive folder read-only', async
   assert.match(start.text,/Which Drive folder should I open/);
   const matches = await engine.handleIncomingMessage('27820000000','Client Contracts');
   assert.match(matches.text,/Choose the folder to open/);
+  setActiveJourneyAnswer(engine, '1');
   const files = await engine.handleIncomingMessage('27820000000','1');
   assert.match(files.text,/Files in Client Contracts/);
   assert.match(files.text,/Project proposal/);
@@ -549,6 +556,9 @@ test('WhatsApp Drive rename requires file selection, exact preview and explicit 
   const results = await engine.handleIncomingMessage('27820000000','Project proposal');
   assert.match(results.text,/Which file should I rename/);
   assert.match(results.text,/Project proposal/);
+  setActiveJourneyAnswer(engine, '1');
+  setActiveJourneyAnswer(engine, '1');
+  setActiveJourneyAnswer(engine, '1');
   const selected = await engine.handleIncomingMessage('27820000000','1');
   assert.match(selected.text,/What should the new file name be/);
   const preview = await engine.handleIncomingMessage('27820000000','Final proposal.docx');
