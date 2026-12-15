@@ -7,6 +7,7 @@
  */
 import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
 import { createD1TaskStore } from './tasks/d1TaskStore.js';
+import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage } from './orchestration/inboundCoordinator.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
@@ -23,6 +24,7 @@ export function createCoreV2Runtime({ env } = {}) {
 
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
+  const eventStore = createD1InboundEventStore(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore });
 
   const taskAdapters = Object.freeze({
@@ -36,6 +38,7 @@ export function createCoreV2Runtime({ env } = {}) {
   return Object.freeze({
     journeyStore,
     taskStore,
+    eventStore,
     capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY,
 
     coordinateInbound({
@@ -54,6 +57,7 @@ export function createCoreV2Runtime({ env } = {}) {
         eventId,
         eventTimestamp,
         now,
+        eventStore,
         journeyStore,
         taskStore,
         capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY,
