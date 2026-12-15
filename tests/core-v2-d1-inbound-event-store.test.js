@@ -12,24 +12,37 @@ function fakeDb() {
           return {
             async run() {
               if (sql.includes('INSERT OR IGNORE')) {
-                const [provider, eventId, actorId, messageHash, token, createdAt, updatedAt] = values;
+                const [provider, eventId, actorId, messageHash, token, leaseExpiresAt, createdAt, updatedAt] = values;
                 const key = provider + ':' + eventId;
                 if (rows.has(key)) return { meta: { changes: 0 } };
                 rows.set(key, {
                   provider, event_id: eventId, actor_id: actorId, message_hash: messageHash,
-                  status: 'PROCESSING', claim_token: token, result_json: null,
+                  status: 'PROCESSING', claim_token: token, lease_expires_at: leaseExpiresAt, result_json: null,
                   created_at: createdAt, updated_at: updatedAt
                 });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes('UPDATE core_v2_inbound_events')) {
                 if (sql.includes("SET status = 'PROCESSING'")) {
-                  const [token, updatedAt, provider, eventId, actorId, messageHash] = values;
+                  const [token, leaseExpiresAt, updatedAt, provider, eventId, actorId, messageHash] = values;
                   const row = rows.get(provider + ':' + eventId);
                   if (!row || row.actor_id !== actorId || row.message_hash !== messageHash ||
                       row.status !== 'RECOVERY_REQUIRED') return { meta: { changes: 0 } };
                   row.status = 'PROCESSING';
                   row.claim_token = token;
+                  row.lease_expires_at = leaseExpiresAt;
+                  row.updated_at = updatedAt;
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.includes('SET claim_token = ?')) {
+                  const [token, leaseExpiresAt, updatedAt, provider, eventId, actorId, messageHash, now] = values;
+                  const row = rows.get(provider + ':' + eventId);
+                  if (!row || row.actor_id !== actorId || row.message_hash !== messageHash ||
+                      row.status !== 'PROCESSING' || row.lease_expires_at > now || !row.result_json) {
+                    return { meta: { changes: 0 } };
+                  }
+                  row.claim_token = token;
+                  row.lease_expires_at = leaseExpiresAt;
                   row.updated_at = updatedAt;
                   return { meta: { changes: 1 } };
                 }
@@ -42,6 +55,7 @@ function fakeDb() {
                 row.status = sql.includes("status = 'COMPLETED'") ? 'COMPLETED' : 'RECOVERY_REQUIRED';
                 row.result_json = resultJson;
                 row.claim_token = null;
+                row.lease_expires_at = null;
                 row.updated_at = updatedAt;
                 return { meta: { changes: 1 } };
               }
