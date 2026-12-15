@@ -45,17 +45,14 @@ export function createD1TaskStore(db) {
       return decode(row);
     },
 
-    async compareAndSwap(actorId, taskId, expectedVersion, nextRecord) {
+    async compareAndSwap(actorId, taskId, expectedVersion, expectedStatus, nextRecord) {
       const result = await db.prepare(
         `UPDATE ${TABLE}
          SET status = ?, version = ?, record_json = ?, updated_at = ?
          WHERE actor_id = ? AND task_id = ? AND version = ? AND status = ?`
       ).bind(
         nextRecord.status, nextRecord.version, JSON.stringify(nextRecord), nextRecord.updatedAt,
-        actorId, taskId, expectedVersion, nextRecord.status === 'COMPLETED' ? 'EXECUTING' :
-          nextRecord.status === 'FAILED' ? (nextRecord.failureCode ? 'EXECUTING' : 'UNCERTAIN') :
-          nextRecord.status === 'UNCERTAIN' ? 'EXECUTING' : nextRecord.status === 'CANCELLED' ? 'PLANNED' :
-          nextRecord.status === 'PARKED' ? 'ACTIVE' : undefined
+        actorId, taskId, expectedVersion, expectedStatus
       ).run();
       return Number(result?.meta?.changes || 0) === 1;
     }
