@@ -26,7 +26,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   INSURANCE: ['type', 'provider', 'location'],
   MONEY_PAYMENTS: ['operation', 'amount', 'currency', 'recipient', 'reference'],
   COMPLAINT_DISPUTE: ['destination', 'matter', 'reference', 'date'],
-  APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference'],
+  APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference', 'vacancy_reference'],
   SMALL_TALK_GREETING: [],
   OTHER: []
 });
