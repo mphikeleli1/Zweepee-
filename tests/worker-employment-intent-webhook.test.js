@@ -213,6 +213,28 @@ test('a vague legal request enters durable destination clarification instead of 
   assert.equal(savedSession.pendingOrchestration?.tasks?.[0]?.intent, 'LEGAL_HELP');
 });
 
+test('an unrelated legal request cannot be consumed by a saved food recommendation prompt', async () => {
+  const result = await sendWhatsAppMessage({
+    text: 'I need help',
+    initialState: completedState(),
+    initialSession: { foodRecommendationAwaitingFoodType: true, foodRecommendationBudgetCents: 5000 },
+    additionalUserKv: { [`users:${sender}`]: JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' }) },
+    aiResults: [{
+      language: 'en',
+      tasks: [task('LEGAL_HELP', 'I need help', 'legal help')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /legal pathway|what kind of help/i);
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.foodRecommendationAwaitingFoodType, true);
+  assert.equal(savedSession.foodRecommendationBudgetCents, 5000);
+});
+
 test('an ambiguous business quote request asks a question and cannot start a quote by raw wording', async () => {
   const userText = 'I need a quote for a plumber';
   const result = await sendWhatsAppMessage({
