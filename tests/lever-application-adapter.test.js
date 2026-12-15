@@ -429,3 +429,44 @@ test('Lever asks again when wording changes even if an ATS field ID is reused', 
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Do you have a valid South African drivers licence?']);
 });
+
+test('Lever uses the candidate-reviewed application snapshot rather than the mutable profile', async () => {
+  const cv = btoa('%PDF-1.7 reviewed cv');
+  const bytes = Uint8Array.from(atob(cv), char => char.charCodeAt(0));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  const sha256 = [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  const calls = [];
+  const adapter = new LeverApplicationAdapter({
+    LEVER_API_KEY: 'employer-secret',
+    USERS_KV: { get: async (key) => key === 'reviewed/cv.pdf' ? cv : null }
+  }, async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'GET') return new Response(JSON.stringify({ data: {
+      personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+      customQuestions: [{ id: 'q', fields: [{ id: 'weekends', text: 'Can you work weekends?', required: true }] }],
+      urls: []
+    } }), { status: 200 });
+    if (url.endsWith('/uploads')) return new Response(JSON.stringify({
+      data: { uri: 'https://api.lever.co/v1/uploads/reviewed-cv' }
+    }), { status: 200 });
+    return new Response(JSON.stringify({ data: { applicationId: 'reviewed-app' } }), { status: 201 });
+  });
+  const result = await adapter.submitApplication({
+    vacancy: { ...vacancy, vacancy_id: 'vacancy-reviewed' },
+    candidate: { candidateId: 'candidate-reviewed', fullName: 'Old Name', profile: {
+      email: 'old@example.com', leverAnswers: { 'Can you work weekends?': 'Yes' }
+    } },
+    applicationPack: { pack: { candidateId: 'candidate-reviewed', vacancyId: 'vacancy-reviewed' },
+      profileSnapshot: { candidateId: 'candidate-reviewed', fullName: 'Reviewed Name',
+        email: 'reviewed@example.com', leverAnswers: { 'Can you work weekends?': 'No' },
+        pendingDocuments: [{ objectKey: 'reviewed/cv.pdf', fileName: 'reviewed-cv.pdf',
+          contentType: 'application/pdf', classification: 'CV', sha256 }],
+        resumeObjectKey: 'reviewed/cv.pdf' } }
+  });
+  assert.equal(result.success, true, JSON.stringify(result));
+  const post = calls.find(call => call.options.method === 'POST' && call.url.includes('/apply?'));
+  const payload = JSON.parse(post.options.body);
+  assert.equal(payload.personalInformation.find(item => item.name === 'fullName').value, 'Reviewed Name');
+  assert.equal(payload.personalInformation.find(item => item.name === 'email').value, 'reviewed@example.com');
+  assert.equal(payload.customQuestions[0].fields[0].value, 'No');
+});

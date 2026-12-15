@@ -203,6 +203,15 @@ export async function completeWhatsAppInboundEvent(db, provider, messageId, toke
     .bind(Date.now(), Date.now(), provider, messageId, token).run();
 }
 
+export async function markWhatsAppInboundSideEffectStarted(db, provider, messageId, token, now = Date.now()) {
+  if (!db?.prepare || !token) throw new Error('INBOUND_SIDE_EFFECT_GUARD_UNAVAILABLE');
+  const result = await db.prepare(`UPDATE whatsapp_inbound_events
+    SET side_effect_started_at=COALESCE(side_effect_started_at,?), updated_at=?
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+    .bind(now, now, provider, messageId, token).run();
+  if (Number(result?.meta?.changes || 0) !== 1) throw new Error('INBOUND_SIDE_EFFECT_GUARD_NOT_RECORDED');
+}
+
 export async function failWhatsAppInboundEvent(db, provider, messageId, token, retryable, error) {
   if (!token) return;
   await db.prepare(`UPDATE whatsapp_inbound_events SET status=?,
@@ -1035,7 +1044,8 @@ export default {
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
           const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
           if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
-            inboundPhase = 'SIDE_EFFECT';
+            await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
+        inboundPhase = 'SIDE_EFFECT';
             await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
           }
@@ -1047,7 +1057,8 @@ export default {
             } else {
               console.error(`[voice] transcription failed: ${heard.reason}`);
               try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
-              inboundPhase = 'SIDE_EFFECT';
+              await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
+        inboundPhase = 'SIDE_EFFECT';
               await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
               return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
             }
@@ -1063,6 +1074,7 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(google|gmail)\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
@@ -1086,6 +1098,7 @@ export default {
 
         // A user can link their own Google account directly from WhatsApp.
         // OAuth consent happens at Google; no password or token is requested in chat.
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(connect|link)\s+(my\s+)?(google|gmail|personal\s+gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
@@ -1111,6 +1124,7 @@ export default {
           }
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
@@ -1172,6 +1186,7 @@ export default {
           await transportAdapter.sendMessage(sender, { text: reply });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
@@ -1186,23 +1201,7 @@ export default {
           }
           messageText = extracted.text;
         }
-        // AI is used for intent discovery, but an exact supported public restaurant
-        // request is already a grounded deterministic signal. Do not make the user
-        // wait for a model call before the existing restaurant journey asks for area.
-        const incomingForIntent = String(messageText || '').trim();
-        const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
-          isRecognizedPublicRestaurantRequest(incomingForIntent);
-        const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
-          isDeterministicJobSearchRequest(incomingForIntent);
-        // CV delivery is an explicit, exact candidate command. Route it
-        // deterministically just like other supported control commands so an
-        // unavailable AI classifier cannot block retrieval of a saved CV.
-        const deterministicCvDeliveryIntent = !buttonPayload && !locationObj &&
-          isCvDeliveryCommand(incomingForIntent);
-        const deterministicCvRegenerationIntent = !buttonPayload && !locationObj &&
-          isCvRegenerationCommand(incomingForIntent);
-        const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
-          /^(?:replace|update) my cv$/i.test(incomingForIntent);
+undefined
 
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
@@ -1213,12 +1212,6 @@ export default {
         // The work-history interview is a deterministic, persisted sub-journey.
         // Its answers belong to the exact active question and must not be blocked
         // by an unrelated front-door intent-classification failure.
-        const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
-          isWorkHistoryInterviewCommand(incomingForIntent);
-        const activeWorkHistoryInterview = !buttonPayload && !locationObj &&
-          savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
-          savedEmploymentState?.isPaused !== true;
-        const isWorkHistoryFlowMessage = deterministicWorkHistoryUpdateIntent || activeWorkHistoryInterview;
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1260,7 +1253,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !isWorkHistoryFlowMessage) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1282,8 +1275,8 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
-        const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !isWorkHistoryFlowMessage) {
+        const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1459,7 +1452,9 @@ export default {
           const isNotCvDocument = /^(?:other|no(?:,? this is not my cv)?|not my cv)$/i.test(cvJourneyAnswer);
           const isCvDetailsApproval = /^(?:yes|y|yeah|yep|correct|looks right|add (?:them|these details)|confirm)$/i.test(cvJourneyAnswer);
           const isCvDetailsDecline = /^(?:no|n|nope|cv only|attach (?:the )?cv only|do not add|don't add|leave them out)$/i.test(cvJourneyAnswer);
-          if (activeJourneyHelpRequested && onboardingActive) {
+          if (onboardingActive && !isActiveJourneyAnswer && !activeJourneyHelpRequested && frontDoorTasks.length === 0) {
+            employmentReply = 'I could not safely tell whether that message answers your saved question or starts something new. Your progress is unchanged. Please answer the current question, or tell me clearly what new task you want to start.';
+          } else if (activeJourneyHelpRequested && onboardingActive) {
             // Help is not an answer. Preserve the exact saved step and repeat
             // its current deterministic guidance; never advance or save the request.
             const currentQuestion = getJobSeekerCurrentQuestion(onboardingState.step);
@@ -1666,7 +1661,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
-          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand) {
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && isActiveJourneyAnswer && !regenerateCvCommand) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -2346,6 +2341,7 @@ export default {
             return result;
           };
         }
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
           const entries = await readInterpretations(env?.SESSIONS_KV, sender);
@@ -2353,6 +2349,7 @@ export default {
           const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
           return await inboundResponse(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
+        await markWhatsAppInboundSideEffectStarted(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim?.token);
         inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
         // Carry the already-computed front-door classification into the session engine.
@@ -3232,13 +3229,15 @@ export default {
           (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
           SELECT ?, 'WHATSAPP_INBOUND', provider || ':' || message_id, status, ?, ?, ?, ?
           FROM whatsapp_inbound_events WHERE provider=? AND message_id=? AND (
-            status='UNCERTAIN' OR (status='PROCESSING' AND updated_at<?))`)
-          .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1], now - 5 * 60 * 1000);
+            status='UNCERTAIN' OR (status='PROCESSING' AND updated_at<?))
+            AND (? != 'RETRYABLE' OR side_effect_started_at IS NULL)`)
+          .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1], now - 5 * 60 * 1000, resolution);
         update = env.DB.prepare(`UPDATE whatsapp_inbound_events SET status=?,
           processing_token=NULL, updated_at=?, last_error=NULL
           WHERE provider=? AND message_id=? AND (status='UNCERTAIN' OR
-            (status='PROCESSING' AND updated_at<?))`)
-          .bind(resolution, now, parts[0], parts[1], now - 5 * 60 * 1000);
+            (status='PROCESSING' AND updated_at<?))
+            AND (? != 'RETRYABLE' OR side_effect_started_at IS NULL)`)
+          .bind(resolution, now, parts[0], parts[1], now - 5 * 60 * 1000, resolution);
       }
       const results = await env.DB.batch([audit, update]);
       const changed = Number(results?.[1]?.meta?.changes || 0);

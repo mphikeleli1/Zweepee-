@@ -342,7 +342,10 @@ CREATE TABLE IF NOT EXISTS employment_applications (
   outcome TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  UNIQUE(candidate_id, vacancy_id),
+  application_pack_json TEXT,
+  application_pack_version TEXT,
+  application_pack_reviewed_at INTEGER,
+  application_pack_sha256 TEXT,
   FOREIGN KEY (candidate_id) REFERENCES employment_candidates(candidate_id),
   FOREIGN KEY (vacancy_id) REFERENCES employment_vacancies(vacancy_id)
 );

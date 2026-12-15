@@ -1,7 +1,7 @@
 name: Tests
 on:
   push:
-    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding]
+    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding, rebuild/mrai-core-v2]
   pull_request:
     branches: [main, security/critical-hardening]
   workflow_dispatch:
@@ -12,5 +12,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - run: npm test
+          node-version: 22.16.0
+      - name: Run full test suite
+        run: npm test
+      - name: Validate employment reapplication migration with SQLite
+        run: python3 scripts/validate_employment_reapplication_migration.py
+      - name: Check Core 2.0 modules
+        run: |
+          node --check src/core/runtime.js
+          node --check src/core/adapters/applicationPackJourney.js
+          node --check src/core/adapters/employmentTaskAdapter.js
+      - name: Validate Worker bundle without deploying
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.json
