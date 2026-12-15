@@ -182,15 +182,40 @@ export async function prepareEmploymentOnboardingAnswer({
   const nextState = await engine.getOnboardingState(actorId);
 
   if (response?.completed === true || response?.profileUpdateCompleted === true) {
+    const candidateProfile = nextState.data || {};
+    const missingName = !String(candidateProfile.name || candidateProfile.fullName || '').trim();
+    const missingRole = !String(candidateProfile.targetRole || candidateProfile.intent || '').trim();
+    const missingLocation = !String(candidateProfile.locationAndTransport || '').split(';')[0].trim();
+    // Match the persistence contract before committing COMPLETED. A profile
+    // that cannot pass upsertCandidate must remain an active, answerable journey.
+    const requiredStep = missingName ? 'CORE_AWAITING_NAME'
+      : missingRole ? 'AWAITING_INTENT'
+      : missingLocation ? 'CONSTRAINT_LOCATION' : null;
+    if (requiredStep) {
+      nextState.step = requiredStep;
+      const nextQuestion = {
+        questionId: questionId(nextState),
+        text: questionText(nextState),
+        answerContract: answerContract(nextState)
+      };
+      return {
+        ok: true,
+        completed: false,
+        accepted: true,
+        nextQuestion,
+        nextData: { adapter: ADAPTER, onboardingState: nextState },
+        message: 'I still need one required detail before I can save your candidate profile.'
+      };
+    }
     return {
       ok: true,
       completed: true,
-      candidateProfile: nextState.data || {},
+      candidateProfile,
       nextQuestion: null,
       nextData: {
         adapter: ADAPTER,
         onboardingState: nextState,
-        candidateProfile: nextState.data || {},
+        candidateProfile,
         candidateProfileSaved: false
       },
       message: response.text || 'Your candidate profile is ready to be saved.'
