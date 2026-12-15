@@ -3796,7 +3796,6 @@ export class WhatsAppSessionEngine {
       : [];
     const frontDoorTasks = buildOrchestrationTasks(frontDoorInterpretation);
     const singleFrontDoorTask = frontDoorTasks.length === 1 ? frontDoorTasks[0] : null;
-    if (String(text).includes('plumber') || String(text).includes('customer')) console.log('BUSINESS_ROUTE_DEBUG', JSON.stringify({text, tasks: frontDoorInterpretation?.tasks, built: frontDoorTasks.map(item => ({ intent: item.intent, entities: item.entities, dispatch: item.route?.dispatch }))}));
     if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.route?.dispatch === 'DESTINATION_CLARIFICATION' && !session.pendingOrchestration?.tasks?.some(item => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
       const candidates = singleFrontDoorTask.route.candidates || [];
       session.pendingOrchestration = { version: 1, tasks: [singleFrontDoorTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
@@ -4219,7 +4218,8 @@ export class WhatsAppSessionEngine {
     }
 
     // The next reply after a food budget is the requested food type, not a new unrelated intent.
-    if (!buttonPayload && session.foodRecommendationAwaitingFoodType && text.trim()) {
+    if (!buttonPayload && session.foodRecommendationAwaitingFoodType && text.trim() &&
+        groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER')) {
       const budgetCents = Number(session.foodRecommendationBudgetCents || 0);
       const matches = await this.commerce.searchCatalog(text.trim());
       const withinBudget = matches.filter((item) =>
