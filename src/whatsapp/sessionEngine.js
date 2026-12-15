@@ -2537,10 +2537,15 @@ export class WhatsAppSessionEngine {
     }
     const isApprovalControl = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
     const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
+    const keepSelectedGmailMessageForAction = !!gateSession.selectedGmailMessage && gateTasks.some(task =>
+      task.intent === 'GOOGLE_WORKSPACE_ACTION' &&
+      ['GMAIL_REPLY_MESSAGE', 'GMAIL_ARCHIVE_MESSAGE', 'GMAIL_TRASH_MESSAGE'].includes(task.entities?.workspace_operation)
+    );
     if (!buttonPayload && !isApprovalControl && isGroundedNewTask && hasInterruptibleSessionJourney(gateSession) &&
         gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
       const fields = {};
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
+        if (field === 'selectedGmailMessage' && keepSelectedGmailMessageForAction) continue;
         if (hasActiveJourneyField(gateSession, field)) {
           fields[field] = gateSession[field];
           delete gateSession[field];

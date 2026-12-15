@@ -1416,6 +1416,9 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
     'create a Google Doc',
     'create document',
     'create calendar event',
+    'check my calendar',
+    'check my inbox',
+    'send an email',
     'create a file in my Google Drive',
     'edit a file in my Google Drive',
     'rename a file in my Google Drive',
@@ -1429,6 +1432,7 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
     const result = await sendWhatsAppMessage({
       text: message,
       initialState: completedState(),
+      initialSession: /archive|trash|reply/i.test(message) ? { selectedGmailMessage: { id:'msg-raw', email:'owner@example.com', senderAddress:'accounts@example.com', threadId:'thread-raw', rfc822MessageId:'<raw@example.com>' } } : {},
       aiResults: [{
         language: 'en',
         tasks: [task('OTHER', message, 'unclassified request')],
@@ -1437,7 +1441,7 @@ test('raw Google Workspace phrases cannot open Docs or Drive workflows without a
       }]
     });
     const saved = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-    for (const field of ['googleDocDraft', 'workspaceDraft', 'driveWriteDraft', 'driveManagementDraft', 'driveBrowseDraft', 'driveFolderDraft']) {
+    for (const field of ['googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'pendingUniversalExecution', 'driveWriteDraft', 'driveManagementDraft', 'driveBrowseDraft', 'driveFolderDraft']) {
       assert.equal(saved[field], undefined, `${message} must not open ${field}`);
     }
     const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));

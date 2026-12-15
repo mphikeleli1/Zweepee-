@@ -309,6 +309,7 @@ test('WhatsApp Drive search lists professional files and retrieves a selected fi
   assert.match(result.text,/Google Drive/);
   assert.match(result.text,/Project proposal/);
   assert.equal(calls.driveSearchArgs.query,'project proposal');
+  setActiveJourneyAnswer(engine, '1');
   const opened = await engine.handleIncomingMessage('27820000000','1');
   assert.match(opened.text,/Project proposal/);
   assert.match(opened.text,/drive.google.com/);
@@ -751,6 +752,7 @@ test('Gmail inbox selection is parked for a new request and restored on explicit
 
 test('Google email draft is parked and restored when a different task arrives', async () => {
   const { engine } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'send an email', 'GMAIL_SEND_EMAIL');
   const started = await engine.handleIncomingMessage('27820000000','send an email');
   assert.match(started.text,/recipient|email address/i);
   assert.equal(engine.session.universalEmailDraft.step,'to');
@@ -799,9 +801,12 @@ test('pending Google approval cannot be displaced by a new request', async () =>
 
 test('Gmail reply uses the selected message thread and requires explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setWorkspaceIntent(engine, 'check my inbox', 'GMAIL_LIST_MESSAGES');
   await engine.handleIncomingMessage('27820000000','check my inbox');
+  setActiveJourneyAnswer(engine, '1');
   const opened = await engine.handleIncomingMessage('27820000000','1');
   assert.match(opened.text,/REPLY/);
+  setWorkspaceIntent(engine, 'REPLY', 'GMAIL_REPLY_MESSAGE');
   const started = await engine.handleIncomingMessage('27820000000','REPLY');
   assert.match(started.text,/Replying to/);
   const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
@@ -870,6 +875,7 @@ test('WhatsApp Gmail archive and trash require exact preview and explicit approv
     id:'mail-77',threadId:'thread-77',from:'Accounts <accounts@example.com>',
     senderAddress:'accounts@example.com',subject:'Old invoice',email:'b@example.com'
   };
+  setWorkspaceIntent(engine, 'archive this email', 'GMAIL_ARCHIVE_MESSAGE');
   const archive=await engine.handleIncomingMessage('27820000000','archive this email');
   assert.match(archive.text,/Archive email — not done yet/);
   assert.match(archive.text,/Old invoice/);
@@ -883,6 +889,7 @@ test('WhatsApp Gmail archive and trash require exact preview and explicit approv
     id:'mail-88',threadId:'thread-88',from:'Accounts <accounts@example.com>',
     senderAddress:'accounts@example.com',subject:'Spam invoice',email:'b@example.com'
   };
+  setWorkspaceIntent(engine, 'delete this email', 'GMAIL_TRASH_MESSAGE');
   const trash=await engine.handleIncomingMessage('27820000000','delete this email');
   assert.match(trash.text,/Move email to Trash — not done yet/);
   assert.equal(calls.preparedInput.action,'gmail.trash');
