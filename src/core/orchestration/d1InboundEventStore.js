@@ -96,6 +96,25 @@ export function createD1InboundEventStore(db) {
       return { ok: true, claimed: true, token, previousResult };
     },
 
+    async recordPreparedResult({ provider, eventId, actorId, messageHash, token, result, now = Date.now() } = {}) {
+      if (!validIdentity({ provider, eventId, actorId, messageHash }) ||
+          typeof token !== 'string' || !token || !result || typeof result !== 'object' || Array.isArray(result)) {
+        return fail('INVALID_INBOUND_EVENT_PREPARED_RESULT');
+      }
+      let encoded;
+      try { encoded = JSON.stringify(result); } catch (_) { return fail('INBOUND_EVENT_RESULT_NOT_SERIALIZABLE'); }
+      if (!encoded || encoded.length > 120000) return fail('INBOUND_EVENT_RESULT_TOO_LARGE');
+      const updated = await db.prepare(`
+        UPDATE ${TABLE}
+        SET result_json = ?, updated_at = ?
+        WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
+          AND status = 'PROCESSING' AND claim_token = ?
+      `).bind(encoded, now, provider, eventId, actorId, messageHash, token).run();
+      return Number(updated?.meta?.changes || 0) === 1
+        ? { ok: true }
+        : fail('INBOUND_EVENT_PREPARED_RESULT_NOT_RECORDED');
+    },
+
     async complete({ provider, eventId, actorId, messageHash, token, result, now = Date.now() } = {}) {
       if (!validIdentity({ provider, eventId, actorId, messageHash }) ||
           typeof token !== 'string' || !token || !result || typeof result !== 'object' || Array.isArray(result)) {
