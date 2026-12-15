@@ -1291,7 +1291,6 @@ test('Google account status is routed only after universal intent classification
     active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
   }]});
   assert.equal(result.response.status,200);
-  console.log('GOOGLE_STATUS_DEBUG', JSON.stringify({body:result.result,replies:result.outbound.filter(item=>item.url.includes('/sendMessage/')).map(item=>item.body.message),aiCalls:result.aiCalls}));
   assert.match(result.outbound.find(item=>item.url.includes('/sendMessage/'))?.body.message||'',/Google account linking is not configured yet/);
   assert.ok(result.aiCalls>=1,'Google status must pass through the universal classifier');
   assert.match(result.outbound.find(item=>item.url.includes('/sendMessage/'))?.body.message||'',/Google account linking is not configured|connected Google account/i);
@@ -1316,7 +1315,6 @@ test('a validated Google connect request reaches OAuth handling after the univer
     active_journey_response:{is_answer:false,is_help_request:false,evidence:''},clarifying_question:null
   }]});
   assert.equal(result.response.status,200);
-  console.log('GOOGLE_CONNECT_DEBUG', JSON.stringify({body:result.result,replies:result.outbound.filter(item=>item.url.includes('/sendMessage/')).map(item=>item.body.message),aiCalls:result.aiCalls}));
   assert.match(result.outbound.find(item=>item.url.includes('/sendMessage/'))?.body.message||'',/Google connection is not configured yet/);
   assert.ok(result.aiCalls>=1);
   assert.match(result.outbound.find(item=>item.url.includes('/sendMessage/'))?.body.message||'',/Google connection is not configured|secure Google sign-in link/i);
