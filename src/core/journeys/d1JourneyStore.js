@@ -9,7 +9,9 @@ function decode(row) {
   if (!row || typeof row.record_json !== 'string') return null;
   try {
     const record = JSON.parse(row.record_json);
-    if (record?.schemaVersion !== 1 || record.version !== row.version ||\n        record.actorId !== row.actor_id || record.journeyId !== row.journey_id ||\n        record.taskId !== row.task_id || record.status !== row.status) return null;
+    if (record?.schemaVersion !== 1 || record.version !== row.version ||
+        record.actorId !== row.actor_id || record.journeyId !== row.journey_id ||
+        record.taskId !== row.task_id || record.status !== row.status) return null;
     return record;
   } catch (_) {
     return null;
