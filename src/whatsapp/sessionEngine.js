@@ -3801,8 +3801,8 @@ export class WhatsAppSessionEngine {
       session.pendingOrchestration = { version: 1, tasks: [singleFrontDoorTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
       session.pendingDestinationClarification = { taskId: singleFrontDoorTask.id, candidates };
       await this.saveSession(waId, session);
-      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
-      return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\\n\\n${options}\\n\\nReply with a number or service name. Nothing has started.` };
+      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
+      return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\n\n${options}\n\nReply with a number or service name. Nothing has started.` };
     }
     if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.intent === 'BUSINESS_HELP' &&
         !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route?.dispatch) &&
