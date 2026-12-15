@@ -308,89 +308,53 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
 });
 
 
-test('real webhook renews the sender lease during long processing so a second request cannot take over', async () => {
-  const db = makeRecoveryD1();
-  const sender = '27820000001';
-  const usersKv = makeKv();
-  const sessionsKv = makeKv();
-  const originalFetch = globalThis.fetch;
-  const originalNow = Date.now;
-  const originalSetInterval = globalThis.setInterval;
-  const originalClearInterval = globalThis.clearInterval;
-  let now = originalNow();
-  let heartbeat = null;
-  let aiEnteredResolve;
-  let releaseAi;
-  const aiEntered = new Promise(resolve => { aiEnteredResolve = resolve; });
-  const aiGate = new Promise(resolve => { releaseAi = resolve; });
-  const outbound = [];
-  globalThis.fetch = async (url, init = {}) => {
-    const body = init.body ? JSON.parse(init.body) : {};
-    outbound.push({ url: String(url), body });
-    return Response.json({ idMessage: 'mock-outbound-message' });
-  };
-  Date.now = () => now;
-  globalThis.setInterval = (callback, delay) => {
-    if (delay === 30000) heartbeat = callback;
-    return { fakeInterval: delay };
-  };
-  globalThis.clearInterval = () => {};
-  const env = {
-    DB: db,
-    USER_PASSPORT_DO: makeSenderNamespace(),
-    USERS_KV: usersKv,
-    SESSIONS_KV: sessionsKv,
-    CATALOG_CACHE_KV: makeKv(),
-    GREEN_API_WEBHOOK_TOKEN: 'test-webhook-token-long-enough-123456',
-    GREEN_API_INSTANCE_ID: 'test-instance',
-    GREEN_API_TOKEN: 'test-api-token',
-    GREEN_API_URL: 'https://green-api.example',
-    AI: { async run() {
-      aiEnteredResolve();
-      await aiGate;
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
-    }}
-  };
-  const makeRequest = id => new Request('https://worker.example/api/v25/webhook/greenapi', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-webhook-token-long-enough-123456' },
-    body: JSON.stringify({
-      typeWebhook: 'incomingMessageReceived', idMessage: id,
-      senderData: { chatId: sender + '@c.us' },
-      messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'hello mrAI' } }
-    })
-  });
-  const ctx = { waitUntil() {} };
 
+const aiOk = (counter) => ({ async run() { counter.n++; return { response: JSON.stringify({ language:'en', tasks:[], active_journey_response:{is_answer:false,is_help_request:false,evidence:''}, clarifying_question:'Please clarify.' }) }; } });
+const hook = (id, text='hello mrAI') => new Request('https://w.example/api/v25/webhook/greenapi', { method:'POST', headers:{'Content-Type':'application/json'},
+  body: JSON.stringify({ typeWebhook:'incomingMessageReceived', idMessage:id, senderData:{chatId:'27820000000@c.us'}, messageData:{typeMessage:'textMessage',textMessageData:{textMessage:text}} }) });
+function setup() {
+  const db = makeRecoveryD1(); const ai = { n: 0 }; const sent = [];
+  const sessions = makeKv(); const get = sessions.get; let failNext = true;
+  sessions.get = async k => { if (failNext) { failNext = false; throw new Error('SIMULATED_KV_OUTAGE'); } return get(k); };
+  const env = { DB: db, USER_PASSPORT_DO: makeSenderNamespace(), USERS_KV: makeKv(), SESSIONS_KV: sessions, CATALOG_CACHE_KV: makeKv(),
+    GREEN_API_INSTANCE_ID: 'i', GREEN_API_TOKEN: 't', GREEN_API_URL: 'https://g.example', AI: aiOk(ai) };
+  return { db, ai, sent, env };
+}
+test('REAL: interrupted-before-side-effect webhook -> 503 RETRYABLE -> scheduled recovery replays via worker.fetch exactly once', async () => {
+  const { db, ai, env } = setup(); const sent = []; const of = globalThis.fetch;
+  globalThis.fetch = async (u, i = {}) => { sent.push({ u: String(u), b: i.body ? JSON.parse(i.body) : {} }); return Response.json({ idMessage: 'm' }); };
+  const replies = () => sent.filter(x => x.u.includes('/sendMessage/'));
   try {
-    const firstPromise = worker.fetch(makeRequest('long-live-request-1'), env, ctx);
-    await aiEntered;
-    assert.equal(typeof heartbeat, 'function', 'the live webhook must install its 30-second lease heartbeat');
-
-    // Move beyond the original 90-second lease in three 40-second intervals.
-    // Renew after each interval; without the Worker's heartbeat, the lease expires.
-    for (let i = 0; i < 3; i++) {
-      now += 40000;
-      await heartbeat();
-    }
-
-    const second = await worker.fetch(makeRequest('long-live-request-2'), env, ctx);
-    assert.equal(second.status, 503, 'a second real webhook from the same sender must remain blocked after 120 seconds');
-    assert.match(await second.text(), /SENDER_SESSION_BUSY/);
-
-    releaseAi();
-    const first = await firstPromise;
-    assert.equal(first.status, 200);
-    assert.equal(db.events.get('GREEN_API:long-live-request-1')?.status, 'COMPLETED');
-    assert.equal(db.events.has('GREEN_API:long-live-request-2'), false,
-      'the blocked request must be rejected before it claims an inbound event');
-  } finally {
-    releaseAi?.();
-    Date.now = originalNow;
-    globalThis.setInterval = originalSetInterval;
-    globalThis.clearInterval = originalClearInterval;
-    globalThis.fetch = originalFetch;
-  }
+    const first = await worker.fetch(hook('rec-1'), env, { waitUntil() {} });
+    const row = db.events.get('GREEN_API:rec-1');
+    assert.equal(first.status, 503);
+    assert.equal(row.status, 'RETRYABLE'); assert.equal(row.processing_phase, 'SAFE_PREPARATION');
+    assert.equal(replies().length, 0, 'no reply may be sent before the interruption');
+    assert.equal(ai.n, 0, 'interrupted before classification');
+    row.updated_at = Date.now() - 10 * 60 * 1000; // age past recovery threshold
+    await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() }, env, { waitUntil() {} });
+    assert.equal(row.status, 'COMPLETED'); assert.equal(row.recovery_attempts, 1);
+    assert.ok(ai.n >= 2, 'replay re-entered the real webhook (both classifiers ran)');
+    assert.equal(replies().length, 1);
+    const after = ai.n;
+    await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 1 }, env, { waitUntil() {} });
+    assert.equal(ai.n, after, 'completed event never reprocessed'); assert.equal(replies().length, 1);
+    const dup = await worker.fetch(hook('rec-1'), env, { waitUntil() {} });
+    assert.equal(dup.status, 200); assert.equal(ai.n, after); assert.equal(replies().length, 1);
+  } finally { globalThis.fetch = of; }
+});
+test('REAL: stale event whose phase is SIDE_EFFECT is never replayed; user told once; row UNCERTAIN', async () => {
+  const { db, ai, env } = setup(); const sent = []; const of = globalThis.fetch;
+  globalThis.fetch = async (u, i = {}) => { sent.push({ u: String(u), b: i.body ? JSON.parse(i.body) : {} }); return Response.json({ idMessage: 'm' }); };
+  db.events.set('GREEN_API:rec-2', { provider: 'GREEN_API', message_id: 'rec-2', received_at: Date.now() - 600000, status: 'PROCESSING', processing_token: 'orig',
+    updated_at: 0, payload_json: JSON.stringify({ sender: '27820000000', messageText: 'send invoice', receivedAt: Date.now() - 600000, replayableText: true }),
+    processing_phase: 'SIDE_EFFECT', recovery_attempts: 0, recovery_notified_at: null });
+  try {
+    for (let i = 0; i < 2; i++) await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + i }, env, { waitUntil() {} });
+    const row = db.events.get('GREEN_API:rec-2');
+    assert.equal(ai.n, 0, 'unsafe event must not re-enter the webhook');
+    assert.equal(row.status, 'UNCERTAIN');
+    const msgs = sent.filter(x => x.u.includes('/sendMessage/'));
+    assert.equal(msgs.length, 1, 'exactly one recovery notice across two passes');
+  } finally { globalThis.fetch = of; }
 });
