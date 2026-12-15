@@ -65,10 +65,10 @@ test('rejects a model-invented entity even when the intent evidence is grounded'
       })]
     }),
     message,
-    { entitySchemas: { JOB_SEEKING: ['role'] } }
+    { entitySchemas: { JOB_SEEKING: ['destination'] } }
   );
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'ENTITY_NOT_ALLOWED_FOR_INTENT');
+  assert.equal(result.code, 'ENTITY_VALUE_NOT_EXACT_EVIDENCE');
 });
 
 test('rejects an entity whose quoted evidence does not match its source offsets', () => {
