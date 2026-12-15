@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coordinateInboundMessage } from '../src/core/orchestration/inboundCoordinator.js';
+import { coordinateInboundMessage, dispatchPlannedTasks } from '../src/core/orchestration/inboundCoordinator.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 
 function modelEnv(message, disposition = 'NONE') {
@@ -664,34 +664,51 @@ test('repeated recovery attempts retain the original durable failure payload', a
 });
 
 
-test('runtime refuses a multi-task plan until a durable queue dispatcher exists', async () => {
+test('multi-task plans are durably queued and dispatched one user journey at a time', async () => {
   const message = 'Find me a job and prepare my CV';
   const env = modelEnv(message);
   const originalRun = env.AI.run;
   env.AI.run = async () => {
     const parsed = JSON.parse((await originalRun()).response);
-    parsed.tasks.push({
-      ...parsed.tasks[0],
-      taskId: 'second-model-task',
-      intent: 'CV_REQUEST'
-    });
+    parsed.tasks.push({ ...parsed.tasks[0], taskId: 'second-model-task', intent: 'CV_REQUEST' });
     return { response: JSON.stringify(parsed) };
   };
   const tasks = taskStore();
+  const started = [];
+  const adapters = {
+    'employment.candidate': { async start({ actorId, task }) {
+      started.push(task.taskId);
+      const key = actorId + ':' + task.taskId;
+      const saved = tasks.records.get(key);
+      tasks.records.set(key, { ...saved, status: 'WAITING_FOR_USER_INPUT', version: saved.version + 1 });
+      return { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED' };
+    } },
+    'employment.cv': { async start({ actorId, task }) {
+      started.push(task.taskId);
+      const key = actorId + ':' + task.taskId;
+      const saved = tasks.records.get(key);
+      tasks.records.set(key, { ...saved, status: 'PREPARED', version: saved.version + 1 });
+      return { ok: true, outcome: 'CV_DRAFT_PREPARED' };
+    } }
+  };
   const result = await coordinateInboundMessage({
-    ...base,
-    env,
-    message,
+    ...base, env, message,
     journeyStore: { async listByActor() { return []; } },
-    taskStore: tasks,
-    taskAdapters: {
-      'employment.candidate': { async start() { return { ok: true }; } },
-      'employment.cv': { async start() { return { ok: true }; } }
-    }
+    taskStore: tasks, taskAdapters: adapters
   });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'MULTI_TASK_DISPATCH_NOT_CONFIGURED');
-  assert.equal(tasks.records.size, 0);
+  assert.equal(result.ok, true);
+  assert.deepEqual(started, [result.tasks[0].taskId]);
+  assert.equal(tasks.records.get(base.actorId + ':' + result.tasks[1].taskId).status, 'PLANNED');
+  assert.deepEqual(result.queuedTaskIds, [result.tasks[1].taskId]);
+
+  const firstKey = base.actorId + ':' + result.tasks[0].taskId;
+  const first = tasks.records.get(firstKey);
+  tasks.records.set(firstKey, { ...first, status: 'PREPARED', version: first.version + 1 });
+  const dispatched = await dispatchPlannedTasks({ actorId: base.actorId, taskStore: tasks, taskAdapters: adapters });
+  assert.equal(dispatched.ok, true);
+  assert.deepEqual(started, [result.tasks[0].taskId, result.tasks[1].taskId]);
+  assert.equal(tasks.records.get(base.actorId + ':' + result.tasks[1].taskId).status, 'PREPARED');
+  assert.deepEqual(dispatched.queuedTaskIds, []);
 });
 
 test('transient active-journey read failure leaves the inbound event recoverable', async () => {
