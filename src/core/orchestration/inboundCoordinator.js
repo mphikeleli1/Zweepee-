@@ -95,7 +95,12 @@ async function coordinateClaimedInboundMessage({
   const interpretation = await interpretInboundMessage(env, message, {
     activeJourney: activeJourneyContext(currentJourney, answerSchema)
   });
-  if (!interpretation.ok) return fail(interpretation.code, { attempts: interpretation.attempts || [] });
+  if (!interpretation.ok) return fail(interpretation.code, {
+    attempts: interpretation.attempts || [],
+    // Keep the original inbound payload in RECOVERY_REQUIRED when model
+    // interpretation fails; a transient AI failure must not consume the answer.
+    retrySafe: true
+  });
 
   const envelope = interpretation.value;
   const disposition = envelope.journey.disposition;
