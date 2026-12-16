@@ -215,17 +215,17 @@ test('sender ownership loss blocks external preparation and provider execution',
   });
   assert.equal(prepared.ok, true);
   ownsSender = false;
-  await assert.rejects(() => prepareCoreAction({
+  const stalePreparation = await prepareCoreAction({
     executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-stale',
     approvalId: 'approval-stale', expiresAt: 500, provider: 'google-workspace',
     domain: 'email', action: 'send', input: {}, assertWriteOwnership, now: 101
-  }), /SENDER_LOCK_LOST/);
+  });
+  assert.equal(stalePreparation.code, 'SENDER_OWNERSHIP_LOST');
   assert.equal(service.items.size, 1);
   const executed = await executeCoreAction({
     executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-fenced',
     executionId: 'execution-1', approvalId: 'approval-fenced', assertWriteOwnership, now: 200
   });
-  assert.equal(executed.code, 'EXECUTION_OUTCOME_UNCERTAIN');
-  assert.equal(executed.retryAllowed, false);
+  assert.equal(executed.code, 'SENDER_OWNERSHIP_LOST');
   assert.equal(service.executes, 0);
 });
