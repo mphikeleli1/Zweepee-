@@ -13,7 +13,7 @@ import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
-import { createPublicClickCollectTaskAdapter } from './adapters/publicClickCollectTaskAdapter.js';
+import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -35,10 +35,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
   const legacyStateReader = createLegacyStateReader(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
   const publicFoodDiscovery = createPublicClickCollectTaskAdapter({
-    taskStore, env, capabilityId: 'commerce.food', supportedIntents: ['FOOD_GROCERY_ORDER']
+    taskStore, journeyStore, env, capabilityId: 'commerce.food', supportedIntents: ['FOOD_GROCERY_ORDER']
   });
   const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
-    taskStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
+    taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
   });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
@@ -366,7 +366,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
         capabilityRegistry,
         taskAdapters,
         journeyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, now } = {}) {
