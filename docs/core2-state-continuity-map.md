@@ -21,7 +21,7 @@ The Worker session engine explicitly restores these fields from `mrai_journey_st
 | `pendingBusinessOperationClarification` | Business task clarification |
 | `blockedOperations` | Exact-context blocked-operation retry/recovery |
 | `flow`, `parkedFlow`, `parkedSessionJourneys` | Existing multi-step journeys and interruption/resume |
-| `jobOnboardingActive`, `parkedJobOnboarding`, `pendingLeverQuestions`, `pendingApplicationPack`, `cvAwaiting` | Candidate onboarding, CV, application-pack review and answer continuity |
+| `jobOnboardingActive`, `parkedJobOnboarding`, `pendingLeverQuestions`, `pendingApplicationPack`, `cvAwaiting`, `employerRegistrationDraft` | Candidate onboarding, CV, application-pack review and answer continuity |
 | `universalEmailDraft`, `gmailInboxResults`, `selectedGmailMessage`, `workspaceDraft`, `pendingUniversalExecution`, `pendingAgentExecution` | Google Workspace and approved execution state |
 | `driveBrowseDraft`, `driveManagementDraft`, `driveFileResults`, `googleDocDraft` | Google Drive and Docs workflows |
 | `restaurantMenuStep`, `restaurantMenuDraft`, `pendingPublicRestaurantBrand`, `pendingPublicBranchSelection` | Restaurant menu setup and public click-and-collect branch selection |
@@ -29,6 +29,10 @@ The Worker session engine explicitly restores these fields from `mrai_journey_st
 | `cart`, `deliveryQuote`, `pricing`, `transactionId`, `restaurantOrderId`, `activeAddress`, `step` | Food basket, delivery quote, pricing, payment and order continuation |
 
 The session engine also creates ordinary KV session defaults such as `selectedStore` and `transaction`. The complete live session object may contain additional fields written by feature handlers; the list above is the explicit D1 restore/checkpoint list, not a claim that it is every field in every KV session.
+
+## Read-only checkpoint inventory now implemented
+
+`src/core/compatibility/legacyStateReader.js` reads the durable checkpoint without writing it. `src/core/compatibility/legacyStateInventory.js` classifies known checkpoint fields by feature owner, records the source version and SHA-256 fingerprint, and flags unknown fields for review. The inventory returns metadata only; it does not expose checkpoint values to the interpreter. A regression test covers food basket state, candidate/application-pack state, employer registration state, unknown future fields and absence of checkpoint values from the inventory output. This is an audit/continuity primitive, not a state import or cutover.
 
 ## Separate durable records that must remain authoritative
 - Candidate identity/profile, CV documents, vacancies, application attempts, approved snapshots, application packs, application events, recruitment audit and candidate notifications remain in their existing employment tables.
