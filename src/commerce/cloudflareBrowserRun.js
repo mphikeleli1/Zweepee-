@@ -193,7 +193,7 @@ export class CloudflareBrowserRunBridge {
     });
   }
 
-  async catalog({ channelUrl, verifiedHost, allowedHosts = [], businessName = '', branch = '' } = {}) {
+  async catalog({ channelUrl, verifiedHost, allowedHosts = [], businessName = '', branch = '', area = '' } = {}) {
     let url;
     try { url = new URL(String(channelUrl || '')); } catch {
       return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
@@ -214,6 +214,7 @@ export class CloudflareBrowserRunBridge {
         const requestedUrl = __URL__;
         const expectedHost = __HOST__;
         const expectedName = __BRAND__.toLowerCase();
+        const expectedArea = __AREA__.toLowerCase();
         await page.goto(requestedUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
         const finalUrl = new URL(page.url());
         if (finalUrl.protocol !== 'https:' ||
@@ -225,6 +226,9 @@ export class CloudflareBrowserRunBridge {
         const pageText = (title + ' ' + bodyText).toLowerCase();
         if (expectedName && !pageText.includes(expectedName)) {
           return { ok: false, code: 'BUSINESS_IDENTITY_NOT_VISIBLE_ON_ORDERING_PAGE' };
+        }
+        if (expectedArea && !pageText.includes(expectedArea)) {
+          return { ok: false, code: 'SELECTED_BRANCH_AREA_NOT_VISIBLE_ON_PAGE' };
         }
         if (!/(click\\s*(and|&)\\s*collect|collection|collect\\s*(in|at)|pick\\s*up)/i.test(bodyText)) {
           return { ok: false, code: 'CLICK_AND_COLLECT_NOT_VISIBLE_ON_PAGE' };
@@ -264,7 +268,7 @@ export class CloudflareBrowserRunBridge {
             branch: __BRANCH__.slice(0, 120) } };
       }`;
       const result = await this.run(script, {
-        url: url.toString(), host, brand: String(businessName || ''), branch: String(branch || '')
+        url: url.toString(), host, brand: String(businessName || ''), branch: String(branch || ''), area: String(area || '')
       }, [host, '*.' + host]);
       if (!result.ok) return result;
       if (result.result?.ok !== true) return result.result || { ok: false, code: 'PUBLIC_CATALOGUE_NOT_VERIFIED' };
