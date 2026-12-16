@@ -151,6 +151,22 @@ test('food continuity rejects orphaned branch selection instead of silently losi
   assert.equal(result.code, 'LEGACY_PUBLIC_BRANCH_OPERATION_CONFLICT');
 });
 
+test('food continuity rejects branch choices that differ from the saved operation candidates', async () => {
+  const operation = publicOperation();
+  const result = await inspectLegacyFoodState(snapshot({
+    blockedOperations: [operation],
+    pendingPublicBranchSelection: {
+      operationId: operation.id,
+      brandId: 'kfc',
+      area: 'Sandton',
+      candidates: [{ url: 'https://different.example/branch' }],
+      createdAt: 1000
+    }
+  }));
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LEGACY_PUBLIC_BRANCH_OPERATION_CONFLICT');
+});
+
 test('shared non-food address prompts are not misclassified as food checkout state', async () => {
   const result = await inspectLegacyFoodState(snapshot({ cart: [], step: 'AWAITING_NEW_ADDRESS' }));
   assert.equal(result.ok, true);
