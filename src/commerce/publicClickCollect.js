@@ -214,12 +214,16 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   async fetchCatalog({ channelUrl, branchId } = {}) {
     const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
     if (!verifiedUrl) return [];
-    const result = await this.call('catalog', {
-      channelUrl: verifiedUrl,
-      branchId: String(branchId || ''),
-      fulfilment: 'CLICK_AND_COLLECT',
-      currency: 'ZAR'
-    });
+    const result = this.browserRun.isConfigured()
+      ? await this.browserRun.catalog({
+          channelUrl: verifiedUrl, verifiedHost: new URL(verifiedUrl).hostname,
+          allowedHosts: this.brand.hosts, businessName: this.brand.name,
+          branch: String(branchId || '')
+        })
+      : await this.call('catalog', {
+          channelUrl: verifiedUrl, branchId: String(branchId || ''),
+          fulfilment: 'CLICK_AND_COLLECT', currency: 'ZAR'
+        });
     return normalisePublicCatalog(result, {
       storeId: this.brandId, storeName: this.brand.name
     });
@@ -392,16 +396,22 @@ export class AnyPublicBusinessAdapter {
     const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
     if (!channelUrl || !discovery.businessVerified && !discovery.identityEvidenceId ||
         discovery.fulfilment !== 'CLICK_AND_COLLECT') return [];
-    const result = await this.call('catalog', {
-      businessId: String(discovery.businessId || ''),
-      businessName: String(discovery.businessName || ''),
-      area: String(discovery.area || ''),
-      channelUrl,
-      verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
-      identityEvidenceId: String(discovery.identityEvidenceId || ''),
-      fulfilment: 'CLICK_AND_COLLECT',
-      currency: 'ZAR'
-    });
+    const result = this.browserRun.isConfigured()
+      ? await this.browserRun.catalog({
+          channelUrl, verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
+          businessName: String(discovery.businessName || ''),
+          branch: String(discovery.branch || '')
+        })
+      : await this.call('catalog', {
+          businessId: String(discovery.businessId || ''),
+          businessName: String(discovery.businessName || ''),
+          area: String(discovery.area || ''),
+          channelUrl,
+          verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
+          identityEvidenceId: String(discovery.identityEvidenceId || ''),
+          fulfilment: 'CLICK_AND_COLLECT',
+          currency: 'ZAR'
+        });
     return normalisePublicCatalog(result, {
       storeId: String(discovery.businessId || discovery.verifiedHost || 'public-business'),
       storeName: String(discovery.businessName || 'Public business')
