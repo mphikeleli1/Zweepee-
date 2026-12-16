@@ -474,41 +474,78 @@ test('browser-run URL validation rejects private, loopback, link-local and reser
   assert.equal(isPublicHttps('https://[2606:4700:4700::1111]/'), true);
 });
 
-test('browser-run retailer catalogue navigation remains disabled until DNS/IP egress is verified', async () => {
+test('browser-run catalogue rejects unverified roots before acquiring a browser', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
   let acquired = 0;
   const bridge = new CloudflareBrowserRunBridge({
     BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
   });
   const result = await bridge.catalog({
-    channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za'
+    channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za'
   });
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(result.code, 'UNVERIFIED_CUSTOMER_CHANNEL');
   assert.equal(acquired, 0);
 });
-test('browser-run retailer catalogue does not acquire a browser for unsafe roots either', async () => {
+
+test('browser-run catalogue uses a hostname-guarded session and returns only verified ZAR in-stock structured products', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
-  let acquired = 0;
+  let scriptText = '';
+  let closed = false;
   const bridge = new CloudflareBrowserRunBridge({
-    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+    BROWSER: {
+      acquire: async options => {
+        assert.deepEqual(options.guardrails, { allowedDomains: ['kfc.co.za', '*.kfc.co.za'] });
+        return { sessionId: 'catalogue-session' };
+      },
+      script: async (code, options) => {
+        scriptText = code;
+        assert.equal(options.sessionId, 'catalogue-session');
+        assert.equal(options.library, 'playwright');
+        return new Response(JSON.stringify({ success: true, result: {
+          ok: true, currency: 'ZAR', checkedAt: Date.now(),
+          items: [{ id: 'sku-1', name: 'Zinger Meal', priceCents: 8990, available: true }]
+        }}));
+      },
+      closeSession: async id => { closed = id === 'catalogue-session'; }
+    }
   });
-  const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
-  assert.equal(acquired, 0);
-});
-test('browser-run catalogue fail-closed behavior also covers public-suffix inputs', async () => {
-  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
-  let acquired = 0;
-  const bridge = new CloudflareBrowserRunBridge({
-    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+  const result = await bridge.catalog({
+    channelUrl: 'https://kfc.co.za/order', verifiedHost: 'kfc.co.za',
+    allowedHosts: ['kfc.co.za'], businessName: 'KFC', branch: 'Sandton'
   });
-  const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
-  assert.equal(acquired, 0);
+  assert.equal(result.ok, true);
+  assert.equal(result.items[0].name, 'Zinger Meal');
+  assert.equal(scriptText.includes('https://kfc.co.za/order'), true);
+  assert.equal(scriptText.includes('KFC'), true);
+  assert.equal(scriptText.includes('Sandton'), true);
+  assert.equal(closed, true);
 });
+
+test('fixed-brand adapter uses native Browser Run catalogue without an external automation token', async () => {
+  let acquired = false;
+  const adapter = new PublicClickCollectAdapter('kfc', {
+    env: {
+      BROWSER: {
+        acquire: async options => {
+          acquired = true;
+          assert.deepEqual(options.guardrails, { allowedDomains: ['kfc.co.za', '*.kfc.co.za'] });
+          return { sessionId: 'fixed-brand-session' };
+        },
+        script: async () => new Response(JSON.stringify({ success: true, result: {
+          ok: true, currency: 'ZAR', checkedAt: Date.now(),
+          items: [{ id: 'sku-2', name: 'Zinger Burger', priceCents: 6990, available: true }]
+        }})),
+        closeSession: async () => {}
+      }
+    }
+  });
+  const items = await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order', branchId: 'sandton-1' });
+  assert.equal(acquired, true);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].storeName, 'KFC');
+});
+
 test('open-world discovery rejects a public suffix presented as a verified business domain', async () => {
   const adapter = new AnyPublicBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
