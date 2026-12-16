@@ -1,6 +1,6 @@
 # Core 2.0 migration reconciliation
 
-Status: canonical migration inventory reconciled; focused SQLite smoke test passed; full migration replay NOT completed; NOT approved for production.
+Status: canonical migration inventory reconciled; 62-file SQLite replay and seeded application-history preservation test passed in CI; production D1 reconciliation and deployment remain NOT approved.
 
 Preservation base: PR #252 head 8f68caf5a80456a21bbf62b5552a730138eeb974.
 Current integration branch: integration/core2-preserve-features-20261216.
@@ -30,13 +30,9 @@ The complete migrations-directory inventory showed that the canonical Core/emplo
 
 Migration 0060 rebuilds employment_applications and dependent event, recruitment-audit and notification tables to remove the candidate/vacancy uniqueness restriction and allow a fresh application attempt. The original rebuild omitted approved_snapshot_json and approved_snapshot_hash, which are added by migration 0050. That would have discarded existing approved-application evidence.
 
-The migration has been corrected to include both fields in the replacement table and copy them for every existing application. A focused disposable SQLite smoke test with representative rows in all four affected tables passed:
-- all four row counts preserved;
-- approved snapshot JSON/hash preserved;
-- PRAGMA foreign_key_check returned no violations;
-- candidate/vacancy uniqueness restriction absent after rebuild.
+The migration has been corrected to include both fields in the replacement table and copy them for every existing application. CI now replays all 62 SQL migrations in filename order on a disposable SQLite database. It seeds linked candidate, employer, vacancy, application, application-event, recruitment-audit and notification records immediately before 0060, then verifies the application and all three dependent history records survive, approved snapshot JSON/hash are unchanged, a second application for the same candidate/vacancy can be inserted, and `PRAGMA foreign_key_check` is clean. The exact commit `c8a38afab130ee881bfef11002e826252ce0ba88` passed this rehearsal and all 1,216 tests in run 49813258155.
 
-This focused test does NOT prove the entire historical migration chain, production schema compatibility, all indexes/triggers, or Cloudflare D1 behavior.
+This proves repository SQL replay and the seeded 0060 data-preservation case in SQLite. It does NOT prove the production Cloudflare D1 applied-migration ledger/schema matches the repository, nor does it prove D1-specific operational rollback.
 
 ## Remaining mandatory validation
 
