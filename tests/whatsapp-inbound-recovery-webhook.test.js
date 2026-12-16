@@ -288,7 +288,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     AI: { async run(_model, options) {
       aiCalls++;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
-      return coreRecoveryResponse(options, aiCalls || ai?.calls || 'test');
+      return coreRecoveryResponse(options, 'test');
     }}
   };
   // This durable row represents a Worker isolate interrupted after the inbound
@@ -418,7 +418,7 @@ test('real webhook renews the sender lease during long processing so a second re
       aiEnteredResolve();
       await aiGate;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
-      return coreRecoveryResponse(options, aiCalls || ai?.calls || 'test');
+      return coreRecoveryResponse(options, 'test');
     }}
   };
   const makeRequest = id => new Request('https://worker.example/api/v25/webhook/greenapi', {
@@ -491,7 +491,7 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     AI: { async run(_model, options) {
       ai.calls++;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
-      return coreRecoveryResponse(options, aiCalls || ai?.calls || 'test');
+      return coreRecoveryResponse(options, 'test');
     }}
   };
   const metaBody = {
@@ -576,7 +576,7 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
         await firstAiGate;
       }
       const message = options?.messages?.[1]?.content || 'hello mrAI';
-      return coreRecoveryResponse(options, aiCalls || ai?.calls || 'test');
+      return coreRecoveryResponse(options, 'test');
     }}
   };
 
