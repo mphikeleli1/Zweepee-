@@ -73,3 +73,21 @@ test('public discovery cache avoids repeating identical area searches', async ()
   assert.equal(second.candidates.length, 1);
   assert.equal(acquisitions, 1);
 });
+
+test('Browser Run is configured only when both acquire and script are callable', () => {
+  const acquireOnly = new CloudflareBrowserRunBridge({
+    BROWSER: { async acquire() { return { sessionId: 'test' }; } }
+  });
+  const scriptOnly = new CloudflareBrowserRunBridge({
+    BROWSER: { async script() { return new Response('{}'); } }
+  });
+  const complete = new CloudflareBrowserRunBridge({
+    BROWSER: {
+      async acquire() { return { sessionId: 'test' }; },
+      async script() { return new Response('{}'); }
+    }
+  });
+  assert.equal(acquireOnly.isConfigured(), false);
+  assert.equal(scriptOnly.isConfigured(), false);
+  assert.equal(complete.isConfigured(), true);
+});
