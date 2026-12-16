@@ -68,7 +68,7 @@ const ENTITY_ALIASES = Object.freeze({
 });
 
 function canonicalOperation(intent, field, rawValue) {
-  const value = String(rawValue || '').trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\\s+/g, ' ');
+  const value = String(rawValue || '').trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
   const exact = (values) => values.includes(value);
   if (field === 'section' && intent === 'CV_REQUEST') {
     const sections = {
@@ -109,7 +109,7 @@ function legacyEntities(entities = [], intent = '') {
     result[key] = canonicalOperation(intent, entity.type, entity.value).slice(0, 120);
   }
   if (intent === 'BUSINESS_HELP' && typeof result.operation === 'string') {
-    const value = result.operation.trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\\s+/g, ' ');
+    const value = result.operation.trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
     if (['quote', 'quotation', 'create quote', 'create a quote', 'prepare quote', 'prepare a quote'].includes(value)) {
       result.business_operation = 'CREATE_QUOTE';
     } else if (['trades quote', 'trade quote', 'create trades quote', 'create a trades quote', 'quote for trades', 'quote for a trade'].includes(value)) {
