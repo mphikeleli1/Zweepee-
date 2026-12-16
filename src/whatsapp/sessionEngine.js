@@ -295,6 +295,9 @@ export class WhatsAppSessionEngine {
     if (!operation) {
       return { text: 'I could not find that saved operation in a retryable state. Your other saved work has been left untouched.' };
     }
+    if (operation.status === 'UNCERTAIN') {
+      return { text: 'The outcome of that operation is uncertain. I will not replay it because it could duplicate an external action. It must be reconciled with the service before any further attempt.' };
+    }
     const now = Date.now();
     if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > now) {
       return { text: 'That request is already being retried. I will not start a duplicate attempt.' };
