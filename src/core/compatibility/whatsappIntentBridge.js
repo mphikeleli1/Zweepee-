@@ -67,22 +67,53 @@ const ENTITY_ALIASES = Object.freeze({
   question_number: 'question_number'
 });
 
-function legacyEntities(entities = []) {
+function canonicalOperation(intent, field, rawValue) {
+  const value = String(rawValue || '').trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\\s+/g, ' ');
+  const exact = (values) => values.includes(value);
+  if (field === 'section' && intent === 'CV_REQUEST') {
+    const sections = {
+      'work experience': 'WORK_EXPERIENCE', 'employment history': 'WORK_EXPERIENCE',
+      education: 'EDUCATION', qualifications: 'EDUCATION',
+      'contact details': 'CONTACT_DETAILS', 'contact information': 'CONTACT_DETAILS',
+      presentation: 'PRESENTATION', formatting: 'PRESENTATION',
+      'whole cv': 'WHOLE_CV', 'entire cv': 'WHOLE_CV', other: 'OTHER'
+    };
+    return sections[value] || rawValue;
+  }
+  if (field !== 'operation') return rawValue;
+  if (['GOOGLE_DRIVE', 'GOOGLE_GMAIL_READ'].includes(intent)) {
+    if (exact(['list', 'show', 'display', 'browse', 'view files', 'list files', 'show files'])) return 'LIST';
+    if (exact(['search', 'find', 'look for', 'locate'])) return 'SEARCH';
+    if (exact(['read', 'open', 'read file', 'open file'])) return 'READ';
+  }
+  if (intent === 'GOOGLE_CALENDAR') {
+    if (exact(['list', 'show', 'check', 'view', 'see'])) return 'LIST';
+    if (exact(['create', 'add', 'schedule', 'book'])) return 'CREATE';
+  }
+  if (intent === 'CV_REQUEST') {
+    if (exact(['create', 'make', 'draft', 'create draft', 'make a draft'])) return 'CREATE_DRAFT';
+    if (exact(['regenerate', 'rebuild', 'new draft', 'regenerate draft'])) return 'REGENERATE_DRAFT';
+    if (exact(['send', 'resend', 'deliver', 'send approved'])) return 'SEND_APPROVED';
+    if (exact(['replace', 'replace document', 'swap'])) return 'REPLACE_DOCUMENT';
+    if (exact(['update', 'edit', 'change', 'fix', 'improve', 'correct', 'rewrite', 'tailor', 'shorten', 'expand', 'format', 'add', 'remove', 'update section'])) return 'UPDATE_SECTION';
+  }
+  return rawValue;
+}
+
+function legacyEntities(entities = [], intent = '') {
   const result = {};
   for (const entity of entities) {
     if (!entity || typeof entity.type !== 'string' || typeof entity.value !== 'string') continue;
     const key = ENTITY_ALIASES[entity.type] || entity.type;
-    result[key] = entity.value.slice(0, 120);
+    result[key] = canonicalOperation(intent, entity.type, entity.value).slice(0, 120);
   }
-  // Canonicalise only exact operation labels; never infer an operation from prose.
-  if (typeof result.operation === 'string') {
-    const value = result.operation.trim().toUpperCase();
-    const allowed = new Set([
-      'LIST', 'SEARCH', 'READ', 'CREATE',
-      'CREATE_DRAFT', 'REGENERATE_DRAFT', 'SEND_APPROVED', 'REPLACE_DOCUMENT', 'UPDATE_SECTION',
-      'WORK_EXPERIENCE', 'EDUCATION', 'CONTACT_DETAILS', 'PRESENTATION', 'WHOLE_CV', 'OTHER'
-    ]);
-    if (allowed.has(value)) result.operation = value;
+  if (intent === 'BUSINESS_HELP' && typeof result.operation === 'string') {
+    const value = result.operation.trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\\s+/g, ' ');
+    if (['quote', 'quotation', 'create quote', 'create a quote', 'prepare quote', 'prepare a quote'].includes(value)) {
+      result.business_operation = 'CREATE_QUOTE';
+    } else if (['trades quote', 'trade quote', 'create trades quote', 'create a trades quote', 'quote for trades', 'quote for a trade'].includes(value)) {
+      result.business_operation = 'CREATE_TRADES_QUOTE';
+    }
   }
   return result;
 }
@@ -102,7 +133,7 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
     intent: task.intent,
     summary: task.evidence.map((span) => span.text).join(' ').slice(0, 160),
     evidence: task.evidence.map((span) => span.text).join(' ').slice(0, 200),
-    entities: legacyEntities(task.entities),
+    entities: legacyEntities(task.entities, task.intent),
     missing: task.missing.slice(0, 5),
     confidence: task.confidence
   }));
