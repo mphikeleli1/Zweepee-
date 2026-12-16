@@ -1568,7 +1568,9 @@ const worker = {
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
         const savedBlockedOperations = Array.isArray(s.blockedOperations)
-          ? s.blockedOperations.filter(operation => operation?.status === 'BLOCKED')
+          ? s.blockedOperations.filter(operation =>
+              operation?.status === 'BLOCKED' ||
+              (operation?.status === 'CLAIMED' && Number(operation.leaseUntil || 0) <= Date.now()))
           : [];
         const expiredBlockedOperations = savedBlockedOperations.filter(operation =>
           Number(operation.expiresAt || 0) > 0 && Number(operation.expiresAt) <= Date.now());
