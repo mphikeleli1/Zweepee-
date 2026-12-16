@@ -37,11 +37,22 @@ async function sha256(value) {
 
 function validateCart(cart) {
   if (!Array.isArray(cart) || cart.length > 20) return false;
-  return cart.every((item) => isRecord(item) &&
-    validText(item.id, 128) && validText(item.name, 160) &&
-    validText(item.storeId, 128) && validText(item.storeName, 160) &&
-    item.priceStatus === 'OWNER_CONFIRMED' && validCents(item.priceCents) &&
-    validText(item.pickupAddress, 240));
+  if (cart.length === 0) return true;
+  const storeId = cart[0]?.storeId;
+  const pickupAddress = cart[0]?.pickupAddress;
+  const seen = new Set();
+  return validText(storeId, 128) && validText(pickupAddress, 240) &&
+    cart.every((item) => {
+      if (!isRecord(item) ||
+          !validText(item.id, 128) || !validText(item.name, 160) ||
+          !validText(item.storeId, 128) || item.storeId !== storeId ||
+          !validText(item.storeName, 160) ||
+          item.priceStatus !== 'OWNER_CONFIRMED' || !validCents(item.priceCents) ||
+          !validText(item.pickupAddress, 240) || item.pickupAddress !== pickupAddress ||
+          seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
 }
 
 function validateQuote(quote) {
