@@ -998,6 +998,7 @@ test('Worker sends a KFC typo request through Core without resuming the employme
   const result = await sendWhatsAppMessage({
     text: 'Get khc',
     initialState: completedState(),
+    additionalUserKv: { [`users:${sender}`]: JSON.stringify({ name: 'Busani' }) },
     aiResults: [coreEnvelope('Get khc', 'FOOD_GROCERY_ORDER', { store: 'khc' })],
     useCoreInterpreter: true
   });
