@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { interpretInboundMessage } from '../src/core/interpretation/interpreter.js';
+
+function responseFor(message, overrides = {}) {
+  return {
+    schemaVersion: '2.0',
+    interpretationId: 'i-1',
+    language: 'en',
+    tasks: [{
+      taskId: 't-1',
+      intent: 'JOB_SEEKING',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [],
+      missing: [],
+      confidence: 0.95
+    }],
+    journey: { disposition: 'NONE' },
+    ...overrides
+  };
+}
+
+test('routes every free-form message through the AI binding', async () => {
+  let calls = 0;
+  const message = 'Find me a job';
+  const env = { AI: { run: async () => { calls += 1; return responseFor(message); } } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, true);
+  assert.equal(calls, 2);
+  assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
+});
+
+test('fails closed when independent models disagree on the requested capability', async () => {
+  const message = 'Please help me with this';
+  const byModel = {
+    '@cf/zai-org/glm-4.7-flash': 'JOB_SEEKING',
+    '@cf/openai/gpt-oss-120b': 'LEGAL_HELP',
+    '@cf/google/gemma-4-26b-a4b-it': 'TAX_SARS'
+  };
+  let calls = 0;
+  const env = {
+    AI: {
+      run: async (model) => {
+        calls += 1;
+        return responseFor(message, {
+          tasks: [{
+            taskId: 'task',
+            intent: byModel[model],
+            evidence: [{ start: 0, end: message.length, text: message }],
+            entities: [],
+            missing: [],
+            confidence: 0.99
+          }]
+        });
+      }
+    }
+  };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.equal(calls, 3);
+});
+
+test('fails closed when the AI binding is unavailable', async () => {
+  const result = await interpretInboundMessage({}, 'Find me a job');
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'AI_UNAVAILABLE');
+});
+
+test('requires an independent model to agree before advancing an active journey', async () => {
+  let calls = 0;
+  const message = 'yes';
+  const activeJourney = {
+    journeyId: 'j-1',
+    questionId: 'q-1',
+    stateVersion: 3,
+    question: 'Are you available for weekends?',
+    answerContract: { type: 'choice', values: ['yes', 'no'] },
+    answerSchema: { validate: (value) => ['yes', 'no'].includes(value) }
+  };
+  const answer = {
+    schemaVersion: '2.0',
+    interpretationId: 'i-answer',
+    language: 'en',
+    tasks: [],
+    journey: {
+      disposition: 'ANSWER',
+      journeyId: 'j-1',
+      questionId: 'q-1',
+      stateVersion: 3,
+      answer: { value: 'yes', evidence: { start: 0, end: 3, text: 'yes' } }
+    }
+  };
+  const env = { AI: { run: async () => { calls += 1; return answer; } } };
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.disposition, 'ANSWER');
+  assert.equal(calls, 2);
+});
+
+test('does not advance an active journey when independent models disagree', async () => {
+  let calls = 0;
+  const message = 'yes';
+  const activeJourney = {
+    journeyId: 'j-1',
+    questionId: 'q-1',
+    stateVersion: 3,
+    question: 'Are you available for weekends?',
+    answerContract: { type: 'choice', values: ['yes', 'no'] },
+    answerSchema: { validate: (value) => ['yes', 'no'].includes(value) }
+  };
+  const answer = {
+    schemaVersion: '2.0',
+    interpretationId: 'i-answer',
+    language: 'en',
+    tasks: [],
+    journey: {
+      disposition: 'ANSWER',
+      journeyId: 'j-1',
+      questionId: 'q-1',
+      stateVersion: 3,
+      answer: { value: 'yes', evidence: { start: 0, end: 3, text: 'yes' } }
+    }
+  };
+  const unclear = {
+    schemaVersion: '2.0',
+    interpretationId: 'i-unclear',
+    language: 'en',
+    tasks: [],
+    journey: {
+      disposition: 'UNCLEAR',
+      journeyId: 'j-1',
+      questionId: 'q-1',
+      stateVersion: 3
+    }
+  };
+  const env = { AI: { run: async () => { calls += 1; return calls === 1 ? answer : unclear; } } };
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.disposition, 'UNCLEAR');
+  assert.notEqual(result.value.journey.disposition, 'ANSWER');
+});
+
+test('keeps mixed requests separate from the active journey answer', async () => {
+  const message = 'yes, and find me a job';
+  const env = {
+    AI: {
+      run: async () => responseFor(message, {
+        journey: {
+          disposition: 'MIXED',
+          journeyId: 'j-1',
+          questionId: 'q-1',
+          stateVersion: 3
+        }
+      })
+    }
+  };
+  const activeJourney = {
+    journeyId: 'j-1',
+    questionId: 'q-1',
+    stateVersion: 3,
+    answerSchema: { validate: () => true }
+  };
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.disposition, 'MIXED');
+  assert.equal(result.value.tasks.length, 1);
+});
