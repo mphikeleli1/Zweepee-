@@ -47,7 +47,7 @@ const MERCHANT_OPERATION_ALIASES = Object.freeze({
 export function resolvePublicClickCollectOperation(task) {
   const raw = value(task, 'operation', 64);
   if (!raw) return { ok: true, operation: 'DISCOVER_AND_PREPARE' };
-  const key = raw.trim().toUpperCase().replace(/[\\s-]+/g, '_');
+  const key = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
   const operation = MERCHANT_OPERATION_ALIASES[key];
   return operation
     ? { ok: true, operation }
