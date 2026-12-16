@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPublicClickCollectTaskAdapter } from '../src/core/adapters/publicClickCollectTaskAdapter.js';
+import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectOperation } from '../src/core/adapters/publicClickCollectTaskAdapter.js';
 
 function makeStore(task) {
   let current = structuredClone(task);
@@ -52,6 +52,38 @@ const task = (intent = 'FOOD_GROCERY_ORDER', entities = [
   actorId: 'wa:+27000000000', taskId: 'task-1', intent,
   capabilityId: intent === 'RETAIL_SHOPPING' ? 'commerce.retail' : 'commerce.food',
   status: 'PLANNED', version: 1, entities
+});
+
+
+test('merchant adapter accepts only supported structured operations and refuses cancellation/status tasks', async () => {
+  assert.deepEqual(resolvePublicClickCollectOperation({ entities: [] }), {
+    ok: true, operation: 'DISCOVER_AND_PREPARE'
+  });
+  assert.deepEqual(resolvePublicClickCollectOperation({ entities: [
+    { type: 'operation', value: 'click and collect' }
+  ] }), { ok: true, operation: 'DISCOVER_AND_PREPARE' });
+  assert.equal(resolvePublicClickCollectOperation({ entities: [
+    { type: 'operation', value: 'cancel' }
+  ] }).ok, false);
+
+  const original = task('RETAIL_SHOPPING', [
+    { type: 'store', value: 'independent pharmacy' },
+    { type: 'collection_location', value: 'Sandton' },
+    { type: 'operation', value: 'cancel' }
+  ]);
+  const store = makeStore(original);
+  let externalCalls = 0;
+  const adapter = createPublicClickCollectTaskAdapter({
+    taskStore: store, journeyStore: makeJourneyStore(),
+    capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING'],
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.com/api', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => { externalCalls += 1; throw new Error('must not be called'); }
+  });
+  const result = await adapter.start({ actorId: original.actorId, task: original, now: 1000 });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'MERCHANT_OPERATION_NOT_SUPPORTED');
+  assert.equal(externalCalls, 0);
+  assert.equal(store.current().status, 'PLANNED');
 });
 
 test('Core merchant adapter discovers an open-world verified collection channel and prepares only', async () => {
