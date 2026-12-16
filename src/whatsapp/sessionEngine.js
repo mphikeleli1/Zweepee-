@@ -4033,9 +4033,21 @@ export class WhatsAppSessionEngine {
         blockedRecoveryResponse?.journey_type === 'blocked-operation-recovery' &&
         String(blockedRecoveryResponse.evidence || '').trim() === menuText) {
       const retryable = (Array.isArray(session.blockedOperations) ? session.blockedOperations : [])
-        .filter(operation => operation?.status === 'BLOCKED' &&
+        .filter(operation => (operation?.status === 'BLOCKED' ||
+          (operation?.status === 'CLAIMED' && Number(operation.leaseUntil || 0) <= Date.now())) &&
           Number(operation.expiresAt || 0) > Date.now());
       if (retryable.length === 1) return await this.resumeBlockedOperation(waId, session, retryable[0].id);
+      if (retryable.length > 1) {
+        const message = menuText.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();
+        const matches = retryable.filter(operation => {
+          const brand = String(operation.brandName || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
+          const label = String(operation.label || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
+          return (brand && message.includes(brand)) || (label && message.includes(label));
+        });
+        if (matches.length === 1) return await this.resumeBlockedOperation(waId, session, matches[0].id);
+        return { text: 'I have more than one saved request. Which one should I retry? ' +
+          retryable.map(operation => operation.label || operation.brandName || operation.kind).join('; ') };
+      }
     }
     if (!buttonPayload && blockedRecoveryResponse?.is_answer === true &&
         blockedRecoveryResponse?.journey_type === 'multiple-blocked-operations') {
