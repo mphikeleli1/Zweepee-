@@ -197,6 +197,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    ...(browserBinding ? { BROWSER: browserBinding } : {}),
     ...(googleEnabled ? {
       GOOGLE_CLIENT_ID: 'test-client-id',
       GOOGLE_CLIENT_SECRET: 'test-client-secret',
