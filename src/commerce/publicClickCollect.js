@@ -103,6 +103,29 @@ const MAX_PUBLIC_CATALOG_AGE_MS = 5 * 60 * 1000;
 const isFreshCatalog = checkedAt => Number.isSafeInteger(Number(checkedAt)) &&
   Number(checkedAt) > 0 && Number(checkedAt) <= Date.now() + 30 * 1000 &&
   Date.now() - Number(checkedAt) <= MAX_PUBLIC_CATALOG_AGE_MS;
+const normalisePublicCatalog = (result, { storeId, storeName } = {}) => {
+  if (!result?.ok || !isFreshCatalog(result.checkedAt) || !Array.isArray(result.items) ||
+      result.items.length > 500) return [];
+  const seen = new Set();
+  const items = [];
+  for (const raw of result.items) {
+    const id = String(raw?.id || '').trim();
+    const name = String(raw?.name || '').trim();
+    const priceCents = Number(raw?.priceCents);
+    if (!id || id.length > 128 || !name || name.length > 180 ||
+        !Number.isSafeInteger(priceCents) || priceCents <= 0 ||
+        raw.available !== true || seen.has(id)) continue;
+    seen.add(id);
+    items.push({
+      id, name, priceCents, available: true,
+      category: String(raw.category || 'General').slice(0, 80),
+      storeId, storeName,
+      source: 'PUBLIC_CLICK_COLLECT',
+      checkedAt: Number(result.checkedAt)
+    });
+  }
+  return items;
+};
 const validPublicOrderItems = items => Array.isArray(items) && items.length > 0 && items.length <= 20 &&
   items.every(item => typeof item?.id === 'string' && item.id.trim().length > 0 &&
     item.id.trim().length <= 128 && Number.isSafeInteger(Number(item.quantity)) &&
@@ -128,9 +151,6 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   }
 
   async call(operation, payload = {}) {
-    if (operation === 'catalog') {
-      return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
-    }
     if (!this.isConfigured()) {
       return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' };
     }
@@ -190,9 +210,17 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     };
   }
 
-  async fetchCatalog() {
-    // Retailer browsing remains disabled until DNS/IP egress is independently verified.
-    return [];
+  async fetchCatalog({ channelUrl, branchId } = {}) {
+    const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
+    if (!verifiedUrl) return [];
+    const result = await this.call('catalog', {
+      channelUrl: verifiedUrl,
+      branchId: String(branchId || ''),
+      fulfilment: 'CLICK_AND_COLLECT'
+    });
+    return normalisePublicCatalog(result, {
+      storeId: this.brandId, storeName: this.brand.name
+    });
   }
 
   async placeOrder(orderData = {}) {
@@ -277,12 +305,11 @@ export class AnyPublicBusinessAdapter {
   }
 
   async call(operation, payload = {}) {
-    if (operation === 'catalog') {
-      return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
-    }
-    if (this.browserRun.isConfigured()) {
+    // Catalogue retrieval is delegated only to the explicitly configured,
+    // server-controlled automation endpoint. Browser Run retailer navigation
+    // remains fail-closed until DNS/IP egress controls are independently proven.
+    if (operation !== 'catalog' && this.browserRun.isConfigured()) {
       if (operation === 'discover_any') return this.browserRun.discover(payload);
-      if (operation === 'catalog') return this.browserRun.catalog(payload);
       if (operation === 'place_order') return this.browserRun.placeOrder(payload);
       if (operation === 'status') return this.browserRun.status(payload);
     }
@@ -359,9 +386,23 @@ export class AnyPublicBusinessAdapter {
     };
   }
 
-  async fetchCatalog() {
-    // Applies to open-world retailers and legacy automation runners as well.
-    return [];
+  async fetchCatalog(discovery = {}) {
+    const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
+    if (!channelUrl || !discovery.businessVerified && !discovery.identityEvidenceId ||
+        discovery.fulfilment !== 'CLICK_AND_COLLECT') return [];
+    const result = await this.call('catalog', {
+      businessId: String(discovery.businessId || ''),
+      businessName: String(discovery.businessName || ''),
+      area: String(discovery.area || ''),
+      channelUrl,
+      verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
+      identityEvidenceId: String(discovery.identityEvidenceId || ''),
+      fulfilment: 'CLICK_AND_COLLECT'
+    });
+    return normalisePublicCatalog(result, {
+      storeId: String(discovery.businessId || discovery.verifiedHost || 'public-business'),
+      storeName: String(discovery.businessName || 'Public business')
+    });
   }
 
   async placeOrder(discovery, orderData = {}) {
