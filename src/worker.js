@@ -55,6 +55,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
@@ -509,7 +510,7 @@ const worker = {
   async handleWebhookRequest(request, env, ctx, internalDeps = {}) {
     const classifyMessage = typeof internalDeps.interpretMessage === 'function'
       ? internalDeps.interpretMessage
-      : interpretMessage;
+      : interpretWhatsAppWithCore;
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
