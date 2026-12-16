@@ -168,6 +168,7 @@ export async function inspectLegacyFoodState(snapshot) {
   }
 
   let publicOperations = [];
+  let publicRestaurantClaimTokenCount = 0;
   let unownedBlockedOperationCount = 0;
   if (present('blockedOperations')) {
     if (!Array.isArray(state.blockedOperations) || state.blockedOperations.length > 100) {
@@ -179,7 +180,12 @@ export async function inspectLegacyFoodState(snapshot) {
         if (!validatePublicOperation(operation)) {
           return fail('LEGACY_PUBLIC_RESTAURANT_OPERATION_INVALID', 'blockedOperations');
         }
-        publicOperations.push(clone(operation));
+        const safeOperation = clone(operation);
+        if (typeof safeOperation.claimToken === 'string' && safeOperation.claimToken) {
+          publicRestaurantClaimTokenCount += 1;
+          delete safeOperation.claimToken;
+        }
+        publicOperations.push(safeOperation);
       } else {
         // Other service families remain in their original authoritative store.
         unownedBlockedOperationCount += 1;
@@ -247,7 +253,8 @@ export async function inspectLegacyFoodState(snapshot) {
     sourceHash,
     foodState: food,
     unownedBlockedOperationCount,
-    requiresReview: unownedBlockedOperationCount > 0,
+    publicRestaurantClaimTokenCount,
+    requiresReview: unownedBlockedOperationCount > 0 || publicRestaurantClaimTokenCount > 0,
     migrationReady: false
   });
 }
