@@ -264,9 +264,14 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || concurrentJourneyClarification || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
 }
 
-function matchExplicitChoiceAnswer(userText, allowedValues = []) {
+function matchExplicitChoiceAnswer(userText, allowedValues = [], aliases = {}) {
   const text = String(userText || '').trim().toLowerCase()
     .replace(/[’']/g, "'").replace(/[.!?,;]+$/g, '').replace(/\s+/g, ' ');
+  for (const value of allowedValues) {
+    const acceptedAliases = Array.isArray(aliases?.[value]) ? aliases[value] : [];
+    if (acceptedAliases.some(alias => String(alias).trim().toLowerCase()
+      .replace(/[.!?,;]+$/g, '').replace(/\s+/g, ' ') === text)) return value;
+  }
   const patterns = {
     yes: /^(yes|y|yeah|yep|yup|i do|i have|i can|i can work weekends?(?: and public holidays)?|i am willing(?: to work weekends?(?: and public holidays)?)?|i'm willing(?: to work weekends?(?: and public holidays)?)?|weekends? (?:are )?(?:fine|okay|ok))$/,
     no: /^(no|n|nope|i don't|i do not|i have not|i cannot|i can't|i am not willing(?: to work weekends?(?: and public holidays)?)?|i'm not willing(?: to work weekends?(?: and public holidays)?)?|i cannot work weekends?(?: or public holidays)?|i can't work weekends?(?: or public holidays)?|weekends? (?:are )?not possible)$/,
@@ -320,7 +325,7 @@ export async function interpretMessage(env, userText, context = null) {
   }
   const choiceContract = context?.activeJourney?.answerContract;
   if (choiceContract?.type === 'choice') {
-    const answerValue = matchExplicitChoiceAnswer(userText, choiceContract.values || []);
+    const answerValue = matchExplicitChoiceAnswer(userText, choiceContract.values || [], choiceContract.aliases || {});
     if (answerValue !== null) {
       return {
         ok: true,
