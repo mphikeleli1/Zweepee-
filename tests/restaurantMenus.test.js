@@ -916,7 +916,7 @@ test('food payment preflight is pure and returns persisted payment link without 
     quote_expires_at: 5000
   }, { now: 1000, courierSubaccount: 'ACCT_COURIER' });
   assert.equal(result.code, 'EXISTING_LINK_READY');
-  assert.equal(result.authorizationUrl, 'https://paystack.example/pay/abc');
+  assert.equal(result.authorizationUrl, 'https://checkout.paystack.com/abc');
 });
 
 test('food payment preflight refuses to repeat uncertain or expired payment initialization', () => {
