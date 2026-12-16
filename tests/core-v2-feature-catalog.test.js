@@ -51,6 +51,18 @@ test('every legacy source file is represented in the preservation catalogue', ()
   assert.deepEqual(missing, []);
 });
 
+test('Google Workspace intents map only to their matching preserved feature areas', () => {
+  assert.ok(getFeaturesForIntent('GOOGLE_GMAIL_READ').some((feature) => feature.id === 'google.gmail'));
+  assert.ok(getFeaturesForIntent('GOOGLE_GMAIL_READ').every((feature) =>
+    ['google.gmail'].includes(feature.id)));
+  assert.ok(getFeaturesForIntent('GOOGLE_DRIVE').some((feature) => feature.id === 'google.drive_docs'));
+  assert.ok(getFeaturesForIntent('GOOGLE_DRIVE').every((feature) =>
+    ['google.drive_docs'].includes(feature.id)));
+  assert.ok(getFeaturesForIntent('GOOGLE_CALENDAR').some((feature) => feature.id === 'google.calendar'));
+  assert.ok(getFeaturesForIntent('GOOGLE_CALENDAR').every((feature) =>
+    ['google.calendar'].includes(feature.id)));
+});
+
 test('feature lookup is stable and intent lookup returns all mapped capabilities', () => {
   assert.equal(getFeatureById('employment.cv_profile')?.name, 'Candidate onboarding, CV profile and CV editing');
   assert.equal(getFeatureById('not-a-feature'), null);
