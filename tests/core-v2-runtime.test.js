@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCoreV2Runtime } from '../src/core/runtime.js';
 
-test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', () => {
+test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
     prepare() { return {}; },
     batch() { return Promise.resolve([]); }
