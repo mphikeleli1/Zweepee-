@@ -230,7 +230,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
       ? await this.browserRun.catalog({
           channelUrl: verifiedUrl, verifiedHost: new URL(verifiedUrl).hostname,
           allowedHosts: this.brand.hosts, businessName: this.brand.name,
-          branch: String(branchId || ''), area: String(area || '')
+          branch: String(branchId || ''), area: String(area || '').split(',')[0].trim()
         })
       : await this.call('catalog', {
           channelUrl: verifiedUrl, branchId: String(branchId || ''), area: String(area || ''),
