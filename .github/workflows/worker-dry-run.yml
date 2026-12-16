@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - fix/application-pack-question-interruption
+      - fix/universal-blocked-operation-recovery-20261216
   pull_request:
     branches:
       - fix/employment-screening-interruption-guard
       - review/mrai-universal-journey-clean-20261215
+      - feat/mrai-browserrun-live-catalogue-20261216
   workflow_dispatch:
 
 permissions:
