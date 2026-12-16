@@ -10,6 +10,7 @@ on:
       - fix/employment-screening-interruption-guard
       - review/mrai-universal-journey-clean-20261215
       - feat/mrai-browserrun-live-catalogue-20261216
+      - fix/universal-blocked-operation-recovery-20261216
   workflow_dispatch:
 
 permissions:
