@@ -369,6 +369,7 @@ export class AnyPublicBusinessAdapter {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
+        ...payload,
         contract: 'mrai.public-click-collect.v1',
         operation,
         discoveryMode: 'OPEN_WORLD',
@@ -385,8 +386,7 @@ export class AnyPublicBusinessAdapter {
         ],
         categoryPolicy: 'OPEN_WORLD',
         unlistedCategoriesAllowed: true,
-        restrictedGoodsPolicy: 'CUSTOMER_MUST_COMPLETE_MERCHANT_AGE_OR_ELIGIBILITY_CHECKS',
-        ...payload
+        restrictedGoodsPolicy: 'CUSTOMER_MUST_COMPLETE_MERCHANT_AGE_OR_ELIGIBILITY_CHECKS'
       }),
       redirect: 'error',
         signal: AbortSignal.timeout(20_000)
