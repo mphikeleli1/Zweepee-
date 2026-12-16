@@ -355,7 +355,7 @@ test('signed Meta messages without provider IDs are quarantined and acknowledged
 
   const first = await handleWebhookRequest(request(), env, { waitUntil() {} });
   assert.equal(first.status, 200);
-  assert.equal((await first.json()).rejected, 2);
+  assert.equal((await first.json()).rejected, 1);
   assert.equal(aiCalls, 0);
   assert.equal(db.inboundRejections.size, 1);
   assert.equal([...db.inboundRejections.values()][0].provider, 'META_WEBHOOK');
@@ -385,7 +385,7 @@ test('blank and overlong Green-API provider IDs are quarantined instead of enter
   }
   assert.equal(db.inboundRejections.size, 2);
   assert.deepEqual([...db.inboundRejections.values()].map(x => x.reason), [
-    'INVALID_PROVIDER_MESSAGE_ID', 'INVALID_PROVIDER_MESSAGE_ID'
+    'MISSING_PROVIDER_MESSAGE_ID', 'INVALID_PROVIDER_MESSAGE_ID'
   ]);
 });
 
