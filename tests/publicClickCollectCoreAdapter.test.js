@@ -80,7 +80,7 @@ test('Core merchant adapter discovers an open-world verified collection channel 
   assert.equal(store.current().preparedActionRef.discovery.identityEvidenceId, 'evidence-1');
 });
 
-test('Core merchant adapter refuses to discover without a merchant and collection area', async () => {
+test('Core merchant adapter asks for the merchant before attempting discovery', async () => {
   const adapter = createPublicClickCollectTaskAdapter({ taskStore: makeStore(task('RETAIL_SHOPPING', [
     { type: 'item', value: 'headphones' }
   ])), journeyStore: makeJourneyStore(), capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING'] });
@@ -88,8 +88,10 @@ test('Core merchant adapter refuses to discover without a merchant and collectio
     actorId: 'wa:+27000000000',
     task: task('RETAIL_SHOPPING', [{ type: 'item', value: 'headphones' }])
   });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'MERCHANT_AND_COLLECTION_AREA_REQUIRED');
+  assert.equal(result.ok, true);
+  assert.equal(result.task.status, 'WAITING_FOR_USER_INPUT');
+  assert.equal(result.journey.data.awaiting, 'merchant');
+  assert.match(result.journey.currentQuestion.text, /Which shop or merchant/);
 });
 
 
