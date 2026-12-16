@@ -269,9 +269,17 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     // Deliberately no GREEN_API_WEBHOOK_TOKEN: this reproduces legacy live configuration.
     AI: { async run() {
       aiCalls++;
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
+      const message = options?.messages?.[1]?.content || 'hello mrAI';
+      return { response: JSON.stringify({
+        schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + aiCalls,
+        language: 'en',
+        tasks: [{
+          taskId: 'recovery-clarification-task-' + aiCalls, intent: 'OTHER',
+          evidence: [{ start: 0, end: message.length, text: message }],
+          entities: [], missing: [], confidence: 0.99
+        }],
+        journey: { disposition: 'NONE' }
+      }) };
     }}
   };
   // This durable row represents a Worker isolate interrupted after the inbound
@@ -297,7 +305,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     assert.equal(event.recovery_attempts, 1);
     assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
       'the recovered webhook must produce one normal WhatsApp reply');
-    assert.match(outbound.find(item => item.url.includes('/sendMessage/')).body.message, /please clarify/i);
+    assert.match(outbound.find(item => item.url.includes('/sendMessage/')).body.message, /what would you like me to do/i);
 
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 23456 }, env, scheduledCtx);
     assert.equal(aiCalls, callsAfterRecovery, 'a later scheduled pass must not replay the completed event');
@@ -400,9 +408,17 @@ test('real webhook renews the sender lease during long processing so a second re
     AI: { async run() {
       aiEnteredResolve();
       await aiGate;
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
+      const message = options?.messages?.[1]?.content || 'hello mrAI';
+      return { response: JSON.stringify({
+        schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + aiCalls,
+        language: 'en',
+        tasks: [{
+          taskId: 'recovery-clarification-task-' + aiCalls, intent: 'OTHER',
+          evidence: [{ start: 0, end: message.length, text: message }],
+          entities: [], missing: [], confidence: 0.99
+        }],
+        journey: { disposition: 'NONE' }
+      }) };
     }}
   };
   const makeRequest = id => new Request('https://worker.example/api/v25/webhook/greenapi', {
@@ -474,9 +490,17 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     META_APP_SECRET: appSecret,
     AI: { async run() {
       ai.calls++;
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
+      const message = options?.messages?.[1]?.content || 'hello mrAI';
+      return { response: JSON.stringify({
+        schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + aiCalls,
+        language: 'en',
+        tasks: [{
+          taskId: 'recovery-clarification-task-' + aiCalls, intent: 'OTHER',
+          evidence: [{ start: 0, end: message.length, text: message }],
+          entities: [], missing: [], confidence: 0.99
+        }],
+        journey: { disposition: 'NONE' }
+      }) };
     }}
   };
   const metaBody = {
@@ -515,7 +539,7 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     assert.ok(ai.calls >= 2, 'the recovered Meta webhook must execute both normal classifiers');
     assert.equal(sent.length, 1, 'signed recovery must send exactly one normal Meta WhatsApp reply');
     assert.equal(sent[0].to, sender);
-    assert.match(sent[0].text, /please clarify/i);
+    assert.match(sent[0].text, /what would you like me to do/i);
 
     const callsAfterRecovery = ai.calls;
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 23456 }, env, { waitUntil() {} });
@@ -560,9 +584,17 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
         enterFirstAi();
         await firstAiGate;
       }
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
+      const message = options?.messages?.[1]?.content || 'hello mrAI';
+      return { response: JSON.stringify({
+        schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + aiCalls,
+        language: 'en',
+        tasks: [{
+          taskId: 'recovery-clarification-task-' + aiCalls, intent: 'OTHER',
+          evidence: [{ start: 0, end: message.length, text: message }],
+          entities: [], missing: [], confidence: 0.99
+        }],
+        journey: { disposition: 'NONE' }
+      }) };
     }}
   };
 
