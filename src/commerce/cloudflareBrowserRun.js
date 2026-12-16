@@ -198,7 +198,7 @@ export class CloudflareBrowserRunBridge {
     try { url = new URL(String(channelUrl || '')); } catch {
       return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
     }
-    const host = String(verifiedHost || url.hostname).toLowerCase().replace(/\\.$/, '');
+    const host = String(verifiedHost || url.hostname).toLowerCase().replace(/\.$/, '');
     if (!isPublicHttps(url.toString()) || !isRegistrablePublicHostname(host) ||
         !(url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host)) ||
         (allowedHosts.length && !allowedHosts.some(allowed => host === allowed || host.endsWith('.' + allowed)))) {
