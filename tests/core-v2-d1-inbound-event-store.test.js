@@ -12,12 +12,12 @@ function fakeDb() {
           return {
             async run() {
               if (sql.includes('INSERT OR IGNORE')) {
-                const [provider, eventId, actorId, messageHash, message, eventTimestamp, token, leaseExpiresAt, createdAt, updatedAt] = values;
+                const [provider, eventId, actorId, messageHash, message, eventTimestamp, payloadJson, token, leaseExpiresAt, createdAt, updatedAt] = values;
                 const key = provider + ':' + eventId;
                 if (rows.has(key)) return { meta: { changes: 0 } };
                 rows.set(key, {
                   provider, event_id: eventId, actor_id: actorId, message_hash: messageHash,
-                  message_text: message, event_timestamp: eventTimestamp,
+                  message_text: message, event_timestamp: eventTimestamp, payload_json: payloadJson,
                   status: 'PROCESSING', claim_token: token, lease_expires_at: leaseExpiresAt, result_json: null,
                   created_at: createdAt, updated_at: updatedAt
                 });
@@ -65,7 +65,7 @@ function fakeDb() {
                   return { meta: { changes: 0 } };
                 }
                 row.status = sql.includes("status = 'COMPLETED'") ? 'COMPLETED' : 'RECOVERY_REQUIRED';
-                if (sql.includes('message_text = NULL')) row.message_text = null;
+                if (sql.includes('message_text = NULL')) { row.message_text = null; row.payload_json = null; }
                 row.result_json = resultJson;
                 row.claim_token = null;
                 row.lease_expires_at = null;
@@ -210,4 +210,30 @@ test('write-ahead validated answers survive an isolate crash and are returned fo
   assert.deepEqual(reclaimed.previousResult, preparedAnswer);
   assert.equal(reclaimed.message, identity.message);
   assert.equal(reclaimed.eventTimestamp, identity.eventTimestamp);
+});
+
+test('typed provider payload is preserved across lease expiry and cleared after completion', async () => {
+  const db = fakeDb();
+  const store = createD1InboundEventStore(db);
+  const payload = {
+    type: 'location',
+    location: { latitude: -26.1076, longitude: 28.0567 },
+    providerMetadata: { messageId: 'message-1' }
+  };
+  const first = await store.claim({ ...identity, payload, now: 100 });
+  assert.equal(first.ok, true);
+  const stored = [...db.rows.values()][0];
+  assert.deepEqual(JSON.parse(stored.payload_json), payload);
+  const recovered = await store.claim({ ...identity, payload, now: 120101 });
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.recovery, true);
+  assert.deepEqual(recovered.payload, payload);
+  assert.equal((await store.complete({ ...identity, token: recovered.token, result: { ok: true }, now: 120102 })).ok, true);
+  assert.equal(stored.payload_json, null);
+});
+
+test('rejects invalid or oversized typed provider payloads before claiming event', async () => {
+  const store = createD1InboundEventStore(fakeDb());
+  assert.equal((await store.claim({ ...identity, payload: [] })).code, 'INVALID_INBOUND_EVENT_PAYLOAD');
+  assert.equal((await store.claim({ ...identity, payload: { blob: 'x'.repeat(260000) } })).code, 'INBOUND_EVENT_PAYLOAD_TOO_LARGE');
 });
