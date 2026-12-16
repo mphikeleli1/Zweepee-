@@ -40,6 +40,25 @@ export function resolveGroundedJourneyOwner(userText, requestedType, activeJourn
   if (!Array.isArray(activeJourneys) || activeJourneys.length !== 1) {
     if (!Array.isArray(activeJourneys) || activeJourneys.length < 2) return '';
     const message = compact(userText);
+    // An exact control/choice value is grounded to the one journey whose
+    // explicit answer contract accepts it. This lets “Retry” resume one saved
+    // blocked operation even when unrelated journeys are also parked, without
+    // allowing the same control to choose between multiple retryable services.
+    const contractMatches = activeJourneys.filter(journey => {
+      const contract = journey?.answerContract;
+      if (!contract || !['control', 'choice'].includes(contract.type)) return false;
+      const values = Array.isArray(contract.values) ? contract.values : [];
+      const directMatch = values.some(value => compact(value) === message);
+      const aliasMatch = contract.type === 'choice' &&
+        Object.values(contract.aliases || {}).some(aliases =>
+          Array.isArray(aliases) && aliases.some(alias => compact(alias) === message)
+        );
+      return directMatch || aliasMatch;
+    });
+    if (contractMatches.length === 1) {
+      return contractMatches[0]?.type === requestedType ? contractMatches[0].type : '';
+    }
+    if (contractMatches.length > 1) return '';
     const match = activeJourneys.find(journey => {
       const identifiers = [
         journey?.type, journey?.applicationRef, journey?.reference, journey?.taskId,
