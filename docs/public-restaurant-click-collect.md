@@ -58,3 +58,22 @@ A cache hit avoids acquiring a browser session. A cache miss is bounded by a 20-
 The universal adapter uses the Worker's native `BROWSER` binding through `src/commerce/cloudflareBrowserRun.js`; no separate browser server or Browser Run API token is needed. The bridge searches public web results and returns candidate links for customer selection. Search results are never treated as proof of identity or availability. Catalogue reads are now read-only Browser Run sessions constrained by Cloudflare hostname guardrails to the verified business domain and its subdomains. The script checks the final URL after navigation, requires visible business identity and click-and-collect signals, and extracts only structured ZAR products with explicit in-stock availability. Cloudflare documents hostname guardrails but does not claim DNS-answer pinning; the implementation does not represent them as IP-level pinning. Automatic checkout submission and order-status tracking remain disabled in code: both fixed-brand and open-world `placeOrder()` return `HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED` without contacting the automation runner. Re-enable only after customer-facing checkout behavior, persistent approval bound to the exact basket and total, payment handoff, idempotent submission and reconciliation, and durable order evidence have been tested end to end. Login, OTP, CAPTCHA, or other human gates must be handed back to the customer; they are never bypassed.
 
 Browser Run Free-plan limits currently include 10 browser minutes per day. The bridge closes every acquired browser session after each discovery/catalogue task to avoid idle browser time. See Cloudflare's official [Browser Run custom scripts](https://developers.cloudflare.com/browser-run/script/) and [pricing](https://developers.cloudflare.com/browser-run/pricing/) documentation.
+
+## Customer-controlled sensitive-step handoff
+
+The Browser Run bridge exposes a guarded Live View handoff for a verified official
+customer ordering page. It is intended for steps the customer must personally
+complete, including retailer login, OTP, CAPTCHA, address/payment entry and final
+retailer approval. It does not bypass those controls and does not submit an order.
+
+The handoff returns an internal Browser Run session ID and a short-lived Live View
+URL. The caller must persist the session ID against the authenticated user's active
+journey (never in a shared/global session), send the Live View URL only to that
+same authenticated customer, and never log or expose either value to an AI model or
+another user. Live View URLs are bearer credentials. The browser session expires
+after ten minutes; the link expires after five minutes. If the handoff cannot be
+bound to the correct authenticated customer, do not issue the link.
+
+After the customer completes the retailer's sensitive steps, mrAI must still obtain
+and verify authoritative retailer order confirmation before claiming that an order
+was placed. A successful Live View handoff is not an order confirmation.

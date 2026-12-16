@@ -278,6 +278,97 @@ export class CloudflareBrowserRunBridge {
     });
   }
 
+  /**
+   * Opens a verified public retailer page for a customer to complete sensitive
+   * steps (login, OTP, CAPTCHA, payment) in Cloudflare Live View. The caller
+   * MUST persist sessionId against the authenticated user's active journey and
+   * send liveViewUrl only to that same user. Both values are bearer-sensitive.
+   */
+  async startCustomerHandoff({ channelUrl, verifiedHost, allowedHosts = [] } = {}) {
+    let url;
+    try { url = new URL(String(channelUrl || '')); } catch {
+      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    }
+    const host = String(verifiedHost || url.hostname).toLowerCase().replace(/\.$/, '');
+    const hostAllowed = !allowedHosts.length ||
+      allowedHosts.some(allowed => host === allowed || host.endsWith('.' + allowed));
+    if (!isPublicHttps(url.toString()) || !isRegistrablePublicHostname(host) ||
+        !(url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host)) ||
+        !hostAllowed) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    if (!this.isConfigured() || typeof this.browser.acquire !== 'function' ||
+        typeof this.browser.getLiveView !== 'function' ||
+        typeof this.browser.devtools?.listTargets !== 'function') {
+      return { ok: false, code: 'BROWSER_LIVE_VIEW_NOT_CONFIGURED' };
+    }
+
+    let session;
+    try {
+      session = await this.browser.acquire({
+        keepAlive: 600000,
+        targets: true,
+        liveViewUrlExpiresInMs: 300000,
+        guardrails: { allowedDomains: [host, '*.' + host] }
+      });
+      if (!session?.sessionId) return { ok: false, code: 'BROWSER_SESSION_ACQUISITION_FAILED' };
+      const script = `async ({ page }) => {
+        await page.goto(__URL__, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        const finalUrl = new URL(page.url());
+        const expectedHost = __HOST__;
+        if (finalUrl.protocol !== 'https:' ||
+            !(finalUrl.hostname === expectedHost || finalUrl.hostname.endsWith('.' + expectedHost))) {
+          return { ok: false, code: 'CUSTOMER_CHANNEL_REDIRECTED_OUTSIDE_VERIFIED_DOMAIN' };
+        }
+        return { ok: true, finalUrl: finalUrl.toString(), title: (await page.title()).slice(0, 180) };
+      }`;
+      const response = await this.browser.script(script, {
+        sessionId: session.sessionId, library: 'playwright', timeout: 20000
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || body?.success !== true || body?.result?.ok !== true) {
+        await this.browser.closeSession?.(session.sessionId).catch(() => {});
+        return body?.result || { ok: false, code: 'CUSTOMER_HANDOFF_PAGE_NOT_VERIFIED' };
+      }
+      const targets = await this.browser.devtools.listTargets(session.sessionId, {
+        liveViewUrlExpiresInMs: 300000
+      });
+      const target = (Array.isArray(targets) ? targets : []).find(item =>
+        item?.type === 'page' && item?.url &&
+        (() => { try { const u = new URL(item.url); return u.protocol === 'https:' &&
+          (u.hostname === host || u.hostname.endsWith('.' + host)); } catch { return false; } })());
+      const targetId = target?.id || target?.targetId;
+      if (!targetId) {
+        await this.browser.closeSession?.(session.sessionId).catch(() => {});
+        return { ok: false, code: 'CUSTOMER_HANDOFF_TARGET_NOT_FOUND' };
+      }
+      const liveView = await this.browser.getLiveView(session.sessionId, {
+        targetId, mode: 'tab', expiresInMs: 300000
+      });
+      let liveViewUrl;
+      try {
+        const parsed = new URL(String(liveView?.devtoolsFrontendUrl || ''));
+        if (parsed.protocol !== 'https:' || parsed.hostname !== 'live.browser.run') throw new Error();
+        liveViewUrl = parsed.toString();
+      } catch {
+        await this.browser.closeSession?.(session.sessionId).catch(() => {});
+        return { ok: false, code: 'CUSTOMER_HANDOFF_LINK_NOT_VERIFIED' };
+      }
+      return {
+        ok: true, sessionId: session.sessionId, targetId: String(targetId),
+        liveViewUrl, finalUrl: body.result.finalUrl,
+        title: String(body.result.title || '').slice(0, 180),
+        expiresAt: Date.now() + 600000,
+        liveViewExpiresAt: Date.now() + 300000,
+        handoffRequired: true,
+        customerMustCompleteSensitiveSteps: true
+      };
+    } catch {
+      if (session?.sessionId) {
+        try { await this.browser.closeSession?.(session.sessionId); } catch {}
+      }
+      return { ok: false, code: 'CUSTOMER_HANDOFF_UNAVAILABLE' };
+    }
+  }
+
   async placeOrder() {
     return { ok: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' };
   }

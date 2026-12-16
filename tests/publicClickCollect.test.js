@@ -676,3 +676,71 @@ test('fixed-chain and open-world automation network failures return controlled e
     assert.deepEqual(result, { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE' });
   }
 });
+
+test('customer checkout handoff keeps a guarded browser session alive and returns a short-lived Live View link', async () => {
+  const calls = [];
+  const env = { BROWSER: {
+    acquire: async options => { calls.push(['acquire', options]); return { sessionId: 'session-1' }; },
+    script: async (code, options) => {
+      calls.push(['script', options]);
+      assert.match(code, /page\.goto/);
+      return new Response(JSON.stringify({ success: true, result: {
+        ok: true, finalUrl: 'https://order.kfc.co.za/checkout', title: 'KFC Checkout'
+      }}));
+    },
+    devtools: { listTargets: async (sessionId, options) => {
+      calls.push(['targets', sessionId, options]);
+      return [{ id: 'target-1', type: 'page', url: 'https://order.kfc.co.za/checkout' }];
+    }},
+    getLiveView: async (sessionId, options) => {
+      calls.push(['liveView', sessionId, options]);
+      return { devtoolsFrontendUrl: 'https://live.browser.run/ui/inspector?token=short-lived' };
+    },
+    closeSession: async id => calls.push(['close', id])
+  }};
+  const adapter = new PublicClickCollectAdapter('kfc', { env });
+  const result = await adapter.startCustomerCheckoutHandoff({
+    channelUrl: 'https://order.kfc.co.za/checkout', branchId: 'sandton', area: 'Sandton'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.sessionId, 'session-1');
+  assert.equal(result.targetId, 'target-1');
+  assert.equal(result.liveViewUrl, 'https://live.browser.run/ui/inspector?token=short-lived');
+  assert.equal(result.customerMustCompleteSensitiveSteps, true);
+  assert.equal(result.brandId, 'kfc');
+  assert.deepEqual(calls[0][1].guardrails, { allowedDomains: ['order.kfc.co.za', '*.order.kfc.co.za'] });
+  assert.equal(calls.some(call => call[0] === 'close'), false);
+});
+
+test('customer checkout handoff refuses off-brand pages and never opens a browser session', async () => {
+  let acquired = 0;
+  const adapter = new PublicClickCollectAdapter('kfc', {
+    env: { BROWSER: { acquire: async () => { acquired++; return { sessionId: 'bad' }; } } }
+  });
+  const result = await adapter.startCustomerCheckoutHandoff({
+    channelUrl: 'https://fake-kfc.example/checkout', area: 'Sandton'
+  });
+  assert.deepEqual(result, { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' });
+  assert.equal(acquired, 0);
+});
+
+test('customer checkout handoff closes sessions when the retailer redirects outside the verified host', async () => {
+  let closed = false;
+  const adapter = new PublicClickCollectAdapter('kfc', {
+    env: { BROWSER: {
+      acquire: async () => ({ sessionId: 'session-redirect' }),
+      script: async () => new Response(JSON.stringify({ success: true, result: {
+        ok: false, code: 'CUSTOMER_CHANNEL_REDIRECTED_OUTSIDE_VERIFIED_DOMAIN'
+      }})),
+      devtools: { listTargets: async () => [] },
+      getLiveView: async () => ({ devtoolsFrontendUrl: 'https://live.browser.run/test' }),
+      closeSession: async () => { closed = true; }
+    }}
+  });
+  const result = await adapter.startCustomerCheckoutHandoff({
+    channelUrl: 'https://order.kfc.co.za/checkout'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'CUSTOMER_CHANNEL_REDIRECTED_OUTSIDE_VERIFIED_DOMAIN');
+  assert.equal(closed, true);
+});

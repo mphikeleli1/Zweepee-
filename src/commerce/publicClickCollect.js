@@ -241,6 +241,28 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     });
   }
 
+  async startCustomerCheckoutHandoff({ channelUrl, branchId, area } = {}) {
+    const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
+    if (!verifiedUrl) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    if (!this.browserRun.isConfigured()) {
+      return { ok: false, code: 'BROWSER_LIVE_VIEW_NOT_CONFIGURED' };
+    }
+    const result = await this.browserRun.startCustomerHandoff({
+      channelUrl: verifiedUrl,
+      verifiedHost: new URL(verifiedUrl).hostname,
+      allowedHosts: this.brand.hosts
+    });
+    if (!result.ok) return result;
+    return {
+      ...result,
+      brandId: this.brandId,
+      brandName: this.brand.name,
+      branchId: String(branchId || ''),
+      area: String(area || ''),
+      fulfilment: 'CLICK_AND_COLLECT'
+    };
+  }
+
   async placeOrder(orderData = {}) {
     const channelUrl = safeHttpsUrl(orderData.channelUrl, this.brand.hosts);
     if (!channelUrl) return { success: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
