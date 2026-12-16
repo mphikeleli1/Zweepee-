@@ -1,7 +1,7 @@
 # Core 2.0 integration progress
 
 Integration branch: integration/core2-preserve-features-20261216
-Latest work commit: 8d708a965536e5ad82f004023f8a765bf0f0fa98
+Latest verified implementation commit: c8a38afab130ee881bfef11002e826252ce0ba88
 Draft comparison PRs: #254 (Core source against integration branch) and #255 (integration branch against main). Do not merge either as a release.
 
 ## Completed in this work session
@@ -13,10 +13,11 @@ Draft comparison PRs: #254 (Core source against integration branch) and #255 (in
 - Confirmed that src/worker.js still does not import or call createCoreV2Runtime. The Core runtime registers only employment candidate/CV task adapters. The broad capability registry is a catalogue, not evidence of working handlers.
 - Investigated the latest GitHub Actions run for PR #255's merge commit: 1,214 of 1,216 tests passed. The two failures were both in tests/core-v2-feature-catalog.test.js: one stale catalogue reference to a nonexistent src/employment/jobMatching.js, and eight existing legacy source files omitted from the preservation catalogue.
 - Corrected the feature catalogue: removed the nonexistent jobMatching.js reference and added the eight preserved employment/WhatsApp modules.
-- Re-ran GitHub Actions on the exact updated PR merge commit. Full suite: 1,216 tests, 1,216 passed, 0 failed (run 49812663151).
+- Re-ran GitHub Actions after the catalogue correction. Full suite: 1,216 tests, 1,216 passed, 0 failed.
+- Added a CI migration rehearsal that replays all 62 SQL migrations in filename order against a disposable SQLite database. It seeds linked candidate, employer, vacancy, application, application-event, recruitment-audit and notification rows before migration 0060; verifies all four dependent history rows and approved snapshot evidence survive; inserts a second application for the same candidate/vacancy; and runs foreign_key_check. The exact branch commit c8a38af passed both the full suite and this seeded migration rehearsal (run 49813258155).
 
 ## Not completed
-- Full historical migration replay against a complete disposable baseline has not been run.
+- The 62-file blank-database replay and seeded migration-0060 preservation checks now pass in CI. Cloudflare D1's production applied-migration ledger/schema has still not been independently reconciled; the SQLite rehearsal is not a D1 production rehearsal.
 - Actual Cloudflare D1 applied-migration ledger and schema have not been independently reconciled.
 - Core 2.0 is not connected to production Worker ingress.
 - No non-employment capability adapters have been implemented.
