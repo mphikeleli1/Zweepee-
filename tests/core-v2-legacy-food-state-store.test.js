@@ -233,6 +233,25 @@ test('Core updates branch selection and its exact candidate list atomically', as
   assert.deepEqual(saved.blockedOperations[1], initial.blockedOperations[1]);
 });
 
+test('Core food discovery recovery cannot mark an external order completed without verified order evidence', async () => {
+  const fixture = makeDb({ blockedOperations: [publicOperation()] });
+  const store = createLegacyFoodStateStore(fixture.db);
+  const claim = await store.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-123', now: 2000
+  });
+  const completed = await store.updatePublicRestaurantOperation({
+    actorPhone: '27821234567',
+    operationId: 'op_kfc_123456',
+    claimToken: claim.claimToken,
+    now: 3000,
+    operationPatch: { status: 'DONE', completedAt: 3000 }
+  });
+  assert.equal(completed.ok, false);
+  assert.equal(completed.code, 'LEGACY_PUBLIC_OPERATION_STATUS_TRANSITION_INVALID');
+  assert.equal((await store.read('27821234567')).publicRestaurantOperations[0].status, 'CLAIMED');
+});
+
 test('Core refuses to claim non-food operations and expired public requests', async () => {
   const fixture = makeDb({
     blockedOperations: [
