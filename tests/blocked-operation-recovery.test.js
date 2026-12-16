@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { interpretMessage } from '../src/intentLayer.js';
+import { interpretMessage, resolveGroundedJourneyOwner } from '../src/intentLayer.js';
 
 function fakeDb(initialState, initialUpdatedAt = 100) {
   let row = { state_json: JSON.stringify(initialState), updated_at: initialUpdatedAt };
@@ -244,4 +244,13 @@ test('lease renewal requires the exact current claim token and extends ownership
   const renewed = await engine.renewBlockedOperationClaim('27820000000', operation.id, 'owner-a', 1000);
   assert.equal(renewed.success, true);
   assert.equal(renewed.operation.leaseUntil, 61000);
+});
+
+test('multiple saved operations require the user to identify the intended service', () => {
+  const journeys = [
+    { type: 'blocked-operation-recovery', selector: 'KFC', journeyLabel: 'KFC in Sandton' },
+    { type: 'blocked-operation-recovery', selector: 'McDonalds', journeyLabel: 'McDonalds in Rosebank' }
+  ];
+  assert.equal(resolveGroundedJourneyOwner('Retry', 'blocked-operation-recovery', journeys), '');
+  assert.equal(resolveGroundedJourneyOwner('KFC', 'blocked-operation-recovery', journeys), 'blocked-operation-recovery');
 });
