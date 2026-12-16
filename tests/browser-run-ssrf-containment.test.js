@@ -2,28 +2,38 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CloudflareBrowserRunBridge } from '../src/commerce/cloudflareBrowserRun.js';
 
-test('retailer catalogue navigation fails closed without acquiring a browser', async () => {
+test('retailer catalogue uses Browser Run domain guardrails and closes its session', async () => {
   let acquired = 0;
-  let executed = 0;
+  let closed = false;
   const bridge = new CloudflareBrowserRunBridge({
     BROWSER: {
-      async acquire() { acquired++; throw new Error('must not acquire'); },
-      async script() { executed++; throw new Error('must not execute'); }
+      async acquire(options) {
+        acquired++;
+        assert.deepEqual(options.guardrails, { allowedDomains: ['shop.example.com', '*.shop.example.com'] });
+        return { sessionId: 'catalogue-session' };
+      },
+      async script(code, options) {
+        assert.equal(options.sessionId, 'catalogue-session');
+        assert.ok(code.includes('shop.example.com'));
+        return new Response(JSON.stringify({ success: true, result: {
+          ok: true, currency: 'ZAR', checkedAt: Date.now(),
+          items: [{ id: 'sku-1', name: 'Product', priceCents: 1000, available: true }]
+        } }));
+      },
+      async closeSession(id) { closed = id === 'catalogue-session'; }
     }
   });
   const result = await bridge.catalog({
     channelUrl: 'https://shop.example.com/products',
     verifiedHost: 'shop.example.com'
   });
-  assert.deepEqual(result, {
-    ok: false,
-    code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED'
-  });
-  assert.equal(acquired, 0);
-  assert.equal(executed, 0);
+  assert.equal(result.ok, true);
+  assert.equal(result.items.length, 1);
+  assert.equal(acquired, 1);
+  assert.equal(closed, true);
 });
 
-test('retailer catalogue navigation also fails closed for public-suffix roots', async () => {
+test('retailer catalogue rejects public-suffix roots before acquiring a browser', async () => {
   let acquired = 0;
   const bridge = new CloudflareBrowserRunBridge({
     BROWSER: { async acquire() { acquired++; throw new Error('must not acquire'); } }
@@ -33,7 +43,7 @@ test('retailer catalogue navigation also fails closed for public-suffix roots', 
     verifiedHost: 'co.za'
   });
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(result.code, 'UNVERIFIED_CUSTOMER_CHANNEL');
   assert.equal(acquired, 0);
 });
 

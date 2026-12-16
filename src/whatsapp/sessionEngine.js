@@ -65,7 +65,7 @@ export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
   'pendingOrchestration', 'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'cvAwaiting',
   'restaurantMenuStep', 'restaurantMenuDraft',
-  'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
+  'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection', 'pendingLeverQuestions', 'pendingApplicationPack',
   'flow', 'heavyweightJourney', 'foodRecommendationPending',
   'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
   // Commerce checkout is a journey too: preserve the basket, quote and
@@ -200,7 +200,7 @@ export class WhatsAppSessionEngine {
       'pendingAgentExecution', 'employerRegistrationDraft',
       'parkedSessionJourneys',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
-      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection',
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedFlow',
       'flow',
@@ -242,7 +242,7 @@ export class WhatsAppSessionEngine {
       'pendingUniversalExecution',
       'pendingAgentExecution', 'employerRegistrationDraft',
       'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
-      'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection',
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress'
@@ -3967,6 +3967,34 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj);
     }
+    if (!buttonPayload && session.pendingPublicBranchSelection) {
+      const pending = session.pendingPublicBranchSelection;
+      const unrelatedTask = frontDoorTasks.some(task =>
+        !['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING'].includes(task.intent)
+      );
+      if (unrelatedTask) {
+        delete session.pendingPublicBranchSelection;
+        await this.saveSession(waId, session);
+      } else {
+        const choice = menuText.match(/^([1-5])$/);
+        if (choice) {
+          const candidate = pending.candidates?.[Number(choice[1]) - 1];
+          delete session.pendingPublicBranchSelection;
+          await this.saveSession(waId, session);
+          const adapter = this.commerce.publicClickCollect.get(pending.brandId);
+          const selectedUrl = candidate?.url;
+          if (!adapter || !selectedUrl) return { text: 'That store-page choice is no longer available. Please start the request again.' };
+          const items = await adapter.fetchCatalog({ channelUrl: selectedUrl, branchId: '', area: pending.area });
+          if (!items.length) return { text: 'I checked the selected public page but could not verify the business, collection service and live priced menu. No order has been placed. Please choose another result or send a new request.' };
+          const brand = CLICK_COLLECT_BRANDS[pending.brandId];
+          return { text: '🍽️ *' + brand.name + ' — ' + pending.area + '*\\nLive menu checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show the basket and ask for approval before any order.' };
+        }
+        if (/^\\d+$/.test(menuText)) {
+          return { text: 'Please reply with one of the listed result numbers (1–5), or send a different request.' };
+        }
+      }
+    }
+
     const restaurantIntentAuthorized = groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER') ||
       (!!session.pendingPublicRestaurantBrand &&
         frontDoorInterpretation?.active_journey_response?.is_answer === true &&
@@ -3989,6 +4017,18 @@ export class WhatsAppSessionEngine {
         if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
         const branch = await adapter.discover({ area: restaurantRequest.area });
         if (!branch.available) {
+          if (branch.code === 'HUMAN_SELECTION_REQUIRED' && branch.candidates?.length) {
+            const candidates = branch.candidates.slice(0, 5);
+            session.pendingPublicBranchSelection = {
+              brandId: restaurantRequest.brandId,
+              area: restaurantRequest.area,
+              candidates,
+              createdAt: Date.now()
+            };
+            await this.saveSession(waId, session);
+            const choices = candidates.map((item, index) => (index + 1) + '. ' + (item.title || brand.name + ' ordering page') + '\\n' + item.url).join('\\n\\n');
+            return { text: 'I found these public ' + brand.name + ' ordering-page candidates near ' + restaurantRequest.area + '. Reply with the number for the correct branch. I will verify its collection service and live menu before showing products.\\n\\n' + choices };
+          }
           if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
             return { text: 'I have your ' + brand.name + ' request and your area, but mrAI’s live menu connection for this store is not configured yet. I will not pretend to place the order. You can continue through the store’s official customer ordering page: ' + brand.orderUrl + '\\n\\nAny order you place there is made directly with ' + brand.name + ', not through mrAI.' };
           }
