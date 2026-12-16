@@ -1612,7 +1612,13 @@ const worker = {
           answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
         });
         if (s.restaurantMenuStep) activeJourneyContexts.push({ type: 'restaurant-menu-setup', step: s.restaurantMenuStep });
-        if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({ type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand });
+        if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({
+          type: 'restaurant-area-selection',
+          brand: s.pendingPublicRestaurantBrand,
+          journeyLabel: 'restaurant branch location',
+          currentQuestion: 'The assistant has just asked which suburb and city to use for the pending restaurant request. Treat a plain location as the answer only when the message contains no separate request.',
+          answerContract: { type: 'free_text' }
+        });
         if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) activeJourneyContexts.push({ type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' });
         const activeJourneyContext = activeJourneyContexts.length === 1
           ? activeJourneyContexts[0]
