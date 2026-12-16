@@ -78,14 +78,25 @@ test('adapter sends a generic public customer checkout task, not a restaurant AP
   assert.equal(request.body.operation, 'discover');
 });
 
-test('fixed-brand catalogue stays disabled even when legacy automation is configured', async () => {
-  let calls = 0;
+test('fixed-brand catalogue uses the configured bridge and returns only fresh priced available items', async () => {
+  let request;
   const adapter = new PublicClickCollectAdapter('kfc', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [{ id: '1', name: 'Meal', priceCents: 8990, available: true }] })); }
+    fetchImpl: async (_url, options) => {
+      request = JSON.parse(options.body);
+      return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [
+        { id: 'meal-1', name: 'Zinger Meal', priceCents: 8990, available: true },
+        { id: 'meal-2', name: 'Unavailable', priceCents: 5000, available: false },
+        { id: 'meal-3', name: 'No price', available: true }
+      ] }));
+    }
   });
-  assert.deepEqual(await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' }), []);
-  assert.equal(calls, 0);
+  const items = await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' });
+  assert.equal(request.operation, 'catalog');
+  assert.equal(request.channelUrl, 'https://kfc.co.za/order');
+  assert.deepEqual(items.map(item => item.id), ['meal-1']);
+  assert.equal(items[0].storeName, 'KFC');
+  assert.equal(items[0].source, 'PUBLIC_CLICK_COLLECT');
 });
 
 test('public checkout rejects oversized baskets, duplicate lines and excessive quantities', async () => {
@@ -198,26 +209,34 @@ test('fixed-brand and open-world catalogues reject missing, stale and future pri
   }
 });
 
-test('fixed and open-world adapters never invoke legacy automation for retailer catalogues', async () => {
-  let calls = 0;
+test('fixed and open-world catalogues call only the configured automation bridge with validated channels', async () => {
+  const requests = [];
   const env = {
     CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
     CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
   };
-  const fetchImpl = async () => { calls++; return new Response(JSON.stringify({ ok: true, items: [] })); };
+  const fetchImpl = async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [
+      { id: 'sku-1', name: 'Verified item', priceCents: 1250, available: true }
+    ] }));
+  };
   const fixed = new PublicClickCollectAdapter('kfc', { env, fetchImpl });
   const open = new AnyPublicBusinessAdapter({ env, fetchImpl });
-  assert.deepEqual(await fixed.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' }), []);
-  assert.deepEqual(await open.fetchCatalog({
+  const fixedItems = await fixed.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' });
+  const openItems = await open.fetchCatalog({
     businessId: 'biz-1', businessName: 'Example Shop', area: 'Sandton',
     channelUrl: 'https://shop.example.co.za/menu', verifiedHost: 'example.co.za',
     identityEvidenceId: 'identity-1', fulfilment: 'CLICK_AND_COLLECT'
-  }), []);
-  const fixedDirect = await fixed.call('catalog', { channelUrl: 'https://kfc.co.za/order' });
-  const openDirect = await open.call('catalog', { channelUrl: 'https://shop.example.co.za/menu' });
-  assert.equal(fixedDirect.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
-  assert.equal(openDirect.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
-  assert.equal(calls, 0);
+  });
+  assert.equal(fixedItems.length, 1);
+  assert.equal(openItems.length, 1);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].brandId, 'kfc');
+  assert.equal(requests[1].businessId, 'biz-1');
+  const invalid = await open.fetchCatalog({ channelUrl: 'https://attacker.invalid/menu', verifiedHost: 'example.co.za', identityEvidenceId: 'proof', fulfilment: 'CLICK_AND_COLLECT' });
+  assert.deepEqual(invalid, []);
+  assert.equal(requests.length, 2);
 });
 
 test('fixed-brand automatic checkout remains disabled until end-to-end verification', async () => {
@@ -328,19 +347,26 @@ test('open-world discovery rejects unverified identities and unrelated channel h
   assert.equal(result.code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
 });
 
-test('open-world catalogue stays disabled even when legacy automation is configured', async () => {
-  let calls = 0;
+test('open-world catalogue retrieves a fresh catalogue for a verified public collection channel', async () => {
+  let request;
   const adapter = new AnyPublicFoodBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [{ id: '1', name: 'Meal', priceCents: 8990, available: true }] })); }
+    fetchImpl: async (_url, options) => {
+      request = JSON.parse(options.body);
+      return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [
+        { id: '1', name: 'Seafood platter', priceCents: 18900, available: true }
+      ] }));
+    }
   });
-  assert.deepEqual(await adapter.fetchCatalog({
+  const items = await adapter.fetchCatalog({
     businessId: '42', businessName: 'Mama Zanele Seafood', area: 'Berea',
     channelUrl: 'https://orders.mamazaneseafood.co.za/menu',
     verifiedHost: 'mamazaneseafood.co.za', identityEvidenceId: 'proof',
     fulfilment: 'CLICK_AND_COLLECT'
-  }), []);
-  assert.equal(calls, 0);
+  });
+  assert.equal(request.operation, 'catalog');
+  assert.equal(request.businessId, '42');
+  assert.equal(items[0].name, 'Seafood platter');
 });
 
 test('open-world automatic checkout remains disabled until end-to-end verification', async () => {
