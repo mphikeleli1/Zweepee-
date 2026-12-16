@@ -1,0 +1,134 @@
+import { interpretInboundMessage } from '../interpretation/interpreter.js';
+
+const hash = (value) => {
+  let result = 2166136261;
+  for (const char of String(value || '')) {
+    result ^= char.codePointAt(0);
+    result = Math.imul(result, 16777619);
+  }
+  return result >>> 0;
+};
+
+function answerSchemaFor(contract) {
+  const type = contract?.type;
+  const values = Array.isArray(contract?.values) ? contract.values.map(String) : [];
+  return Object.freeze({
+    validate(value) {
+      if (typeof value !== 'string' || !value.trim()) return false;
+      if (type === 'choice' || type === 'control') return values.includes(value);
+      return true;
+    }
+  });
+}
+
+function makeCoreJourney(context = {}) {
+  const active = Array.isArray(context.activeJourneys)
+    ? context.activeJourneys.filter(Boolean)
+    : (context.activeJourney ? [context.activeJourney] : []);
+  if (!active.length) return null;
+  if (active.length > 1) {
+    const identity = active.map((item) => String(item.type || 'journey')).sort().join('|');
+    return {
+      journeyId: 'legacy-multiple-' + hash(identity),
+      questionId: 'select-journey',
+      stateVersion: hash(identity),
+      capability: 'legacy.whatsapp',
+      question: 'There are multiple unfinished tasks. Ask which saved task the user means; do not advance any task.',
+      answerContract: { type: 'choice', values: [] },
+      answerSchema: answerSchemaFor({ type: 'choice', values: [] }),
+      legacyType: 'multiple-active-journeys'
+    };
+  }
+  const item = active[0];
+  const type = String(item.type || 'legacy-whatsapp-journey');
+  const question = String(item.currentQuestion || item.question || item.journeyLabel || type);
+  const step = String(item.step ?? 'current');
+  const contract = item.answerContract || { type: 'free_text' };
+  return {
+    journeyId: 'legacy-' + hash(type),
+    questionId: type + ':' + hash(step + '|' + question),
+    stateVersion: hash(type + '|' + step + '|' + question),
+    capability: 'legacy.whatsapp',
+    question,
+    answerContract: contract,
+    answerSchema: answerSchemaFor(contract),
+    legacyType: type
+  };
+}
+
+const ENTITY_ALIASES = Object.freeze({
+  role: 'target_role',
+  delivery_location: 'place',
+  collection_location: 'collectionLocation',
+  child_age: 'childAge',
+  employment_type: 'employmentType',
+  salary_range: 'salaryRange',
+  recipient_relationship: 'recipientRelationship',
+  question_number: 'question_number'
+});
+
+function legacyEntities(entities = []) {
+  const result = {};
+  for (const entity of entities) {
+    if (!entity || typeof entity.type !== 'string' || typeof entity.value !== 'string') continue;
+    const key = ENTITY_ALIASES[entity.type] || entity.type;
+    result[key] = entity.value.slice(0, 120);
+  }
+  // Canonicalise only exact operation labels; never infer an operation from prose.
+  if (typeof result.operation === 'string') {
+    const value = result.operation.trim().toUpperCase();
+    const allowed = new Set([
+      'LIST', 'SEARCH', 'READ', 'CREATE',
+      'CREATE_DRAFT', 'REGENERATE_DRAFT', 'SEND_APPROVED', 'REPLACE_DOCUMENT', 'UPDATE_SECTION',
+      'WORK_EXPERIENCE', 'EDUCATION', 'CONTACT_DETAILS', 'PRESENTATION', 'WHOLE_CV', 'OTHER'
+    ]);
+    if (allowed.has(value)) result.operation = value;
+  }
+  return result;
+}
+
+/**
+ * The only production natural-language interpretation bridge for legacy WhatsApp
+ * handlers. Core validates exact evidence and entities; this adapter only reshapes
+ * that validated envelope and never selects or executes a handler.
+ */
+export async function interpretWhatsAppWithCore(env, message, context = {}) {
+  const activeJourney = makeCoreJourney(context);
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+  if (!result.ok) return { ok: false, reason: result.code || 'Core interpretation failed', attempts: result.attempts || [] };
+
+  const envelope = result.value;
+  const tasks = envelope.tasks.map((task) => ({
+    intent: task.intent,
+    summary: task.evidence.map((span) => span.text).join(' ').slice(0, 160),
+    evidence: task.evidence.map((span) => span.text).join(' ').slice(0, 200),
+    entities: legacyEntities(task.entities),
+    missing: task.missing.slice(0, 5),
+    confidence: task.confidence
+  }));
+  const disposition = envelope.journey.disposition;
+  const answer = disposition === 'ANSWER';
+  const help = disposition === 'HELP';
+  const active_journey_response = {
+    is_answer: answer,
+    is_help_request: help,
+    evidence: answer || help ? message : '',
+    answer_value: answer ? String(envelope.journey.answer.value) : '',
+    journey_type: answer || help ? (activeJourney?.legacyType || '') : ''
+  };
+  return {
+    ok: true,
+    interpretation: {
+      language: envelope.language,
+      tasks,
+      droppedUnsupported: [],
+      active_journey_response,
+      clarifying_question: disposition === 'UNCLEAR'
+        ? 'I could not confidently identify the request. Please rephrase it or tell me which saved task you mean.'
+        : null
+    },
+    model: result.model,
+    ms: null,
+    coreSchemaVersion: envelope.schemaVersion
+  };
+}
