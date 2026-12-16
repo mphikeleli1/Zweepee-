@@ -145,6 +145,87 @@ export class ExecutionService {
     return this.#public(await this.store.get(executionId));
   }
 
+  /**
+   * Recover an UNKNOWN execution without ever blindly replaying it.
+   * A provider must prove the idempotency key was not accepted before the
+   * original operation can be resubmitted. Otherwise the record stays UNKNOWN.
+   */
+  async recoverUnknown({ executionId, userId }) {
+    executionId = requiredString(executionId, 'executionId');
+    userId = requiredString(userId, 'userId');
+    const item = await this.store.get(executionId);
+    if (!item || item.userId !== userId) throw new Error('EXECUTION_NOT_FOUND');
+    if (item.state !== EXECUTION_STATES.UNKNOWN) return this.#public(item);
+
+    const connector = this.registry.resolve(item.provider, item.domain);
+    const adapter = connector.adapter;
+    if (typeof adapter.lookupByIdempotencyKey !== 'function' ||
+        adapter.supportsIdempotencyKey !== true) {
+      return this.#public(item);
+    }
+
+    // Atomic claim: only one recovery worker may reconcile this execution.
+    const claimed = await this.store.compareAndSet(executionId, EXECUTION_STATES.UNKNOWN, {
+      state: EXECUTION_STATES.APPROVED, updatedAt: this.clock()
+    });
+    if (!claimed) return this.#public(await this.store.get(executionId));
+
+    const context = {
+      userId, provider: item.provider, domain: item.domain, action: item.action,
+      accountId: item.accountId, executionId, idempotencyKey: executionId
+    };
+    try {
+      const lookup = record(await adapter.lookupByIdempotencyKey(item.operation, context));
+      let submission;
+      if (lookup.status === 'FOUND' && lookup.submission && typeof lookup.submission === 'object') {
+        submission = lookup.submission;
+      } else if (lookup.status === 'NOT_FOUND' && lookup.definitive === true) {
+        // Reuse the original key. The provider contract must deduplicate it.
+        submission = record(await adapter.execute(item.operation, context));
+      } else {
+        await this.store.compareAndSet(executionId, EXECUTION_STATES.APPROVED, {
+          state: EXECUTION_STATES.UNKNOWN,
+          errorCode: 'PROVIDER_OUTCOME_STILL_UNKNOWN',
+          updatedAt: this.clock()
+        });
+        return this.#public(await this.store.get(executionId));
+      }
+
+      const moved = await this.store.compareAndSet(executionId, EXECUTION_STATES.APPROVED, {
+        state: EXECUTION_STATES.SUBMITTED, submission, submittedAt: this.clock(), updatedAt: this.clock()
+      });
+      if (!moved) return this.#public(await this.store.get(executionId));
+      const verification = record(await adapter.verify(submission, context));
+      if (verification.verified === true) {
+        await this.store.compareAndSet(executionId, EXECUTION_STATES.SUBMITTED, {
+          state: EXECUTION_STATES.SUCCEEDED, evidence: verification.evidence || null,
+          verifiedAt: this.clock(), updatedAt: this.clock()
+        });
+      } else {
+        await this.store.compareAndSet(executionId, EXECUTION_STATES.SUBMITTED, {
+          state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_CONFIRMATION_NOT_VERIFIED',
+          evidence: verification.evidence || null, updatedAt: this.clock()
+        });
+      }
+    } catch (error) {
+      const current = await this.store.get(executionId);
+      if (current?.state === EXECUTION_STATES.APPROVED) {
+        const providerCode = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
+          ? error.code : 'PROVIDER_RECOVERY_FAILED';
+        await this.store.compareAndSet(executionId, EXECUTION_STATES.APPROVED, {
+          state: EXECUTION_STATES.UNKNOWN, errorCode: providerCode, updatedAt: this.clock()
+        });
+      } else if (current?.state === EXECUTION_STATES.SUBMITTED) {
+        await this.store.compareAndSet(executionId, EXECUTION_STATES.SUBMITTED, {
+          state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_VERIFICATION_FAILED',
+          evidence: { submission: current.submission || null, verificationFailed: true },
+          updatedAt: this.clock()
+        });
+      }
+    }
+    return this.#public(await this.store.get(executionId));
+  }
+
   async get({ executionId, userId }) {
     const item = await this.store.get(requiredString(executionId, 'executionId'));
     if (!item || item.userId !== requiredString(userId, 'userId')) throw new Error('EXECUTION_NOT_FOUND');
