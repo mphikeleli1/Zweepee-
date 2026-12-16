@@ -2,38 +2,39 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CloudflareBrowserRunBridge } from '../src/commerce/cloudflareBrowserRun.js';
 
-test('retailer catalogue navigation fails closed without acquiring a browser', async () => {
-  let acquired = 0;
-  let executed = 0;
+test('retailer catalogue navigation is constrained to the verified host', async () => {
+  let guardrails;
   const bridge = new CloudflareBrowserRunBridge({
     BROWSER: {
-      async acquire() { acquired++; throw new Error('must not acquire'); },
-      async script() { executed++; throw new Error('must not execute'); }
+      async acquire(options) { guardrails = options.guardrails; return { sessionId: 'retailer-session' }; },
+      async script() { return new Response(JSON.stringify({ success: true, result: {
+        items: [], sourceUrl: 'https://shop.example.com/products', checkedAt: Date.now()
+      } })); },
+      async closeSession() {}
     }
   });
   const result = await bridge.catalog({
     channelUrl: 'https://shop.example.com/products',
-    verifiedHost: 'shop.example.com'
+    verifiedHost: 'example.com'
   });
-  assert.deepEqual(result, {
-    ok: false,
-    code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED'
-  });
-  assert.equal(acquired, 0);
-  assert.equal(executed, 0);
+  assert.deepEqual(guardrails, { allowedDomains: ['example.com', '*.example.com'] });
+  assert.equal(result.ok, true);
 });
 
-test('retailer catalogue navigation also fails closed for public-suffix roots', async () => {
+test('retailer catalogue rejects public-suffix roots before acquiring a browser', async () => {
   let acquired = 0;
   const bridge = new CloudflareBrowserRunBridge({
-    BROWSER: { async acquire() { acquired++; throw new Error('must not acquire'); } }
+    BROWSER: {
+      async acquire() { acquired++; throw new Error('must not acquire'); },
+      async script() { throw new Error('must not execute'); }
+    }
   });
   const result = await bridge.catalog({
     channelUrl: 'https://attacker.co.za/products',
     verifiedHost: 'co.za'
   });
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(result.code, 'UNVERIFIED_CUSTOMER_CHANNEL');
   assert.equal(acquired, 0);
 });
 
