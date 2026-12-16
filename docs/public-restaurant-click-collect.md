@@ -61,10 +61,11 @@ Browser Run Free-plan limits currently include 10 browser minutes per day. The b
 
 ## Customer-controlled sensitive-step handoff
 
-The Browser Run bridge exposes a guarded Live View handoff for a verified official
-customer ordering page. It is intended for steps the customer must personally
-complete, including retailer login, OTP, CAPTCHA, address/payment entry and final
-retailer approval. It does not bypass those controls and does not submit an order.
+The Browser Run bridge exposes a guarded Live View handoff for any verified
+open-world merchant customer ordering page, not only a named restaurant chain. It is
+intended for steps the customer must personally complete, including retailer login,
+OTP, CAPTCHA, address/payment entry, age checks, prescription/eligibility checks and
+final retailer approval. It does not bypass those controls and does not submit an order.
 
 The handoff returns an internal Browser Run session ID and a short-lived Live View
 URL. The caller must persist the session ID against the authenticated user's active
