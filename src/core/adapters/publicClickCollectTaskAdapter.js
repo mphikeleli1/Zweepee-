@@ -32,7 +32,7 @@ export function createPublicClickCollectTaskAdapter({ taskStore, env = {}, fetch
       if (found.task.status !== 'PLANNED') return fail('CLICK_COLLECT_TASK_NOT_STARTABLE');
 
       const merchant = value(task, 'store');
-      const area = value(task, 'delivery_location') || value(task, 'location');
+      const area = value(task, 'collection_location') || value(task, 'location') || value(task, 'delivery_location');
       if (!merchant || !area) return fail('MERCHANT_AND_COLLECTION_AREA_REQUIRED', {
         retrySafe: false, missing: [!merchant ? 'merchant' : null, !area ? 'collection_area' : null].filter(Boolean)
       });
