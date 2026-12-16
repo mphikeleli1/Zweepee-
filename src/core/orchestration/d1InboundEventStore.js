@@ -30,23 +30,29 @@ export function createD1InboundEventStore(db) {
   }
 
   return Object.freeze({
-    async claim({ provider, eventId, actorId, messageHash, message, eventTimestamp, now = Date.now() } = {}) {
+    async claim({ provider, eventId, actorId, messageHash, message, payload = null, eventTimestamp, now = Date.now() } = {}) {
       if (!validIdentity({ provider, eventId, actorId, messageHash }) ||
           typeof message !== 'string' || message.length > 20000 ||
           !Number.isSafeInteger(eventTimestamp) || eventTimestamp < 0) return fail('INVALID_INBOUND_EVENT_IDENTITY');
+      let payloadJson = null;
+      if (payload !== null) {
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return fail('INVALID_INBOUND_EVENT_PAYLOAD');
+        try { payloadJson = JSON.stringify(payload); } catch (_) { return fail('INBOUND_EVENT_PAYLOAD_NOT_SERIALIZABLE'); }
+        if (!payloadJson || payloadJson.length > 256000) return fail('INBOUND_EVENT_PAYLOAD_TOO_LARGE');
+      }
       const token = crypto.randomUUID();
       const leaseExpiresAt = now + PROCESSING_LEASE_MS;
       const inserted = await db.prepare(`
         INSERT OR IGNORE INTO ${TABLE}
-          (provider, event_id, actor_id, message_hash, message_text, event_timestamp, status, claim_token, lease_expires_at, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'PROCESSING', ?, ?, ?, ?)
-      `).bind(provider, eventId, actorId, messageHash, message, eventTimestamp, token, leaseExpiresAt, now, now).run();
+          (provider, event_id, actor_id, message_hash, message_text, event_timestamp, payload_json, status, claim_token, lease_expires_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'PROCESSING', ?, ?, ?, ?)
+      `).bind(provider, eventId, actorId, messageHash, message, eventTimestamp, payloadJson, token, leaseExpiresAt, now, now).run();
       if (Number(inserted?.meta?.changes || 0) === 1) {
         return { ok: true, claimed: true, token };
       }
 
       const row = await db.prepare(`
-        SELECT actor_id, message_hash, message_text, event_timestamp, status, result_json, lease_expires_at
+        SELECT actor_id, message_hash, message_text, event_timestamp, payload_json, status, result_json, lease_expires_at
         FROM ${TABLE} WHERE provider = ? AND event_id = ? LIMIT 1
       `).bind(provider, eventId).first();
       if (!row || row.actor_id !== actorId || row.message_hash !== messageHash) {
@@ -74,6 +80,7 @@ export function createD1InboundEventStore(db) {
           ok: true, claimed: true, recovery: true, staleInitial: previousResult === null,
           token: recoveryToken, previousResult,
           message: row.message_text,
+          payload: row.payload_json == null ? null : parseResult(row.payload_json),
           eventTimestamp: Number(row.event_timestamp)
         };
       }
@@ -125,7 +132,7 @@ export function createD1InboundEventStore(db) {
       if (!encoded || encoded.length > 120000) return fail('INBOUND_EVENT_RESULT_TOO_LARGE');
       const updated = await db.prepare(`
         UPDATE ${TABLE}
-        SET status = 'COMPLETED', result_json = ?, message_text = NULL, claim_token = NULL, lease_expires_at = NULL, updated_at = ?
+        SET status = 'COMPLETED', result_json = ?, message_text = NULL, payload_json = NULL, claim_token = NULL, lease_expires_at = NULL, updated_at = ?
         WHERE provider = ? AND event_id = ? AND actor_id = ? AND message_hash = ?
           AND status = 'PROCESSING' AND claim_token = ?
       `).bind(encoded, now, provider, eventId, actorId, messageHash, token).run();
