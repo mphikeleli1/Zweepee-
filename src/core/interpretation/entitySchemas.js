@@ -36,6 +36,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   MONEY_PAYMENTS: ['operation', 'amount', 'currency', 'recipient', 'reference'],
   COMPLAINT_DISPUTE: ['destination', 'matter', 'reference', 'date'],
   APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference', 'vacancy_reference'],
+  APPLICATION_PACK_ANSWER: ['question_number', 'answer'],
   SMALL_TALK_GREETING: [],
   OTHER: []
 });
@@ -73,6 +74,7 @@ export const CONFIDENCE_THRESHOLDS = Object.freeze({
   MONEY_PAYMENTS: 0.85,
   COMPLAINT_DISPUTE: 0.82,
   APPLICATION_ANSWER_CORRECTION: 0.85,
+  APPLICATION_PACK_ANSWER: 0.85,
   SMALL_TALK_GREETING: 0.65,
   OTHER: 0.65
 });
