@@ -63,6 +63,12 @@ test('Core merchant adapter discovers an open-world verified collection channel 
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.com/api', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async (_url, options) => {
       request = JSON.parse(options.body);
+      if (request.operation === 'catalog') {
+        return new Response(JSON.stringify({
+          ok: true, currency: 'ZAR', checkedAt: Date.now(),
+          items: [{ id: 'item-1', name: 'Test product', priceCents: 1250, available: true }]
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
       return new Response(JSON.stringify({
         ok: true, businessVerified: true, identityEvidenceId: 'evidence-1',
         businessId: 'business-1', businessName: 'Independent Pharmacy',
@@ -81,6 +87,8 @@ test('Core merchant adapter discovers an open-world verified collection channel 
   assert.equal(request.categoryPolicy, 'OPEN_WORLD');
   assert.equal(request.unlistedCategoriesAllowed, true);
   assert.equal(store.current().preparedActionRef.discovery.identityEvidenceId, 'evidence-1');
+  assert.equal(store.current().preparedActionRef.discovery.catalogueStatus, 'VERIFIED_ITEMS_AVAILABLE');
+  assert.equal(store.current().preparedActionRef.discovery.catalogue[0].priceCents, 1250);
 });
 
 test('Core merchant adapter asks for the merchant before attempting discovery', async () => {
