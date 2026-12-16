@@ -15,6 +15,9 @@ test('Core 2.0 migration guard detects the currently reachable legacy architectu
   assert.ok(report.workerLegacyDispatchMarkers.includes('sessionEngine.handleIncomingMessage('));
   assert.ok(report.workerLegacyDispatchMarkers.includes('new EmploymentJourneyEngine('));
   assert.ok(report.workerLegacyDispatchMarkers.includes('classifyMessage(env,'));
+  assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("if (greenMessage?.media?.kind === 'document')"));
+  assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("sessionEngine.universalExecution?.googleOAuth"));
+  assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("fulfillVerifiedFoodOrder({ env, restaurantOrders"));
   assert.ok(report.legacySessionCalls.length > 0);
   assert.ok(report.independentExecutionAuthorities.length > 1);
 });
