@@ -46,7 +46,7 @@ test('blocked operation claim atomically moves BLOCKED to CLAIMED with a lease',
   assert.equal(result.success, true);
   assert.equal(result.operation.status, 'CLAIMED');
   assert.equal(result.operation.claimToken, 'claim-a');
-  assert.equal(result.operation.leaseUntil, 30500);
+  assert.equal(result.operation.leaseUntil, 60500);
   assert.equal(result.operation.attempts, 1);
   assert.equal(JSON.parse(db.row.state_json).blockedOperations[0].status, 'CLAIMED');
 });
@@ -115,7 +115,14 @@ function makeSessionEngine(adapter, session) {
     const current = session.blockedOperations.find(item => item.id === id);
     return {
       success: true, status: 'CLAIMED',
-      operation: { ...current, status: 'CLAIMED', claimToken: token, leaseUntil: now + 30000, attempts: Number(current.attempts || 0) + 1 }
+      operation: { ...current, status: 'CLAIMED', claimToken: token, leaseUntil: now + 60000, attempts: Number(current.attempts || 0) + 1 }
+    };
+  };
+  engine.employmentJourney.renewBlockedOperationClaim = async (_phone, id, token, now) => {
+    const current = session.blockedOperations.find(item => item.id === id);
+    return {
+      success: true, status: 'RENEWED',
+      operation: { ...current, claimToken: token, leaseUntil: now + 60000 }
     };
   };
   engine.saveSession = async () => {};
