@@ -199,3 +199,33 @@ test('does not issue completion proof when provider verification has no receipt 
   assert.equal(result.outcome, 'VERIFIED_SUCCESS');
   assert.equal(result.completionEvidence, null);
 });
+
+
+test('sender ownership loss blocks external preparation and provider execution', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  let ownsSender = true;
+  const assertWriteOwnership = async () => {
+    if (!ownsSender) throw new Error('SENDER_LOCK_LOST');
+  };
+  const prepared = await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-fenced',
+    approvalId: 'approval-fenced', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, assertWriteOwnership, now: 100
+  });
+  assert.equal(prepared.ok, true);
+  ownsSender = false;
+  await assert.rejects(() => prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-stale',
+    approvalId: 'approval-stale', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, assertWriteOwnership, now: 101
+  }), /SENDER_LOCK_LOST/);
+  assert.equal(service.items.size, 1);
+  const executed = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-fenced',
+    executionId: 'execution-1', approvalId: 'approval-fenced', assertWriteOwnership, now: 200
+  });
+  assert.equal(executed.code, 'EXECUTION_OUTCOME_UNCERTAIN');
+  assert.equal(executed.retryAllowed, false);
+  assert.equal(service.executes, 0);
+});
