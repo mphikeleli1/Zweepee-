@@ -3984,7 +3984,7 @@ export class WhatsAppSessionEngine {
           const adapter = this.commerce.publicClickCollect.get(pending.brandId);
           const selectedUrl = candidate?.url;
           if (!adapter || !selectedUrl) return { text: 'That store-page choice is no longer available. Please start the request again.' };
-          const items = await adapter.fetchCatalog({ channelUrl: selectedUrl, branchId: '' });
+          const items = await adapter.fetchCatalog({ channelUrl: selectedUrl, branchId: '', area: pending.area });
           if (!items.length) return { text: 'I checked the selected public page but could not verify the business, collection service and live priced menu. No order has been placed. Please choose another result or send a new request.' };
           const brand = CLICK_COLLECT_BRANDS[pending.brandId];
           return { text: '🍽️ *' + brand.name + ' — ' + pending.area + '*\\nLive menu checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show the basket and ask for approval before any order.' };
