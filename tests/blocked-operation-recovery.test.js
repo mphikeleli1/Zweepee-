@@ -254,3 +254,30 @@ test('multiple saved operations require the user to identify the intended servic
   assert.equal(resolveGroundedJourneyOwner('Retry', 'blocked-operation-recovery', journeys), '');
   assert.equal(resolveGroundedJourneyOwner('KFC', 'blocked-operation-recovery', journeys), 'blocked-operation-recovery');
 });
+
+test('D1 journey checkpoint persists blocked operations and selected branch state', async () => {
+  let persisted = null;
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /INSERT INTO mrai_journey_state/);
+      return {
+        bind(phone, json) {
+          assert.equal(phone, '27820000000');
+          return { async run() { persisted = JSON.parse(json); return { success: true }; } };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const branchSelection = {
+    operationId: operation.id, brandId: 'kfc', area: 'Sandton',
+    candidates: [{ title: 'KFC Sandton', url: 'https://order.kfc.co.za/sandton' }]
+  };
+  const result = await engine.saveUniversalJourneyState('27820000000', {
+    blockedOperations: [operation],
+    pendingPublicBranchSelection: branchSelection
+  });
+  assert.equal(result.success, true);
+  assert.deepEqual(persisted.blockedOperations, [operation]);
+  assert.deepEqual(persisted.pendingPublicBranchSelection, branchSelection);
+});
