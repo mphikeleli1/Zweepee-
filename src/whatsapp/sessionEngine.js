@@ -4278,7 +4278,8 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && restaurantIntentAuthorized) {
       const restaurantRequest = parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
-        savedArea: session.activeAddress || ''
+        savedArea: session.activeAddress || '',
+        store: groundedIntents.find(task => task.intent === 'FOOD_GROCERY_ORDER')?.entities?.store || ''
       });
       if (restaurantRequest) {
         const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
