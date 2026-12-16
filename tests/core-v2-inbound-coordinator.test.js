@@ -262,6 +262,7 @@ test('dispatches the first persisted task only through its registered typed adap
     taskStore: tasks,
     taskAdapters: {
       'employment.candidate': {
+        supportedIntents: ['JOB_SEEKING'],
         async start(input) {
           calls.push(input);
           const key = input.actorId + ':' + input.task.taskId;
@@ -280,6 +281,25 @@ test('dispatches the first persisted task only through its registered typed adap
   assert.equal(calls[0].actorId, base.actorId);
   assert.equal(calls[0].task.taskId, result.tasks[0].taskId);
   assert.equal(calls[0].marker, 'trusted-runtime-context');
+});
+
+test('dispatch rejects an adapter whose allowlist excludes the persisted task intent', async () => {
+  const tasks = taskStore();
+  const message = 'Find me a job as a drone pilot';
+  const created = await coordinateInboundMessage({
+    ...base, env: modelEnv(message), message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks,
+    taskAdapters: {
+      'employment.candidate': {
+        supportedIntents: ['APPLICATION_ANSWER_CORRECTION'],
+        async start() { throw new Error('must not execute'); }
+      }
+    }
+  });
+  assert.equal(created.ok, false);
+  assert.equal(created.code, 'CAPABILITY_INTENT_UNSUPPORTED');
+  assert.equal(tasks.records.size, 0);
 });
 
 test('routes a validated answer only to the adapter owning the exact active journey', async () => {
@@ -340,6 +360,7 @@ test('does not claim adapter success when the registered task adapter fails', as
     taskStore: taskStore(),
     taskAdapters: {
       'employment.candidate': {
+        supportedIntents: ['JOB_SEEKING'],
         async start() { return { ok: false, code: 'CANDIDATE_PROFILE_LOOKUP_FAILED' }; }
       }
     }
@@ -676,14 +697,14 @@ test('multi-task plans are durably queued and dispatched one user journey at a t
   const tasks = taskStore();
   const started = [];
   const adapters = {
-    'employment.candidate': { async start({ actorId, task }) {
+    'employment.candidate': { supportedIntents: ['JOB_SEEKING'], async start({ actorId, task }) {
       started.push(task.taskId);
       const key = actorId + ':' + task.taskId;
       const saved = tasks.records.get(key);
       tasks.records.set(key, { ...saved, status: 'WAITING_FOR_USER_INPUT', version: saved.version + 1 });
       return { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED' };
     } },
-    'employment.cv': { async start({ actorId, task }) {
+    'employment.cv': { supportedIntents: ['CV_REQUEST'], async start({ actorId, task }) {
       started.push(task.taskId);
       const key = actorId + ':' + task.taskId;
       const saved = tasks.records.get(key);
@@ -789,7 +810,7 @@ test('completing an active journey automatically starts the next durable queued 
     journeyAdapters: { 'employment.candidate': { async advance() {
       return { ok: true, outcome: 'CANDIDATE_PROFILE_SAVED', journey: { status: 'COMPLETED' } };
     } } },
-    taskAdapters: { 'employment.cv': { async start({ actorId, task }) {
+    taskAdapters: { 'employment.cv': { supportedIntents: ['CV_REQUEST'], async start({ actorId, task }) {
       followOnStarts += 1;
       const key = actorId + ':' + task.taskId;
       const saved = tasks.records.get(key);
