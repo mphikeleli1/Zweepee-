@@ -139,7 +139,7 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
   }));
   const disposition = envelope.journey.disposition;
   const answer = disposition === 'ANSWER';
-  const help = disposition === 'HELP';
+  const help = disposition === 'HELP' && activeJourney?.legacyType !== 'multiple-active-journeys';
   const active_journey_response = {
     is_answer: answer,
     is_help_request: help,
@@ -154,8 +154,8 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
       tasks,
       droppedUnsupported: [],
       active_journey_response,
-      clarifying_question: disposition === 'UNCLEAR'
-        ? 'I could not confidently identify the request. Please rephrase it or tell me which saved task you mean.'
+      clarifying_question: disposition === 'UNCLEAR' || (disposition === 'HELP' && activeJourney?.legacyType === 'multiple-active-journeys')
+        ? 'You have more than one unfinished task. Which saved task do you mean? Your progress is unchanged.'
         : null
     },
     model: result.model,
