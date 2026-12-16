@@ -147,7 +147,9 @@ const CATALOG_SCRIPT = `async ({ page }) => {
     return found.slice(0, 100);
   });
   return { items: extracted, sourceUrl: finalUrl, checkedAt: Date.now() };
-}`;\n\nexport class CloudflareBrowserRunBridge {
+}`;
+
+export class CloudflareBrowserRunBridge {
   constructor(env = {}) {
     this.browser = env.BROWSER || null;
     this.cache = env.CATALOG_CACHE_KV || null;
@@ -245,7 +247,7 @@ const CATALOG_SCRIPT = `async ({ page }) => {
   }
 
   async catalog({ channelUrl, verifiedHost } = {}) {
-    const host = String(verifiedHost || '').toLowerCase().replace(/\\.$/, '');
+    const host = String(verifiedHost || '').toLowerCase().replace(/\.$/, '');
     let url;
     try { url = new URL(String(channelUrl || '')); } catch {
       return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
