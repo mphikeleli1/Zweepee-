@@ -645,7 +645,7 @@ test('a legitimate work-history answer receives the exact active interview quest
     'the classifier must receive the exact question currently shown to the candidate');
   assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index + 1,
     'a legitimate answer should advance the interview exactly once');
-  assert.equal(result.savedState.data.workHistoryInterview.answers[currentItem.key], answer);
+  assert.equal(result.savedState.data.workHistoryInterview.answers[currentItem.field], answer);
 });
 
 test('real WhatsApp webhook parks a Store Manager interview for a new drone-job request and resumes the same question', async () => {
