@@ -288,13 +288,22 @@ test('lease renewal requires the exact current claim token and extends ownership
   assert.equal(renewed.operation.leaseUntil, 61000);
 });
 
-test('multiple saved operations require the user to identify the intended service', () => {
-  const journeys = [
-    { type: 'blocked-operation-recovery', selector: 'KFC', journeyLabel: 'KFC in Sandton' },
-    { type: 'blocked-operation-recovery', selector: 'McDonalds', journeyLabel: 'McDonalds in Rosebank' }
-  ];
-  assert.equal(resolveGroundedJourneyOwner('Retry', 'blocked-operation-recovery', journeys), '');
-  assert.equal(resolveGroundedJourneyOwner('KFC', 'blocked-operation-recovery', journeys), 'blocked-operation-recovery');
+test('one exact Retry contract selects its saved operation among unrelated journeys, but not among two blocked operations', () => {
+  const blocked = {
+    type: 'blocked-operation-expiry-confirmation',
+    selector: 'KFC',
+    journeyLabel: 'KFC in Sandton',
+    answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry', 'try again', 'continue'] } }
+  };
+  const unrelated = { type: 'employment', journeyLabel: 'Employment interview' };
+  assert.equal(resolveGroundedJourneyOwner('Retry', blocked.type, [unrelated, blocked]), blocked.type);
+  const secondBlocked = {
+    ...blocked, selector: 'McDonalds', journeyLabel: 'McDonalds in Rosebank',
+    type: 'blocked-operation-recovery',
+    answerContract: { type: 'control', values: ['retry', 'try again', 'continue'] }
+  };
+  assert.equal(resolveGroundedJourneyOwner('Retry', blocked.type, [blocked, secondBlocked]), '');
+  assert.equal(resolveGroundedJourneyOwner('KFC', blocked.type, [blocked, secondBlocked]), blocked.type);
 });
 
 test('D1 journey checkpoint persists blocked operations and selected branch state', async () => {
