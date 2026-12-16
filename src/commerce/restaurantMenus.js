@@ -14,6 +14,11 @@ function normalizePaystackTransactionId(value) {
   catch { return null; }
 }
 
+function isFoodPaymentReference(orderId, reference) {
+  const id = String(orderId || '');
+  return /^[A-Za-z0-9_-]{1,80}$/.test(id) && reference === `mrai-food-${id}`;
+}
+
 export function parseRestaurantMenu(text) {
   const items = [];
   for (const line of String(text || '').split(/[\n;]+/)) {
@@ -142,7 +147,7 @@ export class RestaurantMenuService {
     const total = restaurantShare + courierShare + platformShare;
     if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim() ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '')) ||
-        !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(reference || '')) ||
+        !isFoodPaymentReference(orderId, reference) ||
         !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(restaurantSubaccount || '')) ||
         !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(courierSubaccount || '')) ||
         restaurantSubaccount === courierSubaccount ||
@@ -184,7 +189,7 @@ export class RestaurantMenuService {
     const courierShare = Number(expectedCourierShareCents);
     const platformShare = Number(expectedPlatformShareCents);
     if (!this.db || !/^https:\/\/checkout\.paystack\.com\//i.test(String(authorizationUrl || '')) ||
-        !String(reference || '').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '')) ||
+        !isFoodPaymentReference(orderId, reference) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '')) ||
         !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(restaurantSubaccount || '')) ||
         !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(courierSubaccount || '')) ||
         restaurantSubaccount === courierSubaccount ||
