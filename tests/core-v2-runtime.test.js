@@ -16,6 +16,10 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   assert.equal(typeof runtime.approvalStore.insert, 'function');
   assert.equal(typeof runtime.approvalStore.get, 'function');
   assert.equal(typeof runtime.approvalStore.compareAndSwap, 'function');
+  assert.equal(typeof runtime.prepareAction, 'function');
+  assert.equal(typeof runtime.executeAction, 'function');
+  assert.equal((await runtime.prepareAction({})).code, 'EXECUTION_SERVICE_UNAVAILABLE');
+  assert.equal((await runtime.executeAction({})).code, 'EXECUTION_SERVICE_UNAVAILABLE');
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').capabilityId, 'employment.candidate');
   assert.equal(runtime.capabilityRegistry.getByIntent('CV_REQUEST').capabilityId, 'employment.cv');
 });
