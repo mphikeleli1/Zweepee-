@@ -188,7 +188,7 @@ export class WhatsAppSessionEngine {
       for (const field of [
         'heavyweightJourney',
         'pendingOrchestration',
-        'pendingDestinationClarification', 'pendingBusinessOperationClarification',
+        'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'blockedOperations',
         'activeOrchestrationTaskId',
         'lastCompletedHeavyweightJourney',
       'parkedJobOnboarding',
@@ -229,7 +229,7 @@ export class WhatsAppSessionEngine {
     const durableFields = [
       'heavyweightJourney',
       'pendingOrchestration',
-      'pendingDestinationClarification', 'pendingBusinessOperationClarification',
+      'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'blockedOperations',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
       'flow',
@@ -256,7 +256,7 @@ export class WhatsAppSessionEngine {
       }
       if (value === null || value === undefined || value === false) return false;
       if (field === 'cart') return Array.isArray(value) && value.length > 0;
-      if (field === 'parkedSessionJourneys') return Array.isArray(value) && value.length > 0;
+      if (field === 'parkedSessionJourneys' || field === 'blockedOperations') return Array.isArray(value) && value.length > 0;
       if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
       return Object.prototype.hasOwnProperty.call(session || {}, field) && !!value;
     });
