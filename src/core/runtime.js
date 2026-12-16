@@ -13,6 +13,7 @@ import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
+import { createPublicClickCollectTaskAdapter } from './adapters/publicClickCollectTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -33,6 +34,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
   const eventStore = createD1InboundEventStore(db);
   const legacyStateReader = createLegacyStateReader(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
+  const publicFoodDiscovery = createPublicClickCollectTaskAdapter({
+    taskStore, env, capabilityId: 'commerce.food', supportedIntents: ['FOOD_GROCERY_ORDER']
+  });
+  const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
+    taskStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
+  });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -48,10 +55,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
   }
   const taskAdapterMap = {
     'employment.candidate': employment,
-    'employment.cv': employment
+    'employment.cv': employment,
+    'commerce.food': publicFoodDiscovery,
+    'commerce.retail': publicRetailDiscovery
   };
   const journeyAdapterMap = {
-    [employment.capabilityId]: employment
+    [employment.capabilityId]: employment,
+    'commerce.food': publicFoodDiscovery,
+    'commerce.retail': publicRetailDiscovery
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
