@@ -72,6 +72,20 @@ export async function collectCore2ArchitectureAudit() {
     'classifyMessage(env,'
   ].filter(marker => worker.includes(marker));
 
+  // Domain handlers which currently execute in the Worker before a Core
+  // capability adapter can own the request. These are intentionally explicit:
+  // a future migration must move each path behind Core, not merely hide the
+  // legacy session-engine markers.
+  const workerPreCoreDomainDispatchMarkers = [
+    "if (greenMessage?.media?.kind === 'document')",
+    "if (greenMessage?.media)",
+    "sessionEngine.universalExecution?.googleOAuth",
+    "new EmploymentJourneyEngine(env.DB)",
+    "new JobSeekerOnboardingEngine(env.USERS_KV)",
+    "new RestaurantMenuService(env?.DB)",
+    "fulfillVerifiedFoodOrder({ env, restaurantOrders"
+  ].filter(marker => worker.includes(marker));
+
   const executionAuthorities = [
     ['src/execution/index.js', /export class ExecutionService/],
     ['src/lib/executionEngine.js', /export class AgentExecutionEngine/],
@@ -86,6 +100,7 @@ export async function collectCore2ArchitectureAudit() {
     legacyPhraseCounts,
     workerBypassMarkers,
     workerLegacyDispatchMarkers,
+    workerPreCoreDomainDispatchMarkers,
     legacySessionCalls,
     independentExecutionAuthorities: executionAuthorities,
     status: 'LEGACY_ORCHESTRATION_REMAINS',
@@ -97,7 +112,8 @@ export async function collectCore2ArchitectureAudit() {
   };
 
   const hasLegacy = Object.values(legacyPhraseCounts).some(Boolean) ||
-    workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
+    workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 ||
+    workerPreCoreDomainDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
     executionAuthorities.length > 1 || !report.core2RuntimeEntrypointPresent;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
