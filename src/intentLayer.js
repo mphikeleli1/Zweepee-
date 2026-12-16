@@ -286,6 +286,33 @@ export async function interpretMessage(env, userText, context = null) {
   // Exact whole-message matches against a constrained choice contract are safe to
   // accept deterministically: the anchored patterns reject appended new requests.
   // This avoids model latency and does not weaken the separate-request gate.
+  const controlContract = context?.activeJourney?.answerContract;
+  if (controlContract?.type === 'control') {
+    const normalizedControl = String(userText || '').trim().toLowerCase()
+      .replace(/[.!?,;]+$/g, '').replace(/\\s+/g, ' ');
+    const controlValue = (controlContract.values || []).find(value =>
+      String(value || '').trim().toLowerCase() === normalizedControl
+    );
+    if (controlValue) {
+      return {
+        ok: true,
+        interpretation: {
+          language: 'unknown',
+          tasks: [],
+          droppedUnsupported: [],
+          active_journey_response: {
+            is_answer: true,
+            evidence: String(userText).trim(),
+            answer_value: String(controlValue).toLowerCase(),
+            ...(context?.activeJourney?.type ? { journey_type: context.activeJourney.type } : {})
+          },
+          clarifying_question: null
+        },
+        ms: 0,
+        model: 'deterministic-control'
+      };
+    }
+  }
   const choiceContract = context?.activeJourney?.answerContract;
   if (choiceContract?.type === 'choice') {
     const answerValue = matchExplicitChoiceAnswer(userText, choiceContract.values || []);
