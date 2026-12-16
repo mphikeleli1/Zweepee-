@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getCustomerFoodOrderStatus, assessFoodPaymentReadiness } from '../src/commerce/foodOrderOperations.js';
 import { parseRestaurantMenu, RestaurantMenuService } from '../src/commerce/restaurantMenus.js';
 
 test('parses realistic South African restaurant menu prices', () => {
@@ -874,7 +875,7 @@ test('restaurant decision after quote expiry queues durable notices for both cus
   assert.match(writes[0].sql, /food_expiry_owner_notice_state='PENDING'/);
 });
 
-import { getCustomerFoodOrderStatus, assessFoodPaymentReadiness } from '../src/commerce/foodOrderOperations.js';
+
 
 test('food order status operation is read-only and formats persisted status facts', () => {
   const result = getCustomerFoodOrderStatus({
@@ -911,7 +912,7 @@ test('food order status rejects missing orders and invalid evaluation times', ()
 test('food payment preflight is pure and returns persisted payment link without reinitializing', () => {
   const result = assessFoodPaymentReadiness({
     status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED',
-    payment_initialization_state: 'READY', payment_authorization_url: 'https://paystack.example/pay/abc',
+    payment_initialization_state: 'READY', payment_authorization_url: 'https://checkout.paystack.com/abc',
     quote_expires_at: 5000
   }, { now: 1000, courierSubaccount: 'ACCT_COURIER' });
   assert.equal(result.code, 'EXISTING_LINK_READY');
@@ -935,9 +936,15 @@ test('food payment preflight validates restaurant and courier payout configurati
 test('food payment preflight preserves an existing link even after quote expiry, with expiry explicitly flagged', () => {
   const result = assessFoodPaymentReadiness({
     status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED',
-    payment_initialization_state: 'READY', payment_authorization_url: 'https://paystack.example/pay/old',
+    payment_initialization_state: 'READY', payment_authorization_url: 'https://checkout.paystack.com/old',
     quote_expires_at: 500
   }, { now: 1000, courierSubaccount: 'ACCT_COURIER' });
   assert.equal(result.code, 'EXISTING_LINK_READY');
   assert.equal(result.quoteExpired, true);
+});
+
+test('food payment preflight rejects malformed totals and non-Paystack links', () => {
+  const base = { status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED', payment_initialization_state: 'NOT_STARTED', quote_expires_at: 5000, paystack_subaccount_code: 'ACCT_RESTAURANT', item_price_cents: 9000, courier_amount_cents: 4000, customer_total_cents: 13000 };
+  assert.equal(assessFoodPaymentReadiness({ ...base, customer_total_cents: Number.NaN }, { now: 1000, courierSubaccount: 'ACCT_COURIER' }).code, 'ORDER_AMOUNT_INVALID');
+  assert.equal(assessFoodPaymentReadiness({ ...base, payment_initialization_state: 'READY', payment_authorization_url: 'https://evil.example/pay' }, { now: 1000, courierSubaccount: 'ACCT_COURIER' }).code, 'EXISTING_PAYMENT_LINK_INVALID');
 });

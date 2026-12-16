@@ -55,10 +55,15 @@ export function getCustomerFoodOrderStatus(order, now = Date.now()) {
  */
 export function assessFoodPaymentReadiness(order, { now = Date.now(), courierSubaccount } = {}) {
   if (!order || typeof order !== 'object') throw new TypeError('A persisted food order is required');
-  const quoteExpired = Number(order.quote_expires_at) <= Number(now);
+  if (!Number.isSafeInteger(Number(now)) || Number(now) < 0) throw new TypeError('A valid payment evaluation time is required');
+  const quoteExpiry = Number(order.quote_expires_at);
+  const quoteExpired = !Number.isSafeInteger(quoteExpiry) || quoteExpiry <= Number(now);
   if (order.payment_status === 'PAID') return { code: 'ALREADY_PAID' };
   if (order.payment_status === 'PENDING' && quoteExpired) return { code: 'EXPIRED_EXISTING_PAYMENT' };
   if (order.payment_initialization_state === 'READY' && order.payment_authorization_url) {
+    if (!/^https:\/\/checkout\.paystack\.com\//i.test(String(order.payment_authorization_url))) {
+      return { code: 'EXISTING_PAYMENT_LINK_INVALID' };
+    }
     return { code: 'EXISTING_LINK_READY', authorizationUrl: order.payment_authorization_url, quoteExpired };
   }
   if (order.payment_initialization_state === 'PROCESSING' || order.payment_initialization_state === 'UNCERTAIN') {
@@ -68,13 +73,27 @@ export function assessFoodPaymentReadiness(order, { now = Date.now(), courierSub
     return { code: 'ORDER_NOT_READY' };
   }
   if (quoteExpired) return { code: 'QUOTE_EXPIRED' };
-  if (!order.paystack_subaccount_code || !courierSubaccount) return { code: 'PAYOUT_ACCOUNTS_MISSING' };
+  const restaurantShare = Number(order.item_price_cents);
+  const courierShare = Number(order.courier_amount_cents);
+  const total = Number(order.customer_total_cents);
+  const platformShare = total - restaurantShare - courierShare;
+  if (!Number.isSafeInteger(restaurantShare) || restaurantShare <= 0 ||
+      !Number.isSafeInteger(courierShare) || courierShare <= 0 ||
+      !Number.isSafeInteger(total) || total <= 0 ||
+      !Number.isSafeInteger(platformShare) || platformShare < 0) {
+    return { code: 'ORDER_AMOUNT_INVALID' };
+  }
+  if (!/^ACCT_[A-Za-z0-9]{6,}$/.test(String(order.paystack_subaccount_code || '')) ||
+      !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(courierSubaccount || '')) ||
+      order.paystack_subaccount_code === courierSubaccount) {
+    return { code: 'PAYOUT_ACCOUNTS_MISSING' };
+  }
   return {
     code: 'READY_TO_CLAIM',
     restaurantSubaccount: order.paystack_subaccount_code,
     courierSubaccount,
-    expectedRestaurantShareCents: Number(order.item_price_cents),
-    expectedCourierShareCents: Number(order.courier_amount_cents),
-    expectedPlatformShareCents: Number(order.customer_total_cents) - Number(order.item_price_cents) - Number(order.courier_amount_cents)
+    expectedRestaurantShareCents: restaurantShare,
+    expectedCourierShareCents: courierShare,
+    expectedPlatformShareCents: platformShare
   };
 }
