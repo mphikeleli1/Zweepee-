@@ -233,3 +233,15 @@ test('expired retry asks for renewed confirmation and performs no browser work',
   assert.equal(session.blockedOperations[0].requiresConfirmation, true);
   assert.equal(discoveryCalls, 0);
 });
+
+test('lease renewal requires the exact current claim token and extends ownership atomically', async () => {
+  const claimed = { ...operation, status: 'CLAIMED', claimToken: 'owner-a', leaseUntil: 9000 };
+  const db = fakeDb({ blockedOperations: [claimed] });
+  const engine = new EmploymentJourneyEngine(db);
+  const wrongOwner = await engine.renewBlockedOperationClaim('27820000000', operation.id, 'owner-b', 1000);
+  assert.equal(wrongOwner.success, false);
+  assert.equal(wrongOwner.status, 'CLAIM_LOST');
+  const renewed = await engine.renewBlockedOperationClaim('27820000000', operation.id, 'owner-a', 1000);
+  assert.equal(renewed.success, true);
+  assert.equal(renewed.operation.leaseUntil, 61000);
+});
