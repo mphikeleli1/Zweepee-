@@ -276,6 +276,7 @@ export function createPublicClickCollectTaskAdapter({
         }
         checked = { ok: true, discovery: {
           businessVerified: true,
+          requestedOperation: 'DISCOVER_AND_PREPARE',
           businessId: verified.businessId || null,
           businessName: verified.businessName,
           category: verified.category,
