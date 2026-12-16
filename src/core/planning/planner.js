@@ -30,6 +30,16 @@ export function planValidatedTasks(validatedInterpretation, registry, options = 
         intent: task.intent
       };
     }
+    if (!Array.isArray(capability.supportedIntents) ||
+        !capability.supportedIntents.includes(task.intent)) {
+      return {
+        ok: false,
+        code: 'CAPABILITY_INTENT_UNSUPPORTED',
+        taskId: task.taskId,
+        capabilityId: capability.capabilityId,
+        intent: task.intent
+      };
+    }
     const taskId = typeof options.taskIdFactory === 'function'
       ? options.taskIdFactory(index, task)
       : task.taskId;
