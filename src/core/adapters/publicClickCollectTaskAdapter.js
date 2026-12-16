@@ -160,7 +160,17 @@ export function createPublicClickCollectTaskAdapter({
         return asked.ok ? { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', ...asked } : asked;
       }
       const checked = await findVerifiedChannel(merchant, area);
-      if (!checked.ok) return checked;
+      if (!checked.ok) {
+        if (checked.code === 'HUMAN_SELECTION_REQUIRED') {
+          const asked = await askForCandidateSelection({
+            actorId, task, merchant, area, candidates: checked.candidates, now
+          });
+          return asked.ok
+            ? { ok: true, outcome: 'CLICK_COLLECT_CANDIDATE_SELECTION_REQUIRED', ...asked }
+            : asked;
+        }
+        return checked;
+      }
       const saved = await transitionTask(taskStore, {
         actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
         patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: checked.discovery } }
