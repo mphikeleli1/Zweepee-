@@ -137,3 +137,16 @@ test('WhatsApp Core bridge fails closed when Core interpretation is unavailable'
   assert.equal(result.ok, false);
   assert.match(result.reason, /AI_UNAVAILABLE/);
 });
+
+
+test('WhatsApp Core bridge normalizes repeated whitespace in exact operation evidence', async () => {
+  const message = 'Show my Drive files';
+  const operation = 'show   files';
+  const source = 'Please show   files in my Drive';
+  const result = await interpretWhatsAppWithCore(
+    { AI: aiFor(modelEnvelope(source, 'GOOGLE_DRIVE', [['operation', operation]])) },
+    source
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.tasks[0].entities.operation, 'LIST');
+});
