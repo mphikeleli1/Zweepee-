@@ -316,6 +316,27 @@ export class WhatsAppSessionEngine {
     }
     if (operation.stage === 'SELECT_BRANCH') {
       const candidates = Array.isArray(operation.candidates) ? operation.candidates : [];
+      if (!candidates.length) {
+        return { text: 'Your saved ' + (operation.label || 'restaurant request') + ' needs branch details restored before I can continue. The request is safe and no order has been placed. Send Retry again shortly.' };
+      }
+      // The operation record is the durable recovery source. Rebuild the
+      // transient selector pointer if a partial/older checkpoint lost it;
+      // otherwise the customer can see branch choices but their number reply
+      // cannot be associated with the saved KFC/Sandton request.
+      const pending = session.pendingPublicBranchSelection;
+      if (pending?.operationId !== operation.id ||
+          pending?.brandId !== operation.brandId ||
+          pending?.area !== operation.area ||
+          !Array.isArray(pending?.candidates)) {
+        session.pendingPublicBranchSelection = {
+          operationId: operation.id,
+          brandId: operation.brandId,
+          area: operation.area,
+          candidates,
+          createdAt: operation.createdAt
+        };
+        await this.saveSession(waId, session);
+      }
       return { text: 'Your ' + operation.label + ' request is waiting for branch selection. Reply with the number of the branch you want:\n\n' +
         candidates.map((item, index) => (index + 1) + '. ' + (item.title || operation.brandName + ' ordering page') + '\n' + item.url).join('\n\n') };
     }
