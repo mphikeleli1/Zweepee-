@@ -22,13 +22,16 @@ import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {} } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null } = {}) {
   const db = env?.DB;
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
   }
   if (!env?.AI || typeof env.AI.run !== 'function') {
     throw new TypeError('Core 2.0 requires the configured Workers AI binding');
+  }
+  if (interpretInbound !== null && typeof interpretInbound !== 'function') {
+    throw new TypeError('Core 2.0 interpretInbound must be a validated interpreter function');
   }
 
   const journeyStore = createD1JourneyStore(db);
@@ -369,6 +372,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         eventId,
         eventTimestamp,
         now,
+        interpretInbound: interpretInbound || undefined,
         eventStore,
         recoverInboundEvent,
         journeyStore,
