@@ -444,6 +444,25 @@ test('universal discovery rejects businesses that cannot verify branch collectio
 });
 
 
+test('open-world candidate verification rejects a different merchant domain returned by the runner', async () => {
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true, businessVerified: true, businessName: 'Selected Pharmacy',
+      channelUrl: 'https://different-merchant.co.za/checkout',
+      verifiedHost: 'different-merchant.co.za',
+      identityEvidenceId: 'evidence-cross-domain',
+      fulfilment: 'CLICK_AND_COLLECT'
+    }), { status: 200, headers: { 'content-type': 'application/json' } })
+  });
+  const result = await adapter.verifyCandidate({
+    query: 'Selected Pharmacy', area: 'Sandton',
+    candidate: { url: 'https://selected-pharmacy.co.za/order', title: 'Selected Pharmacy ordering' }
+  });
+  assert.equal(result.available, false);
+  assert.equal(result.code, 'MERCHANT_CANDIDATE_VERIFICATION_FAILED');
+});
+
 test('Cloudflare Browser Run binding is used without an external browser token', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
   let invoked = false;
