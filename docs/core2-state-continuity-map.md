@@ -48,6 +48,20 @@ The contract:
 
 The regression tests cover KFC branch recovery, owner-confirmed checkout evidence, mixed-service blocked operations, branch conflicts, shared non-food address prompts, and claim-token redaction. This is a typed read-only import contract, not a state migration or a live Core food adapter.
 
+## Typed read-only food continuity contract
+
+`src/core/compatibility/legacyFoodState.js` exposes `inspectLegacyFoodState(snapshot)`. It does not write either legacy or Core tables and always returns `migrationReady: false`.
+
+The contract:
+- Validates owner-confirmed basket lines, one restaurant and pickup address, unique item IDs and the 20-line limit.
+- Validates the live courier quote and integer-cent pricing evidence. An approval-stage checkout is rejected if its basket subtotal, quote amount or all-in total do not reconcile.
+- Classifies only `PUBLIC_RESTAURANT_ORDER` entries from the mixed `blockedOperations` list as public restaurant recovery. Other operation types remain in the legacy source and are counted, not copied.
+- Binds a pending branch selection to the exact saved operation ID, brand, area and candidate list. Orphaned or changed branch selections fail closed.
+- Removes internal blocked-operation claim tokens from the returned continuity payload and reports only whether claim-token evidence was present.
+- Does not infer that a public branch URL is verified, that a menu is live, or that an order/payment/courier action succeeded.
+
+Regression coverage includes KFC branch recovery, owner-confirmed checkout evidence, mixed-service blocked operations, branch conflicts, shared non-food address prompts and claim-token redaction. This is a typed read-only import contract, not a state migration or a live Core food adapter.
+
 ## Separate durable records that must remain authoritative
 - Candidate identity/profile, CV documents, vacancies, application attempts, approved snapshots, application packs, application events, recruitment audit and candidate notifications remain in their existing employment tables.
 - Restaurant menus, restaurant orders, order items, payment/settlement evidence, refunds and courier booking state remain in their existing commerce tables.
