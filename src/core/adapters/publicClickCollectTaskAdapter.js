@@ -30,6 +30,30 @@ const questionFor = (field, candidates = []) => {
   };
 };
 
+const MERCHANT_OPERATION_ALIASES = Object.freeze({
+  ORDER: 'DISCOVER_AND_PREPARE',
+  PURCHASE: 'DISCOVER_AND_PREPARE',
+  BUY: 'DISCOVER_AND_PREPARE',
+  SHOP: 'DISCOVER_AND_PREPARE',
+  FIND: 'DISCOVER_AND_PREPARE',
+  SEARCH: 'DISCOVER_AND_PREPARE',
+  DISCOVER: 'DISCOVER_AND_PREPARE',
+  CATALOG: 'DISCOVER_AND_PREPARE',
+  CATALOGUE: 'DISCOVER_AND_PREPARE',
+  MENU: 'DISCOVER_AND_PREPARE',
+  CLICK_AND_COLLECT: 'DISCOVER_AND_PREPARE',
+  COLLECT: 'DISCOVER_AND_PREPARE'
+});
+export function resolvePublicClickCollectOperation(task) {
+  const raw = value(task, 'operation', 64);
+  if (!raw) return { ok: true, operation: 'DISCOVER_AND_PREPARE' };
+  const key = raw.trim().toUpperCase().replace(/[\\s-]+/g, '_');
+  const operation = MERCHANT_OPERATION_ALIASES[key];
+  return operation
+    ? { ok: true, operation }
+    : { ok: false, code: 'MERCHANT_OPERATION_NOT_SUPPORTED', operation: key.slice(0, 64) };
+}
+
 export function resolvePublicClickCollectAnswerSchema(journey) {
   if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
       journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'candidate'].includes(journey.data?.awaiting)) return null;
@@ -127,6 +151,7 @@ export function createPublicClickCollectTaskAdapter({
       });
       const verified = {
         businessVerified: true,
+        requestedOperation: 'DISCOVER_AND_PREPARE',
         businessId: result.businessId,
         businessName: result.businessName,
         category: result.category,
@@ -159,6 +184,8 @@ export function createPublicClickCollectTaskAdapter({
           !this.supportedIntents.includes(task.intent) || task.capabilityId !== this.capabilityId) {
         return fail('INVALID_CLICK_COLLECT_TASK');
       }
+      const operation = resolvePublicClickCollectOperation(task);
+      if (!operation.ok) return fail(operation.code, { operation: operation.operation });
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
       if (found.task.status === 'PREPARED') return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: found.task, replay: true };
