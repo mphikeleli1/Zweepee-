@@ -13,6 +13,7 @@ import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
+import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
@@ -32,6 +33,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
   const eventStore = createD1InboundEventStore(db);
+  const approvalStore = createD1ApprovalStore(db);
   const legacyStateReader = createLegacyStateReader(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
   const publicFoodDiscovery = createPublicClickCollectTaskAdapter({
@@ -335,6 +337,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
     journeyStore,
     taskStore,
     eventStore,
+    approvalStore,
     legacyStateReader,
     inspectLegacyState(actorId) {
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
