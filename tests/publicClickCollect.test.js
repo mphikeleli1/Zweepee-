@@ -227,7 +227,7 @@ test('fixed and open-world catalogues call only the configured automation bridge
   const open = new AnyPublicBusinessAdapter({ env, fetchImpl });
   const fixedItems = await fixed.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' });
   const openItems = await open.fetchCatalog({
-    businessId: 'biz-1', businessName: 'Example Shop', area: 'Sandton',
+    businessId: 'biz-1', businessName: 'Example Shop', businessVerified: true, area: 'Sandton',
     channelUrl: 'https://shop.example.co.za/menu', verifiedHost: 'example.co.za',
     identityEvidenceId: 'identity-1', fulfilment: 'CLICK_AND_COLLECT'
   });
@@ -361,7 +361,7 @@ test('open-world catalogue retrieves a fresh catalogue for a verified public col
     }
   });
   const items = await adapter.fetchCatalog({
-    businessId: '42', businessName: 'Mama Zanele Seafood', area: 'Berea',
+    businessId: '42', businessName: 'Mama Zanele Seafood', businessVerified: true, area: 'Berea',
     channelUrl: 'https://orders.mamazaneseafood.co.za/menu',
     verifiedHost: 'mamazaneseafood.co.za', identityEvidenceId: 'proof',
     fulfilment: 'CLICK_AND_COLLECT'
