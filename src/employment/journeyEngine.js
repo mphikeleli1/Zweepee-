@@ -156,6 +156,9 @@ export class EmploymentJourneyEngine {
     if (Number(operation.expiresAt) > 0 && Number(operation.expiresAt) <= timestamp) {
       return { success: false, status: 'EXPIRED', operation };
     }
+    if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > timestamp) {
+      return { success: false, status: 'BUSY', operation };
+    }
     const retryCooldownMs = 15000;
     const lastAttemptAt = Number(operation.lastAttemptAt || 0);
     if (lastAttemptAt > 0 && timestamp - lastAttemptAt < retryCooldownMs) {
@@ -165,9 +168,6 @@ export class EmploymentJourneyEngine {
         retryAfterMs: retryCooldownMs - Math.max(0, timestamp - lastAttemptAt),
         operation
       };
-    }
-    if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > timestamp) {
-      return { success: false, status: 'BUSY', operation };
     }
     if (operation.status !== 'BLOCKED' &&
         !(operation.status === 'CLAIMED' && Number(operation.leaseUntil) <= timestamp)) {
