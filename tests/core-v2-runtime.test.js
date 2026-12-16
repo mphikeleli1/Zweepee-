@@ -95,6 +95,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
     cart: [{ item: 'secret basket contents' }],
     deliveryQuote: { amount: 100 },
     pendingApplicationPack: { private: 'candidate data' },
+    employerRegistrationDraft: { private: 'employer data' },
     opaqueFutureFeature: { token: 'must not be copied' }
   });
   const db = {
@@ -113,11 +114,13 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
   const inventory = await runtime.inspectLegacyState('+27 82 123 4567');
   assert.equal(inventory.ok, true);
   assert.equal(inventory.sourceVersion, 88);
-  assert.equal(inventory.totalFields, 4);
+  assert.equal(inventory.totalFields, 5);
   assert.deepEqual(inventory.groups.map((group) => group.owner).sort(), ['commerce.food', 'employment.candidate']);
   assert.deepEqual(inventory.unknownFields, ['opaqueFutureFeature']);
   assert.equal(inventory.requiresReview, true);
+  assert.equal(inventory.groups.find((group) => group.owner === 'employment.candidate').fieldCount, 2);
   assert.equal(JSON.stringify(inventory).includes('secret basket contents'), false);
   assert.equal(JSON.stringify(inventory).includes('candidate data'), false);
+  assert.equal(JSON.stringify(inventory).includes('employer data'), false);
   assert.match(inventory.sourceHash, /^[a-f0-9]{64}$/);
 });
