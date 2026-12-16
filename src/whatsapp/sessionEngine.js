@@ -3990,14 +3990,18 @@ export class WhatsAppSessionEngine {
         const branch = await adapter.discover({ area: restaurantRequest.area });
         if (!branch.available) {
           if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
-            return { text: 'I have your KFC request and your area, but mrAI’s live KFC menu/order connection is not configured yet. I will not pretend to place the order. You can complete it safely through KFC’s official ordering site: ' + brand.orderUrl + '\\n\\nThat order will be placed directly with KFC, not through mrAI.' };
+            return { text: 'I have your ' + brand.name + ' request and your area, but mrAI’s live menu connection for this store is not configured yet. I will not pretend to place the order. You can continue through the store’s official customer ordering page: ' + brand.orderUrl + '\\n\\nAny order you place there is made directly with ' + brand.name + ', not through mrAI.' };
           }
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
             ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
             : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
           return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
         }
-        const items = await adapter.fetchCatalog({ area: restaurantRequest.area, channelUrl: branch.channelUrl });
+        const items = await adapter.fetchCatalog({
+          area: restaurantRequest.area,
+          channelUrl: branch.channelUrl,
+          branchId: branch.branchId || ''
+        });
         if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
         return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
       }
