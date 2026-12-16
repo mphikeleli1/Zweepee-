@@ -103,6 +103,51 @@ export function createLegacyFoodStateStore(db) {
     return inspectLegacyFoodState(snapshot);
   }
 
+  async function patchFoodState({
+    actorPhone, expectedSourceVersion, expectedSourceHash,
+    set = {}, clear = [], now = Date.now()
+  } = {}) {
+    const source = await readRow(actorPhone);
+    if (!source.ok) return source;
+    if (!Number.isSafeInteger(expectedSourceVersion) ||
+        expectedSourceVersion !== source.sourceVersion ||
+        typeof expectedSourceHash !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(expectedSourceHash)) {
+      return fail('LEGACY_FOOD_SOURCE_VERSION_CONFLICT', { retrySafe: true });
+    }
+    const actualHash = await sha256(source.sourcePayload);
+    if (!actualHash || actualHash !== expectedSourceHash) {
+      return fail('LEGACY_FOOD_SOURCE_VERSION_CONFLICT', { retrySafe: true });
+    }
+    if (!isRecord(set) || Object.keys(set).some((key) => !STATE_PATCH_FIELDS.has(key)) ||
+        !Array.isArray(clear) || clear.some((key) => !STATE_PATCH_FIELDS.has(key)) ||
+        new Set(clear).size !== clear.length ||
+        Object.keys(set).some((key) => clear.includes(key))) {
+      return fail('LEGACY_FOOD_STATE_PATCH_NOT_ALLOWED');
+    }
+    let encoded;
+    try { encoded = JSON.stringify(set); }
+    catch (_) { return fail('LEGACY_FOOD_STATE_PATCH_INVALID'); }
+    if (typeof encoded !== 'string') return fail('LEGACY_FOOD_STATE_PATCH_INVALID');
+    const nextState = { ...source.state, ...JSON.parse(encoded) };
+    for (const key of clear) nextState[key] = null;
+    const candidatePayload = JSON.stringify(nextState);
+    const candidateSnapshot = {
+      ok: true, source: TABLE, actorId: source.phoneNumber,
+      sourceVersion: nextVersionValue(source.sourceVersion, now),
+      sourcePayload: candidatePayload, state: nextState
+    };
+    const checked = await inspectLegacyFoodState(candidateSnapshot);
+    if (!checked.ok) {
+      return fail('LEGACY_FOOD_STATE_PATCH_INVALID', {
+        reason: checked.code, field: checked.field
+      });
+    }
+    const saved = await compareAndSwap(source, nextState, now);
+    if (!saved.ok) return saved;
+    return { ...saved, outcome: 'FOOD_STATE_PATCHED', foodState: checked.foodState };
+  }
+
   async function claimPublicRestaurantOperation({
     actorPhone, operationId, claimToken, now = Date.now()
   } = {}) {
@@ -241,6 +286,7 @@ export function createLegacyFoodStateStore(db) {
 
   return Object.freeze({
     read,
+    patchFoodState,
     claimPublicRestaurantOperation,
     renewPublicRestaurantOperationClaim,
     updatePublicRestaurantOperation
