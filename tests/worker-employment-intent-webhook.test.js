@@ -312,6 +312,61 @@ test('inbound quarantine failure returns retryable 503 and never processes the m
   assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 0);
 });
 
+test('signed Meta messages without provider IDs are quarantined and acknowledged idempotently', async () => {
+  const db = makeDb();
+  const secret = 'meta-test-secret-for-inbound-quarantine';
+  const sender = '27820000000';
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [{ changes: [{ value: { messages: [{
+      from: sender,
+      type: 'text',
+      text: { body: 'Get me KFC' }
+    }] } }] }]
+  });
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signatureBytes = new Uint8Array(await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(rawBody)
+  ));
+  const signature = 'sha256=' + Array.from(signatureBytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  let aiCalls = 0;
+  const env = {
+    DB: db,
+    USER_PASSPORT_DO: makeSenderNamespace(),
+    USERS_KV: makeKv(),
+    SESSIONS_KV: makeKv(),
+    CATALOG_CACHE_KV: makeKv(),
+    META_APP_SECRET: secret,
+    AI: { async run() { aiCalls++; throw new Error('Classifier must not run for quarantined Meta messages'); } }
+  };
+  const request = () => new Request('https://worker.example/api/v25/webhook/whatsapp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-hub-signature-256': signature },
+    body: rawBody
+  });
+
+  const first = await worker.fetch(request(), env, { waitUntil() {} });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).rejected, 1);
+  assert.equal(aiCalls, 0);
+  assert.equal(db.inboundRejections.size, 1);
+  assert.equal([...db.inboundRejections.values()][0].provider, 'META_WEBHOOK');
+
+  const duplicate = await worker.fetch(request(), env, { waitUntil() {} });
+  assert.equal(duplicate.status, 200);
+  assert.equal((await duplicate.json()).rejected, 1);
+  assert.equal(db.inboundRejections.size, 1, 'Meta redelivery must reuse the durable quarantine fingerprint');
+  assert.equal(aiCalls, 0);
+});
+
 test('food requests are not routed by a restaurant phrase recogniser', async () => {
   const original = completedState();
   const result = await sendWhatsAppMessage({
