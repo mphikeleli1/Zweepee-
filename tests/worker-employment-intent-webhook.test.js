@@ -117,22 +117,29 @@ function makeDb() {
 }
 const sender = '27820000000';
 const stateKey = `job_onboard:${sender}`;
-const originalState = () => ({
-  step: 'WORK_HISTORY_INTERVIEW',
-  seekerType: 'GENERAL',
-  isPaused: false,
-  data: {
-    targetRole: 'Store Manager',
-    workHistoryInterview: {
-      index: 56,
-      answers: {
-        employerAndTitle: 'Bexzone FMCG wholesaler — Store Manager',
-        dates: '2019–2022',
-        teamAndLeadership: 'Led 9 employees'
+const originalState = () => {
+  const state = {
+    step: 'WORK_HISTORY_INTERVIEW',
+    seekerType: 'GENERAL',
+    isPaused: false,
+    data: {
+      targetRole: 'Store Manager',
+      workHistoryInterview: {
+        index: 20,
+        answers: {
+          employerAndTitle: 'Bexzone FMCG wholesaler — Store Manager',
+          dates: '2019–2022',
+          teamAndLeadership: 'Led 9 employees'
+        }
       }
     }
+  };
+  state.data.workHistoryInterview.questions = getWorkHistoryQuestions(state);
+  if (state.data.workHistoryInterview.index >= state.data.workHistoryInterview.questions.length) {
+    throw new Error('Store Manager interview fixture index is outside the generated question bank');
   }
-});
+  return state;
+};
 
 function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
@@ -677,6 +684,10 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   });
 
   assert.equal(result.response.status, 200);
+  const expectedClassifierQuestion = getWorkHistoryInterviewQuestion(original);
+  const escapedClassifierQuestion = JSON.stringify(expectedClassifierQuestion).slice(1, -1);
+  assert.ok(result.aiInputs.some(input => JSON.stringify(input).includes(escapedClassifierQuestion)),
+    'the interruption classifier must receive the exact valid mid-interview question shown to the candidate');
   assert.equal(result.savedState.step, 'COMPLETED', 'the old interview must be parked, not advanced');
   assert.ok(result.savedState.data.workHistoryInterviewPausedAt);
   assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
