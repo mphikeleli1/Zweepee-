@@ -377,7 +377,7 @@ export class AnyPublicBusinessAdapter {
         // Unknown categories remain eligible after identity and channel verification.
         supportedCategories: [
           'FOOD_AND_BEVERAGE', 'GROCERIES', 'PHARMACY', 'HEALTH_AND_BEAUTY',
-          'FLOWERS_AND_GIFTS', 'LIQUOR_AND_ALCOHOL', 'PET_SUPPLIES',
+          'FLOWERS', 'FLOWERS_AND_GIFTS', 'LIQUOR_AND_ALCOHOL', 'PET_SUPPLIES',
           'HARDWARE_AND_BUILDING', 'ELECTRONICS', 'CLOTHING_AND_FOOTWEAR',
           'HOME_AND_GARDEN', 'SPORTS_AND_OUTDOORS', 'BOOKS_AND_STATIONERY',
           'BABY_AND_CHILDREN', 'AUTOMOTIVE_AND_PARTS', 'FURNITURE_AND_APPLIANCES',
