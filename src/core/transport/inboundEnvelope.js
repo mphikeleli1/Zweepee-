@@ -8,7 +8,7 @@
  */
 
 const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
-const TYPES = new Set(['TEXT', 'BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE', 'PROVIDER_CALLBACK']);
+const TYPES = new Set(['TEXT', 'BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE']);
 
 const fail = (code) => ({ ok: false, code });
 
