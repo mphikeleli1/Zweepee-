@@ -145,7 +145,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -187,7 +187,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   };
   const payload = {
     typeWebhook: 'incomingMessageReceived',
-    idMessage: messageId || `integration-test-${Date.now()}-${Math.random()}`,
+    ...(omitMessageId ? {} : { idMessage: messageId || `integration-test-${Date.now()}-${Math.random()}` }),
     senderData: { chatId: `${sender}@c.us` },
     messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: text } }
   };
@@ -241,6 +241,22 @@ const completedState = () => ({
   seekerType: 'GENERAL',
   isPaused: false,
   data: { targetRole: 'Store Manager', experienceAndSkills: 'Retail management' }
+});
+
+test('inbound WhatsApp messages without provider IDs are rejected before processing', async () => {
+  const original = completedState();
+  const result = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    aiResults: [noTask],
+    omitMessageId: true
+  });
+
+  assert.equal(result.response.status, 503);
+  assert.equal(result.result.error, 'MISSING_PROVIDER_MESSAGE_ID');
+  assert.equal(result.aiCalls, 0, 'untracked inbound messages must not reach the classifier');
+  assert.deepEqual(result.savedState, original, 'untracked inbound messages must not mutate employment state');
+  assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 0);
 });
 
 test('food requests are not routed by a restaurant phrase recogniser', async () => {
