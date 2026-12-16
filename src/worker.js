@@ -1600,7 +1600,7 @@ const worker = {
               : 'A previously blocked operation is saved. The user may ask to retry or continue it. Resume only this exact saved operation; do not treat the message as a new task.',
             step: operation.stage || (expired ? 'EXPIRED' : 'BLOCKED'),
             answerContract: expired
-              ? { type: 'choice', values: ['yes', 'no'] }
+              ? { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry', 'try again', 'continue'] } }
               : { type: 'control', values: ['retry', 'try again', 'continue'] }
           });
         }
