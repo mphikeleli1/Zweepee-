@@ -323,7 +323,7 @@ export async function interpretMessage(env, userText, context = null) {
           language: 'unknown',
           tasks: [],
           droppedUnsupported: [],
-          active_journey_response: { is_answer: true, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase(), ...(['business-operation-clarification', 'blocked-operation-expiry-confirmation'].includes(context?.activeJourney?.type) ? { journey_type: context.activeJourney.type } : {}) },
+          active_journey_response: { is_answer: true, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase(), ...(['business-operation-clarification', 'blocked-operation-expiry-confirmation', 'public-restaurant-branch-selection'].includes(context?.activeJourney?.type) ? { journey_type: context.activeJourney.type } : {}) },
           clarifying_question: null
         },
         ms: 0,
