@@ -87,6 +87,16 @@ test('food continuity isolates KFC recovery while leaving other blocked services
   assert.equal(JSON.stringify(result).includes('must not be copied'), false);
 });
 
+test('food continuity never copies internal blocked-operation claim tokens', async () => {
+  const operation = publicOperation({ claimToken: 'private-lease-token-value', leaseUntil: 3000 });
+  const result = await inspectLegacyFoodState(snapshot({ blockedOperations: [operation] }));
+  assert.equal(result.ok, true);
+  assert.equal(result.publicRestaurantClaimTokenCount, 1);
+  assert.equal(Object.hasOwn(result.foodState.publicRestaurantOperations[0], 'claimToken'), false);
+  assert.equal(JSON.stringify(result).includes('private-lease-token-value'), false);
+  assert.equal(result.requiresReview, true);
+});
+
 test('food continuity validates an owner-confirmed basket and exact live checkout totals', async () => {
   const state = {
     cart: [cartLine()],
