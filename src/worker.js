@@ -1573,6 +1573,23 @@ const worker = {
               (operation?.status === 'CLAIMED' && Number(operation.leaseUntil || 0) <= Date.now()))
           : [];
         for (const operation of savedBlockedOperations) {
+          if (operation.stage === 'SELECT_BRANCH' &&
+              s.pendingPublicBranchSelection?.operationId === operation.id) {
+            const candidates = Array.isArray(s.pendingPublicBranchSelection.candidates)
+              ? s.pendingPublicBranchSelection.candidates : [];
+            activeJourneyContexts.push({
+              type: 'public-restaurant-branch-selection',
+              selector: operation.brandName || operation.label || operation.id,
+              journeyLabel: operation.label || operation.brandName || 'restaurant branch selection',
+              currentQuestion: 'The customer must choose one of the listed verified ordering-page candidates. Accept only one of the displayed candidate numbers.',
+              step: 'SELECT_BRANCH',
+              answerContract: {
+                type: 'choice',
+                values: candidates.slice(0, 5).map((_candidate, index) => String(index + 1))
+              }
+            });
+            continue;
+          }
           const expired = Number(operation.expiresAt || 0) > 0 && Number(operation.expiresAt) <= Date.now();
           activeJourneyContexts.push({
             type: expired ? 'blocked-operation-expiry-confirmation' : 'blocked-operation-recovery',
