@@ -2387,7 +2387,7 @@ test('real WhatsApp webhook restores a blocked KFC request from D1 and Retry res
         answer_value: 'Sandton', journey_type: 'restaurant-area-selection'
       },
       clarifying_question: null
-    }],
+    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }],
     captureClassifierContext: true,
     db
   });
@@ -2414,7 +2414,7 @@ test('real WhatsApp webhook restores a blocked KFC request from D1 and Retry res
         answer_value: 'retry', journey_type: 'blocked-operation-recovery'
       },
       clarifying_question: null
-    }],
+    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }],
     captureClassifierContext: true,
     db
   });
