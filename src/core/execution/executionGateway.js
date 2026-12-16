@@ -34,6 +34,11 @@ async function sha256(value) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+async function senderOwnershipIsValid(assertWriteOwnership) {
+  if (!assertWriteOwnership) return true;
+  try { await assertWriteOwnership(); return true; } catch (_) { return false; }
+}
+
 function actionBinding(item, taskId) {
   const actionId = [item.provider, item.domain, item.action].join(':');
   const targetRef = JSON.stringify({
@@ -71,8 +76,10 @@ export async function prepareCoreAction({
 
   let prepared;
   let stored;
+  if (!(await senderOwnershipIsValid(assertWriteOwnership))) {
+    return { ok: false, code: 'SENDER_OWNERSHIP_LOST' };
+  }
   try {
-    if (assertWriteOwnership) await assertWriteOwnership();
     prepared = await executionService.prepare({
       userId: actorId, provider, domain, action, input, accountId
     });
@@ -160,6 +167,9 @@ export async function executeCoreAction({
     return { ok: false, code: 'ACTION_HASH_FAILED' };
   }
   const binding = actionBinding(item, taskId);
+  if (!(await senderOwnershipIsValid(assertWriteOwnership))) {
+    return { ok: false, code: 'SENDER_OWNERSHIP_LOST' };
+  }
   const consumed = await consumeApproval(approvalStore, {
     approvalId,
     actorId,
