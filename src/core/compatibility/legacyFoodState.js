@@ -88,6 +88,7 @@ function validatePublicOperation(operation) {
     (operation.channelUrl === undefined || isHttpsUrl(operation.channelUrl)) &&
     (operation.candidates === undefined ||
       (Array.isArray(operation.candidates) && operation.candidates.length <= 5 &&
+       (operation.stage !== 'SELECT_BRANCH' || operation.candidates.length > 0) &&
        operation.candidates.every((candidate) => isRecord(candidate) &&
          validText(candidate.url, 2048) && isHttpsUrl(candidate.url))));
 }
@@ -201,7 +202,8 @@ export async function inspectLegacyFoodState(snapshot) {
       }
       const operation = publicOperations.find((item) => item.id === pending.operationId);
       if (!operation || operation.stage !== 'SELECT_BRANCH' ||
-          operation.brandId !== pending.brandId || operation.area !== pending.area) {
+          operation.brandId !== pending.brandId || operation.area !== pending.area ||
+          JSON.stringify(operation.candidates) !== JSON.stringify(pending.candidates)) {
         return fail('LEGACY_PUBLIC_BRANCH_OPERATION_CONFLICT', 'pendingPublicBranchSelection');
       }
     }
