@@ -340,10 +340,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     eventStore,
     approvalStore,
     prepareAction(input = {}) {
-      return prepareCoreAction({ executionService, approvalStore, ...input });
+      return prepareCoreAction({ ...input, executionService, approvalStore });
     },
     executeAction(input = {}) {
-      return executeCoreAction({ executionService, approvalStore, ...input });
+      return executeCoreAction({ ...input, executionService, approvalStore });
     },
     legacyStateReader,
     inspectLegacyState(actorId) {
