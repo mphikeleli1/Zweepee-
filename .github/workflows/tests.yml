@@ -14,3 +14,5 @@ jobs:
         with:
           node-version: 20
       - run: npm test
+      - name: Validate complete SQL migration history
+        run: npm run validate:migrations
