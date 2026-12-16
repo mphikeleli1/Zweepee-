@@ -200,7 +200,7 @@ export class WhatsAppSessionEngine {
       'pendingAgentExecution', 'employerRegistrationDraft',
       'parkedSessionJourneys',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
-      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection',
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedFlow',
       'flow',
