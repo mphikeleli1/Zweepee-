@@ -51,6 +51,18 @@ test('blocked operation claim atomically moves BLOCKED to CLAIMED with a lease',
   assert.equal(JSON.parse(db.row.state_json).blockedOperations[0].status, 'CLAIMED');
 });
 
+
+test('retry cooldown prevents repeated browser sessions within fifteen seconds', async () => {
+  const recentlyAttempted = { ...operation, lastAttemptAt: 1000 };
+  const db = fakeDb({ blockedOperations: [recentlyAttempted] });
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.claimBlockedOperation('27820000000', operation.id, 'too-soon', 5000);
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'RATE_LIMITED');
+  assert.equal(result.retryAfterMs, 11000);
+  assert.equal(JSON.parse(db.row.state_json).blockedOperations[0].status, 'BLOCKED');
+});
+
 test('a live claim lease prevents a second retry from starting', async () => {
   const claimed = { ...operation, status: 'CLAIMED', claimToken: 'first', leaseUntil: 9000 };
   const engine = new EmploymentJourneyEngine(fakeDb({ blockedOperations: [claimed] }));
