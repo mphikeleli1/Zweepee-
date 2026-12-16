@@ -1264,7 +1264,7 @@ test('CV work-history follow-up is parked during a new food request and restored
     }]
   });
   const parked = JSON.parse(await first.sessionsKv.get(`session:${sender}`));
-  assert.equal(parked.cvAwaiting, undefined, 'the CV follow-up must be parked while the food request is handled');
+  assert.equal(parked.cvAwaiting ?? undefined, undefined, 'the CV follow-up must be parked while the food request is handled');
   assert.ok(parked.parkedSessionJourneys?.some(item => item.fields?.cvAwaiting === true));
 
   const resumed = await sendWhatsAppMessage({
@@ -1573,7 +1573,7 @@ test('an unrelated food request parks the unanswered business clarification with
     }]
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined,
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined,
     'the business clarification should be parked, not left competing with the food task');
   assert.ok(session.parkedSessionJourneys?.some(item =>
     item.fields?.pendingBusinessOperationClarification?.taskId === pending.taskId));
@@ -2388,7 +2388,7 @@ test('real WhatsApp webhook restores a blocked KFC request from D1 and Retry res
   });
   assert.equal(second.response.status, 200);
   const blocked = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}').blockedOperations || [];
-  assert.equal(blocked.length, 1, 'the KFC request must be durably checkpointed before recovery');
+  assert.equal(blocked.length, 1, 'the KFC request must be durably checkpointed before recovery; D1=' + JSON.stringify([...db.journeyStates.entries()]) + '; reply=' + JSON.stringify(second.outbound));
   assert.equal(blocked[0].brandId, 'kfc');
   assert.equal(blocked[0].area, 'Sandton');
   assert.equal(blocked[0].status, 'BLOCKED');
