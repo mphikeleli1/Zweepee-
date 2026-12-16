@@ -229,3 +229,39 @@ test('sender ownership loss blocks external preparation and provider execution',
   assert.equal(executed.code, 'SENDER_OWNERSHIP_LOST');
   assert.equal(service.executes, 0);
 });
+
+
+test('sender lease loss after one-shot approval consumption blocks provider side effect', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  let ownershipChecks = 0;
+  const assertWriteOwnership = async () => {
+    ownershipChecks += 1;
+    if (ownershipChecks > 1) throw new Error('SENDER_LOCK_LOST');
+  };
+  const prepared = await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-race',
+    approvalId: 'approval-race', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, assertWriteOwnership, now: 100
+  });
+  assert.equal(prepared.ok, true);
+  // The first execute check occurs before approval consumption; the second
+  // occurs after consumption and immediately before provider execution.
+  const executed = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-race',
+    executionId: 'execution-1', approvalId: 'approval-race',
+    assertWriteOwnership: async () => {
+      ownershipChecks += 1;
+      if (ownershipChecks > 2) throw new Error('SENDER_LOCK_LOST');
+    },
+    now: 200
+  });
+  assert.equal(executed.code, 'SENDER_OWNERSHIP_LOST');
+  assert.equal(service.executes, 0);
+  const replay = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-race',
+    executionId: 'execution-1', approvalId: 'approval-race', now: 201
+  });
+  assert.equal(replay.code, 'APPROVAL_NOT_PENDING');
+  assert.equal(service.executes, 0);
+});
