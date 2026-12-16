@@ -1,7 +1,7 @@
 name: Tests
 on:
   push:
-    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding, fix/universal-journey-interruption-checkpoint, fix/employment-screening-interruption-guard, fix/application-pack-question-interruption]
+    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding, fix/universal-journey-interruption-checkpoint, fix/employment-screening-interruption-guard, fix/application-pack-question-interruption, fix/mrai-live-catalogue-adapter-20261216]
   pull_request:
     branches: [main, security/critical-hardening, employment/frozen-application-approval, employment/lever-upload-disclosure-audit, review/mrai-universal-journey-clean-20261215, feat/mrai-public-click-collect-catalog-20261216]
   workflow_dispatch:
