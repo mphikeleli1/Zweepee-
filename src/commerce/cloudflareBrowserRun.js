@@ -96,7 +96,58 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
   return { candidates, checkedAt: Date.now(), searchUrl };
 }`;
 
-export class CloudflareBrowserRunBridge {
+const CATALOG_SCRIPT = `async ({ page }) => {
+  const requestedUrl = __URL__;
+  const expectedHost = __HOST__.toLowerCase();
+  await page.goto(requestedUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
+  const finalUrl = page.url();
+  const final = new URL(finalUrl);
+  if (final.protocol !== 'https:' ||
+      (final.hostname.toLowerCase() !== expectedHost &&
+       !final.hostname.toLowerCase().endsWith('.' + expectedHost))) {
+    return { rejected: true, reason: 'RETAILER_HOST_CHANGED' };
+  }
+  await page.waitForTimeout(1200).catch(() => {});
+  const extracted = await page.evaluate(() => {
+    const found = [];
+    const seen = new Set();
+    const add = (item) => {
+      const name = String(item?.name || item?.title || '').trim();
+      const rawPrice = item?.price ?? item?.offers?.price ?? item?.priceSpecification?.price;
+      const currency = String(item?.priceCurrency || item?.offers?.priceCurrency || 'ZAR').toUpperCase();
+      const price = Number(String(rawPrice ?? '').replace(/[^0-9.]/g, ''));
+      if (!name || name.length > 180 || !Number.isFinite(price) || price <= 0 ||
+          !['ZAR'].includes(currency)) return;
+      const key = name.toLowerCase() + '|' + price;
+      if (seen.has(key)) return;
+      seen.add(key);
+      found.push({ id: key.slice(0, 128), name, priceCents: Math.round(price * 100), currency, available: true });
+    };
+    const walk = (value) => {
+      if (!value || typeof value !== 'object') return;
+      if (Array.isArray(value)) { value.forEach(walk); return; }
+      const types = Array.isArray(value['@type']) ? value['@type'] : [value['@type']];
+      if (types.some(type => ['Product', 'MenuItem', 'Offer'].includes(type))) add(value);
+      if (value.itemListElement) walk(value.itemListElement);
+      if (value.item) walk(value.item);
+      if (value.offers) walk(value.offers);
+      if (value.hasMenuSection) walk(value.hasMenuSection);
+      if (value.hasMenuItem) walk(value.hasMenuItem);
+    };
+    for (const node of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try { walk(JSON.parse(node.textContent || 'null')); } catch {}
+    }
+    for (const node of document.querySelectorAll('[itemtype*="Product"], [itemtype*="MenuItem"]')) {
+      const name = node.querySelector('[itemprop="name"]')?.textContent?.trim();
+      const price = node.querySelector('[itemprop="price"]')?.getAttribute('content') ||
+        node.querySelector('[itemprop="price"]')?.textContent;
+      const currency = node.querySelector('[itemprop="priceCurrency"]')?.getAttribute('content') || 'ZAR';
+      add({ name, price, priceCurrency: currency });
+    }
+    return found.slice(0, 100);
+  });
+  return { items: extracted, sourceUrl: finalUrl, checkedAt: Date.now() };
+}`;\n\nexport class CloudflareBrowserRunBridge {
   constructor(env = {}) {
     this.browser = env.BROWSER || null;
     this.cache = env.CATALOG_CACHE_KV || null;
@@ -193,11 +244,31 @@ export class CloudflareBrowserRunBridge {
     });
   }
 
-  async catalog() {
-    // Hostname allowlists do not pin DNS answers or prove public-IP egress.
-    // Do not navigate to retailer-controlled pages until that network boundary
-    // is independently enforced and covered by integration tests.
-    return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
+  async catalog({ channelUrl, verifiedHost } = {}) {
+    const host = String(verifiedHost || '').toLowerCase().replace(/\\.$/, '');
+    let url;
+    try { url = new URL(String(channelUrl || '')); } catch {
+      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    }
+    if (!isRegistrablePublicHostname(host) || !isPublicHttps(url.toString()) ||
+        (url.hostname.toLowerCase() !== host && !url.hostname.toLowerCase().endsWith('.' + host))) {
+      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    }
+    const result = await this.run(CATALOG_SCRIPT, { url: url.toString(), host }, [host, '*.' + host]);
+    if (!result.ok) return result;
+    if (result.result?.rejected) return { ok: false, code: result.result.reason || 'RETAILER_HOST_CHANGED' };
+    const items = Array.isArray(result.result?.items) ? result.result.items.filter(item =>
+      typeof item?.name === 'string' && item.name.trim() &&
+      Number.isSafeInteger(item.priceCents) && item.priceCents > 0 &&
+      item.currency === 'ZAR' && typeof item.id === 'string'
+    ).slice(0, 100) : [];
+    return {
+      ok: true,
+      items,
+      sourceUrl: url.toString(),
+      checkedAt: Number(result.result?.checkedAt) || Date.now(),
+      needsHumanReview: true
+    };
   }
 
   async placeOrder() {
