@@ -3357,6 +3357,26 @@ export class WhatsAppSessionEngine {
     // and send only after the user explicitly approves that exact preview.
     if (intakeSession.pendingUniversalExecution) {
       const pending = intakeSession.pendingUniversalExecution;
+      if (/^RETRY$/i.test(normalisedMessage) && pending.recovery === true) {
+        try {
+          const result = await this.universalExecution.service.recoverUnknown({
+            executionId: pending.id, userId: waId
+          });
+          if (result.state === 'SUCCEEDED') {
+            delete intakeSession.pendingUniversalExecution;
+            await this.saveSession(waId, intakeSession);
+            const reference = result.evidence?.messageId || result.evidence?.eventId ||
+              result.evidence?.documentId || result.evidence?.fileId || 'verified by provider';
+            return { text: '✅ The provider has now verified the original action. It was not submitted a second time. Reference: ' + reference + '.' };
+          }
+          pending.recovery = true;
+          await this.saveSession(waId, intakeSession);
+          return { text: 'The provider still cannot confirm whether the original action happened. I have kept it pending and have NOT repeated it. Please check the provider directly; do not approve or submit it again.' };
+        } catch (_) {
+          await this.saveSession(waId, intakeSession);
+          return { text: 'I could not reconcile the original action. It remains pending and will not be repeated automatically.' };
+        }
+      }
       if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
         try {
           const result = await this.universalExecution.service.approveAndExecute({
@@ -3365,8 +3385,13 @@ export class WhatsAppSessionEngine {
             approval: true,
             previewVersion: pending.previewVersion
           });
-          delete intakeSession.pendingUniversalExecution;
-          await this.saveSession(waId, intakeSession);
+          if (result.state === 'UNKNOWN') {
+            pending.recovery = true;
+            await this.saveSession(waId, intakeSession);
+          } else {
+            delete intakeSession.pendingUniversalExecution;
+            await this.saveSession(waId, intakeSession);
+          }
           if (result.state === 'SUCCEEDED') {
             const evidence = result.evidence || {};
             const service = pending.service || 'Gmail';
@@ -3383,7 +3408,7 @@ export class WhatsAppSessionEngine {
               ? '✅ ' + gmailConfirmation + '\nMessage reference: ' + (reference || 'confirmed by Google') + '.'
               : '✅ ' + service + ' confirms: ' + action + ' completed.\nReference: ' + (reference || 'confirmed by Google') + '.' };
           }
-          return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
+          return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. Your request is saved. Send *RETRY* to check the original outcome again; this will not submit it a second time.' };
         } catch (error) {
           return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
         }
