@@ -188,6 +188,33 @@ test('failed catalogue retry preserves the exact selected branch for another ret
   assert.equal(session.blockedOperations[0].channelUrl, 'https://order.kfc.co.za/sandton');
 });
 
+test('retry restores a missing branch-selection pointer from the saved KFC operation', async () => {
+  const savedCandidate = { title: 'KFC Sandton', url: 'https://order.kfc.co.za/sandton' };
+  const session = {
+    blockedOperations: [{
+      ...blockedOperation, stage: 'SELECT_BRANCH',
+      candidates: [savedCandidate]
+    }]
+  };
+  const engine = makeSessionEngine({
+    discover: async () => { throw new Error('branch selection must not rediscover'); },
+    fetchCatalog: async () => { throw new Error('catalogue must wait for the customer choice'); }
+  }, session);
+  let persisted = 0;
+  engine.saveSession = async () => { persisted += 1; };
+  const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
+  assert.match(result.text, /waiting for branch selection/i);
+  assert.deepEqual(session.pendingPublicBranchSelection, {
+    operationId: blockedOperation.id,
+    brandId: 'kfc',
+    area: 'Sandton',
+    candidates: [savedCandidate],
+    createdAt: blockedOperation.createdAt
+  });
+  assert.equal(persisted, 1);
+  assert.equal(session.blockedOperations[0].status, 'BLOCKED');
+});
+
 test('retry that discovers candidate branches preserves them for customer selection', async () => {
   const adapter = {
     discover: async () => ({ available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates: [
