@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
+import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
+import { planValidatedTasks } from '../src/core/planning/planner.js';
+
+function validated(message, tasks) {
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'i-plan',
+    language: 'en',
+    tasks,
+    journey: { disposition: 'NONE' }
+  }, message);
+  assert.equal(result.ok, true);
+  return result.value;
+}
+
+function task(message, taskId, intent, start = 0, end = message.length) {
+  return {
+    taskId,
+    intent,
+    evidence: [{ start, end, text: message.slice(start, end) }],
+    entities: [],
+    missing: [],
+    confidence: 0.99
+  };
+}
+
+test('registry provides a deterministic typed mapping for every canonical intent', async () => {
+  const { CORE_INTENTS } = await import('../src/core/interpretation/schema.js');
+  for (const intent of CORE_INTENTS) {
+    assert.ok(DEFAULT_CAPABILITY_REGISTRY.getByIntent(intent), intent);
+  }
+});
+
+test('planner rejects plain or forged model output that did not pass the validator', () => {
+  const result = planValidatedTasks({
+    schemaVersion: '2.0',
+    tasks: [{ taskId: 't-1', intent: 'JOB_SEEKING' }],
+    journey: { disposition: 'NONE' }
+  }, DEFAULT_CAPABILITY_REGISTRY);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'UNVALIDATED_INTERPRETATION');
+});
+
+test('planner maps a validated job request to the employment capability without executing it', () => {
+  const message = 'Find me a job';
+  const envelope = validated(message, [task(message, 't-1', 'JOB_SEEKING')]);
+  const result = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
+  assert.equal(result.ok, true);
+  assert.equal(result.tasks[0].capabilityId, 'employment.candidate');
+  assert.equal(result.tasks[0].status, 'PLANNED');
+  assert.equal(result.tasks[0].availability, 'PREPARATION_ONLY');
+});
+
+test('planner preserves multi-intent order and gives each task its own capability', () => {
+  const message = 'Find me a job and order groceries';
+  const firstEnd = message.indexOf(' and');
+  const secondStart = message.indexOf('order');
+  const envelope = validated(message, [
+    task(message, 'job-task', 'JOB_SEEKING', 0, firstEnd),
+    task(message, 'food-task', 'FOOD_GROCERY_ORDER', secondStart, message.length)
+  ]);
+  const result = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.tasks.map((item) => item.taskId), ['job-task', 'food-task']);
+  assert.deepEqual(result.tasks.map((item) => item.capabilityId), ['employment.candidate', 'commerce.food']);
+  assert.deepEqual(result.tasks.map((item) => item.order), [0, 1]);
+});
+
+test('disabled capability fails closed without planning partial work', () => {
+  const message = 'Find me a job';
+  const envelope = validated(message, [task(message, 't-1', 'JOB_SEEKING')]);
+  const registry = createCapabilityRegistry({
+    'employment.candidate': { availability: 'DISABLED' }
+  });
+  const result = planValidatedTasks(envelope, registry);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'CAPABILITY_UNAVAILABLE');
+  assert.equal(result.tasks, undefined);
+});
+
+test('registry rejects unknown or invalid availability overrides', () => {
+  assert.throws(() => createCapabilityRegistry({ unknown: { availability: 'LIVE_VERIFIED' } }));
+  assert.throws(() => createCapabilityRegistry({ 'employment.candidate': { availability: 'MAYBE_LIVE' } }));
+});
