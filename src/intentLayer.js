@@ -276,7 +276,12 @@ function matchExplicitChoiceAnswer(userText, allowedValues = []) {
     trades_quote: /^(?:(?:a )?trades? quote|quote for (?:a )?trades?)$/,
     invoice: /^(?:an? )?invoice$/,
     other: /^(?:something else|something different|other|neither)$/,
-    cancel: /^(?:cancel|stop)$/
+    cancel: /^(?:cancel|stop)$/,
+    '1': /^1$/,
+    '2': /^2$/,
+    '3': /^3$/,
+    '4': /^4$/,
+    '5': /^5$/
   };
   return allowedValues.find(value => patterns[String(value).toLowerCase()]?.test(text)) ?? null;
 }
