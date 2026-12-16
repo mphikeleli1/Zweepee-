@@ -1,7 +1,7 @@
 name: Tests
 on:
   push:
-    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding, fix/universal-journey-interruption-checkpoint, fix/employment-screening-interruption-guard, fix/application-pack-question-interruption, fix/mrai-live-catalogue-adapter-20261216, feat/mrai-browserrun-live-catalogue-20261216, fix/universal-blocked-operation-recovery-20261216, feat/public-click-collect-customer-handoff-20261216, feat/core2-authoritative-migration-20261216]
+    branches: [feat/core2-integration-lineage-20261216, main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding, fix/universal-journey-interruption-checkpoint, fix/employment-screening-interruption-guard, fix/application-pack-question-interruption, fix/mrai-live-catalogue-adapter-20261216, feat/mrai-browserrun-live-catalogue-20261216, fix/universal-blocked-operation-recovery-20261216, feat/public-click-collect-customer-handoff-20261216, feat/core2-authoritative-migration-20261216]
   pull_request:
     branches: [feat/core2-authoritative-migration-20261216, main, fix/universal-blocked-operation-recovery-20261216, security/critical-hardening, employment/frozen-application-approval, employment/lever-upload-disclosure-audit, review/mrai-universal-journey-clean-20261215, fix/mrai-review-blockers-20261215, fix/mrai-live-catalogue-adapter-20261216, feat/mrai-browserrun-live-catalogue-20261216, fix/universal-execution-safe-recovery-20261216, feat/public-click-collect-customer-handoff-20261216]
   workflow_dispatch:
