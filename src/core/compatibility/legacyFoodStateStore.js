@@ -26,7 +26,8 @@ const STAGE_TRANSITIONS = Object.freeze({
   SELECT_BRANCH: ['SELECT_BRANCH', 'CATALOG'],
   CATALOG: ['CATALOG']
 });
-const TERMINAL_OR_RELEASED = new Set(['BLOCKED', 'DONE', 'UNCERTAIN']);
+// This adapter owns discovery/retry only. It must never mark an external order complete.
+const TERMINAL_OR_RELEASED = new Set(['BLOCKED', 'UNCERTAIN']);
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
