@@ -125,11 +125,27 @@ export function createPublicClickCollectTaskAdapter({
         retrySafe: ['PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE','PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'].includes(result?.code),
         candidates: Array.isArray(result?.candidates) ? result.candidates.slice(0, 5) : []
       });
+      const verified = {
+        businessVerified: true,
+        businessId: result.businessId,
+        businessName: result.businessName,
+        category: result.category,
+        branch: result.branch,
+        area: result.area,
+        channelUrl: result.channelUrl,
+        verifiedHost: result.verifiedHost,
+        channelType: result.channelType,
+        identityEvidenceId: result.identityEvidenceId,
+        fulfilment: 'CLICK_AND_COLLECT'
+      };
+      // Catalogue is read-only. Only normalised, currently available ZAR items
+      // with fresh prices are persisted; no merchant credentials or page data.
+      let catalogue = [];
+      try { catalogue = await discovery.fetchCatalog(verified); } catch (_) {}
       return { ok: true, discovery: {
-        businessId: result.businessId, businessName: result.businessName, category: result.category,
-        branch: result.branch, area: result.area, channelUrl: result.channelUrl,
-        verifiedHost: result.verifiedHost, channelType: result.channelType,
-        identityEvidenceId: result.identityEvidenceId, fulfilment: 'CLICK_AND_COLLECT'
+        ...verified,
+        catalogue: catalogue.slice(0, 100),
+        catalogueStatus: catalogue.length ? 'VERIFIED_ITEMS_AVAILABLE' : 'LIVE_CATALOGUE_UNAVAILABLE'
       } };
     } catch (_) { return fail('MERCHANT_DISCOVERY_PENDING', { retrySafe: true }); }
   }
