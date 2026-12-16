@@ -152,7 +152,7 @@ test('food continuity rejects orphaned branch selection instead of silently losi
 });
 
 test('shared non-food address prompts are not misclassified as food checkout state', async () => {
-  const result = await inspectLegacyFoodState(snapshot({ step: 'AWAITING_NEW_ADDRESS' }));
+  const result = await inspectLegacyFoodState(snapshot({ cart: [], step: 'AWAITING_NEW_ADDRESS' }));
   assert.equal(result.ok, true);
   assert.equal(Object.hasOwn(result.foodState, 'step'), false);
   assert.equal(result.migrationReady, false);
