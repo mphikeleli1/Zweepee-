@@ -13,6 +13,9 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   assert.equal(typeof runtime.coordinateInbound, 'function');
   assert.equal(typeof runtime.journeyStore.listByActor, 'function');
   assert.equal(typeof runtime.taskStore.createBatch, 'function');
+  assert.equal(typeof runtime.approvalStore.insert, 'function');
+  assert.equal(typeof runtime.approvalStore.get, 'function');
+  assert.equal(typeof runtime.approvalStore.compareAndSwap, 'function');
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').capabilityId, 'employment.candidate');
   assert.equal(runtime.capabilityRegistry.getByIntent('CV_REQUEST').capabilityId, 'employment.cv');
 });
