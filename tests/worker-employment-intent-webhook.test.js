@@ -173,7 +173,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
