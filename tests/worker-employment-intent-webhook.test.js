@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from '../src/worker.js';
+import { handleWebhookRequest } from '../src/worker.js';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
 import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
 import { ExecutionService } from '../src/execution/index.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { buildOrchestrationTasks, normalizeInterpretation } from '../src/intentLayer.js';
+import { buildOrchestrationTasks, normalizeInterpretation, interpretMessage } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
 
 function makeKv(initial = {}) {
@@ -145,12 +145,13 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
   let aiCalls = 0;
   const aiInputs = [];
+  const classifierContexts = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : {};
@@ -194,14 +195,21 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   const ctx = { waitUntil(promise) { pending.push(promise); } };
 
   try {
-    const response = await worker.fetch(new Request('https://worker.example/api/v25/webhook/greenapi', {
+    const request = new Request('https://worker.example/api/v25/webhook/greenapi', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer test-webhook-token-long-enough-123456'
       },
       body: JSON.stringify(payload)
-    }), env, ctx);
+    });
+    const deps = captureClassifierContext ? {
+      interpretMessage: async (...args) => {
+        classifierContexts.push(args[2]);
+        return interpretMessage(...args);
+      }
+    } : {};
+    const response = await handleWebhookRequest(request, env, ctx, deps);
     await Promise.all(pending);
     return {
       response,
@@ -212,6 +220,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       outbound,
       aiCalls,
       aiInputs,
+      classifierContexts,
       usersKv,
       sessionsKv
     };
@@ -661,6 +670,7 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: original,
+    captureClassifierContext: true,
     aiResults: [
       {
         language: 'en',
@@ -685,9 +695,21 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
 
   assert.equal(result.response.status, 200);
   const expectedClassifierQuestion = getWorkHistoryInterviewQuestion(original);
+  const capturedContext = result.classifierContexts[0];
+  assert.ok(capturedContext, 'the Worker must call the injected classifier');
+  const capturedEmploymentJourney = capturedContext.activeJourneys?.find(journey => journey.type === 'employment');
+  assert.equal(
+    capturedEmploymentJourney?.currentQuestion,
+    expectedClassifierQuestion,
+    `Worker → interpretMessage context mismatch. Captured context: ${JSON.stringify(capturedContext, null, 2)}`
+  );
+  if (capturedContext.activeJourney?.type === 'employment') {
+    assert.equal(capturedContext.activeJourney.currentQuestion, expectedClassifierQuestion,
+      `singular activeJourney mismatch. Captured context: ${JSON.stringify(capturedContext, null, 2)}`);
+  }
   const escapedClassifierQuestion = JSON.stringify(expectedClassifierQuestion).slice(1, -1);
   assert.ok(result.aiInputs.some(input => JSON.stringify(input).includes(escapedClassifierQuestion)),
-    'the interruption classifier must receive the exact valid mid-interview question shown to the candidate');
+    `interpretMessage → env.AI.run prompt must include the current question. Captured context: ${JSON.stringify(capturedContext, null, 2)}`);
   assert.equal(result.savedState.step, 'COMPLETED', 'the old interview must be parked, not advanced');
   assert.ok(result.savedState.data.workHistoryInterviewPausedAt);
   assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
@@ -715,6 +737,11 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   assert.equal(resume.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
   assert.deepEqual(resume.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
   assert.equal(resume.savedState.data.workHistoryInterviewPausedAt, undefined);
+  assert.ok(
+    resume.outbound.some(item => item.url.includes('/sendMessage/') &&
+      String(item.body?.message || '').includes(expectedClassifierQuestion)),
+    'the resumed WhatsApp message must display the same saved work-history question'
+  );
 });
 
 
