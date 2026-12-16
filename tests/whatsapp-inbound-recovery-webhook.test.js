@@ -267,7 +267,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
     // Deliberately no GREEN_API_WEBHOOK_TOKEN: this reproduces legacy live configuration.
-    AI: { async run() {
+    AI: { async run(_model, options) {
       aiCalls++;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
       return { response: JSON.stringify({
@@ -405,7 +405,7 @@ test('real webhook renews the sender lease during long processing so a second re
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
-    AI: { async run() {
+    AI: { async run(_model, options) {
       aiEnteredResolve();
       await aiGate;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
@@ -488,7 +488,7 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     SESSIONS_KV: makeKv(),
     CATALOG_CACHE_KV: makeKv(),
     META_APP_SECRET: appSecret,
-    AI: { async run() {
+    AI: { async run(_model, options) {
       ai.calls++;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
       return { response: JSON.stringify({
@@ -578,7 +578,7 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
     GREEN_API_INSTANCE_ID: 'i',
     GREEN_API_TOKEN: 't',
     GREEN_API_URL: 'https://g.example',
-    AI: { async run() {
+    AI: { async run(_model, options) {
       aiCalls++;
       if (aiCalls === 1) {
         enterFirstAi();
