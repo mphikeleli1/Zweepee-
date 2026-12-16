@@ -14,6 +14,7 @@ import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
+import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
@@ -21,7 +22,7 @@ import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAdapters = {}, modalityAdapters = {} } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {} } = {}) {
   const db = env?.DB;
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
@@ -338,6 +339,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
     taskStore,
     eventStore,
     approvalStore,
+    prepareAction(input = {}) {
+      return prepareCoreAction({ executionService, approvalStore, ...input });
+    },
+    executeAction(input = {}) {
+      return executeCoreAction({ executionService, approvalStore, ...input });
+    },
     legacyStateReader,
     inspectLegacyState(actorId) {
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
