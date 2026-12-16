@@ -56,6 +56,90 @@ function publicOperation(overrides = {}) {
   };
 }
 
+function cartLine() {
+  return {
+    id: 'menu-item-123',
+    name: 'Chicken burger',
+    storeId: 'restaurant-123',
+    storeName: 'Local Kitchen',
+    priceStatus: 'OWNER_CONFIRMED',
+    priceCents: 12000,
+    pickupAddress: '10 Main Road, Sandton, Johannesburg'
+  };
+}
+
+test('Core patches food state only against the exact source version and preserves unrelated state', async () => {
+  const initial = {
+    cart: [],
+    step: 'STATE_IDLE',
+    unknownFutureField: { keep: 'me' },
+    blockedOperations: [
+      { id: 'google-op-123', kind: 'GOOGLE_CALENDAR_CREATE', status: 'BLOCKED', keep: true }
+    ]
+  };
+  const fixture = makeDb(initial);
+  const store = createLegacyFoodStateStore(fixture.db);
+  const before = await store.read('27821234567');
+  assert.equal(before.ok, true);
+  const patched = await store.patchFoodState({
+    actorPhone: '27821234567',
+    expectedSourceVersion: before.sourceVersion,
+    expectedSourceHash: before.sourceHash,
+    now: 2000,
+    set: { cart: [cartLine()], step: 'STATE_CART_REVIEW' }
+  });
+  assert.equal(patched.ok, true);
+  assert.equal(patched.outcome, 'FOOD_STATE_PATCHED');
+  assert.equal(patched.foodState.cart.length, 1);
+  const saved = fixture.getState();
+  assert.deepEqual(saved.unknownFutureField, initial.unknownFutureField);
+  assert.deepEqual(saved.blockedOperations, initial.blockedOperations);
+
+  const stale = await store.patchFoodState({
+    actorPhone: '27821234567',
+    expectedSourceVersion: before.sourceVersion,
+    expectedSourceHash: before.sourceHash,
+    now: 3000,
+    set: { activeAddress: '22 Rivonia Road, Sandton, Johannesburg' }
+  });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.code, 'LEGACY_FOOD_SOURCE_VERSION_CONFLICT');
+});
+
+test('Core rejects incomplete approval patches and direct replacement of mixed blocked operations', async () => {
+  const initial = { cart: [], step: 'STATE_IDLE', blockedOperations: [
+    { id: 'google-op-123', kind: 'GOOGLE_CALENDAR_CREATE', status: 'BLOCKED' }
+  ] };
+  const fixture = makeDb(initial);
+  const store = createLegacyFoodStateStore(fixture.db);
+  const before = await store.read('27821234567');
+  const invalidCheckout = await store.patchFoodState({
+    actorPhone: '27821234567',
+    expectedSourceVersion: before.sourceVersion,
+    expectedSourceHash: before.sourceHash,
+    now: 2000,
+    set: {
+      cart: [cartLine()],
+      step: 'STATE_AWAITING_APPROVAL',
+      transactionId: 'food-tx-123456',
+      activeAddress: '22 Rivonia Road, Sandton, Johannesburg'
+    }
+  });
+  assert.equal(invalidCheckout.ok, false);
+  assert.equal(invalidCheckout.code, 'LEGACY_FOOD_STATE_PATCH_INVALID');
+  assert.deepEqual(fixture.getState(), initial);
+
+  const forbidden = await store.patchFoodState({
+    actorPhone: '27821234567',
+    expectedSourceVersion: before.sourceVersion,
+    expectedSourceHash: before.sourceHash,
+    now: 2000,
+    set: { blockedOperations: [] }
+  });
+  assert.equal(forbidden.code, 'LEGACY_FOOD_STATE_PATCH_NOT_ALLOWED');
+  assert.deepEqual(fixture.getState(), initial);
+});
+
 test('Core claims only the exact public restaurant operation and redacts its lease token', async () => {
   const initial = {
     futureField: { mustRemain: true },
