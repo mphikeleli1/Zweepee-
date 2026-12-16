@@ -41,11 +41,30 @@ test('broad South African restaurant categories are registered without restauran
   assert.equal(network.get('burger_king').isConfigured(), false);
 });
 
-test('public channel discovery fails closed until browser execution service is configured', async () => {
-  const adapter = new PublicClickCollectAdapter('steers');
-  assert.deepEqual(await adapter.discover({ area: 'Sandton' }), {
-    available: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
+test('fixed-brand discovery uses native Browser Run and filters candidates to official brand domains', async () => {
+  let acquired = false;
+  const adapter = new PublicClickCollectAdapter('steers', {
+    env: { BROWSER: {
+      acquire: async options => {
+        acquired = true;
+        assert.deepEqual(options.guardrails, { allowedDomains: ['google.com', '*.google.com'] });
+        return { sessionId: 'brand-discovery-session' };
+      },
+      script: async () => new Response(JSON.stringify({ success: true, result: {
+        checkedAt: Date.now(),
+        candidates: [
+          { url: 'https://app.steers.co.za/collection', title: 'Steers order online' },
+          { url: 'https://fake-steers.example/menu', title: 'Steers menu' }
+        ]
+      }})),
+      closeSession: async () => {}
+    } }
   });
+  const result = await adapter.discover({ area: 'Sandton' });
+  assert.equal(acquired, true);
+  assert.equal(result.available, false);
+  assert.equal(result.code, 'HUMAN_SELECTION_REQUIRED');
+  assert.deepEqual(result.candidates.map(x => x.url), ['https://app.steers.co.za/collection']);
 });
 
 test('adapter rejects non-official domains and insecure URLs', async () => {
