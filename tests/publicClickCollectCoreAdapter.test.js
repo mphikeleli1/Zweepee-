@@ -18,6 +18,30 @@ function makeStore(task) {
   };
 }
 
+
+function makeJourneyStore() {
+  const records = new Map();
+  return {
+    async insert(record) {
+      const key = record.actorId + ':' + record.journeyId;
+      if (records.has(key)) return false;
+      records.set(key, structuredClone(record));
+      return true;
+    },
+    async get(actorId, journeyId) {
+      const record = records.get(actorId + ':' + journeyId);
+      return record ? structuredClone(record) : null;
+    },
+    async compareAndSwap(actorId, journeyId, version, next) {
+      const key = actorId + ':' + journeyId;
+      const current = records.get(key);
+      if (!current || current.version !== version) return false;
+      records.set(key, structuredClone(next));
+      return true;
+    }
+  };
+}
+
 const task = (intent = 'FOOD_GROCERY_ORDER', entities = [
   { type: 'store', value: 'independent pharmacy' },
   { type: 'collection_location', value: 'Sandton' }
@@ -32,6 +56,7 @@ test('Core merchant adapter discovers an open-world verified collection channel 
   const store = makeStore(task());
   const adapter = createPublicClickCollectTaskAdapter({
     taskStore: store,
+    journeyStore: makeJourneyStore(),
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.com/api', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async (_url, options) => {
       request = JSON.parse(options.body);
@@ -58,11 +83,47 @@ test('Core merchant adapter discovers an open-world verified collection channel 
 test('Core merchant adapter refuses to discover without a merchant and collection area', async () => {
   const adapter = createPublicClickCollectTaskAdapter({ taskStore: makeStore(task('RETAIL_SHOPPING', [
     { type: 'item', value: 'headphones' }
-  ])), capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING'] });
+  ])), journeyStore: makeJourneyStore(), capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING'] });
   const result = await adapter.start({
     actorId: 'wa:+27000000000',
     task: task('RETAIL_SHOPPING', [{ type: 'item', value: 'headphones' }])
   });
   assert.equal(result.ok, false);
   assert.equal(result.code, 'MERCHANT_AND_COLLECTION_AREA_REQUIRED');
+});
+
+
+test('Core merchant adapter asks one missing discovery question and resumes through a durable journey', async () => {
+  const store = makeStore(task('RETAIL_SHOPPING', [{ type: 'store', value: 'independent pharmacy' }]));
+  const journeys = makeJourneyStore();
+  const adapter = createPublicClickCollectTaskAdapter({
+    taskStore: store, journeyStore: journeys, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING'],
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.com/api', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      assert.equal(body.operation, 'discover_any');
+      return new Response(JSON.stringify({
+        ok: true, businessVerified: true, identityEvidenceId: 'evidence-2',
+        businessId: 'business-2', businessName: 'Independent Pharmacy',
+        category: 'Pharmacy', area: 'Sandton', branch: 'Sandton',
+        channelUrl: 'https://www.pharmacy.example.com/order', verifiedHost: 'pharmacy.example.com',
+        channelType: 'WEB', fulfilment: 'CLICK_AND_COLLECT'
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+  });
+  const original = task('RETAIL_SHOPPING', [{ type: 'store', value: 'independent pharmacy' }]);
+  const started = await adapter.start({ actorId: original.actorId, task: original, now: 1000 });
+  assert.equal(started.ok, true);
+  assert.equal(started.task.status, 'WAITING_FOR_USER_INPUT');
+  assert.equal(started.journey.currentQuestion.text, 'Which town, suburb or area should I check for collection?');
+  assert.equal(started.journey.data.awaiting, 'area');
+
+  const advanced = await adapter.advance({
+    actorId: original.actorId, journey: started.journey, answer: 'Sandton',
+    inboundEventId: 'GREEN_API:event-1', now: 2000
+  });
+  assert.equal(advanced.ok, true);
+  assert.equal(advanced.task.status, 'PREPARED');
+  assert.equal(advanced.discovery.identityEvidenceId, 'evidence-2');
+  assert.equal((await journeys.get(original.actorId, started.journey.journeyId)).status, 'COMPLETED');
 });
