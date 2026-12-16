@@ -1106,14 +1106,16 @@ const worker = {
           const normalizedProviderMessageId = typeof rawProviderMessageId === 'string'
             ? rawProviderMessageId.trim() : '';
           const invalidProviderMessageId = !normalizedProviderMessageId || normalizedProviderMessageId.length > 256;
-          const missingMetaSender = providerType === 'META_WEBHOOK' &&
-            (typeof sender !== 'string' || !sender.trim() || sender.length > 128);
+          const missingSender = typeof sender !== 'string' || !sender.trim();
+          const invalidSender = !missingSender && sender.length > 128;
           if (!invalidProviderMessageId) inboundMessageId = normalizedProviderMessageId;
-          if (invalidProviderMessageId || missingMetaSender) {
-            const reason = missingMetaSender
+          if (invalidProviderMessageId || missingSender || invalidSender) {
+            const reason = missingSender
               ? 'MISSING_SENDER_ID'
-              : (rawProviderMessageId == null || rawProviderMessageId === ''
-                ? 'MISSING_PROVIDER_MESSAGE_ID' : 'INVALID_PROVIDER_MESSAGE_ID');
+              : invalidSender
+                ? 'INVALID_SENDER_ID'
+                : (rawProviderMessageId == null || rawProviderMessageId === ''
+                  ? 'MISSING_PROVIDER_MESSAGE_ID' : 'INVALID_PROVIDER_MESSAGE_ID');
             try {
               const quarantined = await quarantineWhatsAppInboundEvent(env?.DB, {
                 provider: providerType,
