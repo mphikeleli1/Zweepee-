@@ -1100,22 +1100,32 @@ const worker = {
             buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
           }
-          // A provider ID is required for normal processing. Quarantine malformed
-          // deliveries durably, then acknowledge them so Green-API's FIFO webhook
-          // queue is not blocked by an event that can never acquire a stable ID.
-          if (sender && !inboundMessageId) {
+          // Validate the same provider-ID contract used by durable deduplication.
+          // Meta messages also require a sender identity before any session handling.
+          const rawProviderMessageId = inboundMessageId;
+          const normalizedProviderMessageId = typeof rawProviderMessageId === 'string'
+            ? rawProviderMessageId.trim() : '';
+          const invalidProviderMessageId = !normalizedProviderMessageId || normalizedProviderMessageId.length > 256;
+          const missingMetaSender = providerType === 'META_WEBHOOK' &&
+            (typeof sender !== 'string' || !sender.trim() || sender.length > 128);
+          if (!invalidProviderMessageId) inboundMessageId = normalizedProviderMessageId;
+          if (invalidProviderMessageId || missingMetaSender) {
+            const reason = missingMetaSender
+              ? 'MISSING_SENDER_ID'
+              : (rawProviderMessageId == null || rawProviderMessageId === ''
+                ? 'MISSING_PROVIDER_MESSAGE_ID' : 'INVALID_PROVIDER_MESSAGE_ID');
             try {
               const quarantined = await quarantineWhatsAppInboundEvent(env?.DB, {
                 provider: providerType,
                 rawBody: rawWebhookBody,
                 itemIndex: currentInboundItemIndex,
-                reason: 'MISSING_PROVIDER_MESSAGE_ID',
+                reason,
                 eventType: providerType === 'GREEN_API' ? 'incomingMessageReceived' : 'META_MESSAGE'
               });
               console.warn('[whatsapp-inbound-quarantine] malformed inbound event recorded', {
                 provider: providerType,
                 fingerprint: quarantined.fingerprint,
-                reason: 'MISSING_PROVIDER_MESSAGE_ID',
+                reason,
                 duplicate: !quarantined.inserted
               });
               rejected++;
