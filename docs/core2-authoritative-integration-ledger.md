@@ -22,10 +22,10 @@ Core 2.0 source baseline: PR #233 head 88ab6915482254f4c1c2f036d4f436f09679eefc
 - PR #233 has duplicate migration identifiers 0048 and 0049. Its 0052/0053 employment migrations collide with existing preservation migrations 0052/0053. Its 0047 and 0050/0051 Core migrations also need fresh IDs on the preservation baseline.
 - PR #247's changed-file patch shows its earlier 0051 employment reapplication-attempt migration was deleted in that PR. Do not resurrect it as an independent migration. Preserve the resulting schema/behavior through the existing application schema and migration lineage.
 - The preservation baseline already uses 0049 for scheduled-job result summaries, 0050 for approved employment application snapshots, 0052 for WhatsApp recovery state, 0053 for WhatsApp inbound rejections, and 0054 for execution recovery leases.
-- PR #233's registry maps many service intents, but its typed runtime registers only employment candidate/CV task and journey adapters. Registry presence is not implementation evidence.
+- PR #233's registry maps many service intents, but its typed runtime registers only employment candidate/CV task and journey adapters. Registry presence is not implementation evidence. Core adapter registration now requires an explicit unique `supportedIntents` allowlist restricted to that capability's canonical intents. The runtime exposes only the adapter's declared intents; the planner rejects unsupported intents before persistence, and dispatch checks again before calling `start()`. This is an entry-point safety contract, not proof that an entire service family is migrated.
 
-## Canonical migration sequence (62-file SQLite replay and seeded preservation checks pass)
-The complete migration-directory inventory exposed a second collision set: six canonical Core/employment migrations already existed at 0056-0061, including combined migrations. Eight duplicate files added during the initial integration pass have been removed. Preserve the canonical files and do not reintroduce the duplicate names.
+## Canonical migration sequence (63-file SQLite replay and seeded preservation checks pass)
+The complete migration-directory inventory exposed a second collision set: six canonical Core/employment migrations already existed at 0056-0061, including combined migrations. Eight duplicate files added during the initial integration pass have been removed. Migration 0062 subsequently adds the typed inbound payload JSON column. Preserve the canonical files and do not reintroduce the duplicate names.
 
 | ID | Canonical file | Purpose |
 |---|---|---|
@@ -35,11 +35,11 @@ The complete migration-directory inventory exposed a second collision set: six c
 | 0058 | 0058_core_v2_inbound_events.sql | Durable inbound event claims |
 | 0059 | 0059_core_v2_inbound_event_payload.sql | Original message and timestamp retention |
 | 0060 | 0060_employment_reapplication_history.sql | Reapplication history-preserving table rebuild |
-| 0061 | 0061_employment_application_pack_snapshot.sql | Reviewed application-pack snapshot fields |
+| 0061 | 0061_employment_application_pack_snapshot.sql | Reviewed application-pack snapshot fields |\n| 0062 | 0062_core_v2_typed_inbound_payload.sql | Provider-native typed inbound payload retention |
 
 Migration 0060 was corrected to copy `approved_snapshot_json` and `approved_snapshot_hash`, introduced by 0050, rather than silently dropping those existing approval-evidence fields during its table rebuild. CI now replays all 62 migration files in filename order against a disposable SQLite database. Immediately before 0060 it seeds linked candidate, employer, vacancy, application, application-event, recruitment-audit and notification records; after the full replay it verifies the four dependent history records and approved snapshot values survived, verifies a second application for the same candidate/vacancy can be inserted, and runs `PRAGMA foreign_key_check`. The exact commit `c8a38afab130ee881bfef11002e826252ce0ba88` passed this rehearsal and the 1,216-test suite in GitHub Actions run 49813258155.
 
-This proves the migration chain is syntactically applicable to a blank SQLite database and the 0060 table rebuild preserves the seeded linked records. It does not prove the actual Cloudflare D1 production schema or applied-migration ledger matches the repository baseline, nor does it prove production rollback/recovery. Never run on production in this phase.
+Latest CI run `49821211417` on exact commit `335e69f6b7767fecd1f9c9ad12022537bf0d7ca7` replays all 63 migration files successfully and reports a clean `PRAGMA foreign_key_check`; its full suite passes 1,237 tests. This supersedes the earlier 62-file run below. This proves the migration chain is syntactically applicable to a blank SQLite database and the 0060 table rebuild preserves the seeded linked records. It does not prove the actual Cloudflare D1 production schema or applied-migration ledger matches the repository baseline, nor does it prove production rollback/recovery. Never run on production in this phase.
 
 ## Capability migration acceptance ledger
 
