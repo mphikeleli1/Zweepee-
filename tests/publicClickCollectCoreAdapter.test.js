@@ -20,7 +20,7 @@ function makeStore(task) {
 
 const task = (intent = 'FOOD_GROCERY_ORDER', entities = [
   { type: 'store', value: 'independent pharmacy' },
-  { type: 'delivery_location', value: 'Sandton' }
+  { type: 'collection_location', value: 'Sandton' }
 ]) => ({
   actorId: 'wa:+27000000000', taskId: 'task-1', intent,
   capabilityId: intent === 'RETAIL_SHOPPING' ? 'commerce.retail' : 'commerce.food',
