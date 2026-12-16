@@ -23,7 +23,7 @@ Requests use the `mrai.public-click-collect.v1` contract. Brand-specific request
 Operations:
 
 - `discover`: inputs `area`, optional `branchQuery`; output `{ ok:true, channelUrl, branch, channelType }`.
-- `catalog`: currently disabled in native Browser Run and adapter layers; returns no products until DNS/IP egress enforcement is independently verified. The intended future output is `{ ok:true, checkedAt, items:[{id,name,priceCents,available}] }`.
+- `catalog`: fixed-brand adapters may call the separately operated `CLICK_COLLECT_AUTOMATION_URL` only when both its URL and bearer token are configured. The native Cloudflare Browser Run catalogue path remains disabled until DNS/IP egress enforcement is independently verified. The automation response must include `currency:'ZAR'`, a fresh `checkedAt`, and `items:[{id,name,priceCents,available}]`; only explicitly available items with positive integer prices are exposed. Open-world catalogue calls use the same external automation service; Browser Run currently returns candidate links only.
 - `place_order`: inputs verified `channelUrl`, `items`, `customerApprovalId`, `customer`, `fulfilment:'CLICK_AND_COLLECT'`, and `idempotencyKey`; output must include an actual `orderReference`, accepted/submitted status, and durable `evidenceId`. A collection code and receipt URL are returned only if the business actually supplies them.
 - `status`: inputs `channelUrl`, `orderReference`; output must include status and evidenceId.
 
@@ -43,7 +43,7 @@ If login, OTP, CAPTCHA, unavailable collection, inaccessible checkout, or anothe
 
 ## Current implementation status
 
-The legacy food-chain registry plus universal open-world retail adapter, WhatsApp business-search command, business-identity/channel verification contract, response validation and category tests are in the repository. The native Cloudflare Browser Run binding is configured for public search discovery only. Retailer catalogue navigation is disabled fail-closed until DNS/IP egress enforcement is independently proven. Discovery returns candidate links for human selection; it does not verify a selected business/branch end-to-end. Automatic checkout submission and status tracking remain disabled. This is not live ordering yet.
+The legacy food-chain registry plus universal open-world retail adapter, WhatsApp business-search command, business-identity/channel verification contract, response validation and category tests are in the repository. Fixed-brand discovery and catalogue retrieval are executable only through the separately operated `CLICK_COLLECT_AUTOMATION_URL` service when both its URL and token are configured; this repository does not contain that service, and production configuration has not been verified. The WhatsApp KFC path therefore remains unavailable until that service is deployed and configured. The native Cloudflare Browser Run binding is configured for public search discovery only and returns candidate links for human selection; it does not verify a selected business/branch end-to-end. Native retailer catalogue navigation remains disabled fail-closed until DNS/IP egress enforcement is independently proven. Automatic checkout submission and status tracking remain disabled. This is not live ordering yet.
 
 
 
