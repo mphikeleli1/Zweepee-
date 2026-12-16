@@ -640,7 +640,8 @@ test('a legitimate work-history answer receives the exact active interview quest
   });
 
   assert.equal(result.response.status, 200);
-  assert.ok(result.aiInputs.some(input => JSON.stringify(input).includes(currentQuestion)),
+  const escapedQuestion = JSON.stringify(currentQuestion).slice(1, -1);
+  assert.ok(result.aiInputs.some(input => JSON.stringify(input).includes(escapedQuestion)),
     'the classifier must receive the exact question currently shown to the candidate');
   assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index + 1,
     'a legitimate answer should advance the interview exactly once');
