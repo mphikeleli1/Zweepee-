@@ -390,6 +390,7 @@ export class AnyPublicBusinessAdapter {
     }
     return {
       available: true,
+      businessVerified: true,
       businessId: String(result.businessId || ''),
       businessName: String(result.businessName).trim(),
       branch: String(result.branch || '').trim() || null,
@@ -406,7 +407,7 @@ export class AnyPublicBusinessAdapter {
 
   async fetchCatalog(discovery = {}) {
     const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
-    if (!channelUrl || !discovery.businessVerified && !discovery.identityEvidenceId ||
+    if (!channelUrl || discovery.businessVerified !== true || !String(discovery.identityEvidenceId || '').trim() ||
         discovery.fulfilment !== 'CLICK_AND_COLLECT') return [];
     const result = this.browserRun.isConfigured()
       ? await this.browserRun.catalog({
