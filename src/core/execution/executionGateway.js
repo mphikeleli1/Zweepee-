@@ -56,6 +56,7 @@ export async function prepareCoreAction({
   action,
   input,
   accountId,
+  assertWriteOwnership = null,
   now = Date.now()
 }) {
   if (!executionService || typeof executionService.prepare !== 'function' ||
@@ -71,6 +72,7 @@ export async function prepareCoreAction({
   let prepared;
   let stored;
   try {
+    if (assertWriteOwnership) await assertWriteOwnership();
     prepared = await executionService.prepare({
       userId: actorId, provider, domain, action, input, accountId
     });
@@ -128,6 +130,7 @@ export async function executeCoreAction({
   taskId,
   executionId,
   approvalId,
+  assertWriteOwnership = null,
   now = Date.now()
 }) {
   if (!executionService || typeof executionService.approveAndExecute !== 'function' ||
@@ -170,6 +173,7 @@ export async function executeCoreAction({
   if (!consumed.ok) return consumed;
 
   try {
+    if (assertWriteOwnership) await assertWriteOwnership();
     const result = await executionService.approveAndExecute({
       executionId,
       userId: actorId,
