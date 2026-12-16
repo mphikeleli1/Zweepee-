@@ -40,6 +40,8 @@ test('Core 2.0 exposes built-in merchant discovery as preparation-only and disab
   assert.equal(runtime.capabilityRegistry.getByIntent('RETAIL_SHOPPING').availability, 'PREPARATION_ONLY');
   assert.equal(runtime.capabilityRegistry.getByIntent('MOVING_TRANSPORT').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').availability, 'DISABLED');
+  assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_DRIVE').availability, 'DISABLED');
+  assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_GMAIL_REPLY').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').availability, 'PREPARATION_ONLY');
 });
 
