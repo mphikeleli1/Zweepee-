@@ -307,9 +307,12 @@ export class WhatsAppSessionEngine {
       return { text: 'I could not find that saved operation in a retryable state. Your other saved work has been left untouched.' };
     }
     if (Number(operation.expiresAt || 0) <= now) {
+      operation.status = 'BLOCKED';
+      operation.leaseUntil = null;
+      delete operation.claimToken;
       operation.requiresConfirmation = true;
       await this.saveSession(waId, session);
-      return { text: 'That saved ' + (operation.label || 'request') + ' is older than 30 minutes. I have kept its details, but please send a fresh request if you still want me to continue.' };
+      return { text: 'That saved ' + (operation.label || 'request') + ' is older than 30 minutes. I have kept its details. Do you still want me to retry this exact request?' };
     }
     if (operation.stage === 'SELECT_BRANCH') {
       const candidates = Array.isArray(operation.candidates) ? operation.candidates : [];
@@ -324,9 +327,12 @@ export class WhatsAppSessionEngine {
         return { text: 'That request is already being retried. I will not start a duplicate attempt.' };
       }
       if (claim.status === 'EXPIRED') {
+        operation.status = 'BLOCKED';
+        operation.leaseUntil = null;
+        delete operation.claimToken;
         operation.requiresConfirmation = true;
         await this.saveSession(waId, session);
-        return { text: 'That saved request has expired. I kept its details, but need you to send a fresh request before continuing.' };
+        return { text: 'That saved request has expired. I kept its details. Do you still want me to retry this exact request?' };
       }
       return { text: 'I could not safely claim that saved request for retry. Nothing has been repeated. Please try again shortly.' };
     }
