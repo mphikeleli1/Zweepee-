@@ -80,6 +80,44 @@ export function createPublicClickCollectTaskAdapter({
     return { ok: true, task: saved.task, journey: journey.journey };
   }
 
+  async function askForCandidateSelection({ actorId, task, merchant, area, candidates, now }) {
+    const safeCandidates = (Array.isArray(candidates) ? candidates : []).slice(0, 5).flatMap((candidate, index) => {
+      try {
+        const url = new URL(String(candidate?.url || ''));
+        if (!isPublicHttps(url.toString()) || !isRegistrablePublicHostname(url.hostname) ||
+            url.username || url.password) return [];
+        url.search = '';
+        url.hash = '';
+        return [{
+          id: String(index + 1),
+          title: String(candidate.title || candidate.name || ('Ordering page ' + (index + 1))).trim().slice(0, 120),
+          url: url.toString()
+        }];
+      } catch { return []; }
+    });
+    if (!safeCandidates.length) return fail('NO_SAFE_MERCHANT_CANDIDATES');
+    const journeyId = 'public-click-collect-' + task.taskId;
+    const question = questionFor('candidate', safeCandidates);
+    let journey = await createJourney(journeyStore, {
+      actorId, journeyId, taskId: task.taskId, capability: capabilityId,
+      currentQuestion: question,
+      data: { adapter: ADAPTER, merchant, area, awaiting: 'candidate', candidates: safeCandidates }
+    }, now);
+    if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') journey = await getJourney(journeyStore, actorId, journeyId);
+    if (!journey.ok) return journey;
+    const latest = await getTask(taskStore, actorId, task.taskId);
+    if (!latest.ok) return latest;
+    if (latest.task.status === 'WAITING_FOR_USER_INPUT') {
+      return { ok: true, task: latest.task, journey: journey.journey, replay: true };
+    }
+    const saved = await transitionTask(taskStore, {
+      actorId, taskId: task.taskId, expectedVersion: latest.task.version,
+      nextStatus: 'WAITING_FOR_USER_INPUT', patch: { pendingQuestion: question }
+    }, now);
+    if (!saved.ok) return fail('CLICK_COLLECT_CANDIDATE_SELECTION_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+    return { ok: true, task: saved.task, journey: journey.journey };
+  }
+
   async function findVerifiedChannel(merchant, area) {
     try {
       const result = await discovery.discover({ query: merchant, area, fulfilment: 'CLICK_AND_COLLECT' });
