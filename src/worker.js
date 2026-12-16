@@ -1392,42 +1392,6 @@ const worker = {
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
 
-        // "Continue" is a safe control command, not an interview answer or a
-        // new external task. Handle it before the AI gate so a temporary
-        // classifier outage cannot strand a saved work-history checkpoint.
-        const isWorkHistoryContinue = !buttonPayload &&
-          /^(continue|resume|carry on)[\s!.?]*$/i.test(incomingForIntent);
-        if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
-            savedEmploymentState?.data?.workHistoryInterviewPausedAt &&
-            savedEmploymentState.data.workHistoryInterview &&
-            typeof savedEmploymentState.data.workHistoryInterview === 'object' &&
-            !Array.isArray(savedEmploymentState.data.workHistoryInterview)) {
-          const interview = savedEmploymentState.data.workHistoryInterview;
-          interview.questions ||= getWorkHistoryQuestions(savedEmploymentState);
-          savedEmploymentState.step = 'WORK_HISTORY_INTERVIEW';
-          savedEmploymentState.isPaused = false;
-          delete savedEmploymentState.data.workHistoryInterviewPausedAt;
-          await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
-          savedWhatsAppSession.parkedJobOnboarding = false;
-          savedWhatsAppSession.jobOnboardingActive = true;
-          await sessionEngine.saveSession(sender, savedWhatsAppSession);
-          await transportAdapter.sendMessage(sender, {
-            text: getWorkHistoryInterviewQuestion(savedEmploymentState)
-          });
-          return await inboundResponse(JSON.stringify({
-            success: true, handled: 'work-history-interview-resume', status: 'RESTORED'
-          }), { headers: { 'Content-Type': 'application/json' } });
-        }
-        if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
-            savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
-            !savedEmploymentState?.data?.workHistoryInterviewPausedAt) {
-          await transportAdapter.sendMessage(sender, {
-            text: getWorkHistoryInterviewQuestion(savedEmploymentState)
-          });
-          return await inboundResponse(JSON.stringify({
-            success: true, handled: 'work-history-interview-continue', status: 'UNCHANGED'
-          }), { headers: { 'Content-Type': 'application/json' } });
-        }
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
         // outstanding question before intent classification so unrelated requests
@@ -1704,6 +1668,40 @@ const worker = {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        // Resume a paused work-history interview only when Core explicitly
+        // identifies the state-bound resume operation; no raw phrase route.
+        const isWorkHistoryContinue = frontDoorTasks.some(task =>
+          task.intent === 'JOB_SEEKING' && task.entities?.operation === 'RESUME_WORK_HISTORY'
+        );
+        if (isWorkHistoryContinue && !buttonPayload && !locationObj &&
+            !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
+            savedEmploymentState?.data?.workHistoryInterviewPausedAt &&
+            savedEmploymentState.data.workHistoryInterview &&
+            typeof savedEmploymentState.data.workHistoryInterview === 'object' &&
+            !Array.isArray(savedEmploymentState.data.workHistoryInterview)) {
+          const interview = savedEmploymentState.data.workHistoryInterview;
+          interview.questions ||= getWorkHistoryQuestions(savedEmploymentState);
+          savedEmploymentState.step = 'WORK_HISTORY_INTERVIEW';
+          savedEmploymentState.isPaused = false;
+          delete savedEmploymentState.data.workHistoryInterviewPausedAt;
+          await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
+          savedWhatsAppSession.parkedJobOnboarding = false;
+          savedWhatsAppSession.jobOnboardingActive = true;
+          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          await transportAdapter.sendMessage(sender, { text: getWorkHistoryInterviewQuestion(savedEmploymentState) });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'work-history-interview-resume', status: 'RESTORED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (isWorkHistoryContinue && !buttonPayload && !locationObj &&
+            !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
+            savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
+            !savedEmploymentState?.data?.workHistoryInterviewPausedAt) {
+          await transportAdapter.sendMessage(sender, { text: getWorkHistoryInterviewQuestion(savedEmploymentState) });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'work-history-interview-continue', status: 'UNCHANGED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
         const replaySafeIntents = new Set(['GOOGLE_ACCOUNT_STATUS','SMALL_TALK_GREETING']);
         const hasPotentialSideEffectTask = frontDoorTasks.some(task => {
           if (replaySafeIntents.has(task.intent)) return false;
@@ -1749,8 +1747,7 @@ const worker = {
           frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
           (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
-        const isResumeControl = /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent);
-        if (!buttonPayload && !locationObj && !isResumeControl && hasUnresolvedIntent && !frontDoorClarification) {
+        if (!buttonPayload && !locationObj && !isWorkHistoryContinue && hasUnresolvedIntent && !frontDoorClarification) {
           await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
