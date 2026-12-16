@@ -55,6 +55,7 @@ export function buildCoreInterpretationMessages(message, context = {}) {
     'Understand South African languages, code-switching, slang, spelling errors, abbreviations, and voice transcription as naturally as possible.',
     'Identify every distinct request in the message in the order expressed. Never merge unrelated requests into one task.',
     'Choose intents only from this allowlist: ' + CORE_INTENTS.join(', ') + '.',
+    'APPLICATION_PACK_ANSWER is for a candidate supplying an answer to a numbered employer screening question in an existing application pack. Preserve the exact question number as question_number and the exact candidate answer as answer; this is draft content only and never submits or approves an application.',
     'For each task, return exact evidence spans using zero-based start and end character offsets into the exact user message. The text field must equal the exact source substring. Do not paraphrase evidence.',
     'Entities must be intent-scoped. Each entity value must be the exact text copied from the user message, and its evidence span must identify that exact text. Do not normalize, infer, expand, or invent entity values. Deterministic code will normalize values later.',
     'Never use summaries, explanations, likely meanings, outside knowledge, or conversation history as evidence. This contract has no summary field.',
