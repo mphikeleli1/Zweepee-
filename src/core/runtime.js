@@ -16,6 +16,7 @@ import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
+import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAdapters = {} } = {}) {
   const db = env?.DB;
@@ -301,6 +302,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
     taskStore,
     eventStore,
     legacyStateReader,
+    inspectLegacyState(actorId) {
+      return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
+    },
     capabilityRegistry,
 
     coordinateInbound({
