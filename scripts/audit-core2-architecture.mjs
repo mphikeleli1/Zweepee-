@@ -91,6 +91,6 @@ export async function collectCore2ArchitectureAudit() {
 
 const report = await collectCore2ArchitectureAudit();
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.stdout.write(JSON.stringify(report, null, 2) + '\\n');
+  process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   if (process.argv.includes('--enforce') && report.status !== 'SOURCE_BOUNDARIES_CLEAR') process.exitCode = 1;
 }
