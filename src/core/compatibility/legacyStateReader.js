@@ -7,6 +7,12 @@
  */
 const TABLE = 'mrai_journey_state';
 
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
 function normalisePhone(value) {
   const phone = String(value || '').replace(/[^0-9]/g, '');
   return /^\d{8,15}$/.test(phone) ? phone : null;
@@ -65,7 +71,7 @@ export function createLegacyStateReader(db) {
         // Preserve the exact serialized checkpoint for deterministic import,
         // hashing and conflict detection. Never pass it to the AI interpreter.
         sourcePayload: row.state_json,
-        state
+        state: deepFreeze(state)
       };
     }
   });
