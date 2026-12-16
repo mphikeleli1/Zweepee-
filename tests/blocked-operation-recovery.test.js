@@ -367,7 +367,7 @@ test('exact Retry control is accepted only inside the matching blocked-operation
 });
 
 
-test('complete active-journey context retains a later blocked KFC operation beyond the old prompt limit', () => {
+test('Retry classifier receives a later expired KFC operation even when other journeys precede it', async () => {
   const activeJourneys = Array.from({ length: 5 }, (_, index) => ({
     type: 'unrelated-saved-journey-' + index,
     journeyLabel: 'Unrelated task ' + index,
@@ -380,12 +380,30 @@ test('complete active-journey context retains a later blocked KFC operation beyo
     currentQuestion: 'This saved KFC operation expired. Ask whether the user wants to retry this exact saved operation.',
     answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry', 'try again', 'continue'] } }
   });
-  const messages = buildMessages('Retry', {
+  let prompt = '';
+  const env = { AI: { run: async (_model, input) => {
+    prompt = input.messages[0].content;
+    return { response: JSON.stringify({
+      language: 'en', tasks: [],
+      active_journey_response: {
+        is_answer: true, evidence: 'Retry', answer_value: 'yes',
+        journey_type: 'blocked-operation-expiry-confirmation'
+      },
+      clarifying_question: null
+    }) };
+  } } };
+  const context = {
     activeJourney: { type: 'multiple-active-journeys' },
     activeJourneys
-  });
-  const prompt = messages.map(message => message.content).join('\\n');
+  };
+  const messages = buildMessages('Retry', context);
+  assert.match(messages[0].content, /blocked-operation-expiry-confirmation/);
+  assert.match(messages[0].content, /KFC in Sandton/);
+  assert.match(messages[0].content, /This saved KFC operation expired/);
+  const result = await interpretMessage(env, 'Retry', context);
   assert.match(prompt, /blocked-operation-expiry-confirmation/);
   assert.match(prompt, /KFC in Sandton/);
-  assert.match(prompt, /This saved KFC operation expired/);
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.journey_type, 'blocked-operation-expiry-confirmation');
 });
