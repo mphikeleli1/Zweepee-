@@ -271,10 +271,10 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
       aiCalls++;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
       return { response: JSON.stringify({
-        schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + aiCalls,
+        schemaVersion: '2.0', interpretationId: 'recovery-clarification',
         language: 'en',
         tasks: [{
-          taskId: 'recovery-clarification-task-' + aiCalls, intent: 'OTHER',
+          taskId: 'recovery-clarification-task', intent: 'OTHER',
           evidence: [{ start: 0, end: message.length, text: message }],
           entities: [], missing: [], confidence: 0.99
         }],
@@ -410,10 +410,10 @@ test('real webhook renews the sender lease during long processing so a second re
       await aiGate;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
       return { response: JSON.stringify({
-        schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + aiCalls,
+        schemaVersion: '2.0', interpretationId: 'recovery-clarification',
         language: 'en',
         tasks: [{
-          taskId: 'recovery-clarification-task-' + aiCalls, intent: 'OTHER',
+          taskId: 'recovery-clarification-task', intent: 'OTHER',
           evidence: [{ start: 0, end: message.length, text: message }],
           entities: [], missing: [], confidence: 0.99
         }],
@@ -492,10 +492,10 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
       ai.calls++;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
       return { response: JSON.stringify({
-        schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + aiCalls,
+        schemaVersion: '2.0', interpretationId: 'recovery-clarification',
         language: 'en',
         tasks: [{
-          taskId: 'recovery-clarification-task-' + aiCalls, intent: 'OTHER',
+          taskId: 'recovery-clarification-task', intent: 'OTHER',
           evidence: [{ start: 0, end: message.length, text: message }],
           entities: [], missing: [], confidence: 0.99
         }],
@@ -586,10 +586,10 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
       }
       const message = options?.messages?.[1]?.content || 'hello mrAI';
       return { response: JSON.stringify({
-        schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + aiCalls,
+        schemaVersion: '2.0', interpretationId: 'recovery-clarification',
         language: 'en',
         tasks: [{
-          taskId: 'recovery-clarification-task-' + aiCalls, intent: 'OTHER',
+          taskId: 'recovery-clarification-task', intent: 'OTHER',
           evidence: [{ start: 0, end: message.length, text: message }],
           entities: [], missing: [], confidence: 0.99
         }],
