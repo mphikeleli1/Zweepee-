@@ -485,8 +485,13 @@ export class AnyPublicBusinessAdapter {
       candidateTitle: String(candidate?.title || candidate?.name || '').trim(),
       fulfilment: 'CLICK_AND_COLLECT'
     });
-    const verifiedUrl = verifiedPublicChannel(result.channelUrl, result.verifiedHost);
+    const verifiedHost = String(result.verifiedHost || '').toLowerCase();
+    const candidateHost = candidateUrl.hostname.toLowerCase();
+    const selectedDomainMatches = candidateHost === verifiedHost ||
+      candidateHost.endsWith('.' + verifiedHost);
+    const verifiedUrl = verifiedPublicChannel(result.channelUrl, verifiedHost);
     if (!result.ok || result.businessVerified !== true || !verifiedUrl ||
+        !selectedDomainMatches ||
         !String(result.identityEvidenceId || '').trim() ||
         result.fulfilment !== 'CLICK_AND_COLLECT') {
       return { available: false, code: result.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED' };
