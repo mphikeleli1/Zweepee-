@@ -74,7 +74,7 @@ test('WhatsApp Core bridge supports the application-pack answer intent', async (
 test('WhatsApp Core bridge canonicalises only exact grounded Google operation values', async () => {
   const message = 'Show my Drive files';
   const result = await interpretWhatsAppWithCore(
-    { AI: aiFor(modelEnvelope(message, 'GOOGLE_DRIVE', [['operation', 'show']])) },
+    { AI: aiFor(modelEnvelope(message, 'GOOGLE_DRIVE', [['operation', 'Show']])) },
     message
   );
   assert.equal(result.ok, true);
@@ -84,7 +84,7 @@ test('WhatsApp Core bridge canonicalises only exact grounded Google operation va
 test('WhatsApp Core bridge maps grounded CV operation and section to legacy enums', async () => {
   const message = 'Change my work experience';
   const envelope = modelEnvelope(message, 'CV_REQUEST', [
-    ['operation', 'change'],
+    ['operation', 'Change'],
     ['section', 'work experience']
   ]);
   const result = await interpretWhatsAppWithCore({ AI: aiFor(envelope) }, message);
