@@ -2384,11 +2384,12 @@ test('real WhatsApp webhook restores a blocked KFC request from D1 and Retry res
       },
       clarifying_question: null
     }],
+    captureClassifierContext: true,
     db
   });
   assert.equal(second.response.status, 200);
   const blocked = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}').blockedOperations || [];
-  assert.equal(blocked.length, 1, 'the KFC request must be durably checkpointed before recovery; D1=' + JSON.stringify([...db.journeyStates.entries()]) + '; reply=' + JSON.stringify(second.outbound));
+  assert.equal(blocked.length, 1, 'the KFC request must be durably checkpointed before recovery; D1=' + JSON.stringify([...db.journeyStates.entries()]) + '; reply=' + JSON.stringify(second.outbound) + '; context=' + JSON.stringify(second.classifierContexts));
   assert.equal(blocked[0].brandId, 'kfc');
   assert.equal(blocked[0].area, 'Sandton');
   assert.equal(blocked[0].status, 'BLOCKED');
