@@ -372,8 +372,15 @@ export class WhatsAppSessionEngine {
         operation.channelUrl = branch.channelUrl;
         operation.branchId = branch.branchId || '';
         operation.branchName = branch.branch || operation.area;
-        // Keep the atomic claim leased across the complete read-only retry.
-        // Do not reopen the operation between discovery and catalogue retrieval.
+        // Renew ownership before the second browser session. A slow discovery
+        // must not let another inbound retry race the catalogue read.
+        const renewed = await this.employmentJourney.renewBlockedOperationClaim(
+          waId, operation.id, operation.claimToken, Date.now()
+        );
+        if (!renewed.success) {
+          return { text: 'I could not retain exclusive control of that retry. I have not started another catalogue read; please try again shortly.' };
+        }
+        Object.assign(operation, renewed.operation);
         await this.saveSession(waId, session);
       }
       if (operation.stage === 'CATALOG') {
