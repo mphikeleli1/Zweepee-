@@ -365,8 +365,8 @@ export class WhatsAppSessionEngine {
         operation.channelUrl = branch.channelUrl;
         operation.branchId = branch.branchId || '';
         operation.branchName = branch.branch || operation.area;
-        operation.leaseUntil = null;
-        operation.status = 'BLOCKED';
+        // Keep the atomic claim leased across the complete read-only retry.
+        // Do not reopen the operation between discovery and catalogue retrieval.
         await this.saveSession(waId, session);
       }
       if (operation.stage === 'CATALOG') {
