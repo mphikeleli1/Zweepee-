@@ -15,6 +15,7 @@ import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
+import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAdapters = {} } = {}) {
   const db = env?.DB;
@@ -28,6 +29,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
   const eventStore = createD1InboundEventStore(db);
+  const legacyStateReader = createLegacyStateReader(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
 
   if (!capabilityAdapters || typeof capabilityAdapters !== 'object' || Array.isArray(capabilityAdapters)) {
@@ -298,6 +300,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
     journeyStore,
     taskStore,
     eventStore,
+    legacyStateReader,
     capabilityRegistry,
 
     coordinateInbound({
