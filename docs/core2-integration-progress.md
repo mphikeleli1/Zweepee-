@@ -1,37 +1,41 @@
 # Core 2.0 integration progress
 
-Integration branch: integration/core2-preserve-features-20261216
-Latest verified implementation commit: 79ba6aae1c4c4b7d2741c516e837eb38ed50864e
-Draft comparison PRs: #254 (Core source against integration branch) and #255 (integration branch against main). Do not merge either as a release.
+Integration branch: `integration/core2-preserve-features-20261216`
 
-## Completed in this work session
-- Rechecked ancestry: #252 contains the #250 head; #250 descends from the #247 line. Recovery and checkout are part of the preservation baseline.
-- Reconciled the complete migration directory and removed eight duplicate migration files introduced during the first integration pass. Retained the existing canonical 0055-0061 sequence.
-- Corrected migration 0060 to preserve approved_snapshot_json and approved_snapshot_hash during its employment application table rebuild.
-- Ran a focused disposable SQLite smoke test with representative application, event, recruitment-audit and notification rows. All four row counts and snapshot values were preserved; PRAGMA foreign_key_check returned no violations; candidate/vacancy uniqueness was removed as intended.
-- Verified that 23 Core 2.0 source modules and 18 Core 2.0 tests already exist on the integration branch and are byte-identical to PR #233's source versions. They were present in the branch tree; they were not newly imported in this work session.
-- Confirmed that src/worker.js still does not import or call createCoreV2Runtime. The Core runtime registers only employment candidate/CV task adapters. The broad capability registry is a catalogue, not evidence of working handlers.
-- Investigated the latest GitHub Actions run for PR #255's merge commit: 1,214 of 1,216 tests passed. The two failures were both in tests/core-v2-feature-catalog.test.js: one stale catalogue reference to a nonexistent src/employment/jobMatching.js, and eight existing legacy source files omitted from the preservation catalogue.
-- Corrected the feature catalogue: removed the nonexistent jobMatching.js reference and added the eight preserved employment/WhatsApp modules.
-- Re-ran GitHub Actions after the catalogue correction. Full suite: 1,216 tests, 1,216 passed, 0 failed.
-- Added a CI migration rehearsal that replays all 62 SQL migrations in filename order against a disposable SQLite database. It seeds linked candidate, employer, vacancy, application, application-event, recruitment-audit and notification rows before migration 0060; verifies all four dependent history rows and approved snapshot evidence survive; inserts a second application for the same candidate/vacancy; and runs foreign_key_check. The exact branch commit c8a38af passed both the full suite and this seeded migration rehearsal (run 49813258155).
+Latest verified implementation commit: `79ba6aae1c4c4b7d2741c516e837eb38ed50864e`
 
-## Not completed
-- The 62-file blank-database replay and seeded migration-0060 preservation checks pass in CI.
-- Core runtime now accepts explicit capability adapters by exact capability ID, validates the adapter contract, and builds a runtime registry that disables every capability without a deterministic registered adapter. No catalogue label alone can make a capability executable. Existing employment adapters remain registered; unimplemented service families fail at planning, before task persistence.
-- Added tests for fail-closed unregistered capabilities and explicit registration. Exact integration commit `79ba6aae1c4c4b7d2741c516e837eb38ed50864e` passed 1,218 tests, zero failures, and all 62 SQLite migrations in run 49814083715.
-- Actual Cloudflare D1 applied-migration ledger and schema have not been independently reconciled.
-- Core 2.0 is not connected to production Worker ingress; the current Worker still calls the legacy intent classifier/session engine.
-- No non-employment capability adapters have been implemented. Runtime injection is ready for explicit adapters but is not a substitute for those adapters.
-- The 1,216/1,216 CI result validates the PR #255 merge commit that includes integration head 8d708a965536e5ad82f004023f8a765bf0f0fa98. It is not a production Worker dry-run or migration rehearsal.
-- No Worker dry-run has been run on the latest integration branch head.
-- No merge, production D1 migration, secret change or deployment has occurred.
+Draft comparison PRs: #254 (Core source against integration branch) and #255 (integration branch against main). Neither is approved for merge or release.
+
+## Verified complete
+- Preserved the #252 baseline, including #247 blocked-operation recovery, #250 execution recovery, and #251 customer checkout handoff.
+- Reconciled the migration directory, removed eight duplicate migration files, and retained the existing canonical 0055–0061 sequence.
+- Corrected migration 0060 so approved application snapshot JSON/hash are copied through the employment application table rebuild.
+- CI replays all 62 SQL migrations in filename order against disposable SQLite, seeds linked candidate/employer/vacancy/application/event/audit/notification records before 0060, verifies the records and approved snapshot survive, verifies repeat application to the same vacancy is allowed, and runs `PRAGMA foreign_key_check`.
+- The feature catalogue now matches the preserved source tree rather than referring to nonexistent modules or omitting preserved modules.
+- Core runtime accepts explicit deterministic capability adapters by exact capability ID. It rejects unknown or malformed adapters and disables every capability that has no registered adapter before planning can persist a task.
+- The built-in runtime still registers only the employment candidate/CV adapter. This is deliberate fail-closed behaviour, not full service migration.
+
+## Latest CI evidence
+GitHub Actions run `49814083715`, exact integration commit `79ba6aae1c4c4b7d2741c516e837eb38ed50864e`:
+- 1,218 tests passed.
+- 0 tests failed.
+- All 62 migrations replayed successfully in disposable SQLite.
+- Foreign-key check clean.
+
+## Not complete — release blockers
+- `src/worker.js` does not import or call `createCoreV2Runtime`. Production inbound messages still flow through the legacy intent classifier and WhatsApp session engine.
+- No non-employment capability adapters have been implemented. Food ordering/delivery, Google, transport, payments, commerce, business services, travel and other preserved service families are not yet executable through Core 2.0.
+- The current Core journey/task model has not yet been reconciled with all legacy KV, D1, Durable Object, queue, basket, order, approval, payment and provider-recovery state.
+- Production Cloudflare D1 applied-migration ledger and live schema have not been independently reconciled against the repository.
+- No full Worker dry-run or live WhatsApp Core 2.0 ingress test has been performed.
+- No merge, production migration, secret change or deployment has occurred.
 
 ## Next engineering sequence
-1. Confirm the feature-catalogue correction passes CI on the exact new merge SHA.
-2. Finish exact-baseline migration replay, dependent-FK/index review and data-preservation checks.
-3. Trace all production ingress and session state paths; design a single typed Core boundary that preserves the existing durable state and external integrations.
-4. Implement deterministic capability adapters for every preserved feature family. Do not cut over while the runtime only supports employment.
-5. Add architecture guards proving production ingress cannot reach legacy phrase/session orchestration.
-6. Run the full combined suite, migration rehearsal, Worker dry-run and independent review on the exact integration SHA.
-7. Keep production untouched until all release gates pass and explicit owner approval is given.
+1. Reconcile every existing index, trigger and foreign-key dependency affected by migration 0060; compare the real Cloudflare D1 applied-migration ledger/schema before proposing any production change.
+2. Define typed inbound event handling for text, voice transcription, buttons, locations, documents/media and provider callbacks, preserving original event identity and idempotency.
+3. Port service families into explicit deterministic capability adapters, preserving their existing state and provider safeguards. No legacy phrase router/session engine fallback.
+4. Add adapter parity and real-world interruption/retry/replay tests for each service family.
+5. Replace the Worker inbound route with a thin authenticated/deduplicated transport boundary that calls Core 2.0 only. Do not cut over while any preserved feature lacks a working Core adapter.
+6. Add architecture tests forbidding production ingress from importing/calling legacy phrase routing and session orchestration.
+7. Run full tests, migration rehearsal, Worker dry-run and independent review against one exact commit.
+8. Keep production untouched until every release gate passes and explicit owner approval is given.
