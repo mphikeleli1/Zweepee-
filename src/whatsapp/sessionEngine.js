@@ -4054,7 +4054,7 @@ export class WhatsAppSessionEngine {
           Number(operation.expiresAt || 0) > Date.now());
       if (retryable.length === 1) return await this.resumeBlockedOperation(waId, session, retryable[0].id);
       if (retryable.length > 1) {
-        const message = menuText.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();
+        const message = menuText.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
         const matches = retryable.filter(operation => {
           const brand = String(operation.brandName || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
           const label = String(operation.label || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
