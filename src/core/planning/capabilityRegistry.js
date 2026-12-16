@@ -50,6 +50,7 @@ export function createCapabilityRegistry(overrides = {}) {
       descriptors.set(capabilityId, {
         capabilityId,
         intents: [],
+        supportedIntents: [],
         featureIds: [],
         availability: 'PREPARATION_ONLY',
         requiresApproval: true
@@ -57,6 +58,7 @@ export function createCapabilityRegistry(overrides = {}) {
     }
     const descriptor = descriptors.get(capabilityId);
     descriptor.intents.push(intent);
+    descriptor.supportedIntents.push(intent);
     for (const feature of CORE_V2_FEATURE_CATALOG) {
       if (feature.intent.includes(intent) && !descriptor.featureIds.includes(feature.id)) {
         descriptor.featureIds.push(feature.id);
@@ -70,10 +72,17 @@ export function createCapabilityRegistry(overrides = {}) {
     if (override.availability && !CAPABILITY_AVAILABILITY.includes(override.availability)) {
       throw new Error('Invalid capability availability: ' + override.availability);
     }
+    if (override.supportedIntents !== undefined &&
+        (!Array.isArray(override.supportedIntents) ||
+         override.supportedIntents.some((intent) => !current.intents.includes(intent)) ||
+         new Set(override.supportedIntents).size !== override.supportedIntents.length)) {
+      throw new Error('Invalid supported intents for capability: ' + capabilityId);
+    }
     descriptors.set(capabilityId, {
       ...current,
       ...override,
       intents: [...current.intents],
+      supportedIntents: [...(override.supportedIntents ?? current.supportedIntents)],
       featureIds: [...current.featureIds]
     });
   }
@@ -85,6 +94,7 @@ export function createCapabilityRegistry(overrides = {}) {
       return descriptor ? Object.freeze({
         ...descriptor,
         intents: Object.freeze([...descriptor.intents]),
+        supportedIntents: Object.freeze([...descriptor.supportedIntents]),
         featureIds: Object.freeze([...descriptor.featureIds])
       }) : null;
     },
@@ -92,6 +102,7 @@ export function createCapabilityRegistry(overrides = {}) {
       return [...descriptors.values()].map((descriptor) => Object.freeze({
         ...descriptor,
         intents: Object.freeze([...descriptor.intents]),
+        supportedIntents: Object.freeze([...descriptor.supportedIntents]),
         featureIds: Object.freeze([...descriptor.featureIds])
       }));
     }
