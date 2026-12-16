@@ -118,12 +118,12 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     this.brand = brand;
     this.env = env;
     this.fetchImpl = fetchImpl;
-    // Use Cloudflare Browser Run for public customer-facing pages; no retailer API or partner credentials.
-    this.browserRun = new CloudflareBrowserRunBridge(env);
+    // Retailer browsing remains disabled until the outbound DNS/IP boundary is independently verified.
+    this.browserRun = null;
   }
 
   isConfigured() {
-    return this.browserRun.isConfigured() || Boolean(this.env.CLICK_COLLECT_AUTOMATION_URL &&
+    return Boolean(this.env.CLICK_COLLECT_AUTOMATION_URL &&
       this.env.CLICK_COLLECT_AUTOMATION_TOKEN);
   }
 
@@ -172,31 +172,6 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
 
   async discover({ area, branchQuery } = {}) {
     if (!String(area || '').trim()) return { available: false, code: 'AREA_REQUIRED' };
-    if (this.browserRun.isConfigured()) {
-      const found = await this.browserRun.discover({
-        query: this.brand.name + ' official online ordering click and collect',
-        area: String(area).trim()
-      });
-      if (!found.ok) return { available: false, code: found.code };
-      const candidate = (found.candidates || []).find(item => {
-        try {
-          const host = new URL(item.url).hostname.toLowerCase();
-          return this.brand.hosts.some(allowed => host === allowed || host.endsWith('.' + allowed));
-        } catch { return false; }
-      });
-      if (!candidate) return { available: false, code: 'OFFICIAL_ORDERING_CHANNEL_NOT_FOUND' };
-      const channelUrl = safeHttpsUrl(candidate.url, this.brand.hosts);
-      if (!channelUrl) return { available: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-      return {
-        available: true,
-        brandId: this.brandId,
-        brandName: this.brand.name,
-        branch: String(branchQuery || area).trim(),
-        channelUrl,
-        channelType: 'WEB',
-        needsBranchConfirmation: true
-      };
-    }
     const result = await this.call('discover', { area: String(area).trim(), branchQuery: String(branchQuery || '').trim() });
     if (!result.ok) return { available: false, code: result.code };
     const channelUrl = safeHttpsUrl(result.channelUrl, this.brand.hosts);
@@ -215,24 +190,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     };
   }
 
-  async fetchCatalog(discovery = {}) {
-    const channelUrl = safeHttpsUrl(discovery.channelUrl, this.brand.hosts);
-    if (!channelUrl || !this.browserRun.isConfigured()) return [];
-    const host = new URL(channelUrl).hostname.toLowerCase();
-    const verifiedHost = this.brand.hosts.find(allowed => host === allowed || host.endsWith('.' + allowed));
-    if (!verifiedHost) return [];
-    const result = await this.browserRun.catalog({ channelUrl, verifiedHost });
-    if (!result.ok || !isFreshCatalog(result.checkedAt)) return [];
-    return result.items.map(item => ({
-      id: item.id,
-      name: item.name,
-      priceCents: item.priceCents,
-      currency: item.currency,
-      available: item.available,
-      sourceUrl: result.sourceUrl,
-      checkedAt: result.checkedAt,
-      needsHumanReview: true
-    }));
+  async fetchCatalog() {
+    // Retailer browsing remains disabled until DNS/IP egress is independently verified.
+    return [];
   }
 
   async placeOrder(orderData = {}) {
@@ -399,25 +359,9 @@ export class AnyPublicBusinessAdapter {
     };
   }
 
-  async fetchCatalog(discovery = {}) {
-    if (!this.browserRun.isConfigured()) return [];
-    const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
-    if (!channelUrl) return [];
-    const result = await this.browserRun.catalog({
-      channelUrl,
-      verifiedHost: discovery.verifiedHost
-    });
-    if (!result.ok || !isFreshCatalog(result.checkedAt)) return [];
-    return result.items.map(item => ({
-      id: item.id,
-      name: item.name,
-      priceCents: item.priceCents,
-      currency: item.currency,
-      available: item.available,
-      sourceUrl: result.sourceUrl,
-      checkedAt: result.checkedAt,
-      needsHumanReview: true
-    }));
+  async fetchCatalog() {
+    // Applies to open-world retailers and legacy automation runners as well.
+    return [];
   }
 
   async placeOrder(discovery, orderData = {}) {
