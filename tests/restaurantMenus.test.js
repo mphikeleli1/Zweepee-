@@ -931,3 +931,13 @@ test('food payment preflight validates restaurant and courier payout configurati
   assert.equal(ready.code, 'READY_TO_CLAIM');
   assert.equal(ready.expectedPlatformShareCents, 400);
 });
+
+test('food payment preflight preserves an existing link even after quote expiry, with expiry explicitly flagged', () => {
+  const result = assessFoodPaymentReadiness({
+    status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED',
+    payment_initialization_state: 'READY', payment_authorization_url: 'https://paystack.example/pay/old',
+    quote_expires_at: 500
+  }, { now: 1000, courierSubaccount: 'ACCT_COURIER' });
+  assert.equal(result.code, 'EXISTING_LINK_READY');
+  assert.equal(result.quoteExpired, true);
+});

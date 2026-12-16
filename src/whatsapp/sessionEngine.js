@@ -4424,9 +4424,6 @@ export class WhatsAppSessionEngine {
         if (readiness.code === 'EXISTING_LINK_READY') {
           return { text: `💳 *Your payment link is ready*\n\nOrder: *${orderId}*\nTotal: *R${(Number(order.customer_total_cents) / 100).toFixed(2)}*\nCourier quote valid until: *${new Date(Number(order.quote_expires_at)).toLocaleString('en-ZA')}*\n\nPay securely using this existing Paystack link:\n${readiness.authorizationUrl}\n\nDo not create another payment. Do not pay after the courier quote expiry. Your order is not paid until Paystack confirms it.` };
         }
-        if (readiness.code === 'EXISTING_LINK_EXPIRED') {
-          return { text: 'The courier quote expired after the payment link was created. Do not use the old link; it may still be active at Paystack. If you already paid, do not pay again and contact support.' };
-        }
         if (readiness.code === 'INITIALIZATION_UNCERTAIN') {
           return { text: 'Payment setup is already in progress or needs reconciliation. I will not create another payment session and risk duplicate payment attempts. Please contact support with order ' + orderId + '.' };
         }

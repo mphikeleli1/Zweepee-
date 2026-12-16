@@ -59,7 +59,7 @@ export function assessFoodPaymentReadiness(order, { now = Date.now(), courierSub
   if (order.payment_status === 'PAID') return { code: 'ALREADY_PAID' };
   if (order.payment_status === 'PENDING' && quoteExpired) return { code: 'EXPIRED_EXISTING_PAYMENT' };
   if (order.payment_initialization_state === 'READY' && order.payment_authorization_url) {
-    return { code: quoteExpired ? 'EXISTING_LINK_EXPIRED' : 'EXISTING_LINK_READY', authorizationUrl: order.payment_authorization_url };
+    return { code: 'EXISTING_LINK_READY', authorizationUrl: order.payment_authorization_url, quoteExpired };
   }
   if (order.payment_initialization_state === 'PROCESSING' || order.payment_initialization_state === 'UNCERTAIN') {
     return { code: 'INITIALIZATION_UNCERTAIN' };
