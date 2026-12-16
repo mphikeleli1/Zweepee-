@@ -1,7 +1,7 @@
 # Core 2.0 integration progress
 
 Integration branch: integration/core2-preserve-features-20261216
-Latest verified implementation commit: c8a38afab130ee881bfef11002e826252ce0ba88
+Latest verified implementation commit: 79ba6aae1c4c4b7d2741c516e837eb38ed50864e
 Draft comparison PRs: #254 (Core source against integration branch) and #255 (integration branch against main). Do not merge either as a release.
 
 ## Completed in this work session
@@ -17,10 +17,12 @@ Draft comparison PRs: #254 (Core source against integration branch) and #255 (in
 - Added a CI migration rehearsal that replays all 62 SQL migrations in filename order against a disposable SQLite database. It seeds linked candidate, employer, vacancy, application, application-event, recruitment-audit and notification rows before migration 0060; verifies all four dependent history rows and approved snapshot evidence survive; inserts a second application for the same candidate/vacancy; and runs foreign_key_check. The exact branch commit c8a38af passed both the full suite and this seeded migration rehearsal (run 49813258155).
 
 ## Not completed
-- The 62-file blank-database replay and seeded migration-0060 preservation checks now pass in CI. Cloudflare D1's production applied-migration ledger/schema has still not been independently reconciled; the SQLite rehearsal is not a D1 production rehearsal.
+- The 62-file blank-database replay and seeded migration-0060 preservation checks pass in CI.
+- Core runtime now accepts explicit capability adapters by exact capability ID, validates the adapter contract, and builds a runtime registry that disables every capability without a deterministic registered adapter. No catalogue label alone can make a capability executable. Existing employment adapters remain registered; unimplemented service families fail at planning, before task persistence.
+- Added tests for fail-closed unregistered capabilities and explicit registration. Exact integration commit `79ba6aae1c4c4b7d2741c516e837eb38ed50864e` passed 1,218 tests, zero failures, and all 62 SQLite migrations in run 49814083715.
 - Actual Cloudflare D1 applied-migration ledger and schema have not been independently reconciled.
-- Core 2.0 is not connected to production Worker ingress.
-- No non-employment capability adapters have been implemented.
+- Core 2.0 is not connected to production Worker ingress; the current Worker still calls the legacy intent classifier/session engine.
+- No non-employment capability adapters have been implemented. Runtime injection is ready for explicit adapters but is not a substitute for those adapters.
 - The 1,216/1,216 CI result validates the PR #255 merge commit that includes integration head 8d708a965536e5ad82f004023f8a765bf0f0fa98. It is not a production Worker dry-run or migration rehearsal.
 - No Worker dry-run has been run on the latest integration branch head.
 - No merge, production D1 migration, secret change or deployment has occurred.
