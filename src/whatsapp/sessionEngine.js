@@ -4003,10 +4003,31 @@ export class WhatsAppSessionEngine {
     const singleFrontDoorTask = frontDoorTasks.length === 1 ? frontDoorTasks[0] : null;
     const blockedRecoveryResponse = frontDoorInterpretation?.active_journey_response;
     if (!buttonPayload && blockedRecoveryResponse?.is_answer === true &&
+        String(blockedRecoveryResponse.evidence || '').trim() === menuText &&
+        blockedRecoveryResponse?.journey_type === 'blocked-operation-expiry-confirmation') {
+      const expired = (Array.isArray(session.blockedOperations) ? session.blockedOperations : [])
+        .filter(operation => operation?.status === 'BLOCKED' && Number(operation.expiresAt || 0) <= Date.now());
+      if (expired.length === 1) {
+        const answer = String(blockedRecoveryResponse.answer_value || '').trim().toLowerCase();
+        if (['yes', 'confirm', 'continue', 'retry'].includes(answer)) {
+          expired[0].expiresAt = Date.now() + 30 * 60 * 1000;
+          expired[0].requiresConfirmation = false;
+          await this.saveSession(waId, session);
+          return await this.resumeBlockedOperation(waId, session, expired[0].id);
+        }
+        if (['no', 'cancel', 'stop'].includes(answer)) {
+          expired[0].requiresConfirmation = true;
+          await this.saveSession(waId, session);
+          return { text: 'No retry started. I have kept the saved request and its details.' };
+        }
+      }
+    }
+    if (!buttonPayload && blockedRecoveryResponse?.is_answer === true &&
         blockedRecoveryResponse?.journey_type === 'blocked-operation-recovery' &&
         String(blockedRecoveryResponse.evidence || '').trim() === menuText) {
       const retryable = (Array.isArray(session.blockedOperations) ? session.blockedOperations : [])
-        .filter(operation => operation?.status === 'BLOCKED');
+        .filter(operation => operation?.status === 'BLOCKED' &&
+          Number(operation.expiresAt || 0) > Date.now());
       if (retryable.length === 1) return await this.resumeBlockedOperation(waId, session, retryable[0].id);
     }
     if (!buttonPayload && blockedRecoveryResponse?.is_answer === true &&
@@ -4164,8 +4185,13 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' };
         }
-        const blockedOperations = Array.isArray(session.blockedOperations) ? session.blockedOperations : [];
-        if (blockedOperations.filter(item => item?.status === 'BLOCKED' || item?.status === 'CLAIMED').length >= 5) {
+        const blockedOperations = Array.isArray(session.blockedOperations) ? [...session.blockedOperations] : [];
+        while (blockedOperations.length >= 5) {
+          const completedIndex = blockedOperations.findIndex(item => item?.status === 'DONE');
+          if (completedIndex < 0) break;
+          blockedOperations.splice(completedIndex, 1);
+        }
+        if (blockedOperations.length >= 5) {
           return { text: 'You already have five saved requests waiting for recovery. I have not replaced or deleted any of them. Please finish or cancel one before starting another.' };
         }
         const operationId = globalThis.crypto?.randomUUID?.() ||
