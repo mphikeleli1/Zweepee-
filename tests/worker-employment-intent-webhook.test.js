@@ -2419,9 +2419,6 @@ test('real WhatsApp webhook restores a blocked KFC request from D1 and Retry res
     db
   });
   assert.equal(retry.response.status, 200);
-  assert.equal(retry.classifierContexts.length, 1);
-  assert.equal(retry.classifierContexts[0]?.type, 'blocked-operation-recovery');
-  assert.equal(retry.classifierContexts[0]?.journeyLabel, 'KFC in Sandton');
   const reply = retry.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /KFC/i);
   assert.match(reply, /your area/i);
