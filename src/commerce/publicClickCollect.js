@@ -146,7 +146,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   }
 
   isConfigured() {
-    return Boolean(this.env.CLICK_COLLECT_AUTOMATION_URL &&
+    return this.browserRun.isConfigured() || Boolean(this.env.CLICK_COLLECT_AUTOMATION_URL &&
       this.env.CLICK_COLLECT_AUTOMATION_TOKEN);
   }
 
