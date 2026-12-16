@@ -1,0 +1,72 @@
+/**
+ * Read-only bridge to the existing durable WhatsApp journey checkpoint.
+ *
+ * This is intentionally not a migration and never writes either legacy or
+ * Core tables. The legacy checkpoint remains authoritative until an explicit,
+ * separately tested ownership cutover is approved.
+ */
+const TABLE = 'mrai_journey_state';
+
+function normalisePhone(value) {
+  const phone = String(value || '').replace(/[^0-9]/g, '');
+  return /^\d{8,15}$/.test(phone) ? phone : null;
+}
+
+export function createLegacyStateReader(db) {
+  if (!db || typeof db.prepare !== 'function') {
+    throw new TypeError('A D1-compatible database binding is required');
+  }
+
+  return Object.freeze({
+    async readSnapshot(actorPhone) {
+      const phoneNumber = normalisePhone(actorPhone);
+      if (!phoneNumber) return { ok: false, code: 'LEGACY_STATE_ACTOR_INVALID' };
+
+      const row = await db.prepare(
+        `SELECT state_json, updated_at FROM ${TABLE} WHERE phone_number = ? LIMIT 1`
+      ).bind(phoneNumber).first();
+
+      if (!row) {
+        return {
+          ok: true,
+          outcome: 'LEGACY_STATE_EMPTY',
+          source: TABLE,
+          actorId: phoneNumber,
+          sourceVersion: null,
+          state: Object.freeze({})
+        };
+      }
+
+      if (typeof row.state_json !== 'string') {
+        return { ok: false, code: 'LEGACY_STATE_PAYLOAD_INVALID', retrySafe: false };
+      }
+
+      let state;
+      try {
+        state = JSON.parse(row.state_json);
+      } catch (_) {
+        return { ok: false, code: 'LEGACY_STATE_JSON_CORRUPT', retrySafe: false };
+      }
+      if (!state || typeof state !== 'object' || Array.isArray(state)) {
+        return { ok: false, code: 'LEGACY_STATE_SHAPE_INVALID', retrySafe: false };
+      }
+
+      const updatedAt = Number(row.updated_at);
+      if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) {
+        return { ok: false, code: 'LEGACY_STATE_VERSION_INVALID', retrySafe: false };
+      }
+
+      return {
+        ok: true,
+        outcome: 'LEGACY_STATE_READ',
+        source: TABLE,
+        actorId: phoneNumber,
+        sourceVersion: updatedAt,
+        // Preserve the exact serialized checkpoint for deterministic import,
+        // hashing and conflict detection. Never pass it to the AI interpreter.
+        sourcePayload: row.state_json,
+        state
+      };
+    }
+  });
+}
