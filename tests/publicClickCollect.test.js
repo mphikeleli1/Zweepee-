@@ -84,7 +84,7 @@ test('fixed-brand catalogue uses the configured bridge and returns only fresh pr
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async (_url, options) => {
       request = JSON.parse(options.body);
-      return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [
+      return new Response(JSON.stringify({ ok: true, currency: 'ZAR', checkedAt: Date.now(), items: [
         { id: 'meal-1', name: 'Zinger Meal', priceCents: 8990, available: true },
         { id: 'meal-2', name: 'Unavailable', priceCents: 5000, available: false },
         { id: 'meal-3', name: 'No price', available: true }
@@ -217,7 +217,7 @@ test('fixed and open-world catalogues call only the configured automation bridge
   };
   const fetchImpl = async (_url, options) => {
     requests.push(JSON.parse(options.body));
-    return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [
+    return new Response(JSON.stringify({ ok: true, currency: 'ZAR', checkedAt: Date.now(), items: [
       { id: 'sku-1', name: 'Verified item', priceCents: 1250, available: true }
     ] }));
   };
@@ -353,7 +353,7 @@ test('open-world catalogue retrieves a fresh catalogue for a verified public col
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async (_url, options) => {
       request = JSON.parse(options.body);
-      return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [
+      return new Response(JSON.stringify({ ok: true, currency: 'ZAR', checkedAt: Date.now(), items: [
         { id: '1', name: 'Seafood platter', priceCents: 18900, available: true }
       ] }));
     }
