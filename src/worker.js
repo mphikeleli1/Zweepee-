@@ -17,6 +17,9 @@ import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
+import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
+import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
+import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
@@ -37,7 +40,7 @@ import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
 import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, getActiveEmploymentQuestion, EDUCATION_UPDATE_QUESTION, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -139,7 +142,7 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
   }
 }
 
-export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null) {
+export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null, recoveryToken = null) {
   const source = String(provider || '');
   const id = String(messageId || '').trim();
   if (!id) return { claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID' };
@@ -148,6 +151,13 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
   }
   if (!db?.prepare) throw new Error('DURABLE_INBOUND_DEDUPLICATION_UNAVAILABLE');
   const now = Date.now();
+  if (recoveryToken) {
+    const recovery = await db.prepare("SELECT status, processing_token FROM whatsapp_inbound_events WHERE provider=? AND message_id=? LIMIT 1").bind(source, id).first();
+    if (recovery?.status === 'PROCESSING' && recovery.processing_token === recoveryToken) {
+      return { claimed: true, deduplicated: true, duplicate: false, token: recoveryToken, recovered: true };
+    }
+    return { claimed: false, deduplicated: true, duplicate: true, record: { status: recovery?.status || 'UNCERTAIN' } };
+  }
   const token = crypto.randomUUID();
   const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
     ? JSON.stringify({
@@ -157,7 +167,8 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
         location: payload.location && typeof payload.location === 'object'
           ? { latitude: Number(payload.location.latitude), longitude: Number(payload.location.longitude) }
           : null,
-        receivedAt: now
+        receivedAt: now,
+        replayableText: payload.replayableText === true
       })
     : null;
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
@@ -166,7 +177,8 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
     .bind(source, id, now, token, now, safePayload).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token };
   const reclaimed = await db.prepare(`UPDATE whatsapp_inbound_events
-    SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL
+    SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL,
+        processing_phase='SAFE_PREPARATION'
     WHERE provider=? AND message_id=? AND status='RETRYABLE'`)
     .bind(token, now, source, id).run();
   if (Number(reclaimed?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token, reclaimed: true };
@@ -205,6 +217,15 @@ export async function completeWhatsAppInboundEvent(db, provider, messageId, toke
     processing_token=NULL, completed_at=?, updated_at=?
     WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
     .bind(Date.now(), Date.now(), provider, messageId, token).run();
+}
+
+export async function markWhatsAppInboundEventPhase(db, provider, messageId, token, phase) {
+  if (!token || !['SAFE_PREPARATION', 'SESSION_MUTATION', 'SIDE_EFFECT'].includes(phase)) return;
+  await db.prepare(`UPDATE whatsapp_inbound_events
+    SET processing_phase=CASE WHEN processing_phase='SIDE_EFFECT' THEN 'SIDE_EFFECT' ELSE ? END,
+        updated_at=?
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+    .bind(phase, Date.now(), provider, messageId, token).run();
 }
 
 export async function failWhatsAppInboundEvent(db, provider, messageId, token, retryable, error) {
@@ -478,8 +499,17 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
   return { booking };
 }
 
-export default {
+const worker = {
   async fetch(request, env, ctx) {
+    return worker.handleWebhookRequest(request, env, ctx);
+  },
+
+  // Internal handler keeps the Cloudflare fetch signature unchanged and allows
+  // integration tests to inject a call-through classifier dependency.
+  async handleWebhookRequest(request, env, ctx, internalDeps = {}) {
+    const classifyMessage = typeof internalDeps.interpretMessage === 'function'
+      ? internalDeps.interpretMessage
+      : interpretMessage;
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
@@ -1003,7 +1033,10 @@ export default {
         // per-message deduplication and sender-session ordering within Meta batches.
         let processed = 0;
         let duplicates = 0;
+        let rejected = 0;
+        let inboundItemIndex = 0;
         for (const inboundItem of inboundItems) {
+          const currentInboundItemIndex = inboundItemIndex++;
           const greenMessage = inboundItem.greenMessage;
           const metaMessage = inboundItem.metaMessage;
           let inboundEventClaim = null;
@@ -1016,6 +1049,41 @@ export default {
               await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
             }
             return new Response(...args);
+          };
+
+          const trackInboundTransport = (adapter) => {
+            if (!inboundEventClaim?.token || !inboundMessageId) return adapter;
+            const tracked = createInboundActionTrackedTransport(adapter, env?.DB, providerType, inboundMessageId);
+            return new Proxy(tracked, {
+              get(target, property) {
+                if (property === 'sendMessage') return async (...args) => {
+                  if (senderLock) {
+                    if (senderLock.lost) throw new Error('SENDER_LOCK_LOST');
+                    // The local heartbeat flag can lag behind lease expiry. Renew
+                    // atomically immediately before every provider send so an expired
+                    // or superseded owner cannot emit a stale reply.
+                    const renewed = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/renew', {
+                      method: 'POST', headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ token: senderLock.token })
+                    });
+                    if (!renewed.ok) {
+                      senderLock.lost = true;
+                      throw new Error('SENDER_LOCK_LOST');
+                    }
+                    const grant = await renewed.json();
+                    if (grant?.fence !== senderLock.fence) {
+                      senderLock.lost = true;
+                      throw new Error('SENDER_LOCK_LOST');
+                    }
+                  }
+                  inboundPhase = 'SIDE_EFFECT';
+                  await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
+                  return target.sendMessage(...args);
+                };
+                const value = Reflect.get(target, property, target);
+                return typeof value === 'function' ? value.bind(target) : value;
+              }
+            });
           };
           let sender;
           let messageText;
@@ -1032,6 +1100,48 @@ export default {
             buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
           }
+          // Validate the same provider-ID contract used by durable deduplication.
+          // Meta messages also require a sender identity before any session handling.
+          const rawProviderMessageId = inboundMessageId;
+          const normalizedProviderMessageId = typeof rawProviderMessageId === 'string'
+            ? rawProviderMessageId.trim() : '';
+          const invalidProviderMessageId = !normalizedProviderMessageId || normalizedProviderMessageId.length > 256;
+          const missingSender = typeof sender !== 'string' || !sender.trim();
+          const invalidSender = !missingSender && sender.length > 128;
+          if (!invalidProviderMessageId) inboundMessageId = normalizedProviderMessageId;
+          if (invalidProviderMessageId || missingSender || invalidSender) {
+            const reason = missingSender
+              ? 'MISSING_SENDER_ID'
+              : invalidSender
+                ? 'INVALID_SENDER_ID'
+                : (rawProviderMessageId == null || rawProviderMessageId === ''
+                  ? 'MISSING_PROVIDER_MESSAGE_ID' : 'INVALID_PROVIDER_MESSAGE_ID');
+            try {
+              const quarantined = await quarantineWhatsAppInboundEvent(env?.DB, {
+                provider: providerType,
+                rawBody: rawWebhookBody,
+                itemIndex: currentInboundItemIndex,
+                reason,
+                eventType: providerType === 'GREEN_API' ? 'incomingMessageReceived' : 'META_MESSAGE'
+              });
+              console.warn('[whatsapp-inbound-quarantine] malformed inbound event recorded', {
+                provider: providerType,
+                fingerprint: quarantined.fingerprint,
+                reason,
+                duplicate: !quarantined.inserted
+              });
+              rejected++;
+              continue;
+            } catch (quarantineError) {
+              console.error('[whatsapp-inbound-quarantine] durable quarantine unavailable:', quarantineError?.message || 'unknown');
+              return new Response(JSON.stringify({
+                success: false, retry: true, error: 'INBOUND_QUARANTINE_UNAVAILABLE'
+              }), {
+                status: 503,
+                headers: { 'Retry-After': '60', 'Content-Type': 'application/json' }
+              });
+            }
+          }
           // Serialize all inbound messages for this WhatsApp sender across Worker isolates.
           // Event-ID deduplication remains a separate protection inside the critical section.
           let senderLock = null;
@@ -1042,21 +1152,65 @@ export default {
                 status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
               });
             }
-            const lockToken = crypto.randomUUID();
             const lockId = lockNamespace.idFromName('whatsapp:' + String(sender).replace(/[^0-9]/g, ''));
             const lockStub = lockNamespace.get(lockId);
-            const lockResponse = await lockStub.fetch('https://user-passport-do/inbound-lock/acquire', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ token: lockToken })
-            });
-            if (!lockResponse.ok) {
-              return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_SESSION_BUSY' }), {
-                status: 503, headers: { 'Retry-After': '2', 'Content-Type': 'application/json' }
+            const suppliedLockToken = request.headers.get('x-mrai-sender-lock-token');
+            const suppliedFence = Number(request.headers.get('x-mrai-sender-lock-fence'));
+            let lockToken = suppliedLockToken || crypto.randomUUID();
+            let lockGrant = null;
+            if (suppliedLockToken) {
+              const verified = await lockStub.fetch('https://user-passport-do/inbound-lock/verify', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: suppliedLockToken })
               });
+              try { lockGrant = await verified.json(); } catch (_) { lockGrant = null; }
+              if (!verified.ok || !Number.isSafeInteger(suppliedFence) || lockGrant?.fence !== suppliedFence) {
+                return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_LOCK_OWNERSHIP_INVALID' }), {
+                  status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
+                });
+              }
+              senderLock = { stub: lockStub, token: suppliedLockToken, fence: suppliedFence, lost: false, externallyOwned: true };
+            } else {
+              const lockResponse = await lockStub.fetch('https://user-passport-do/inbound-lock/acquire', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: lockToken })
+              });
+              if (!lockResponse.ok) {
+                return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_SESSION_BUSY' }), {
+                  status: 503, headers: { 'Retry-After': '2', 'Content-Type': 'application/json' }
+                });
+              }
+              try { lockGrant = await lockResponse.json(); } catch (_) { lockGrant = null; }
+              if (!Number.isSafeInteger(lockGrant?.fence) || lockGrant.fence < 1) {
+                return new Response(JSON.stringify({ success: false, retry: true, error: 'SENDER_LOCK_INVALID_GRANT' }), {
+                  status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
+                });
+              }
+              senderLock = { stub: lockStub, token: lockToken, fence: lockGrant.fence, lost: false, externallyOwned: false };
             }
-            senderLock = { stub: lockStub, token: lockToken };
+            // A live request renews every 30 seconds. A crashed isolate stops
+            // renewing and the 90-second lease can be recovered by the next delivery.
+            senderLock.heartbeat = setInterval(async () => {
+              try {
+                const renewed = await lockStub.fetch('https://user-passport-do/inbound-lock/renew', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ token: senderLock.token })
+                });
+                if (!renewed.ok) {
+                  senderLock.lost = true;
+                  console.error('[whatsapp-inbound-lock] lease renewal rejected:', renewed.status);
+                  return;
+                }
+                const grant = await renewed.json();
+                if (grant?.fence !== senderLock.fence) senderLock.lost = true;
+              } catch (renewError) {
+                senderLock.lost = true;
+                console.error('[whatsapp-inbound-lock] lease renewal failed:', renewError?.message || 'unknown');
+              }
+            }, 30 * 1000);
           }
-          const messageResult = await (async () => {
+          let messageResult;
+          try { messageResult = await (async () => {
             try {
         // Claim the provider's stable message ID before transcription, state changes,
         // or outbound sends. This is one atomic D1 insert, not a sender/session lock.
@@ -1064,8 +1218,9 @@ export default {
           inboundProvider = providerType;
           inboundMessageIdForOutcome = inboundMessageId;
           inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
-            sender, messageText, buttonPayload, location: locationObj
-          });
+            sender, messageText, buttonPayload, location: locationObj,
+            replayableText: !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia && (!metaMessage || metaMessage.type === 'text')
+          }, request.headers.get('x-mrai-inbound-replay-token'));
           if (!inboundEventClaim.claimed) {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
@@ -1085,9 +1240,10 @@ export default {
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
-          const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
+          const earlyTransport = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
           if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
             inboundPhase = 'SIDE_EFFECT';
+            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
             await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
           }
@@ -1100,6 +1256,7 @@ export default {
               console.error(`[voice] transcription failed: ${heard.reason}`);
               try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
               inboundPhase = 'SIDE_EFFECT';
+            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
               await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
               return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
             }
@@ -1114,8 +1271,38 @@ export default {
         }
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
-        const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
-        inboundPhase = 'SIDE_EFFECT';
+        if (senderLock) {
+          sessionEngine.assertWriteOwnership = async () => {
+            if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
+            const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: senderLock.token })
+            });
+            if (!verified.ok) {
+              senderLock.lost = true;
+              throw new Error('Sender session lease ownership could not be verified.');
+            }
+            const ownership = await verified.json();
+            if (ownership?.fence !== senderLock.fence) {
+              senderLock.lost = true;
+              throw new Error('Sender session fencing token changed; refusing to persist stale state.');
+            }
+            // Only record mutation after the durable sender-lock authority confirms
+            // this request still owns the current fencing token.
+            if (inboundEventClaim?.token && inboundMessageId) {
+              inboundPhase = 'SESSION_MUTATION';
+              await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SESSION_MUTATION');
+            }
+          };
+        }
+        const executionService = sessionEngine.universalExecution?.service;
+        wrapInboundExecutionService(executionService, async () => {
+          inboundPhase = 'SIDE_EFFECT';
+          if (inboundEventClaim?.token && inboundMessageId) {
+            await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
+          }
+        });
+        const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
@@ -1176,7 +1363,6 @@ export default {
           await transportAdapter.sendMessage(sender, { text: reply });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
           if (ownerSession.restaurantMenuStep !== 'ITEMS') {
@@ -1196,12 +1382,52 @@ export default {
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
-        const savedEmploymentState = env?.USERS_KV && sender
-          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
+        const savedEmploymentEngine = env?.USERS_KV
+          ? new JobSeekerOnboardingEngine(env.USERS_KV)
+          : null;
+        const savedEmploymentState = savedEmploymentEngine && sender
+          ? await savedEmploymentEngine.getOnboardingState(sender)
           : null;
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+
+        // "Continue" is a safe control command, not an interview answer or a
+        // new external task. Handle it before the AI gate so a temporary
+        // classifier outage cannot strand a saved work-history checkpoint.
+        const isWorkHistoryContinue = !buttonPayload &&
+          /^(continue|resume|carry on)[\s!.?]*$/i.test(incomingForIntent);
+        if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
+            savedEmploymentState?.data?.workHistoryInterviewPausedAt &&
+            savedEmploymentState.data.workHistoryInterview &&
+            typeof savedEmploymentState.data.workHistoryInterview === 'object' &&
+            !Array.isArray(savedEmploymentState.data.workHistoryInterview)) {
+          const interview = savedEmploymentState.data.workHistoryInterview;
+          interview.questions ||= getWorkHistoryQuestions(savedEmploymentState);
+          savedEmploymentState.step = 'WORK_HISTORY_INTERVIEW';
+          savedEmploymentState.isPaused = false;
+          delete savedEmploymentState.data.workHistoryInterviewPausedAt;
+          await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
+          savedWhatsAppSession.parkedJobOnboarding = false;
+          savedWhatsAppSession.jobOnboardingActive = true;
+          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          await transportAdapter.sendMessage(sender, {
+            text: getWorkHistoryInterviewQuestion(savedEmploymentState)
+          });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'work-history-interview-resume', status: 'RESTORED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
+            savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
+            !savedEmploymentState?.data?.workHistoryInterviewPausedAt) {
+          await transportAdapter.sendMessage(sender, {
+            text: getWorkHistoryInterviewQuestion(savedEmploymentState)
+          });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'work-history-interview-continue', status: 'UNCHANGED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
         // outstanding question before intent classification so unrelated requests
@@ -1259,7 +1485,7 @@ export default {
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
             type: 'employment', step: savedEmploymentState.step,
-            currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step),
+            currentQuestion: getActiveEmploymentQuestion(savedEmploymentState),
             answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
             knownFields: Object.keys(savedEmploymentState.data || {})
           });
@@ -1397,11 +1623,27 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        // A numeric choice that resolves to an item in the sender's saved Google
+        // results is a state-bound continuation, not a new natural-language task.
+        // Let the session engine validate the index against those stored results;
+        // do not ask the classifier to reinterpret "1" or "01" as a fresh request.
+        const storedSelectionIndex = /^\d{1,2}$/.test(incomingForIntent)
+          ? Number(incomingForIntent) - 1
+          : -1;
+        const isStoredDriveSelection = storedSelectionIndex >= 0 &&
+          Array.isArray(savedWhatsAppSession?.driveFileResults?.files) &&
+          storedSelectionIndex < savedWhatsAppSession.driveFileResults.files.length;
+        const isStoredGmailSelection = storedSelectionIndex >= 0 &&
+          Array.isArray(savedWhatsAppSession?.gmailInboxResults?.messages) &&
+          storedSelectionIndex < savedWhatsAppSession.gmailInboxResults.messages.length;
+        const isStoredGoogleSelection = !buttonPayload && !locationObj &&
+          (isStoredDriveSelection || isStoredGmailSelection);
+
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
-              frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
+              frontDoorInterpretation = await classifyMessage(env, incomingForIntent, {
                 activeJourney: activeJourneyContext,
                 activeJourneys: activeJourneyContexts
               });
@@ -1419,6 +1661,21 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        const replaySafeIntents = new Set(['GOOGLE_ACCOUNT_STATUS','SMALL_TALK_GREETING']);
+        const hasPotentialSideEffectTask = frontDoorTasks.some(task => {
+          if (replaySafeIntents.has(task.intent)) return false;
+          if (task.intent === 'GOOGLE_DRIVE') return !['LIST','SEARCH','READ'].includes(String(task.entities?.operation || '').toUpperCase());
+          if (task.intent === 'GOOGLE_GMAIL_READ') return !['LIST','SEARCH','READ'].includes(String(task.entities?.operation || '').toUpperCase());
+          if (task.intent === 'GOOGLE_CALENDAR') return String(task.entities?.operation || '').toUpperCase() !== 'LIST';
+          return true;
+        });
+        if (hasPotentialSideEffectTask) {
+          inboundPhase = 'SIDE_EFFECT';
+          if (inboundEventClaim?.token && inboundMessageId) {
+            await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
+          }
+        }
+
 
         // A classifier clarification is a real response, not an empty route.
         // Return it before any journey handler can consume the message as an answer.
@@ -1503,8 +1760,7 @@ export default {
           frontDoorInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
         if (!buttonPayload && !locationObj && googleAccountEvidenceMatches &&
             googleAccountTask.intent === 'GOOGLE_ACCOUNT_STATUS') {
-          inboundPhase = 'SIDE_EFFECT';
-          try {
+            try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
               await transportAdapter.sendMessage(sender, { text: 'Google account linking is not configured yet.' });
@@ -1526,6 +1782,7 @@ export default {
             googleAccountTask.intent === 'GOOGLE_ACCOUNT_CONNECT') {
           // OAuth consent happens at Google; no password or token is requested in chat.
           inboundPhase = 'SIDE_EFFECT';
+            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
@@ -1730,6 +1987,25 @@ export default {
           const isEmploymentJourneyHelp = activeJourneyHelpRequested && activeJourneyAnswerOwner === 'employment';
           const isCvReviewJourneyHelp = activeJourneyHelpRequested && /^cv-review-/.test(activeJourneyAnswerOwner);
           const startJobSearch = isJobSearchRequest;
+          // Park the legacy work-history interview as one atomic journey transition.
+          // Keep its exact question bank, index and answers; clear the session flag so
+          // the next unrelated message cannot fall back into the old interview handler.
+          const parkActiveWorkHistoryInterview = async () => {
+            if (onboardingState.step !== 'WORK_HISTORY_INTERVIEW') return false;
+            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
+            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
+            onboardingState.data.workHistoryInterviewPausedAt ||= Date.now();
+            onboardingState.step = 'COMPLETED';
+            onboardingState.isPaused = false;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            const activeSession = await sessionEngine.getSession(sender);
+            if (activeSession.jobOnboardingActive || activeSession.parkedJobOnboarding) {
+              activeSession.jobOnboardingActive = false;
+              activeSession.parkedJobOnboarding = false;
+              await sessionEngine.saveSession(sender, activeSession);
+            }
+            return true;
+          };
           // CV destination and operation come from the universal AI task, not
           // from a second phrase matcher after classification.
           const cvRequestTasks = frontDoorTasks.filter(task => task.intent === 'CV_REQUEST');
@@ -1968,7 +2244,7 @@ export default {
               onboardingState.step = 'EDUCATION_UPDATE';
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. Reply SKIP to leave your saved education unchanged.';
+              employmentReply = EDUCATION_UPDATE_QUESTION;
             }
           } else if (onboardingState.step === 'EDUCATION_UPDATE' && isEmploymentJourneyAnswer) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
@@ -2005,18 +2281,14 @@ export default {
           } else if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
             // Snapshot a legacy interview's role-specific question bank BEFORE
             // changing the target role, so resume cannot silently rebuild it.
-            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
-            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
             // The new request is not an answer to the old interview. Preserve its
             // full state, update only an explicitly stated target role, and search.
-            onboardingState.data.workHistoryInterviewPausedAt = Date.now();
-            onboardingState.step = 'COMPLETED';
+            await parkActiveWorkHistoryInterview();
             const jobSearchTask = frontDoorTasks.find(task => task.intent === 'JOB_SEEKING');
             const requestedRole = String(
               jobSearchTask?.entities?.target_role || jobSearchTask?.entities?.role || ''
             ).trim();
             if (requestedRole) onboardingState.data.targetRole = requestedRole;
-            onboardingState.isPaused = false;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             const saved = await employment.upsertCandidate({
@@ -2034,14 +2306,9 @@ export default {
               frontDoorTasks.length > 0) {
             // Snapshot legacy question banks before any other task can alter the
             // profile context used to generate role-specific questions.
-            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
-            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
             // A separate request interrupts this interview. Preserve its exact
             // question index and answers, then let the normal task router handle it.
-            onboardingState.data.workHistoryInterviewPausedAt = Date.now();
-            onboardingState.step = 'COMPLETED';
-            onboardingState.isPaused = false;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await parkActiveWorkHistoryInterview();
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
               isEmploymentJourneyHelp) {
             employmentReply = 'No problem. I will keep this question open. ' + getWorkHistoryInterviewQuestion(onboardingState);
@@ -2128,6 +2395,9 @@ export default {
               ? `Your saved job title is: *${String(savedTitle).slice(0, 300)}*.`
               : 'I do not have a job title saved in your profile yet.';
           } else if (regenerateCvCommand && hasSavedJobState) {
+            // CV generation is a separate task: checkpoint an active interview before
+            // building the draft, while retaining its exact question bank and answers.
+            await parkActiveWorkHistoryInterview();
             // Explicit CV regeneration interrupts (but does not complete or erase) an active
             // interview. Include captured answers in a read-only CV profile snapshot.
             // Build a separate pending review draft; never overwrite the saved/approved CV.
@@ -2916,14 +3186,12 @@ export default {
             return result;
           };
         }
-        inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
           const entries = await readInterpretations(env?.SESSIONS_KV, sender);
           const dbg = { text: formatInterpretations(entries) };
           const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
           return await inboundResponse(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
-        inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
         // Carry the already-computed front-door classification into the session engine.
         // Active onboarding must not hide a new, independently classified request.
@@ -3053,21 +3321,24 @@ export default {
             return new Response(JSON.stringify({ success: false, error: 'Webhook processing failed' }), { status: 500 });
           }
             })();
-          if (senderLock) {
-            try {
-              await senderLock.stub.fetch('https://user-passport-do/inbound-lock/release', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token: senderLock.token })
-              });
-            } catch (releaseError) {
-              console.error('[whatsapp-inbound-lock] release failed; lease will expire:', releaseError?.message || 'unknown');
+          } finally {
+            if (senderLock) {
+              if (senderLock.heartbeat) clearInterval(senderLock.heartbeat);
+              if (!senderLock.externallyOwned) try {
+                await senderLock.stub.fetch('https://user-passport-do/inbound-lock/release', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ token: senderLock.token })
+                });
+              } catch (releaseError) {
+                console.error('[whatsapp-inbound-lock] release failed; lease will expire:', releaseError?.message || 'unknown');
+              }
             }
           }
           if (messageResult?.status === 503) return messageResult;
           if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
           else processed++;
         }
-        return new Response(JSON.stringify({ success: true, processed, duplicates }), { headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ success: true, processed, duplicates, rejected }), { headers: { 'Content-Type': 'application/json' } });
       } catch (err) {
         console.error(`[whatsapp-webhook] batch failed: ${err?.message || 'unknown'}`);
         return new Response(JSON.stringify({ success: false, error: 'Webhook batch could not be parsed safely' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
@@ -4014,6 +4285,119 @@ export default {
       }
     });
     tasks.push(inboundDedupeCleanupTask);
+
+    const inboundRecoveryTask = await runScheduledTask({
+      db: env?.DB, runId, taskName: 'whatsapp_inbound_recovery', scheduledAt,
+      work: async () => reconcileStaleWhatsAppInboundEvents(env?.DB, {
+        acquireSenderLock: async ({ sender }) => {
+          const namespace = env?.USER_PASSPORT_DO;
+          if (!namespace) return null;
+          const id = namespace.idFromName('whatsapp:' + String(sender).replace(/[^0-9]/g, ''));
+          const stub = namespace.get(id);
+          const token = crypto.randomUUID();
+          const response = await stub.fetch('https://user-passport-do/inbound-lock/acquire', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token })
+          });
+          if (!response.ok) return null;
+          let grant;
+          try { grant = await response.json(); } catch (_) { grant = null; }
+          if (!Number.isSafeInteger(grant?.fence) || grant.fence < 1) {
+            await stub.fetch('https://user-passport-do/inbound-lock/release', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
+            });
+            return null;
+          }
+          const lock = { stub, token, fence: grant.fence, lost: false };
+          lock.heartbeat = setInterval(async () => {
+            try {
+              const renewed = await stub.fetch('https://user-passport-do/inbound-lock/renew', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
+              });
+              if (!renewed.ok) { lock.lost = true; return; }
+              const current = await renewed.json();
+              if (current?.fence !== lock.fence) lock.lost = true;
+            } catch (_) { lock.lost = true; }
+          }, 30 * 1000);
+          return lock;
+        },
+        releaseSenderLock: async lock => {
+          if (lock.heartbeat) clearInterval(lock.heartbeat);
+          const response = await lock.stub.fetch('https://user-passport-do/inbound-lock/release', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: lock.token })
+          });
+          if (!response.ok && response.status !== 409) throw new Error('SENDER_LOCK_RELEASE_FAILED');
+        },
+        replay: async ({ provider, messageId, token, payload, senderLock }) => {
+          if (senderLock?.lost) throw new Error('SENDER_LOCK_LOST_BEFORE_REPLAY');
+          let replayBody;
+          let replayPath;
+          const headers = new Headers({ 'Content-Type': 'application/json', 'x-mrai-inbound-replay-token': token,
+            'x-mrai-sender-lock-token': senderLock.token, 'x-mrai-sender-lock-fence': String(senderLock.fence) });
+          if (provider === 'GREEN_API') {
+            // Green-API deployments created before webhookUrlToken was configured
+            // legitimately run in the documented no-token mode. The normal webhook
+            // verifier accepts an absent Authorization header only in that mode.
+            replayPath = '/api/v25/webhook/greenapi';
+            if (env?.GREEN_API_WEBHOOK_TOKEN) {
+              headers.set('Authorization', `Bearer ${env.GREEN_API_WEBHOOK_TOKEN}`);
+            }
+            replayBody = {
+              typeWebhook: 'incomingMessageReceived', idMessage: messageId,
+              senderData: { chatId: `${payload.sender}@c.us` },
+              messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: payload.messageText } }
+            };
+          } else if (provider === 'META_WEBHOOK' && env?.META_APP_SECRET) {
+            replayPath = '/api/v25/webhook/whatsapp';
+            replayBody = { object: 'whatsapp_business_account', entry: [{ changes: [{ value: {
+              messages: [{ id: messageId, from: payload.sender, type: 'text', text: { body: payload.messageText } }]
+            } }] }] };
+            const raw = JSON.stringify(replayBody);
+            const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.META_APP_SECRET),
+              { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+            const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)));
+            const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+            headers.set('x-hub-signature-256', `sha256=${hex}`);
+          } else {
+            throw new Error('PROVIDER_REPLAY_AUTH_NOT_CONFIGURED');
+          }
+          return await worker.fetch(new Request(`https://mrai.internal${replayPath}`, {
+            method: 'POST', headers, body: JSON.stringify(replayBody)
+          }), env, ctx);
+        },
+        notify: async ({ provider, messageId, sender, text, senderLock }) => {
+          if (senderLock?.lost) throw new Error('SENDER_LOCK_LOST_BEFORE_NOTICE');
+          const fingerprint = JSON.stringify({ recipient: sender, text });
+          const actionKey = 'inbound-recovery-notice-v1';
+          const action = await claimWhatsAppInboundAction(env.DB, provider, messageId,
+            actionKey, 'WHATSAPP_RECOVERY_NOTICE', fingerprint);
+          if (!action.claimed) return action.completed === true;
+          try {
+            const transport = new WhatsAppTransportAdapter(provider, env);
+            const sent = await transport.sendMessage(sender, { text });
+            await completeWhatsAppInboundAction(env.DB, provider, messageId, actionKey,
+              action.token, sent?.messageId || sent?.idMessage || null);
+            return true;
+          } catch (sendError) {
+            await markWhatsAppInboundActionUncertain(env.DB, provider, messageId, actionKey,
+              action.token, sendError?.message || 'RECOVERY_NOTICE_OUTCOME_UNKNOWN');
+            throw sendError;
+          }
+        }
+      })
+    });
+    tasks.push(inboundRecoveryTask);
+    // The five-minute cron exists only to recover WhatsApp events. Do not run
+    // the six-hour employment/feed maintenance jobs on every recovery tick.
+    if (event?.cron === '*/5 * * * *') {
+      console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
+        runId,
+        dedupeCleanupSuccess: inboundDedupeCleanupTask.success,
+        recoverySuccess: inboundRecoveryTask.success
+      }));
+      return;
+    }
     let draftResult = null;
     let govPostsResult = null;
     let seekerRoleTerms = [];
@@ -4405,7 +4789,16 @@ export default {
 
     console.log('[scheduled] run completed', JSON.stringify({
       runId,
-      tasks: tasks.map((task, index) => ({ name: ['draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','greenhouse_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
+      tasks: tasks.map((task, index) => ({ name: ['whatsapp_inbound_dedupe_cleanup','whatsapp_inbound_recovery','draft_cleanup','govposts_feed','official_dpsa_document_index','seeker_role_rotation','adzuna_feed','lever_feed','greenhouse_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
       failed: tasks.filter(task => !task.success).length
     }));
-  }};
+  }
+};
+
+// Internal entry point for integration tests. Production Cloudflare requests
+// continue through worker.fetch(request, env, ctx) with the real classifier.
+export async function handleWebhookRequest(request, env, ctx, deps = {}) {
+  return worker.handleWebhookRequest(request, env, ctx, deps);
+}
+
+export default worker;

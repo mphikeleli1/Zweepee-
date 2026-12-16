@@ -87,3 +87,13 @@ test('typing indicator is a no-op for providers without a supported typing endpo
   assert.equal(result.unsupported, true);
   assert.equal(called, false);
 });
+
+test('Green-API send preserves message ID when Content-Length is an ordinary decimal number', async () => {
+  const receipt = JSON.stringify({ idMessage: 'provider-message-content-length' });
+  const adapter = new WhatsAppTransportAdapter('GREEN_API', env, async () =>
+    responseWithBody(receipt, { 'content-length': String(new TextEncoder().encode(receipt).byteLength) })
+  );
+  const result = await adapter.sendMessage('27820000000', 'hello');
+  assert.equal(result.success, true);
+  assert.equal(result.messageId, 'provider-message-content-length');
+});

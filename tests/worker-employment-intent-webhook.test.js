@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from '../src/worker.js';
+import { handleWebhookRequest } from '../src/worker.js';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
+import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
+import { ExecutionService } from '../src/execution/index.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { buildOrchestrationTasks } from '../src/intentLayer.js';
+import { buildOrchestrationTasks, normalizeInterpretation, interpretMessage } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
 
 function makeKv(initial = {}) {
@@ -41,16 +43,80 @@ function makeSenderNamespace() {
   };
 }
 
+async function senderLockRequest(stub, path, token) {
+  const response = await stub.fetch(`https://user-passport-do/inbound-lock/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token })
+  });
+  let body = null;
+  try { body = await response.json(); } catch (_) {}
+  return { response, body };
+}
+
 function makeDb() {
+  const inboundActions = new Map();
+  const inboundRejections = new Map();
   return {
+    inboundRejections,
     prepare(sql) {
       return {
-        bind() {
+        bind(...args) {
           return {
             async run() {
-              return { success: true, meta: { changes: sql.trimStart().startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events') ? 1 : 0 } };
+              const query = sql.trimStart();
+              if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_rejections')) {
+                const [provider, fingerprint, reason, eventType, createdAt] = args;
+                const key = provider + ':' + fingerprint;
+                if (inboundRejections.has(key)) return { success: true, meta: { changes: 0 } };
+                inboundRejections.set(key, { provider, fingerprint, reason, eventType, createdAt });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
+                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt] = args;
+                const key = [provider, messageId, actionKey].join(':');
+                if (inboundActions.has(key)) return { success: true, meta: { changes: 0 } };
+                inboundActions.set(key, { provider, messageId, actionKey, actionType, requestHash, status: 'PROCESSING', processing_token: token, created_at: createdAt, updated_at: updatedAt });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.includes("UPDATE whatsapp_inbound_actions SET status='COMPLETED'")) {
+                const [providerReference, completedAt, updatedAt, provider, messageId, actionKey, token] = args;
+                const key = [provider, messageId, actionKey].join(':');
+                const row = inboundActions.get(key);
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'COMPLETED', processing_token: null, provider_reference: providerReference, completed_at: completedAt, updated_at: updatedAt });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              if (query.includes("UPDATE whatsapp_inbound_actions SET status='UNCERTAIN'")) {
+                const [errorCode, updatedAt, provider, messageId, actionKey, token] = args;
+                const key = [provider, messageId, actionKey].join(':');
+                const row = inboundActions.get(key);
+                if (row?.status === 'PROCESSING' && row.processing_token === token) {
+                  Object.assign(row, { status: 'UNCERTAIN', processing_token: null, error_code: errorCode, updated_at: updatedAt });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              }
+              return { success: true, meta: { changes: 0 } };
             },
-            async first() { return null; },
+            async first() {
+              const query = sql.trimStart();
+              if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*)')) {
+                const [provider, messageId] = args;
+                return { count: [...inboundActions.values()].filter(row => row.provider === provider && row.messageId === messageId).length };
+              }
+              if (query.includes('FROM whatsapp_inbound_actions')) {
+                const [provider, messageId, actionKey] = args;
+                const row = inboundActions.get([provider, messageId, actionKey].join(':'));
+                return row ? { action_type: row.actionType, request_hash: row.requestHash, status: row.status, provider_reference: row.provider_reference, error_code: row.error_code, updated_at: row.updated_at } : null;
+              }
+              return null;
+            },
             async all() { return { results: [] }; }
           };
         }
@@ -58,36 +124,43 @@ function makeDb() {
     }
   };
 }
-
 const sender = '27820000000';
 const stateKey = `job_onboard:${sender}`;
-const originalState = () => ({
-  step: 'WORK_HISTORY_INTERVIEW',
-  seekerType: 'GENERAL',
-  isPaused: false,
-  data: {
-    targetRole: 'Store Manager',
-    workHistoryInterview: {
-      index: 56,
-      answers: {
-        employerAndTitle: 'Bexzone FMCG wholesaler — Store Manager',
-        dates: '2019–2022',
-        teamAndLeadership: 'Led 9 employees'
+const originalState = () => {
+  const state = {
+    step: 'WORK_HISTORY_INTERVIEW',
+    seekerType: 'GENERAL',
+    isPaused: false,
+    data: {
+      targetRole: 'Store Manager',
+      workHistoryInterview: {
+        index: 20,
+        answers: {
+          employerAndTitle: 'Bexzone FMCG wholesaler — Store Manager',
+          dates: '2019–2022',
+          teamAndLeadership: 'Led 9 employees'
+        }
       }
     }
+  };
+  state.data.workHistoryInterview.questions = getWorkHistoryQuestions(state);
+  if (state.data.workHistoryInterview.index >= state.data.workHistoryInterview.questions.length) {
+    throw new Error('Store Manager interview fixture index is outside the generated question bank');
   }
-});
+  return state;
+};
 
 function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
   let aiCalls = 0;
   const aiInputs = [];
+  const classifierContexts = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : {};
@@ -95,7 +168,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     return Response.json({ idMessage: 'mock-outbound-message' });
   };
   const env = {
-    DB: makeDb(),
+    DB: existingDb || makeDb(),
     USER_PASSPORT_DO: senderNamespace || makeSenderNamespace(),
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
@@ -104,6 +177,13 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    ...(googleEnabled ? {
+      GOOGLE_CLIENT_ID: 'test-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+      GOOGLE_OAUTH_REDIRECT_URI: 'https://worker.example/google/callback',
+      GOOGLE_TOKEN_ENCRYPTION_KEY: 'test-google-token-encryption-key',
+      EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-data-encryption-key'
+    } : {}),
     AI: {
       run: async (_model, input) => {
         if (beforeAI) await beforeAI();
@@ -116,7 +196,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   };
   const payload = {
     typeWebhook: 'incomingMessageReceived',
-    idMessage: messageId || `integration-test-${Date.now()}-${Math.random()}`,
+    ...(omitMessageId ? {} : { idMessage: messageId || `integration-test-${Date.now()}-${Math.random()}` }),
     senderData: { chatId: `${sender}@c.us` },
     messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: text } }
   };
@@ -124,14 +204,21 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   const ctx = { waitUntil(promise) { pending.push(promise); } };
 
   try {
-    const response = await worker.fetch(new Request('https://worker.example/api/v25/webhook/greenapi', {
+    const request = new Request('https://worker.example/api/v25/webhook/greenapi', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer test-webhook-token-long-enough-123456'
       },
       body: JSON.stringify(payload)
-    }), env, ctx);
+    });
+    const deps = captureClassifierContext ? {
+      interpretMessage: async (...args) => {
+        classifierContexts.push(args[2]);
+        return interpretMessage(...args);
+      }
+    } : {};
+    const response = await handleWebhookRequest(request, env, ctx, deps);
     await Promise.all(pending);
     return {
       response,
@@ -142,8 +229,10 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       outbound,
       aiCalls,
       aiInputs,
+      classifierContexts,
       usersKv,
-      sessionsKv
+      sessionsKv,
+      db: env.DB
     };
   } finally {
     globalThis.fetch = originalFetch;
@@ -162,6 +251,187 @@ const completedState = () => ({
   seekerType: 'GENERAL',
   isPaused: false,
   data: { targetRole: 'Store Manager', experienceAndSkills: 'Retail management' }
+});
+
+test('inbound WhatsApp messages without provider IDs are quarantined once and acknowledged without blocking the queue', async () => {
+  const original = completedState();
+  const db = makeDb();
+  const first = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    aiResults: [noTask],
+    omitMessageId: true,
+    db
+  });
+
+  assert.equal(first.response.status, 200);
+  assert.equal(first.result.rejected, 1);
+  assert.equal(first.aiCalls, 0, 'malformed inbound messages must never reach the classifier');
+  assert.deepEqual(first.savedState, original, 'malformed inbound messages must not mutate employment state');
+  assert.equal(first.outbound.filter(item => item.url.includes('/sendMessage/')).length, 0);
+  assert.equal(db.inboundRejections.size, 1);
+  const [record] = db.inboundRejections.values();
+  assert.equal(record.provider, 'GREEN_API');
+  assert.equal(record.reason, 'MISSING_PROVIDER_MESSAGE_ID');
+  assert.equal(record.eventType, 'incomingMessageReceived');
+  assert.equal(record.fingerprint.length, 64);
+  assert.equal(JSON.stringify(record).includes('Get me KFC'), false, 'quarantine must not persist message content');
+
+  const retry = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    aiResults: [noTask],
+    omitMessageId: true,
+    db
+  });
+  assert.equal(retry.response.status, 200);
+  assert.equal(retry.result.rejected, 1);
+  assert.equal(db.inboundRejections.size, 1, 'provider retries must hit the same unique quarantine fingerprint');
+  assert.equal(retry.aiCalls, 0);
+});
+
+test('inbound quarantine failure returns retryable 503 and never processes the message', async () => {
+  const original = completedState();
+  const unavailableDb = {
+    prepare() {
+      throw new Error('SIMULATED_D1_OUTAGE');
+    }
+  };
+  const result = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    aiResults: [noTask],
+    omitMessageId: true,
+    db: unavailableDb
+  });
+
+  assert.equal(result.response.status, 503);
+  assert.equal(result.result.error, 'INBOUND_QUARANTINE_UNAVAILABLE');
+  assert.equal(result.aiCalls, 0, 'a malformed event must not reach the classifier if quarantine persistence fails');
+  assert.deepEqual(result.savedState, original, 'a malformed event must not mutate state when D1 is unavailable');
+  assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 0);
+});
+
+test('signed Meta messages without provider IDs are quarantined and acknowledged idempotently', async () => {
+  const db = makeDb();
+  const secret = 'meta-test-secret-for-inbound-quarantine';
+  const sender = '27820000000';
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [{ changes: [{ value: { messages: [{
+      from: sender,
+      type: 'text',
+      text: { body: 'Get me KFC' }
+    }] } }] }]
+  });
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signatureBytes = new Uint8Array(await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(rawBody)
+  ));
+  const signature = 'sha256=' + Array.from(signatureBytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  let aiCalls = 0;
+  const env = {
+    DB: db,
+    USER_PASSPORT_DO: makeSenderNamespace(),
+    USERS_KV: makeKv(),
+    SESSIONS_KV: makeKv(),
+    CATALOG_CACHE_KV: makeKv(),
+    META_APP_SECRET: secret,
+    AI: { async run() { aiCalls++; throw new Error('Classifier must not run for quarantined Meta messages'); } }
+  };
+  const request = () => new Request('https://worker.example/api/v25/webhook/whatsapp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-hub-signature-256': signature },
+    body: rawBody
+  });
+
+  const first = await handleWebhookRequest(request(), env, { waitUntil() {} });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).rejected, 1);
+  assert.equal(aiCalls, 0);
+  assert.equal(db.inboundRejections.size, 1);
+  assert.equal([...db.inboundRejections.values()][0].provider, 'META_WEBHOOK');
+
+  const duplicate = await handleWebhookRequest(request(), env, { waitUntil() {} });
+  assert.equal(duplicate.status, 200);
+  assert.equal((await duplicate.json()).rejected, 1);
+  assert.equal(db.inboundRejections.size, 1, 'Meta redelivery must reuse the durable quarantine fingerprint');
+  assert.equal(aiCalls, 0);
+});
+
+test('blank and overlong Green-API provider IDs are quarantined instead of entering deduplication retry loops', async () => {
+  const original = completedState();
+  const db = makeDb();
+  for (const messageId of ['   ', 'x'.repeat(257)]) {
+    const result = await sendWhatsAppMessage({
+      text: 'Get me KFC',
+      initialState: original,
+      aiResults: [noTask],
+      messageId,
+      db
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.result.rejected, 1);
+    assert.equal(result.aiCalls, 0);
+    assert.deepEqual(result.savedState, original);
+  }
+  assert.equal(db.inboundRejections.size, 2);
+  assert.deepEqual([...db.inboundRejections.values()].map(x => x.reason), [
+    'MISSING_PROVIDER_MESSAGE_ID', 'INVALID_PROVIDER_MESSAGE_ID'
+  ]);
+});
+
+test('Meta messages without sender identities are quarantined before session handling', async () => {
+  const db = makeDb();
+  const secret = 'meta-test-secret-for-inbound-quarantine';
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [{ changes: [{ value: { messages: [
+      { id: 'meta-no-sender-1', type: 'text', text: { body: 'Get me KFC' } },
+      { id: 'meta-invalid-sender-2', from: 'x'.repeat(129), type: 'text', text: { body: 'Get me KFC' } }
+    ] } }] }]
+  });
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signatureBytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
+  const signature = 'sha256=' + Array.from(signatureBytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  let aiCalls = 0;
+  const env = {
+    DB: db,
+    USER_PASSPORT_DO: makeSenderNamespace(),
+    USERS_KV: makeKv(),
+    SESSIONS_KV: makeKv(),
+    CATALOG_CACHE_KV: makeKv(),
+    META_APP_SECRET: secret,
+    AI: { async run() { aiCalls++; throw new Error('AI must not run for a Meta event without sender identity'); } }
+  };
+  const request = () => new Request('https://worker.example/api/v25/webhook/whatsapp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-hub-signature-256': signature },
+    body: rawBody
+  });
+  const first = await handleWebhookRequest(request(), env, { waitUntil() {} });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).rejected, 2);
+  assert.equal(aiCalls, 0);
+  assert.deepEqual([...db.inboundRejections.values()].map(x => x.reason), ['MISSING_SENDER_ID', 'INVALID_SENDER_ID']);
+  const retry = await handleWebhookRequest(request(), env, { waitUntil() {} });
+  assert.equal(retry.status, 200);
+  assert.equal(db.inboundRejections.size, 2);
+  assert.equal(aiCalls, 0);
 });
 
 test('food requests are not routed by a restaurant phrase recogniser', async () => {
@@ -396,6 +666,7 @@ test('the exact work-history question bank survives a role change and resume', a
   const interrupted = await sendWhatsAppMessage({
     text: message,
     initialState: original,
+    initialSession: { jobOnboardingActive: true },
     aiResults: [
       {
         language: 'en',
@@ -442,6 +713,52 @@ test('the exact work-history question bank survives a role change and resume', a
   const replies = resumed.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
   assert.ok(replies[0].body.message.startsWith(originalQuestion), 'resume must repeat the exact original question, not a role-rebuilt prompt');
+});
+
+test('a CV regeneration request interrupts and preserves an active work-history interview', async () => {
+  const message = 'Regenerate my CV';
+  const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: { jobOnboardingActive: true },
+    additionalUserKv: {
+      [`users:${sender}`]: JSON.stringify({
+        name: 'Test User',
+        address: 'Sandton, Johannesburg',
+        jobProfile: {
+          targetRole: 'Store Manager',
+          experienceAndSkills: 'Store management, stock control and sales monitoring'
+        }
+      })
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        ...task('CV_REQUEST', message, 'regenerate the candidate CV'),
+        entities: { operation: 'REGENERATE_DRAFT', section: 'WHOLE_CV' }
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.step, 'COMPLETED', 'the interview is checkpointed out of the active step while CV work runs');
+  assert.ok(result.savedState.data.workHistoryInterviewPausedAt, 'the pause timestamp must be recorded');
+  assert.equal(JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}').jobOnboardingActive, false,
+    'the stale WhatsApp interview flag must be cleared');
+  assert.deepEqual(
+    result.savedState.data.workHistoryInterview,
+    expectedInterview,
+    'CV regeneration must preserve the exact interview question bank, index and saved answers'
+  );
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /CV|curriculum vitae/i);
+  assert.doesNotMatch(replies[0].body.message, /work experience \(57\//i);
 });
 
 test('real WhatsApp webhook challenges a false interview-answer classification for an unfamiliar food request', async () => {
@@ -504,12 +821,47 @@ test('real WhatsApp webhook clarifies an ambiguous reply falsely labelled as an 
   assert.match(replies[0].body.message, /answering the current question/i);
 });
 
+test('a legitimate work-history answer receives the exact active interview question in classifier context', async () => {
+  const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  original.data.workHistoryInterview.index = 0;
+  const currentQuestion = getWorkHistoryInterviewQuestion(original);
+  const currentItem = original.data.workHistoryInterview.questions[0];
+  const answer = 'I personally monitored daily sales and stock performance.';
+  const result = await sendWhatsAppMessage({
+    text: answer,
+    initialState: original,
+    aiResults: [
+      {
+        language: 'en', tasks: [],
+        active_journey_response: { is_answer: true, is_help_request: false, evidence: answer },
+        clarifying_question: null
+      },
+      {
+        language: 'en', tasks: [],
+        active_journey_response: { is_answer: true, is_help_request: false, evidence: answer },
+        clarifying_question: null
+      },
+      { verdict: 'ANSWER', tasks: [] }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  const escapedQuestion = JSON.stringify(currentQuestion).slice(1, -1);
+  assert.ok(result.aiInputs.some(input => JSON.stringify(input).includes(escapedQuestion)),
+    'the classifier must receive the exact question currently shown to the candidate');
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index + 1,
+    'a legitimate answer should advance the interview exactly once');
+  assert.equal(result.savedState.data.workHistoryInterview.answers[currentItem.field], answer);
+});
+
 test('real WhatsApp webhook parks a Store Manager interview for a new drone-job request and resumes the same question', async () => {
   const original = originalState();
   const message = 'Find me a job as a drone specialist pilot';
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: original,
+    captureClassifierContext: true,
     aiResults: [
       {
         language: 'en',
@@ -533,6 +885,29 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   });
 
   assert.equal(result.response.status, 200);
+  const expectedClassifierQuestion = getWorkHistoryInterviewQuestion(original);
+  const capturedContext = result.classifierContexts[0];
+  assert.ok(capturedContext, 'the Worker must call the injected classifier');
+  const capturedEmploymentJourney = capturedContext.activeJourneys?.find(journey => journey.type === 'employment');
+  assert.equal(
+    capturedEmploymentJourney?.currentQuestion,
+    expectedClassifierQuestion,
+    `Worker → interpretMessage context mismatch. Captured context: ${JSON.stringify(capturedContext, null, 2)}`
+  );
+  if (capturedContext.activeJourney?.type === 'employment') {
+    assert.equal(capturedContext.activeJourney.currentQuestion, expectedClassifierQuestion,
+      `singular activeJourney mismatch. Captured context: ${JSON.stringify(capturedContext, null, 2)}`);
+  }
+  const escapedClassifierQuestion = JSON.stringify(expectedClassifierQuestion).slice(1, -1);
+  const aiInputStrings = [];
+  const collectStrings = value => {
+    if (typeof value === 'string') aiInputStrings.push(value);
+    else if (Array.isArray(value)) value.forEach(collectStrings);
+    else if (value && typeof value === 'object') Object.values(value).forEach(collectStrings);
+  };
+  result.aiInputs.forEach(collectStrings);
+  assert.ok(aiInputStrings.some(value => value.includes(escapedClassifierQuestion)),
+    `interpretMessage → env.AI.run prompt must include the current question. Captured context: ${JSON.stringify(capturedContext, null, 2)}. AI input strings: ${JSON.stringify(aiInputStrings.map(value => value.slice(0, 2000)), null, 2)}`);
   assert.equal(result.savedState.step, 'COMPLETED', 'the old interview must be parked, not advanced');
   assert.ok(result.savedState.data.workHistoryInterviewPausedAt);
   assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
@@ -560,8 +935,101 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   assert.equal(resume.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
   assert.deepEqual(resume.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
   assert.equal(resume.savedState.data.workHistoryInterviewPausedAt, undefined);
+  assert.ok(
+    resume.outbound.some(item => item.url.includes('/sendMessage/') &&
+      String(item.body?.message || '').includes(expectedClassifierQuestion)),
+    'the resumed WhatsApp message must display the same saved work-history question'
+  );
 });
 
+
+test('real WhatsApp webhook restores a Worker-checkpointed work-history interview on plain continue without losing progress', async () => {
+  const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  original.data.workHistoryInterview.index = Math.min(1, original.data.workHistoryInterview.questions.length - 1);
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const message = 'Find me a job as a drone specialist pilot';
+  const parked = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: { jobOnboardingActive: true, parkedJobOnboarding: false },
+    aiResults: [
+      {
+        language: 'en',
+        tasks: [{ ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'), entities: { target_role: 'drone specialist pilot' } }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      },
+      {
+        language: 'en',
+        tasks: [{ ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'), entities: { target_role: 'drone specialist pilot' } }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    ]
+  });
+
+  assert.equal(parked.response.status, 200);
+  assert.equal(parked.savedState.step, 'COMPLETED');
+  assert.ok(parked.savedState.data.workHistoryInterviewPausedAt);
+  assert.deepEqual(parked.savedState.data.workHistoryInterview, expectedInterview);
+  const parkedSession = JSON.parse(parked.sessionKvValues[`session:${sender}`]);
+  assert.equal(parkedSession.jobOnboardingActive, false);
+  assert.equal(parkedSession.parkedJobOnboarding, false);
+
+  const resumed = await sendWhatsAppMessage({
+    text: 'continue',
+    initialState: parked.savedState,
+    usersKv: parked.usersKv,
+    sessionsKv: parked.sessionsKv,
+    aiResults: [noTask]
+  });
+  assert.equal(resumed.response.status, 200);
+  assert.equal(resumed.savedState.step, 'WORK_HISTORY_INTERVIEW');
+  assert.equal(resumed.savedState.isPaused, false);
+  assert.equal(resumed.savedState.data.workHistoryInterview.index, expectedInterview.index);
+  assert.deepEqual(resumed.savedState.data.workHistoryInterview.answers, expectedInterview.answers);
+  assert.deepEqual(resumed.savedState.data.workHistoryInterview.questions, expectedInterview.questions);
+  assert.equal(resumed.savedState.data.workHistoryInterviewPausedAt, undefined);
+  const resumeReply = resumed.outbound.find(item => item.url.includes('/sendMessage/'));
+  assert.ok(resumeReply);
+  assert.ok(resumeReply.body.message.startsWith(getWorkHistoryInterviewQuestion(resumed.savedState)));
+
+  const secondContinue = await sendWhatsAppMessage({
+    text: 'continue',
+    initialState: resumed.savedState,
+    usersKv: resumed.usersKv,
+    sessionsKv: resumed.sessionsKv,
+    aiResults: [noTask]
+  });
+  assert.equal(secondContinue.response.status, 200);
+  assert.equal(secondContinue.savedState.step, 'WORK_HISTORY_INTERVIEW');
+  assert.equal(secondContinue.savedState.data.workHistoryInterview.index, expectedInterview.index);
+  assert.deepEqual(secondContinue.savedState.data.workHistoryInterview.answers, expectedInterview.answers);
+  assert.deepEqual(secondContinue.savedState.data.workHistoryInterview.questions, expectedInterview.questions);
+  assert.equal(secondContinue.savedState.data.workHistoryInterviewPausedAt, undefined);
+});
+
+test('plain continue during an active work-history interview repeats the current question without changing answers or index', async () => {
+  const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  original.data.workHistoryInterview.index = Math.min(1, original.data.workHistoryInterview.questions.length - 1);
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const result = await sendWhatsAppMessage({
+    text: 'continue',
+    initialState: original,
+    initialSession: { jobOnboardingActive: true, parkedJobOnboarding: false },
+    aiResults: [noTask]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.step, 'WORK_HISTORY_INTERVIEW');
+  assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
+  assert.equal(result.savedState.data.workHistoryInterviewPausedAt, undefined);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'));
+  assert.ok(reply);
+  assert.ok(reply.body.message.startsWith(getWorkHistoryInterviewQuestion(result.savedState)));
+});
 
 test('real WhatsApp webhook preserves application-pack answers when a new request interrupts', async () => {
   const original = originalState();
@@ -1297,6 +1765,128 @@ test('grounded Google account connection task reaches the OAuth handoff handler'
   assert.match(reply, /Google connection is not configured yet/i);
 });
 
+test('unvalidated Google Drive request cannot fall through to a legacy raw-text handler', async () => {
+  const original = completedState();
+  const message = 'Show my Drive files';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [task('SMALL_TALK_GREETING', message, 'small talk classification')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: 'I could not reliably classify that request. Please clarify.'
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original, 'an unvalidated Google request must not mutate the active profile');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.doesNotMatch(replies[0].body.message, /Google Drive is not configured|Google Drive —|No Drive files matched/i);
+  assert.doesNotMatch(replies[0].body.message, /Drive files|folder|connected Google account/i);
+});
+
+test('grounded structured Google Drive LIST intent reaches the Drive handler', async () => {
+  const message = 'Show my Drive files';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'GOOGLE_DRIVE', summary: 'list Google Drive files', evidence: message,
+        entities: { operation: 'LIST' }, missing: [], confidence: 0.97
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Google Drive is not configured|Connect your Google account/i);
+});
+
+test('Google Drive SEARCH without a grounded query is clarified before access', async () => {
+  const message = 'Search Google Drive';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'GOOGLE_DRIVE', summary: 'search Google Drive', evidence: message,
+        entities: { operation: 'SEARCH' }, missing: [], confidence: 0.97
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /search query|what should I search|clarify/i);
+  assert.doesNotMatch(reply, /Google Drive is not configured/i);
+});
+
+test('numbered Drive selection uses stored results and never starts a new search', async () => {
+  const originalGet = GoogleWorkspaceOAuth.prototype.getDriveFile;
+  const originalList = GoogleWorkspaceOAuth.prototype.listDriveFiles;
+  let getCalls = 0;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.getDriveFile = async ({ fileId }) => {
+    getCalls += 1;
+    assert.equal(fileId, 'file-1');
+    return { name: 'Client contract', mimeType: 'text/plain', content: 'Saved contract text' };
+  };
+  GoogleWorkspaceOAuth.prototype.listDriveFiles = async () => {
+    listCalls += 1;
+    return { files: [] };
+  };
+  try {
+    const result = await sendWhatsAppMessage({
+      text: '1',
+      initialState: completedState(),
+      googleEnabled: true,
+      initialSession: {
+        driveFileResults: { email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] }
+      },
+      aiResults: [{
+        language: 'en',
+        tasks: [task('SMALL_TALK_GREETING', '1', 'numbered selection')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Client contract/);
+    assert.equal(getCalls, 1, 'the selected saved file is retrieved');
+    assert.equal(listCalls, 0, 'a numbered selection must not start another Drive search');
+  } finally {
+    GoogleWorkspaceOAuth.prototype.getDriveFile = originalGet;
+    GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
+  }
+});
+
+test('Google intent normalization rejects unsupported operation enums and requires SEARCH query', () => {
+  const message = 'Search Google Drive';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'GOOGLE_DRIVE', summary: 'search Drive', evidence: message,
+      entities: { operation: 'SEARCH', query: '' }, missing: [], confidence: 0.9
+    }]
+  }, message);
+  assert.equal(result.tasks[0].entities.operation, 'SEARCH');
+  assert.ok(result.tasks[0].missing.includes('search query'));
+
+  const invalid = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'GOOGLE_DRIVE', summary: 'delete Drive file', evidence: message,
+      entities: { operation: 'DELETE_FILE' }, missing: [], confidence: 0.9
+    }]
+  }, message);
+  assert.equal(invalid.tasks[0].entities.operation, undefined);
+  assert.ok(invalid.tasks[0].missing.includes('Drive operation'));
+});
+
 test('exact misspelling "Get khc" during Store Manager interview is clarified without consuming the answer', async () => {
   const message = 'Get khc';
   const original = originalState();
@@ -1404,6 +1994,80 @@ test('a new job request parks an active Rule Book flow without consuming its sav
 
 
 
+
+test('sender lease expires after 90 seconds when the request dies', async () => {
+  const namespace = makeSenderNamespace();
+  const stub = namespace.get(namespace.idFromName('whatsapp:27820000000'));
+  const ownerA = '11111111-1111-4111-8111-111111111111';
+  const ownerB = '22222222-2222-4222-8222-222222222222';
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  try {
+    const first = await senderLockRequest(stub, 'acquire', ownerA);
+    assert.equal(first.response.status, 200);
+    assert.equal(first.body.status, 'ACQUIRED');
+    assert.equal(first.body.fence, 1);
+    now += 90_001;
+    const recovered = await senderLockRequest(stub, 'acquire', ownerB);
+    assert.equal(recovered.response.status, 200);
+    assert.equal(recovered.body.status, 'ACQUIRED');
+    assert.equal(recovered.body.fence, 2);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('live sender lease renews before expiry and blocks a second request', async () => {
+  const namespace = makeSenderNamespace();
+  const stub = namespace.get(namespace.idFromName('whatsapp:27820000001'));
+  const ownerA = '33333333-3333-4333-8333-333333333333';
+  const ownerB = '44444444-4444-4444-8444-444444444444';
+  const realNow = Date.now;
+  let now = 2_000_000;
+  Date.now = () => now;
+  try {
+    const first = await senderLockRequest(stub, 'acquire', ownerA);
+    assert.equal(first.response.status, 200);
+    now += 60_000;
+    const renewed = await senderLockRequest(stub, 'renew', ownerA);
+    assert.equal(renewed.response.status, 200);
+    assert.equal(renewed.body.fence, first.body.fence);
+    now += 40_000;
+    const blocked = await senderLockRequest(stub, 'acquire', ownerB);
+    assert.equal(blocked.response.status, 409);
+    const verified = await senderLockRequest(stub, 'verify', ownerA);
+    assert.equal(verified.response.status, 200);
+    assert.equal(verified.body.fence, first.body.fence);
+    now += 50_001;
+    const recovered = await senderLockRequest(stub, 'acquire', ownerB);
+    assert.equal(recovered.response.status, 200);
+    assert.equal(recovered.body.fence, first.body.fence + 1);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('sender lease rejects non-owner release and preserves the current owner', async () => {
+  const namespace = makeSenderNamespace();
+  const stub = namespace.get(namespace.idFromName('whatsapp:27820000002'));
+  const owner = '55555555-5555-4555-8555-555555555555';
+  const intruder = '66666666-6666-4666-8666-666666666666';
+  const acquired = await senderLockRequest(stub, 'acquire', owner);
+  assert.equal(acquired.response.status, 200);
+  const rejected = await senderLockRequest(stub, 'release', intruder);
+  assert.equal(rejected.response.status, 409);
+  const verified = await senderLockRequest(stub, 'verify', owner);
+  assert.equal(verified.response.status, 200);
+  assert.equal(verified.body.fence, acquired.body.fence);
+  const released = await senderLockRequest(stub, 'release', owner);
+  assert.equal(released.response.status, 200);
+  assert.equal(released.body.status, 'RELEASED');
+  const nextOwner = await senderLockRequest(stub, 'acquire', intruder);
+  assert.equal(nextOwner.response.status, 200);
+  assert.equal(nextOwner.body.fence, acquired.body.fence + 1, 'fencing counter must not reset after release');
+});
+
 test('concurrent real WhatsApp webhook requests for one sender cannot process against the same session snapshot', async () => {
   const namespace = makeSenderNamespace();
   const original = originalState();
@@ -1445,4 +2109,227 @@ test('concurrent real WhatsApp webhook requests for one sender cannot process ag
   const firstResult = await first;
   assert.equal(firstResult.response.status, 200);
   assert.equal(firstResult.savedState.data.targetRole, 'drone specialist pilot');
+});
+
+
+test('raw Google phrases classified as non-Google tasks cannot invoke Workspace handlers', async () => {
+  const originals = {
+    listAccounts: GoogleWorkspaceOAuth.prototype.listAccounts,
+    listDriveFiles: GoogleWorkspaceOAuth.prototype.listDriveFiles,
+    listDriveFolders: GoogleWorkspaceOAuth.prototype.listDriveFolders,
+    getDriveFile: GoogleWorkspaceOAuth.prototype.getDriveFile,
+    listGmailMessages: GoogleWorkspaceOAuth.prototype.listGmailMessages,
+    listCalendarEvents: GoogleWorkspaceOAuth.prototype.listCalendarEvents,
+    prepare: ExecutionService.prototype.prepare
+  };
+  const calls = [];
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => { calls.push('listAccounts'); return [{ email: 'connected@example.com' }]; };
+  GoogleWorkspaceOAuth.prototype.listDriveFiles = async () => { calls.push('listDriveFiles'); return { files: [] }; };
+  GoogleWorkspaceOAuth.prototype.listDriveFolders = async () => { calls.push('listDriveFolders'); return { folders: [] }; };
+  GoogleWorkspaceOAuth.prototype.getDriveFile = async () => { calls.push('getDriveFile'); return { name: 'test.txt' }; };
+  GoogleWorkspaceOAuth.prototype.listGmailMessages = async () => { calls.push('listGmailMessages'); return { messages: [] }; };
+  GoogleWorkspaceOAuth.prototype.listCalendarEvents = async () => { calls.push('listCalendarEvents'); return { events: [] }; };
+  ExecutionService.prototype.prepare = async () => { calls.push('prepare'); return { id: 'test-execution', previewVersion: 1 }; };
+  try {
+    const phrases = [
+      'Show my Drive files',
+      'Create a Google Doc called Q4 Plan',
+      'Check my inbox',
+      'Check my calendar'
+    ];
+    for (const message of phrases) {
+      const result = await sendWhatsAppMessage({
+        text: message,
+        initialState: completedState(),
+        googleEnabled: true,
+        aiResults: [{
+          language: 'en',
+          tasks: [task('SMALL_TALK_GREETING', message, 'non-Google classification')],
+          active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+          clarifying_question: null
+        }]
+      });
+      assert.equal(result.response.status, 200);
+    }
+    assert.deepEqual(calls, [], 'non-Google classifications must not call any Google Workspace client method');
+  } finally {
+    Object.assign(GoogleWorkspaceOAuth.prototype, {
+      listAccounts: originals.listAccounts,
+      listDriveFiles: originals.listDriveFiles,
+      listDriveFolders: originals.listDriveFolders,
+      getDriveFile: originals.getDriveFile,
+      listGmailMessages: originals.listGmailMessages,
+      listCalendarEvents: originals.listCalendarEvents
+    });
+    ExecutionService.prototype.prepare = originals.prepare;
+  }
+});
+
+test('grounded structured Google Drive LIST intent calls the Drive client through the webhook', async () => {
+  const originalAccounts = GoogleWorkspaceOAuth.prototype.listAccounts;
+  const originalList = GoogleWorkspaceOAuth.prototype.listDriveFiles;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => [{ email: 'connected@example.com' }];
+  GoogleWorkspaceOAuth.prototype.listDriveFiles = async () => {
+    listCalls += 1;
+    return { files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] };
+  };
+  try {
+    const message = 'Show my Drive files';
+    const result = await sendWhatsAppMessage({
+      text: message, initialState: completedState(), googleEnabled: true,
+      aiResults: [{
+        language: 'en',
+        tasks: [{
+          intent: 'GOOGLE_DRIVE', summary: 'list Google Drive files', evidence: message,
+          entities: { operation: 'LIST' }, missing: [], confidence: 0.97
+        }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(listCalls, 1, 'a grounded structured task must invoke the Drive list handler once');
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Client contract/);
+  } finally {
+    GoogleWorkspaceOAuth.prototype.listAccounts = originalAccounts;
+    GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
+  }
+});
+
+test('grounded Google Gmail LIST intent calls the Gmail client through the webhook', async () => {
+  const originalAccounts = GoogleWorkspaceOAuth.prototype.listAccounts;
+  const originalList = GoogleWorkspaceOAuth.prototype.listGmailMessages;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => [{ email: 'connected@example.com' }];
+  GoogleWorkspaceOAuth.prototype.listGmailMessages = async () => {
+    listCalls += 1;
+    return { messages: [{ id: 'mail-1', subject: 'Invoice', from: 'supplier@example.com', date: 'today', snippet: 'Invoice attached' }] };
+  };
+  try {
+    const message = 'Check my inbox';
+    const result = await sendWhatsAppMessage({
+      text: message, initialState: completedState(), googleEnabled: true,
+      aiResults: [{
+        language: 'en',
+        tasks: [{
+          intent: 'GOOGLE_GMAIL_READ', summary: 'list inbox', evidence: message,
+          entities: { operation: 'LIST' }, missing: [], confidence: 0.97
+        }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(listCalls, 1);
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Invoice/);
+  } finally {
+    GoogleWorkspaceOAuth.prototype.listAccounts = originalAccounts;
+    GoogleWorkspaceOAuth.prototype.listGmailMessages = originalList;
+  }
+});
+
+test('grounded Google Calendar LIST intent calls the Calendar client through the webhook', async () => {
+  const originalAccounts = GoogleWorkspaceOAuth.prototype.listAccounts;
+  const originalList = GoogleWorkspaceOAuth.prototype.listCalendarEvents;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => [{ email: 'connected@example.com' }];
+  GoogleWorkspaceOAuth.prototype.listCalendarEvents = async () => {
+    listCalls += 1;
+    return { events: [{ id: 'event-1', summary: 'Project review', start: '2026-12-16T09:00:00+02:00', end: '2026-12-16T10:00:00+02:00' }] };
+  };
+  try {
+    const message = 'Check my calendar';
+    const result = await sendWhatsAppMessage({
+      text: message, initialState: completedState(), googleEnabled: true,
+      aiResults: [{
+        language: 'en',
+        tasks: [{
+          intent: 'GOOGLE_CALENDAR', summary: 'list upcoming calendar events', evidence: message,
+          entities: { operation: 'LIST' }, missing: [], confidence: 0.97
+        }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(listCalls, 1);
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Project review/);
+  } finally {
+    GoogleWorkspaceOAuth.prototype.listAccounts = originalAccounts;
+    GoogleWorkspaceOAuth.prototype.listCalendarEvents = originalList;
+  }
+});
+
+test('grounded Google Docs create intent prepares the structured title for approval', async () => {
+  const originalAccounts = GoogleWorkspaceOAuth.prototype.listAccounts;
+  const originalPrepare = ExecutionService.prototype.prepare;
+  let preparedInput = null;
+  GoogleWorkspaceOAuth.prototype.listAccounts = async () => [{ email: 'connected@example.com' }];
+  ExecutionService.prototype.prepare = async input => {
+    preparedInput = input;
+    return { id: 'docs-execution-1', previewVersion: 3 };
+  };
+  try {
+    const message = 'Create a Google Doc called Q4 Plan';
+    const result = await sendWhatsAppMessage({
+      text: message, initialState: completedState(), googleEnabled: true,
+      aiResults: [{
+        language: 'en',
+        tasks: [{
+          intent: 'GOOGLE_DOCS_CREATE', summary: 'create a Google Doc',
+          evidence: message, entities: { title: 'Q4 Plan' }, missing: [], confidence: 0.97
+        }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(preparedInput?.action, 'docs.create');
+    assert.equal(preparedInput?.input?.title, 'Q4 Plan');
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.match(reply, /Q4 Plan/);
+    assert.match(reply, /Reply YES to create/i);
+  } finally {
+    GoogleWorkspaceOAuth.prototype.listAccounts = originalAccounts;
+    ExecutionService.prototype.prepare = originalPrepare;
+  }
+});
+
+
+
+test('real WhatsApp webhook refuses a second message while the first sender request is active', async () => {
+  const senderNamespace = makeSenderNamespace();
+  let enteredResolve;
+  let releaseResolve;
+  const entered = new Promise(resolve => { enteredResolve = resolve; });
+  const release = new Promise(resolve => { releaseResolve = resolve; });
+
+  const firstRequest = sendWhatsAppMessage({
+    text: 'Hello',
+    initialState: completedState(),
+    senderNamespace,
+    beforeAI: async () => { enteredResolve(); await release; },
+    aiResults: [noTask]
+  });
+
+  try {
+    await entered;
+    const secondRequest = await sendWhatsAppMessage({
+      text: 'Please help',
+      initialState: completedState(),
+      senderNamespace,
+      aiResults: [noTask]
+    });
+    assert.equal(secondRequest.response.status, 503);
+    assert.equal(secondRequest.result.error, 'SENDER_SESSION_BUSY');
+  } finally {
+    releaseResolve();
+  }
+
+  const firstResult = await firstRequest;
+  assert.equal(firstResult.response.status, 200);
 });

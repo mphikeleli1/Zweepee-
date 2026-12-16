@@ -1896,10 +1896,59 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   return `Work experience: ${item.prompt}${choices}\n\nReply SKIP to leave this detail out, or DONE to save what we have.`;
 }
 
-const EDUCATION_UPDATE_QUESTION = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. You can reply SKIP if you do not want to change the saved education details.';
+export const EDUCATION_UPDATE_QUESTION = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. You can reply SKIP if you do not want to change the saved education details.';
 
 export function getJobSeekerCurrentQuestion(step) {
   return QUESTIONS[String(step || '')] || null;
+}
+
+// Completeness audit at PR #243 head 6291a7d: every employment onboarding
+// state.step assignment/check in this flow is either a QUESTIONS key or one
+// of these four special states (WORK_HISTORY_INTERVIEW, EDUCATION_UPDATE,
+// CV_REPAIR_TARGET_ROLE, CV_REPAIR_EXPERIENCE_SKILLS). Keep this inventory
+// derived from QUESTIONS and extend the special-state set when adding a flow.
+export const ACTIVE_EMPLOYMENT_STEPS = Object.freeze([
+  ...Object.keys(QUESTIONS),
+  'WORK_HISTORY_INTERVIEW',
+  'EDUCATION_UPDATE',
+  'CV_REPAIR_TARGET_ROLE',
+  'CV_REPAIR_EXPERIENCE_SKILLS'
+]);
+
+export function getActiveEmploymentQuestion(state = {}) {
+  const step = String(state?.step || '');
+  let question = null;
+
+  switch (step) {
+    case 'WORK_HISTORY_INTERVIEW': {
+      question = getWorkHistoryInterviewQuestion(state);
+      if (!question) {
+        const interview = state?.data?.workHistoryInterview || {};
+        const questions = interview.questions?.length ? interview.questions : getWorkHistoryQuestions(state);
+        const index = Number(interview.index ?? 0);
+        console.warn('[employment-question] WORK_HISTORY_INTERVIEW index out of bounds', {
+          index, questionCount: questions.length
+        });
+      }
+      break;
+    }
+    case 'EDUCATION_UPDATE':
+      question = EDUCATION_UPDATE_QUESTION;
+      break;
+    case 'CV_REPAIR_TARGET_ROLE':
+      question = QUESTIONS.TARGET_ROLE;
+      break;
+    case 'CV_REPAIR_EXPERIENCE_SKILLS':
+      question = QUESTIONS.EXPERIENCE_SKILLS;
+      break;
+    default:
+      question = getJobSeekerCurrentQuestion(step);
+      if (!question) {
+        console.warn('[employment-question] unmapped active employment step', { step });
+      }
+  }
+
+  return typeof question === 'string' && question.trim() ? question : null;
 }
 
 // These are answer contracts for constrained fields, not message/command vocabularies.
