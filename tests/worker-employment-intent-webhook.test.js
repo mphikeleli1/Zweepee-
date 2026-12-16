@@ -353,7 +353,7 @@ test('signed Meta messages without provider IDs are quarantined and acknowledged
     body: rawBody
   });
 
-  const first = await worker.fetch(request(), env, { waitUntil() {} });
+  const first = await handleWebhookRequest(request(), env, { waitUntil() {} });
   assert.equal(first.status, 200);
   assert.equal((await first.json()).rejected, 1);
   assert.equal(aiCalls, 0);
