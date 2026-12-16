@@ -206,8 +206,6 @@ export class ExecutionService {
       });
       if (!finished) return this.#public(await this.store.get(executionId));
     } catch (error) {
-      const providerCode = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
-        ? error.code : 'PROVIDER_RECOVERY_FAILED';
       // Release only our own lease. Do not write after releasing it: another
       // worker may acquire the lease immediately and must retain exclusive ownership.
       await this.store.releaseRecovery(executionId, token, this.clock());
