@@ -104,7 +104,7 @@ const isFreshCatalog = checkedAt => Number.isSafeInteger(Number(checkedAt)) &&
   Number(checkedAt) > 0 && Number(checkedAt) <= Date.now() + 30 * 1000 &&
   Date.now() - Number(checkedAt) <= MAX_PUBLIC_CATALOG_AGE_MS;
 const normalisePublicCatalog = (result, { storeId, storeName } = {}) => {
-  if (!result?.ok || !isFreshCatalog(result.checkedAt) || !Array.isArray(result.items) ||
+  if (!result?.ok || result.currency !== 'ZAR' || !isFreshCatalog(result.checkedAt) || !Array.isArray(result.items) ||
       result.items.length > 500) return [];
   const seen = new Set();
   const items = [];
@@ -216,7 +216,8 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     const result = await this.call('catalog', {
       channelUrl: verifiedUrl,
       branchId: String(branchId || ''),
-      fulfilment: 'CLICK_AND_COLLECT'
+      fulfilment: 'CLICK_AND_COLLECT',
+      currency: 'ZAR'
     });
     return normalisePublicCatalog(result, {
       storeId: this.brandId, storeName: this.brand.name
@@ -397,7 +398,8 @@ export class AnyPublicBusinessAdapter {
       channelUrl,
       verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
       identityEvidenceId: String(discovery.identityEvidenceId || ''),
-      fulfilment: 'CLICK_AND_COLLECT'
+      fulfilment: 'CLICK_AND_COLLECT',
+      currency: 'ZAR'
     });
     return normalisePublicCatalog(result, {
       storeId: String(discovery.businessId || discovery.verifiedHost || 'public-business'),
