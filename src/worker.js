@@ -1567,6 +1567,43 @@ const worker = {
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
+        const savedBlockedOperations = Array.isArray(s.blockedOperations)
+          ? s.blockedOperations.filter(operation =>
+              operation?.status === 'BLOCKED' ||
+              (operation?.status === 'CLAIMED' && Number(operation.leaseUntil || 0) <= Date.now()))
+          : [];
+        for (const operation of savedBlockedOperations) {
+          if (operation.stage === 'SELECT_BRANCH' &&
+              s.pendingPublicBranchSelection?.operationId === operation.id) {
+            const candidates = Array.isArray(s.pendingPublicBranchSelection.candidates)
+              ? s.pendingPublicBranchSelection.candidates : [];
+            activeJourneyContexts.push({
+              type: 'public-restaurant-branch-selection',
+              selector: operation.brandName || operation.label || operation.id,
+              journeyLabel: operation.label || operation.brandName || 'restaurant branch selection',
+              currentQuestion: 'The customer must choose one of the listed verified ordering-page candidates. Accept only one of the displayed candidate numbers.',
+              step: 'SELECT_BRANCH',
+              answerContract: {
+                type: 'choice',
+                values: candidates.slice(0, 5).map((_candidate, index) => String(index + 1))
+              }
+            });
+            continue;
+          }
+          const expired = Number(operation.expiresAt || 0) > 0 && Number(operation.expiresAt) <= Date.now();
+          activeJourneyContexts.push({
+            type: expired ? 'blocked-operation-expiry-confirmation' : 'blocked-operation-recovery',
+            selector: operation.brandName || operation.label || operation.id,
+            journeyLabel: operation.label || operation.brandName || operation.kind || 'saved operation',
+            currentQuestion: expired
+              ? 'This saved operation has expired. Ask the user whether they still want to retry this exact saved operation. Do not execute unless the user explicitly confirms yes.'
+              : 'A previously blocked operation is saved. The user may ask to retry or continue it. Resume only this exact saved operation; do not treat the message as a new task.',
+            step: operation.stage || (expired ? 'EXPIRED' : 'BLOCKED'),
+            answerContract: expired
+              ? { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry', 'try again', 'continue'] } }
+              : { type: 'control', values: ['retry', 'try again', 'continue'] }
+          });
+        }
         if (s.pendingBusinessOperationClarification) activeJourneyContexts.push({
           type: 'business-operation-clarification',
           journeyLabel: 'business document preparation',

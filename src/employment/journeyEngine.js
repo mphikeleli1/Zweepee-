@@ -102,7 +102,7 @@ export class EmploymentJourneyEngine {
     const allowed = [
       'heavyweightJourney',
       'pendingOrchestration',
-      'pendingDestinationClarification', 'pendingBusinessOperationClarification',
+      'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'blockedOperations',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
       'parkedJobOnboarding',
@@ -114,7 +114,7 @@ export class EmploymentJourneyEngine {
       'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
       'universalEmailDraft', 'gmailInboxResults', 'selectedGmailMessage', 'workspaceDraft',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
-      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
+      'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection',
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress', 'step'
@@ -138,6 +138,84 @@ export class EmploymentJourneyEngine {
         state_json=excluded.state_json, updated_at=excluded.updated_at
     `).bind(phoneNumber, JSON.stringify(durable), timestamp).run();
     return { success: true, status: 'SAVED', updatedAt: timestamp };
+  }
+
+  async claimBlockedOperation(phone, operationId, claimToken, timestamp = Date.now()) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber || !operationId || !claimToken) return { success: false, status: 'INVALID_INPUT' };
+    const row = await this.db.prepare(
+      'SELECT state_json, updated_at FROM mrai_journey_state WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!row) return { success: false, status: 'NOT_FOUND' };
+    const state = parseJson(row.state_json, {});
+    const operations = Array.isArray(state.blockedOperations) ? state.blockedOperations : [];
+    const index = operations.findIndex(item => item?.id === operationId);
+    if (index < 0) return { success: false, status: 'NOT_FOUND' };
+    const operation = operations[index];
+    if (Number(operation.expiresAt) > 0 && Number(operation.expiresAt) <= timestamp) {
+      return { success: false, status: 'EXPIRED', operation };
+    }
+    if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > timestamp) {
+      return { success: false, status: 'BUSY', operation };
+    }
+    const retryCooldownMs = 15000;
+    const lastAttemptAt = Number(operation.lastAttemptAt || 0);
+    if (lastAttemptAt > 0 && timestamp - lastAttemptAt < retryCooldownMs) {
+      return {
+        success: false,
+        status: 'RATE_LIMITED',
+        retryAfterMs: retryCooldownMs - Math.max(0, timestamp - lastAttemptAt),
+        operation
+      };
+    }
+    if (operation.status !== 'BLOCKED' &&
+        !(operation.status === 'CLAIMED' && Number(operation.leaseUntil) <= timestamp)) {
+      return { success: false, status: 'NOT_RETRYABLE', operation };
+    }
+    const claimed = {
+      ...operation,
+      status: 'CLAIMED',
+      claimToken,
+      leaseUntil: timestamp + 60000,
+      attempts: Number(operation.attempts || 0) + 1,
+      lastAttemptAt: timestamp,
+      updatedAt: timestamp
+    };
+    operations[index] = claimed;
+    state.blockedOperations = operations;
+    const result = await this.db.prepare(
+      'UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ?'
+    ).bind(JSON.stringify(state), timestamp, phoneNumber, row.updated_at, row.state_json).run();
+    if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CLAIM_CONFLICT' };
+    return { success: true, status: 'CLAIMED', operation: claimed };
+  }
+
+  async renewBlockedOperationClaim(phone, operationId, claimToken, timestamp = Date.now()) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber || !operationId || !claimToken) return { success: false, status: 'INVALID_INPUT' };
+    const row = await this.db.prepare(
+      'SELECT state_json, updated_at FROM mrai_journey_state WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!row) return { success: false, status: 'NOT_FOUND' };
+    const state = parseJson(row.state_json, {});
+    const operations = Array.isArray(state.blockedOperations) ? state.blockedOperations : [];
+    const index = operations.findIndex(item => item?.id === operationId);
+    if (index < 0) return { success: false, status: 'NOT_FOUND' };
+    const operation = operations[index];
+    if (operation.status !== 'CLAIMED' || operation.claimToken !== claimToken ||
+        Number(operation.leaseUntil || 0) <= timestamp) {
+      return { success: false, status: 'CLAIM_LOST', operation };
+    }
+    const renewed = { ...operation, leaseUntil: timestamp + 60000, updatedAt: timestamp };
+    operations[index] = renewed;
+    state.blockedOperations = operations;
+    const result = await this.db.prepare(
+      'UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ?'
+    ).bind(JSON.stringify(state), timestamp, phoneNumber, row.updated_at, row.state_json).run();
+    if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CLAIM_CONFLICT' };
+    return { success: true, status: 'RENEWED', operation: renewed };
   }
 
   async getUniversalJourneyState(phone) {

@@ -57,14 +57,30 @@ async function senderLockRequest(stub, path, token) {
 function makeDb() {
   const inboundActions = new Map();
   const inboundRejections = new Map();
+  const journeyStates = new Map();
   return {
     inboundRejections,
+    journeyStates,
     prepare(sql) {
       return {
         bind(...args) {
           return {
             async run() {
               const query = sql.trimStart();
+              if (query.startsWith('INSERT INTO mrai_journey_state')) {
+                const [phone, state_json, updated_at] = args;
+                journeyStates.set(phone, { state_json, updated_at });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('UPDATE mrai_journey_state SET state_json')) {
+                const [state_json, updated_at, phone, expectedUpdatedAt, expectedState] = args;
+                const current = journeyStates.get(phone);
+                if (!current || current.updated_at !== expectedUpdatedAt || current.state_json !== expectedState) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                journeyStates.set(phone, { state_json, updated_at });
+                return { success: true, meta: { changes: 1 } };
+              }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
                 return { success: true, meta: { changes: 1 } };
               }
@@ -106,6 +122,9 @@ function makeDb() {
             },
             async first() {
               const query = sql.trimStart();
+              if (query.includes('FROM mrai_journey_state')) {
+                return journeyStates.get(args[0]) || null;
+              }
               if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*)')) {
                 const [provider, messageId] = args;
                 return { count: [...inboundActions.values()].filter(row => row.provider === provider && row.messageId === messageId).length };
@@ -154,13 +173,14 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
   let aiCalls = 0;
   const aiInputs = [];
   const classifierContexts = [];
+  const classifierResults = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : {};
@@ -177,6 +197,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    ...(browserBinding ? { BROWSER: browserBinding } : {}),
     ...(googleEnabled ? {
       GOOGLE_CLIENT_ID: 'test-client-id',
       GOOGLE_CLIENT_SECRET: 'test-client-secret',
@@ -215,7 +236,9 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     const deps = captureClassifierContext ? {
       interpretMessage: async (...args) => {
         classifierContexts.push(args[2]);
-        return interpretMessage(...args);
+        const result = await interpretMessage(...args);
+        classifierResults.push(result);
+        return result;
       }
     } : {};
     const response = await handleWebhookRequest(request, env, ctx, deps);
@@ -230,6 +253,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       aiCalls,
       aiInputs,
       classifierContexts,
+      classifierResults,
       usersKv,
       sessionsKv,
       db: env.DB
@@ -1245,7 +1269,7 @@ test('CV work-history follow-up is parked during a new food request and restored
     }]
   });
   const parked = JSON.parse(await first.sessionsKv.get(`session:${sender}`));
-  assert.equal(parked.cvAwaiting, undefined, 'the CV follow-up must be parked while the food request is handled');
+  assert.equal(parked.cvAwaiting ?? undefined, undefined, 'the CV follow-up must be parked while the food request is handled');
   assert.ok(parked.parkedSessionJourneys?.some(item => item.fields?.cvAwaiting === true));
 
   const resumed = await sendWhatsAppMessage({
@@ -1554,7 +1578,7 @@ test('an unrelated food request parks the unanswered business clarification with
     }]
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined,
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined,
     'the business clarification should be parked, not left competing with the food task');
   assert.ok(session.parkedSessionJourneys?.some(item =>
     item.fields?.pendingBusinessOperationClarification?.taskId === pending.taskId));
@@ -2332,4 +2356,183 @@ test('real WhatsApp webhook refuses a second message while the first sender requ
 
   const firstResult = await firstRequest;
   assert.equal(firstResult.response.status, 200);
+});
+
+
+test('real WhatsApp webhook restores a blocked KFC request from D1 and Retry resumes its saved Sandton operation', async () => {
+  const db = makeDb();
+  const first = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('FOOD_GROCERY_ORDER', 'Get me KFC', 'get KFC')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }],
+    db
+  });
+  assert.equal(first.response.status, 200);
+  assert.match(first.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '', /Which suburb and city/i);
+
+  const second = await sendWhatsAppMessage({
+    text: 'Sandton',
+    initialState: completedState(),
+    usersKv: first.usersKv,
+    sessionsKv: first.sessionsKv,
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: 'Sandton',
+        answer_value: 'Sandton', journey_type: 'restaurant-area-selection'
+      },
+      clarifying_question: null
+    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }],
+    captureClassifierContext: true,
+    db
+  });
+  assert.equal(second.response.status, 200);
+  const blocked = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}').blockedOperations || [];
+  assert.equal(blocked.length, 1, 'the KFC request must be durably checkpointed before recovery; D1=' + JSON.stringify([...db.journeyStates.entries()]) + '; reply=' + JSON.stringify(second.outbound) + '; context=' + JSON.stringify(second.classifierContexts) + '; classified=' + JSON.stringify(second.classifierResults));
+  assert.equal(blocked[0].brandId, 'kfc');
+  assert.equal(blocked[0].area, 'sandton');
+  assert.equal(blocked[0].status, 'BLOCKED');
+  assert.match(second.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '', /KFC/i);
+
+  // Drop the session KV cache to model a fresh Worker isolate. The retry must
+  // recover the saved operation from D1 and use its original brand and area.
+  const retry = await sendWhatsAppMessage({
+    text: 'Retry',
+    initialState: completedState(),
+    usersKv: second.usersKv,
+    sessionsKv: makeKv(),
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: 'Retry',
+        answer_value: 'retry', journey_type: 'blocked-operation-recovery'
+      },
+      clarifying_question: null
+    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }],
+    captureClassifierContext: true,
+    db
+  });
+  assert.equal(retry.response.status, 200);
+  const reply = retry.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /KFC/i);
+  assert.match(reply, /KFC in sandton/i);
+  assert.doesNotMatch(reply, /Which suburb and city/i);
+  const afterRetry = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}').blockedOperations || [];
+  assert.equal(afterRetry.length, 1);
+  assert.equal(afterRetry[0].attempts, 1, 'the saved retry must be atomically claimed exactly once');
+  assert.equal(afterRetry[0].status, 'BLOCKED', 'a still-unavailable read-only catalogue remains retryable');
+});
+
+
+test('real WhatsApp webhook retries a restored KFC request through branch selection to a verified menu', async () => {
+  const db = makeDb();
+  const first = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('FOOD_GROCERY_ORDER', 'Get me KFC', 'get KFC')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }],
+    db
+  });
+  assert.equal(first.response.status, 200);
+
+  const area = await sendWhatsAppMessage({
+    text: 'Sandton',
+    initialState: completedState(),
+    usersKv: first.usersKv,
+    sessionsKv: first.sessionsKv,
+    aiResults: [{
+      language: 'en', tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: 'Sandton',
+        answer_value: 'Sandton', journey_type: 'restaurant-area-selection'
+      },
+      clarifying_question: null
+    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }],
+    db
+  });
+  assert.equal(area.response.status, 200);
+
+  const browserCalls = [];
+  const browserBinding = {
+    async acquire() { return { sessionId: 'webhook-success-test' }; },
+    async script(code, options) {
+      browserCalls.push({ code, options });
+      const result = code.includes('www.google.com/search')
+        ? {
+            candidates: [{ title: 'KFC Sandton ordering page', url: 'https://order.kfc.co.za/sandton' }],
+            checkedAt: Date.now()
+          }
+        : {
+            ok: true, currency: 'ZAR', checkedAt: Date.now(),
+            items: [{ id: 'zinger-meal', name: 'Zinger Meal', priceCents: 8990, available: true, category: 'Chicken' }],
+            evidence: { finalUrl: 'https://order.kfc.co.za/sandton', title: 'KFC Sandton', collectionVisible: true }
+          };
+      return Response.json({ success: true, result });
+    },
+    async closeSession() {}
+  };
+
+  const retry = await sendWhatsAppMessage({
+    text: 'Retry',
+    initialState: completedState(),
+    usersKv: area.usersKv,
+    sessionsKv: makeKv(),
+    aiResults: [{
+      language: 'en', tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: 'Retry',
+        answer_value: 'retry', journey_type: 'blocked-operation-recovery'
+      },
+      clarifying_question: null
+    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }],
+    captureClassifierContext: true,
+    browserBinding,
+    db
+  });
+  assert.equal(retry.response.status, 200);
+  const branchReply = retry.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(branchReply, /ordering-page candidates/i);
+  assert.match(branchReply, /KFC Sandton ordering page/i);
+  assert.equal(browserCalls.length, 1, 'Retry should run only the discovery browser session');
+
+  const selected = await sendWhatsAppMessage({
+    text: '1',
+    initialState: completedState(),
+    usersKv: retry.usersKv,
+    sessionsKv: retry.sessionsKv,
+    aiResults: [{
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }, {
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }],
+    captureClassifierContext: true,
+    browserBinding,
+    db
+  });
+  assert.equal(selected.response.status, 200);
+  assert.equal(selected.aiCalls, 0, 'a numbered branch choice must use its deterministic journey contract, not depend on model availability');
+  const menuReply = selected.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(menuReply, /KFC — sandton/i, 'AI calls=' + selected.aiCalls + '; classifier=' + JSON.stringify(selected.classifierResults));
+  assert.match(menuReply, /Zinger Meal — R89\.90/);
+  assert.match(menuReply, /ask for approval before any order/i);
+  assert.equal(browserCalls.length, 2, 'branch selection should run one catalogue browser session');
+  const saved = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}');
+  assert.equal(saved.blockedOperations?.[0]?.status, 'DONE');
+  assert.equal(saved.blockedOperations?.[0]?.channelUrl, 'https://order.kfc.co.za/sandton');
+  assert.equal(saved.pendingPublicBranchSelection ?? undefined, undefined);
 });
