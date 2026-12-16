@@ -994,6 +994,22 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
 });
 
 
+test('Worker sends a KFC typo request through Core without resuming the employment interview', async () => {
+  const result = await sendWhatsAppMessage({
+    text: 'Get khc',
+    initialState: completedState(),
+    aiResults: [coreEnvelope('Get khc', 'FOOD_GROCERY_ORDER', { store: 'khc' })],
+    useCoreInterpreter: true
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.step, 'COMPLETED');
+  assert.equal(result.savedState.data.targetRole, 'Store Manager');
+  assert.ok(result.outbound.some(item => item.url.includes('/sendMessage/')),
+    'the Core-classified food request must receive a WhatsApp response');
+  assert.ok(!result.outbound.some(item => /work history|store manager interview/i.test(String(item.body?.message || ''))),
+    'the food request must not bleed into the saved employment interview');
+});
+
 test('real WhatsApp webhook restores a Worker-checkpointed work-history interview on plain continue without losing progress', async () => {
   const original = originalState();
   original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
