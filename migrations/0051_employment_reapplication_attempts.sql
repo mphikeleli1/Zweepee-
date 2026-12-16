@@ -1,5 +1,5 @@
 -- Allow a candidate to start a genuinely new application attempt for a vacancy.
--- Preserve every existing attempt, approval snapshot, event, audit row and notification.
+-- Preserve every existing attempt, event, audit row, notification and status-change token.
 -- Rebuild every table that has an FK to employment_applications together. This avoids
 -- dropping a referenced parent while dependent rows exist, with foreign_keys enabled.
 
