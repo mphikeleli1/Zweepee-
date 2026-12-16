@@ -38,7 +38,9 @@ test('legacy state bridge reads the durable checkpoint without writing or mutati
   assert.deepEqual(result.state, JSON.parse(payload));
   assert.equal(db.calls.filter((call) => typeof call === 'string').length, 1);
   assert.match(db.calls[0], /^SELECT state_json, updated_at FROM mrai_journey_state/);
-  assert.equal(Object.isFrozen(result.state), false);
+  assert.equal(Object.isFrozen(result.state), true);
+  assert.equal(Object.isFrozen(result.state.cart), true);
+  assert.equal(Object.isFrozen(result.state.cart[0]), true);
 });
 
 test('legacy state bridge returns an explicit empty snapshot when no checkpoint exists', async () => {
