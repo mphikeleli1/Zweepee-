@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coordinateInboundMessage, dispatchPlannedTasks } from '../src/core/orchestration/inboundCoordinator.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
+import { createPublicClickCollectTaskAdapter } from '../src/core/adapters/publicClickCollectTaskAdapter.js';
 
 function modelEnv(message, disposition = 'NONE') {
   const output = {
@@ -91,6 +92,15 @@ function taskStore() {
     records,
     async listByActor(actorId) {
       return [...records.values()].filter(item => item.actorId === actorId).map(item => structuredClone(item));
+    },
+    async get(actorId, taskId) {
+      const item = records.get(actorId + ':' + taskId);
+      return item ? structuredClone(item) : null;
+    },
+    async compareAndSwap(actorId, taskId, version, status, next) {
+      const key = actorId + ':' + taskId, current = records.get(key);
+      if (!current || current.version !== version || current.status !== status) return false;
+      records.set(key, structuredClone(next)); return true;
     },
     async createBatch(batch) {
       const existing = batch.map((item) => records.get(item.actorId + ':' + item.taskId));
@@ -859,4 +869,87 @@ test('drained queued task batch resumes the exact parked journey owner', async (
   assert.equal(result.resumedJourney.status, 'ACTIVE');
   assert.equal(result.resumedJourney.interruptedByTaskId, null);
   assert.equal(journeys.record.status, 'ACTIVE');
+});
+
+test('Core universal inbound gate dispatches retail through verified open-world discovery and live catalogue', async () => {
+  const message = 'Get me an independent pharmacy in Sandton for collection';
+  const span = (value) => {
+    const start = message.indexOf(value);
+    return { start, end: start + value.length, text: value };
+  };
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.com/api',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test',
+    AI: {
+      async run() {
+        return { response: JSON.stringify({
+          schemaVersion: '2.0', interpretationId: 'retail-discovery-test', language: 'en',
+          tasks: [{
+            taskId: 'model-retail-task', intent: 'RETAIL_SHOPPING',
+            evidence: [{ start: 0, end: message.length, text: message }],
+            entities: [
+              { type: 'store', value: 'independent pharmacy', evidence: span('independent pharmacy') },
+              { type: 'collection_location', value: 'Sandton', evidence: span('Sandton') }
+            ],
+            missing: [], confidence: 0.99
+          }],
+          journey: { disposition: 'NONE' }
+        }) };
+      }
+    }
+  };
+  const journeys = new Map();
+  const journeyStore = {
+    async listByActor(actorId) {
+      return [...journeys.values()].filter(item => item.actorId === actorId).map(item => structuredClone(item));
+    },
+    async insert(record) {
+      const key = record.actorId + ':' + record.journeyId;
+      if (journeys.has(key)) return false;
+      journeys.set(key, structuredClone(record)); return true;
+    },
+    async get(actorId, journeyId) {
+      const item = journeys.get(actorId + ':' + journeyId);
+      return item ? structuredClone(item) : null;
+    },
+    async compareAndSwap(actorId, journeyId, version, next) {
+      const key = actorId + ':' + journeyId, current = journeys.get(key);
+      if (!current || current.version !== version) return false;
+      journeys.set(key, structuredClone(next)); return true;
+    }
+  };
+  const tasks = taskStore();
+  const adapter = createPublicClickCollectTaskAdapter({
+    taskStore: tasks, journeyStore, capabilityId: 'commerce.retail',
+    supportedIntents: ['RETAIL_SHOPPING'], env,
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      if (body.operation === 'catalog') {
+        return new Response(JSON.stringify({
+          ok: true, currency: 'ZAR', checkedAt: Date.now(),
+          items: [{ id: 'item-1', name: 'Household item', priceCents: 1999, available: true }]
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        ok: true, businessVerified: true, identityEvidenceId: 'retail-evidence-1',
+        businessId: 'retail-1', businessName: 'Independent Pharmacy',
+        category: 'Pharmacy', area: 'Sandton', branch: 'Sandton',
+        channelUrl: 'https://independent-pharmacy.co.za/order',
+        verifiedHost: 'independent-pharmacy.co.za', channelType: 'WEB',
+        fulfilment: 'CLICK_AND_COLLECT'
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+  });
+  const result = await coordinateInboundMessage({
+    ...base, eventStore: memoryEventStore(), env, message,
+    journeyStore, taskStore: tasks,
+    taskAdapters: { 'commerce.retail': adapter },
+    journeyAdapters: { 'commerce.retail': adapter }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'VERIFIED_MERCHANT_CHANNEL_PREPARED');
+  assert.equal(result.startedTask.task.status, 'PREPARED');
+  assert.equal(result.startedTask.discovery.identityEvidenceId, 'retail-evidence-1');
+  assert.equal(result.startedTask.discovery.catalogue[0].priceCents, 1999);
+  assert.equal(result.startedTask.orderSubmissionEnabled, false);
 });
