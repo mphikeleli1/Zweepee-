@@ -281,3 +281,16 @@ test('D1 journey checkpoint persists blocked operations and selected branch stat
   assert.deepEqual(persisted.blockedOperations, [operation]);
   assert.deepEqual(persisted.pendingPublicBranchSelection, branchSelection);
 });
+
+test('expired abandoned CLAIMED operation returns to BLOCKED for renewed confirmation', async () => {
+  const session = { blockedOperations: [{
+    ...blockedOperation, status: 'CLAIMED', claimToken: 'abandoned',
+    leaseUntil: Date.now() - 1000, expiresAt: Date.now() - 500
+  }] };
+  const engine = makeSessionEngine({ discover: async () => { throw new Error('must not run'); } }, session);
+  const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
+  assert.match(result.text, /Do you still want me to retry/);
+  assert.equal(session.blockedOperations[0].status, 'BLOCKED');
+  assert.equal(session.blockedOperations[0].leaseUntil, null);
+  assert.equal(session.blockedOperations[0].requiresConfirmation, true);
+});
