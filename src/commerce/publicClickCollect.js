@@ -439,6 +439,74 @@ export class AnyPublicBusinessAdapter {
     };
   }
 
+  async verifyCandidate({ query, area, candidate } = {}) {
+    let candidateUrl;
+    try { candidateUrl = new URL(String(candidate?.url || '')); } catch {
+      return { available: false, code: 'MERCHANT_CANDIDATE_URL_INVALID' };
+    }
+    if (!isPublicHttps(candidateUrl.toString()) || !isRegistrablePublicHostname(candidateUrl.hostname) ||
+        candidateUrl.username || candidateUrl.password) {
+      return { available: false, code: 'MERCHANT_CANDIDATE_URL_NOT_PUBLIC' };
+    }
+    const cleanUrl = candidateUrl.toString();
+    let result;
+    if (this.browserRun.isConfigured()) {
+      result = await this.browserRun.catalog({
+        channelUrl: cleanUrl,
+        verifiedHost: candidateUrl.hostname.toLowerCase(),
+        businessName: String(query || '').trim(),
+        branch: String(candidate?.title || candidate?.name || '').trim(),
+        area: String(area || '').trim()
+      });
+      if (!result?.ok || !result.evidence?.collectionVisible || !result.evidence?.finalUrl) {
+        return { available: false, code: result?.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED' };
+      }
+      return {
+        available: true, businessVerified: true,
+        businessId: null,
+        businessName: String(query || '').trim(),
+        category: 'General Retail',
+        branch: String(candidate?.title || candidate?.name || '').trim() || null,
+        area: String(area || '').trim(),
+        channelUrl: result.evidence.finalUrl,
+        verifiedHost: candidateUrl.hostname.toLowerCase(),
+        channelType: 'WEB',
+        identityEvidenceId: 'browser-run:' + candidateUrl.hostname.toLowerCase() + ':' + String(result.checkedAt || Date.now()),
+        fulfilment: 'CLICK_AND_COLLECT',
+        catalogue: Array.isArray(result.items) ? result.items : [],
+        evidence: result.evidence
+      };
+    }
+
+    result = await this.call('verify_candidate', {
+      query: String(query || '').trim(),
+      area: String(area || '').trim(),
+      candidateUrl: cleanUrl,
+      candidateTitle: String(candidate?.title || candidate?.name || '').trim(),
+      fulfilment: 'CLICK_AND_COLLECT'
+    });
+    const verifiedUrl = verifiedPublicChannel(result.channelUrl, result.verifiedHost);
+    if (!result.ok || result.businessVerified !== true || !verifiedUrl ||
+        !String(result.identityEvidenceId || '').trim() ||
+        result.fulfilment !== 'CLICK_AND_COLLECT') {
+      return { available: false, code: result.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED' };
+    }
+    return {
+      available: true, businessVerified: true,
+      businessId: String(result.businessId || ''),
+      businessName: String(result.businessName || query || '').trim(),
+      category: String(result.category || 'General Retail'),
+      branch: String(result.branch || candidate?.title || '').trim() || null,
+      area: String(area || '').trim(),
+      channelUrl: verifiedUrl,
+      verifiedHost: String(result.verifiedHost).toLowerCase(),
+      channelType: ['WEB', 'APP_WEBVIEW', 'WHATSAPP', 'ORDERING_PLATFORM'].includes(result.channelType) ? result.channelType : 'WEB',
+      identityEvidenceId: String(result.identityEvidenceId),
+      fulfilment: 'CLICK_AND_COLLECT',
+      evidence: result.evidence || null
+    };
+  }
+
   async fetchCatalog(discovery = {}) {
     const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
     if (!channelUrl || discovery.businessVerified !== true || !String(discovery.identityEvidenceId || '').trim() ||
