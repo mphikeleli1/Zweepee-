@@ -10,8 +10,8 @@ const FIELD_OWNERS = Object.freeze({
   'journey.continuity': ['flow', 'parkedFlow', 'parkedSessionJourneys'],
   'employment.candidate': ['jobOnboardingActive', 'parkedJobOnboarding', 'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'employerRegistrationDraft'],
   'google.workspace': ['universalEmailDraft', 'gmailInboxResults', 'selectedGmailMessage', 'workspaceDraft', 'pendingUniversalExecution', 'pendingAgentExecution', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft'],
-  'commerce.restaurant': ['restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection'],
-  'commerce.food': ['foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents', 'cart', 'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId', 'activeAddress', 'step']
+  'commerce.restaurant': ['restaurantMenuStep', 'restaurantMenuDraft'],
+  'commerce.food': ['pendingPublicRestaurantBrand', 'pendingPublicBranchSelection', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents', 'cart', 'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId', 'activeAddress', 'step']
 });
 
 const OWNER_BY_FIELD = new Map(
