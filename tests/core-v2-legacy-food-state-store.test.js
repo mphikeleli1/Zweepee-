@@ -1,0 +1,208 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createLegacyFoodStateStore } from '../src/core/compatibility/legacyFoodStateStore.js';
+
+function makeDb(initialState, { forceConflict = false } = {}) {
+  let row = {
+    state_json: JSON.stringify(initialState),
+    updated_at: 1000
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          if (/^SELECT state_json, updated_at FROM mrai_journey_state/.test(sql.trim())) {
+            return { async first() { return row ? { ...row } : null; } };
+          }
+          if (/^UPDATE mrai_journey_state SET state_json/.test(sql.trim())) {
+            return {
+              async run() {
+                if (forceConflict || !row ||
+                    row.updated_at !== args[3] ||
+                    row.state_json !== args[4]) {
+                  return { meta: { changes: 0 } };
+                }
+                row = { state_json: args[0], updated_at: args[1] };
+                return { meta: { changes: 1 } };
+              }
+            };
+          }
+          throw new Error('Unexpected SQL in fake D1: ' + sql);
+        }
+      };
+    }
+  };
+  return {
+    db,
+    getState() { return JSON.parse(row.state_json); },
+    getVersion() { return row.updated_at; }
+  };
+}
+
+function publicOperation(overrides = {}) {
+  return {
+    id: 'op_kfc_123456',
+    kind: 'PUBLIC_RESTAURANT_ORDER',
+    label: 'KFC in Sandton',
+    brandId: 'kfc',
+    brandName: 'KFC',
+    area: 'Sandton',
+    stage: 'DISCOVER',
+    status: 'BLOCKED',
+    createdAt: 1000,
+    expiresAt: 100000,
+    attempts: 0,
+    ...overrides
+  };
+}
+
+test('Core claims only the exact public restaurant operation and redacts its lease token', async () => {
+  const initial = {
+    futureField: { mustRemain: true },
+    blockedOperations: [
+      publicOperation(),
+      { id: 'google-op-123', kind: 'GOOGLE_CALENDAR_CREATE', status: 'BLOCKED', keep: 'untouched' }
+    ]
+  };
+  const fixture = makeDb(initial);
+  const store = createLegacyFoodStateStore(fixture.db);
+  const claimed = await store.claimPublicRestaurantOperation({
+    actorPhone: '+27 82 123 4567',
+    operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-123',
+    now: 2000
+  });
+  assert.equal(claimed.ok, true);
+  assert.equal(claimed.outcome, 'PUBLIC_OPERATION_CLAIMED');
+  assert.equal(claimed.leaseUntil, 62000);
+  assert.equal(claimed.operation.status, 'CLAIMED');
+  assert.equal(Object.hasOwn(claimed.operation, 'claimToken'), false);
+  assert.equal(claimed.claimToken, 'claim-token-123');
+
+  const saved = fixture.getState();
+  assert.equal(saved.blockedOperations[0].claimToken, 'claim-token-123');
+  assert.deepEqual(saved.blockedOperations[1], initial.blockedOperations[1]);
+  assert.deepEqual(saved.futureField, initial.futureField);
+
+  const read = await store.read('27821234567');
+  assert.equal(read.ok, true);
+  assert.equal(read.publicRestaurantClaimTokenCount, 1);
+  assert.equal(JSON.stringify(read).includes('claim-token-123'), false);
+});
+
+test('Core renews a live lease only with the exact claim token', async () => {
+  const fixture = makeDb({ blockedOperations: [publicOperation()] });
+  const store = createLegacyFoodStateStore(fixture.db);
+  await store.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-123', now: 2000
+  });
+  const renewed = await store.renewPublicRestaurantOperationClaim({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-123', now: 3000
+  });
+  assert.equal(renewed.ok, true);
+  assert.equal(renewed.leaseUntil, 63000);
+
+  const rejected = await store.renewPublicRestaurantOperationClaim({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'wrong-token-123', now: 4000
+  });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.code, 'LEGACY_PUBLIC_OPERATION_CLAIM_LOST');
+});
+
+test('Core updates branch selection and its exact candidate list atomically', async () => {
+  const initial = {
+    blockedOperations: [
+      publicOperation(),
+      { id: 'other-op-123', kind: 'GOOGLE_CALENDAR_CREATE', status: 'BLOCKED' }
+    ]
+  };
+  const fixture = makeDb(initial);
+  const store = createLegacyFoodStateStore(fixture.db);
+  const claim = await store.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-123', now: 2000
+  });
+  const candidates = [{ title: 'KFC Sandton', url: 'https://order.kfc.co.za/sandton' }];
+  const updated = await store.updatePublicRestaurantOperation({
+    actorPhone: '27821234567',
+    operationId: 'op_kfc_123456',
+    claimToken: claim.claimToken,
+    now: 3000,
+    operationPatch: { stage: 'SELECT_BRANCH', status: 'BLOCKED', candidates },
+    statePatch: {
+      pendingPublicBranchSelection: {
+        operationId: 'op_kfc_123456', brandId: 'kfc', area: 'Sandton',
+        candidates, createdAt: 1000
+      }
+    }
+  });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.operation.stage, 'SELECT_BRANCH');
+  assert.equal(updated.operation.status, 'BLOCKED');
+  assert.equal(Object.hasOwn(updated.operation, 'claimToken'), false);
+  const saved = fixture.getState();
+  assert.equal(saved.blockedOperations[0].claimToken, undefined);
+  assert.deepEqual(saved.pendingPublicBranchSelection.candidates, candidates);
+  assert.deepEqual(saved.blockedOperations[1], initial.blockedOperations[1]);
+});
+
+test('Core refuses to claim non-food operations and expired public requests', async () => {
+  const fixture = makeDb({
+    blockedOperations: [
+      { id: 'google-op-123', kind: 'GOOGLE_CALENDAR_CREATE', status: 'BLOCKED' },
+      publicOperation({ expiresAt: 1500 })
+    ]
+  });
+  const store = createLegacyFoodStateStore(fixture.db);
+  const other = await store.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'google-op-123',
+    claimToken: 'claim-token-123', now: 2000
+  });
+  assert.equal(other.code, 'LEGACY_PUBLIC_OPERATION_NOT_FOUND');
+  const expired = await store.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-123', now: 2000
+  });
+  assert.equal(expired.code, 'LEGACY_PUBLIC_OPERATION_EXPIRED');
+});
+
+test('Core never replays a live claim, uncertain operation or a cooldown-blocked retry', async () => {
+  const fixture = makeDb({ blockedOperations: [publicOperation()] });
+  const store = createLegacyFoodStateStore(fixture.db);
+  await store.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-123', now: 2000
+  });
+  const busy = await store.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-456', now: 3000
+  });
+  assert.equal(busy.code, 'LEGACY_PUBLIC_OPERATION_BUSY');
+
+  const cooldownFixture = makeDb({
+    blockedOperations: [publicOperation({ lastAttemptAt: 2000 })]
+  });
+  const cooldownStore = createLegacyFoodStateStore(cooldownFixture.db);
+  const limited = await cooldownStore.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-456', now: 3001
+  });
+  assert.equal(limited.code, 'LEGACY_PUBLIC_OPERATION_RATE_LIMITED');
+  assert.equal(limited.retryAfterMs, 14999);
+});
+
+test('Core CAS conflicts do not overwrite newer session state', async () => {
+  const initial = { blockedOperations: [publicOperation()], marker: 'original' };
+  const fixture = makeDb(initial, { forceConflict: true });
+  const store = createLegacyFoodStateStore(fixture.db);
+  const result = await store.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-123', now: 2000
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LEGACY_FOOD_SOURCE_VERSION_CONFLICT');
+  assert.deepEqual(fixture.getState(), initial);
+});
