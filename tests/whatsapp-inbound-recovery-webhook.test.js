@@ -310,7 +310,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
 
 
 
-const aiOk = (counter) => ({ async run() { counter.n++; return { response: JSON.stringify({ language:'en', tasks:[], active_journey_response:{is_answer:false,is_help_request:false,evidence:''}, clarifying_question:'Please clarify.' }) }; } });
+const aiOk = (counter) => ({ async run(_model, input) { counter.n++; const message = String(input?.messages?.[1]?.content || 'hello mrAI'); return { response: JSON.stringify({ schemaVersion:'2.0', interpretationId:'recovery-test-' + counter.n, language:'en', tasks:[{ taskId:'task-1', intent:'OTHER', evidence:[{ start:0, end:message.length, text:message }], entities:[], missing:[], confidence:0.99 }], journey:{ disposition:'NONE' } }) }; } });
 const hook = (id, text='hello mrAI') => new Request('https://w.example/api/v25/webhook/greenapi', { method:'POST', headers:{'Content-Type':'application/json'},
   body: JSON.stringify({ typeWebhook:'incomingMessageReceived', idMessage:id, senderData:{chatId:'27820000000@c.us'}, messageData:{typeMessage:'textMessage',textMessageData:{textMessage:text}} }) });
 function setup() {
