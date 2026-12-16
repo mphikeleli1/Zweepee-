@@ -14,3 +14,5 @@ jobs:
         with:
           node-version: 20
       - run: npm test
+      - name: Validate employment reapplication migration with SQLite
+        run: python3 tests/validate-employment-migration-0051.py
