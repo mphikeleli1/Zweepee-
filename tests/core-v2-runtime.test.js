@@ -59,7 +59,14 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
   assert.throws(() => createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
     capabilityAdapters: { 'commerce.food': { capabilityId: 'commerce.food', async start() {}, async advance() {} } }
-  }), /deterministic start\(\), advance\(\) and reconcile\(\)/);
+  }), /exact supportedIntents allowlist/);
+  assert.throws(() => createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    capabilityAdapters: { 'commerce.food': {
+      capabilityId: 'commerce.food',
+      async start() {}, async advance() {}, async reconcile() {}
+    } }
+  }), /exact supportedIntents allowlist/);
 });
 
 test('Core 2.0 exposes a read-only legacy state reader without replacing legacy stores', async () => {
