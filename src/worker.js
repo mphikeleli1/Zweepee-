@@ -1096,6 +1096,18 @@ const worker = {
             buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
           }
+          // A provider message ID is mandatory: without it, durable deduplication
+          // cannot protect the session from provider retries. Fail closed and let
+          // the provider retry rather than processing an untracked inbound message.
+          if (sender && !inboundMessageId) {
+            console.error('[whatsapp-inbound-dedupe] rejected inbound message without provider message ID');
+            return new Response(JSON.stringify({
+              success: false, retry: true, error: 'MISSING_PROVIDER_MESSAGE_ID'
+            }), {
+              status: 503,
+              headers: { 'Retry-After': '30', 'Content-Type': 'application/json' }
+            });
+          }
           // Serialize all inbound messages for this WhatsApp sender across Worker isolates.
           // Event-ID deduplication remains a separate protection inside the critical section.
           let senderLock = null;
