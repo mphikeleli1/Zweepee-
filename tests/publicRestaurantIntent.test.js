@@ -8,6 +8,12 @@ test('natural restaurant requests recognise KFC without inventing an area', () =
   });
 });
 
+test('Core-grounded KHC store entity resolves through the deterministic KFC catalogue alias', () => {
+  assert.deepEqual(parsePublicRestaurantRequest('Get khc', { store: 'khc' }), {
+    brandId: 'kfc', area: '', needsArea: true, resumed: false
+  });
+});
+
 test('a bare restaurant brand name starts the ordering journey', () => {
   assert.deepEqual(parsePublicRestaurantRequest('KFC'), {
     brandId: 'kfc', area: '', needsArea: true, resumed: false
