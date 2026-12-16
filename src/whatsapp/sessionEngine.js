@@ -6,7 +6,7 @@ import { CommerceAggregator } from '../commerce/aggregator.js';
 import { CLICK_COLLECT_BRANDS } from '../commerce/publicClickCollect.js';
 import { parsePublicRestaurantRequest } from '../commerce/publicRestaurantIntent.js';
 import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
-import { getCustomerFoodOrderStatus } from '../commerce/foodOrderOperations.js';
+import { getCustomerFoodOrderStatus, assessFoodPaymentReadiness } from '../commerce/foodOrderOperations.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { appendParkedSessionJourney } from './journeyCheckpoint.js';
@@ -4413,38 +4413,41 @@ export class WhatsAppSessionEngine {
         const email = paymentMatch[2].toLowerCase();
         const order = await menuService.getCustomerOrder(orderId, waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
-        const quoteExpired = Number(order.quote_expires_at) <= Date.now();
-        if (order.payment_status === 'PAID') {
+        const courierSubaccount = this.env?.COURIER_PAYSTACK_SUBACCOUNT;
+        const readiness = assessFoodPaymentReadiness(order, { now: Date.now(), courierSubaccount });
+        if (readiness.code === 'ALREADY_PAID') {
           return { text: `✅ Paystack has already confirmed payment for order *${orderId}*. Do not pay again. Ask me for the order status to see the courier or support update.` };
         }
-        if (order.payment_status === 'PENDING' && quoteExpired) {
+        if (readiness.code === 'EXPIRED_EXISTING_PAYMENT') {
           return { text: `⚠️ The delivery quote for order *${orderId}* has expired. Do not use the old Paystack link. The link may still be active because mrAI cannot cancel a checkout already created at Paystack. If you already paid, do not pay again; wait for Paystack confirmation and contact support.` };
         }
-        if (order.payment_initialization_state === 'READY' && order.payment_authorization_url) {
-          return { text: `💳 *Your payment link is ready*\n\nOrder: *${orderId}*\nTotal: *R${(Number(order.customer_total_cents) / 100).toFixed(2)}*\nCourier quote valid until: *${new Date(Number(order.quote_expires_at)).toLocaleString('en-ZA')}*\n\nPay securely using this existing Paystack link:\n${order.payment_authorization_url}\n\nDo not create another payment. Do not pay after the courier quote expiry. Your order is not paid until Paystack confirms it.` };
+        if (readiness.code === 'EXISTING_LINK_READY') {
+          return { text: `💳 *Your payment link is ready*\n\nOrder: *${orderId}*\nTotal: *R${(Number(order.customer_total_cents) / 100).toFixed(2)}*\nCourier quote valid until: *${new Date(Number(order.quote_expires_at)).toLocaleString('en-ZA')}*\n\nPay securely using this existing Paystack link:\n${readiness.authorizationUrl}\n\nDo not create another payment. Do not pay after the courier quote expiry. Your order is not paid until Paystack confirms it.` };
         }
-        if (order.payment_initialization_state === 'PROCESSING' || order.payment_initialization_state === 'UNCERTAIN') {
+        if (readiness.code === 'EXISTING_LINK_EXPIRED') {
+          return { text: 'The courier quote expired after the payment link was created. Do not use the old link; it may still be active at Paystack. If you already paid, do not pay again and contact support.' };
+        }
+        if (readiness.code === 'INITIALIZATION_UNCERTAIN') {
           return { text: 'Payment setup is already in progress or needs reconciliation. I will not create another payment session and risk duplicate payment attempts. Please contact support with order ' + orderId + '.' };
         }
-        if (order.status !== 'ACCEPTED_BY_RESTAURANT' || order.payment_status !== 'NOT_STARTED') {
+        if (readiness.code === 'ORDER_NOT_READY') {
           return { text: 'This order is not ready for payment. Ask me for the order status if needed.' };
         }
-        if (quoteExpired) {
+        if (readiness.code === 'QUOTE_EXPIRED') {
           return { text: 'The delivery quote has expired. Please place the order again so I can get a fresh courier quote.' };
         }
-        const courierSubaccount = this.env?.COURIER_PAYSTACK_SUBACCOUNT;
-        if (!order.paystack_subaccount_code || !courierSubaccount) {
+        if (readiness.code === 'PAYOUT_ACCOUNTS_MISSING') {
           return { text: 'Payment is not enabled yet: the restaurant and courier Paystack payout accounts must both be configured. No payment link has been created.' };
         }
-        const marginCents = Number(order.customer_total_cents) - Number(order.item_price_cents) - Number(order.courier_amount_cents);
+        const marginCents = readiness.expectedPlatformShareCents;
         const paymentReference = `mrai-food-${order.order_id}`;
         const claimed = await menuService.claimPaymentInitialization({
           orderId, customerPhone: waId, email, reference: paymentReference,
-          restaurantSubaccount: order.paystack_subaccount_code,
-          courierSubaccount,
-          expectedRestaurantShareCents: Number(order.item_price_cents),
-          expectedCourierShareCents: Number(order.courier_amount_cents),
-          expectedPlatformShareCents: marginCents
+          restaurantSubaccount: readiness.restaurantSubaccount,
+          courierSubaccount: readiness.courierSubaccount,
+          expectedRestaurantShareCents: readiness.expectedRestaurantShareCents,
+          expectedCourierShareCents: readiness.expectedCourierShareCents,
+          expectedPlatformShareCents: readiness.expectedPlatformShareCents
         });
         if (!claimed) {
           const latest = await menuService.getCustomerOrder(orderId, waId);
@@ -4461,6 +4464,7 @@ export class WhatsAppSessionEngine {
         }
         try {
           const payment = await this.paystack.initializeFoodSplitPayment({
+
             email,
             reference: paymentReference,
             foodSubtotalCents: Number(order.item_price_cents),

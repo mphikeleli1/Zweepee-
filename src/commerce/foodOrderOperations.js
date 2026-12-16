@@ -48,3 +48,33 @@ export function getCustomerFoodOrderStatus(order, now = Date.now()) {
     expiredUnpaidLink
   });
 }
+
+/**
+ * Pure payment preflight. It never claims an order or contacts Paystack;
+ * the authoritative RestaurantMenuService claim remains the concurrency gate.
+ */
+export function assessFoodPaymentReadiness(order, { now = Date.now(), courierSubaccount } = {}) {
+  if (!order || typeof order !== 'object') throw new TypeError('A persisted food order is required');
+  const quoteExpired = Number(order.quote_expires_at) <= Number(now);
+  if (order.payment_status === 'PAID') return { code: 'ALREADY_PAID' };
+  if (order.payment_status === 'PENDING' && quoteExpired) return { code: 'EXPIRED_EXISTING_PAYMENT' };
+  if (order.payment_initialization_state === 'READY' && order.payment_authorization_url) {
+    return { code: quoteExpired ? 'EXISTING_LINK_EXPIRED' : 'EXISTING_LINK_READY', authorizationUrl: order.payment_authorization_url };
+  }
+  if (order.payment_initialization_state === 'PROCESSING' || order.payment_initialization_state === 'UNCERTAIN') {
+    return { code: 'INITIALIZATION_UNCERTAIN' };
+  }
+  if (order.status !== 'ACCEPTED_BY_RESTAURANT' || order.payment_status !== 'NOT_STARTED') {
+    return { code: 'ORDER_NOT_READY' };
+  }
+  if (quoteExpired) return { code: 'QUOTE_EXPIRED' };
+  if (!order.paystack_subaccount_code || !courierSubaccount) return { code: 'PAYOUT_ACCOUNTS_MISSING' };
+  return {
+    code: 'READY_TO_CLAIM',
+    restaurantSubaccount: order.paystack_subaccount_code,
+    courierSubaccount,
+    expectedRestaurantShareCents: Number(order.item_price_cents),
+    expectedCourierShareCents: Number(order.courier_amount_cents),
+    expectedPlatformShareCents: Number(order.customer_total_cents) - Number(order.item_price_cents) - Number(order.courier_amount_cents)
+  };
+}
