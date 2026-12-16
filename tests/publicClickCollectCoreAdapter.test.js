@@ -4,17 +4,20 @@ import { createPublicClickCollectTaskAdapter } from '../src/core/adapters/public
 
 function makeStore(task) {
   let current = structuredClone(task);
+  let failNext = false;
   return {
     async get(actorId, taskId) {
       return actorId === current.actorId && taskId === current.taskId ? structuredClone(current) : null;
     },
     async compareAndSwap(actorId, taskId, version, status, next) {
+      if (failNext) { failNext = false; return false; }
       if (actorId !== current.actorId || taskId !== current.taskId ||
           version !== current.version || status !== current.status) return false;
       current = structuredClone(next);
       return true;
     },
-    current: () => structuredClone(current)
+    current: () => structuredClone(current),
+    failNextWrite: () => { failNext = true; }
   };
 }
 
@@ -120,12 +123,16 @@ test('Core merchant adapter asks one missing discovery question and resumes thro
   assert.equal(started.journey.currentQuestion.text, 'Which town, suburb or area should I check for collection?');
   assert.equal(started.journey.data.awaiting, 'area');
 
+  store.failNextWrite();
   const advanced = await adapter.advance({
     actorId: original.actorId, journey: started.journey, answer: 'Sandton',
     inboundEventId: 'GREEN_API:event-1', now: 2000
   });
-  assert.equal(advanced.ok, true);
-  assert.equal(advanced.task.status, 'PREPARED');
-  assert.equal(advanced.discovery.identityEvidenceId, 'evidence-2');
+  assert.equal(advanced.ok, false);
+  assert.equal(advanced.code, 'MERCHANT_DISCOVERY_STATE_SYNC_PENDING');
+  const recovered = await adapter.reconcile({ actorId: original.actorId, journeyId: started.journey.journeyId, now: 3000 });
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.task.status, 'PREPARED');
+  assert.equal(recovered.discovery.identityEvidenceId, 'evidence-2');
   assert.equal((await journeys.get(original.actorId, started.journey.journeyId)).status, 'COMPLETED');
 });
