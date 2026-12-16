@@ -19,6 +19,7 @@ import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSch
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
+import { createLegacyFoodStateStore } from './compatibility/legacyFoodStateStore.js';
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
@@ -48,6 +49,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const eventStore = createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
   const legacyStateReader = createLegacyStateReader(db);
+  // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
+  // This preserves legacy checkout state without taking over order/payment execution.
+  const legacyFoodStateStore = createLegacyFoodStateStore(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
   const publicFoodDiscovery = createPublicClickCollectTaskAdapter({
     taskStore, journeyStore, env, capabilityId: 'commerce.food', supportedIntents: ['FOOD_GROCERY_ORDER']
@@ -358,6 +362,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
     },
     legacyStateReader,
+    legacyFoodStateStore,
+    inspectLegacyFoodState(actorId) {
+      return legacyFoodStateStore.read(actorId);
+    },
     inspectLegacyState(actorId) {
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
     },
