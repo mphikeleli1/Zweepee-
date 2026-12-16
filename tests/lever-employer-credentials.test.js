@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 const baseVacancy = {
+  application_ref: 'MR-CREDENTIAL-123',
   raw_json: JSON.stringify({
     lever: {
       provider: 'LEVER',
@@ -14,7 +15,12 @@ const baseVacancy = {
 const candidate = {
   fullName: 'Test Candidate',
   phone: '+27820001111',
-  profile: { email: 'candidate@example.com' }
+  profile: {
+    email: 'candidate@example.com',
+    applicationCvDocuments: {
+      'MR-CREDENTIAL-123': { objectKey: 'approved/credential-cv.pdf', approved: true, classification: 'CV' }
+    }
+  }
 };
 
 test('Lever API credentials are selected by vacancy employer, without cross-employer fallback', async () => {

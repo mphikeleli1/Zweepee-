@@ -1,0 +1,30 @@
+name: Cloudflare Worker dry-run build
+
+on:
+  push:
+    branches:
+      - fix/application-pack-question-interruption
+  pull_request:
+    branches:
+      - fix/employment-screening-interruption-guard
+      - review/mrai-universal-journey-clean-20261215
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build Worker without deploying
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.json
