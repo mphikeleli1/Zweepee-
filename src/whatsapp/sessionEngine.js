@@ -4164,39 +4164,71 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' };
         }
+        const blockedOperations = Array.isArray(session.blockedOperations) ? session.blockedOperations : [];
+        if (blockedOperations.filter(item => item?.status === 'BLOCKED' || item?.status === 'CLAIMED').length >= 5) {
+          return { text: 'You already have five saved requests waiting for recovery. I have not replaced or deleted any of them. Please finish or cancel one before starting another.' };
+        }
+        const operationId = globalThis.crypto?.randomUUID?.() ||
+          ('op_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10));
+        const operation = {
+          id: operationId, kind: 'PUBLIC_RESTAURANT_ORDER',
+          label: brand.name + ' in ' + restaurantRequest.area,
+          brandId: restaurantRequest.brandId, brandName: brand.name,
+          area: restaurantRequest.area, stage: 'DISCOVER', status: 'BLOCKED',
+          createdAt: Date.now(), expiresAt: Date.now() + 30 * 60 * 1000, attempts: 0
+        };
+        session.blockedOperations = [...blockedOperations, operation];
         delete session.pendingPublicRestaurantBrand;
         await this.saveSession(waId, session);
         const adapter = this.commerce.publicClickCollect.get(restaurantRequest.brandId);
-        if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
+        if (!adapter) {
+          operation.reason = 'ADAPTER_UNAVAILABLE';
+          await this.saveSession(waId, session);
+          return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. I have saved your request. Nothing has been ordered.' };
+        }
         const branch = await adapter.discover({ area: restaurantRequest.area });
         if (!branch.available) {
           if (branch.code === 'HUMAN_SELECTION_REQUIRED' && branch.candidates?.length) {
             const candidates = branch.candidates.slice(0, 5);
+            operation.stage = 'SELECT_BRANCH';
+            operation.candidates = candidates;
             session.pendingPublicBranchSelection = {
-              brandId: restaurantRequest.brandId,
-              area: restaurantRequest.area,
-              candidates,
-              createdAt: Date.now()
+              operationId, brandId: restaurantRequest.brandId,
+              area: restaurantRequest.area, candidates, createdAt: operation.createdAt
             };
             await this.saveSession(waId, session);
             const choices = candidates.map((item, index) => (index + 1) + '. ' + (item.title || brand.name + ' ordering page') + '\\n' + item.url).join('\\n\\n');
             return { text: 'I found these public ' + brand.name + ' ordering-page candidates near ' + restaurantRequest.area + '. Reply with the number for the correct branch. I will verify its collection service and live menu before showing products.\\n\\n' + choices };
           }
+          operation.reason = branch.code || 'DISCOVERY_UNAVAILABLE';
+          await this.saveSession(waId, session);
           if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
-            return { text: 'I have your ' + brand.name + ' request and your area, but mrAI’s live menu connection for this store is not configured yet. I will not pretend to place the order. You can continue through the store’s official customer ordering page: ' + brand.orderUrl + '\\n\\nAny order you place there is made directly with ' + brand.name + ', not through mrAI.' };
+            return { text: 'I have your ' + brand.name + ' request and your area, but mrAI’s live menu connection for this store is not configured yet. I will not pretend to place the order. You can continue through the store’s official customer ordering page: ' + brand.orderUrl + '\\n\\nYour original request is saved. Send *Retry* after the connection is configured. Any order you place there is made directly with ' + brand.name + ', not through mrAI.' };
           }
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
             ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
             : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
-          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
+          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered. Your request is saved; send *Retry* when the connection is available.' };
         }
+        operation.stage = 'CATALOG';
+        operation.channelUrl = branch.channelUrl;
+        operation.branchId = branch.branchId || '';
+        operation.branchName = branch.branch || restaurantRequest.area;
+        await this.saveSession(waId, session);
         const items = await adapter.fetchCatalog({
           area: restaurantRequest.area,
           channelUrl: branch.channelUrl,
           branchId: branch.branchId || ''
         });
-        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
-        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
+        if (!items.length) {
+          operation.reason = 'CATALOGUE_UNAVAILABLE';
+          await this.saveSession(waId, session);
+          return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Your request and branch are saved. Send *Retry* when you want me to check again. Nothing has been ordered.\\n' + branch.channelUrl };
+        }
+        operation.status = 'DONE';
+        operation.completedAt = Date.now();
+        await this.saveSession(waId, session);
+        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\\nLive menu checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
       }
     }
 
