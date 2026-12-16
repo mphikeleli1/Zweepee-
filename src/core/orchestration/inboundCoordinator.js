@@ -424,6 +424,7 @@ export async function coordinateInboundMessage(input = {}) {
     provider,
     eventId,
     message,
+    payload = null,
     eventTimestamp,
     now = () => Date.now()
   } = input;
@@ -440,9 +441,9 @@ export async function coordinateInboundMessage(input = {}) {
     return fail('INBOUND_EVENT_STORE_REQUIRED');
   }
 
-  const messageHash = await digest(message);
+  const messageHash = await digest(payload === null ? message : JSON.stringify({ message, payload }));
   const claimed = await eventStore.claim({
-    provider, eventId, actorId, messageHash, message,
+    provider, eventId, actorId, messageHash, message, payload,
     eventTimestamp,
     now: now()
   });
@@ -471,6 +472,7 @@ export async function coordinateInboundMessage(input = {}) {
           recovered = await coordinateClaimedInboundMessage({
             ...input,
             message: claimed.message,
+            payload: claimed.payload,
             eventTimestamp: claimed.eventTimestamp,
             eventClaimToken: claimed.token,
             messageHash
@@ -547,7 +549,10 @@ export async function coordinateInboundMessage(input = {}) {
   let result;
   try {
     result = await coordinateClaimedInboundMessage({
-      ...input, eventClaimToken: claimed.token, messageHash
+      ...input,
+      adapterContext: { ...(input.adapterContext || {}), inboundPayload: payload },
+      eventClaimToken: claimed.token,
+      messageHash
     });
   } catch (_) {
     result = fail('INBOUND_EVENT_PROCESSING_FAILED', { retrySafe: true });
