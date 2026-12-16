@@ -308,7 +308,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
   try {
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 12345 }, env, scheduledCtx);
 
-    assert.ok(aiCalls >= 2, 'recovery must re-enter the actual webhook and run the intent and active-journey classifiers');
+    assert.ok(aiCalls >= 1, 'recovery must re-enter the actual webhook and pass through Core intent interpretation');
     const callsAfterRecovery = aiCalls;
     assert.equal(event.status, 'COMPLETED', 'the recovered webhook must persist completion');
     assert.equal(event.recovery_attempts, 1);
@@ -527,7 +527,7 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
 
     assert.equal(event.status, 'COMPLETED', 'scheduler replay must pass Meta HMAC verification and complete through worker.fetch');
     assert.equal(event.recovery_attempts, 1);
-    assert.ok(ai.calls >= 2, 'the recovered Meta webhook must execute both normal classifiers');
+    assert.ok(ai.calls >= 1, 'the recovered Meta webhook must pass through Core intent interpretation');
     assert.equal(sent.length, 1, 'signed recovery must send exactly one normal Meta WhatsApp reply');
     assert.equal(sent[0].to, sender);
     assert.match(sent[0].text, /what would you like me to do/i);
