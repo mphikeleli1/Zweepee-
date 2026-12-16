@@ -361,7 +361,27 @@ export class GoogleWorkspaceOAuth {
 
 /** Provider adapter for approved Google Workspace actions. */
 export class GoogleWorkspaceAdapter {
+  // Only Calendar creation opts into automatic recovery: its client-generated
+  // event ID is unique within the calendar. Other Google write APIs stay off.
+  supportsIdempotencyKey = true;
   constructor({ oauth, fetchImpl = fetch }) { this.oauth = oauth; this.fetchImpl = fetchImpl.bind(globalThis); }
+
+  async lookupByIdempotencyKey(operation, context) {
+    if (operation.kind !== 'calendar.create' || !operation.eventId) return { status:'UNSUPPORTED' };
+    const token = await this.oauth.getAccessToken({userId:context.userId,email:operation.email});
+    try {
+      const event = await googleFetch(token,
+        '/calendar/v3/calendars/'+encodeURIComponent(operation.calendarId || 'primary')+
+        '/events/'+encodeURIComponent(operation.eventId), {}, this.fetchImpl);
+      return { status:'FOUND', submission:{
+        provider:'calendar',eventId:event.id,calendarId:operation.calendarId || 'primary',
+        htmlLink:event.htmlLink
+      }};
+    } catch (error) {
+      if (error?.status === 404 || error?.code === 'GOOGLE_API_404') return { status:'NOT_FOUND', definitive:true };
+      throw error;
+    }
+  }
 
   // Read-only Gmail operations. These do not enter the approval queue because
   // they do not modify the user's mailbox or send anything.
@@ -591,7 +611,8 @@ export class GoogleWorkspaceAdapter {
       need(event.summary,'Event title'); need(event.start?.dateTime || event.start?.date,'Event start');
       need(event.end?.dateTime || event.end?.date,'Event end');
       const preview = {service:'Google Calendar',action:'Create event',title:event.summary,start:event.start,end:event.end,attendees:event.attendees||[]};
-      return {preview,operation:{kind:'calendar.create',calendarId:input.calendarId||'primary',email:need(input.email,'Connected Google address'),event}};
+      const eventId = crypto.randomUUID().replace(/-/g, '').toLowerCase();
+      return {preview,operation:{kind:'calendar.create',calendarId:input.calendarId||'primary',email:need(input.email,'Connected Google address'),event:{...event,id:eventId},eventId}};
     }
     if (action === 'docs.create') {
       const title = need(input.title,'Document title');
@@ -665,7 +686,7 @@ export class GoogleWorkspaceAdapter {
     if (operation.kind === 'calendar.create') {
       const id = encodeURIComponent(operation.calendarId);
       const result = await googleFetch(token,`/calendar/v3/calendars/${id}/events`,{
-        method:'POST',body:json(operation.event)
+        method:'POST',body:json({...operation.event,id:operation.eventId || operation.event?.id})
       },this.fetchImpl);
       return {provider:'calendar',eventId:result.id,calendarId:operation.calendarId,htmlLink:result.htmlLink};
     }

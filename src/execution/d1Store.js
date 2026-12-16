@@ -66,7 +66,8 @@ export class D1ExecutionStore {
       evidence: await decryptJson(row.evidence_json, secret),
       errorCode: row.error_code,
       createdAt: row.created_at, updatedAt: row.updated_at,
-      approvedAt: row.approved_at, submittedAt: row.submitted_at, verifiedAt: row.verified_at
+      approvedAt: row.approved_at, submittedAt: row.submitted_at, verifiedAt: row.verified_at,
+      recoveryLeaseUntil: row.recovery_lease_until
     };
   }
 
@@ -85,6 +86,52 @@ export class D1ExecutionStore {
       await encryptJson(item.evidence,this.encryptionSecret),item.errorCode,
       item.createdAt,item.updatedAt
     ).run();
+  }
+
+  // Keep the execution UNKNOWN while reconciling. The token and expiry are
+  // claimed atomically, so a crashed worker cannot strand APPROVED forever.
+  async claimRecovery(id, token, now, leaseUntil) {
+    const result = await this.db.prepare(`
+      UPDATE mrai_executions
+      SET recovery_token = ?, recovery_lease_until = ?, updated_at = ?
+      WHERE id = ? AND state = 'UNKNOWN'
+        AND (recovery_token IS NULL OR recovery_lease_until IS NULL OR recovery_lease_until <= ?)
+    `).bind(token, leaseUntil, now, id, now).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
+  async finishRecovery(id, token, patch) {
+    const columns = {
+      state: 'state', updatedAt: 'updated_at', submittedAt: 'submitted_at',
+      verifiedAt: 'verified_at', errorCode: 'error_code'
+    };
+    const sets = [];
+    const values = [];
+    for (const [key, column] of Object.entries(columns)) {
+      if (Object.hasOwn(patch, key)) { sets.push(column + ' = ?'); values.push(patch[key]); }
+    }
+    for (const [key, column] of [['submission','submission_json'],['evidence','evidence_json']]) {
+      if (Object.hasOwn(patch, key)) {
+        sets.push(column + ' = ?');
+        values.push(await encryptJson(patch[key], this.encryptionSecret));
+      }
+    }
+    if (!sets.length) throw new Error('EMPTY_EXECUTION_UPDATE');
+    sets.push('recovery_token = NULL', 'recovery_lease_until = NULL');
+    values.push(id, token);
+    const result = await this.db.prepare(
+      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE id = ? AND state = 'UNKNOWN' AND recovery_token = ?`
+    ).bind(...values).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
+  async releaseRecovery(id, token, now) {
+    const result = await this.db.prepare(`
+      UPDATE mrai_executions
+      SET recovery_token = NULL, recovery_lease_until = NULL, updated_at = ?
+      WHERE id = ? AND state = 'UNKNOWN' AND recovery_token = ?
+    `).bind(now, id, token).run();
+    return Number(result.meta?.changes || 0) === 1;
   }
 
   async compareAndSet(id, expectedState, patch) {

@@ -5,6 +5,7 @@ on:
     branches:
       - fix/application-pack-question-interruption
       - fix/universal-blocked-operation-recovery-20261216
+      - fix/universal-execution-safe-recovery-20261216
   pull_request:
     branches:
       - fix/employment-screening-interruption-guard

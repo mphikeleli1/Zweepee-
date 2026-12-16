@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth, readGoogleResponseTextLimited } from '../src/integrations/googleWorkspace.js';
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
+import { ConnectorRegistry, ExecutionService, MemoryExecutionStore, EXECUTION_STATES } from '../src/execution/index.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
@@ -733,4 +734,108 @@ test('Gmail archive cannot override a current-step answer classification', async
   await engine.handleIncomingMessage('27820000000', 'archive this email');
   assert.equal(calls.prepare, 0, 'a message classified as an answer must never trigger Gmail archive');
   assert.equal(calls.execute, 0);
+});
+
+
+test('Google Calendar uses a stable client event ID and reconciles accepted events without duplication', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),options});
+    if (options.method === 'POST') {
+      const event = JSON.parse(options.body);
+      return new Response(JSON.stringify({id:event.id,htmlLink:'https://calendar.google.com/event?eid='+event.id}),{status:200,headers:{'Content-Type':'application/json'}});
+    }
+    const eventId = decodeURIComponent(String(url).split('/').pop());
+    return new Response(JSON.stringify({id:eventId,htmlLink:'https://calendar.google.com/event?eid='+eventId}),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',event:{summary:'Supplier meeting',start:{dateTime:'2026-12-20T09:00:00+02:00'},end:{dateTime:'2026-12-20T10:00:00+02:00'}}
+  },{userId:'27820000000',action:'calendar.create'});
+  assert.match(prepared.operation.eventId,/^[a-f0-9]{32}$/);
+  assert.equal(prepared.operation.event.id,prepared.operation.eventId);
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',idempotencyKey:'calendar-exec-1'});
+  assert.equal(JSON.parse(calls[0].options.body).id,prepared.operation.eventId);
+  const lookup = await adapter.lookupByIdempotencyKey(prepared.operation,{userId:'27820000000',idempotencyKey:'calendar-exec-1'});
+  assert.equal(lookup.status,'FOUND');
+  assert.equal(lookup.submission.eventId,prepared.operation.eventId);
+  assert.equal(submission.eventId,prepared.operation.eventId);
+  assert.equal(calls.length,2);
+});
+
+test('Google Calendar permits resubmission only after an authoritative 404 lookup', async () => {
+  let createCalls = 0;
+  let lookupCalls = 0;
+  const fetchImpl = async (url, options = {}) => {
+    if (options.method === 'POST') {
+      createCalls++;
+      const event = JSON.parse(options.body);
+      return new Response(JSON.stringify({id:event.id}),{status:200,headers:{'Content-Type':'application/json'}});
+    }
+    lookupCalls++;
+    return new Response(JSON.stringify({error:{message:'Not found'}}),{status:404,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',event:{summary:'Site visit',start:{dateTime:'2026-12-20T09:00:00+02:00'},end:{dateTime:'2026-12-20T10:00:00+02:00'}}
+  },{userId:'27820000000',action:'calendar.create'});
+  const lookup = await adapter.lookupByIdempotencyKey(prepared.operation,{userId:'27820000000'});
+  assert.deepEqual(lookup,{status:'NOT_FOUND',definitive:true});
+  await adapter.execute(prepared.operation,{userId:'27820000000'});
+  assert.equal(lookupCalls,1);
+  assert.equal(createCalls,1);
+});
+
+test('Google Workspace does not claim retry support for Gmail sends or Drive writes', async () => {
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl:async()=>new Response('{}',{status:200})});
+  const result = await adapter.lookupByIdempotencyKey({kind:'gmail.send',email:'b@example.com'},{userId:'27820000000'});
+  assert.deepEqual(result,{status:'UNSUPPORTED'});
+});
+
+
+test('end-to-end universal execution recovers a Calendar timeout without creating a duplicate', async () => {
+  let postAttempts = 0;
+  let lookupAttempts = 0;
+  let providerEvent = null;
+  const fetchImpl = async (url, options = {}) => {
+    if (options.method === 'POST') {
+      postAttempts++;
+      providerEvent = JSON.parse(options.body);
+      // Simulate Google accepting the event while the response is lost.
+      throw new Error('simulated connection reset after provider acceptance');
+    }
+    lookupAttempts++;
+    if (!providerEvent) return new Response(JSON.stringify({error:{message:'Not found'}}),{status:404});
+    return new Response(JSON.stringify({
+      id:providerEvent.id,summary:providerEvent.summary,
+      htmlLink:'https://calendar.google.com/event?eid='+providerEvent.id
+    }),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const registry = new ConnectorRegistry().register({
+    provider:'google-workspace',domains:['calendar'],adapter
+  });
+  const service = new ExecutionService({
+    registry,store:new MemoryExecutionStore(),idFactory:()=> 'calendar-recovery-e2e-1'
+  });
+  const prepared = await service.prepare({
+    userId:'27820000000',provider:'google-workspace',domain:'calendar',action:'calendar.create',
+    input:{
+      email:'b@example.com',
+      event:{
+        summary:'Supplier meeting',
+        start:{dateTime:'2026-12-20T09:00:00+02:00'},
+        end:{dateTime:'2026-12-20T10:00:00+02:00'}
+      }
+    }
+  });
+  const uncertain = await service.approveAndExecute({
+    executionId:prepared.id,userId:'27820000000',approval:true,previewVersion:prepared.previewVersion
+  });
+  assert.equal(uncertain.state,EXECUTION_STATES.UNKNOWN);
+  const recovered = await service.recoverUnknown({executionId:prepared.id,userId:'27820000000'});
+  assert.equal(recovered.state,EXECUTION_STATES.SUCCEEDED);
+  assert.equal(postAttempts,1,'the original event POST must not be repeated');
+  assert.equal(lookupAttempts,2,'one lookup for recovery and one for final verification');
+  assert.equal(recovered.submission.eventId,providerEvent.id);
 });
