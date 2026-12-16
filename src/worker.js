@@ -1567,6 +1567,28 @@ const worker = {
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
+        const retryableBlockedOperations = Array.isArray(s.blockedOperations)
+          ? s.blockedOperations.filter(operation => operation?.status === 'BLOCKED' &&
+              Number(operation.expiresAt || 0) > Date.now())
+          : [];
+        if (retryableBlockedOperations.length === 1) {
+          const operation = retryableBlockedOperations[0];
+          activeJourneyContexts.push({
+            type: 'blocked-operation-recovery',
+            journeyLabel: operation.label || operation.brandName || operation.kind || 'saved operation',
+            currentQuestion: 'A previously blocked operation is saved. The user may ask to retry or continue it. Resume only this exact saved operation; do not treat the message as a new task.',
+            step: operation.stage || 'BLOCKED',
+            answerContract: { type: 'control', values: ['retry', 'try again', 'continue'] }
+          });
+        } else if (retryableBlockedOperations.length > 1) {
+          activeJourneyContexts.push({
+            type: 'multiple-blocked-operations',
+            journeyLabel: 'saved operations',
+            currentQuestion: 'There are multiple saved blocked operations: ' +
+              retryableBlockedOperations.map(operation => operation.label || operation.brandName || operation.kind || operation.id).join('; ') +
+              '. Ask the user which exact operation they want to retry. Do not execute any until one is identified.'
+          });
+        }
         if (s.pendingBusinessOperationClarification) activeJourneyContexts.push({
           type: 'business-operation-clarification',
           journeyLabel: 'business document preparation',
