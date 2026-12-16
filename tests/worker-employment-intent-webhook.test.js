@@ -169,11 +169,35 @@ const originalState = () => {
   return state;
 };
 
+function coreEnvelope(message, intent, entities = {}, disposition = 'NONE') {
+  const sourceSpan = (value) => {
+    const start = message.indexOf(value);
+    assert.notEqual(start, -1, 'Core test entity must be an exact source span');
+    return { start, end: start + value.length, text: value };
+  };
+  return {
+    schemaVersion: '2.0',
+    interpretationId: 'worker-core-test',
+    language: 'en',
+    tasks: [{
+      taskId: 'worker-task-1',
+      intent,
+      evidence: [sourceSpan(message)],
+      entities: Object.entries(entities).map(([type, value]) => ({
+        type, value, evidence: sourceSpan(value)
+      })),
+      missing: [],
+      confidence: 0.99
+    }],
+    journey: { disposition }
+  };
+}
+
 function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -236,7 +260,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     // This suite exercises the mature legacy WhatsApp handlers with their original
     // deterministic contract. Core's production gate is covered by its own bridge
     // tests; inject the legacy interpreter here so these handler tests stay focused.
-    const deps = {
+    const deps = useCoreInterpreter ? {} : {
       interpretMessage: async (...args) => {
         if (captureClassifierContext) classifierContexts.push(args[2]);
         const result = await interpretMessage(...args);
@@ -1009,7 +1033,8 @@ test('real WhatsApp webhook restores a Worker-checkpointed work-history intervie
     initialState: parked.savedState,
     usersKv: parked.usersKv,
     sessionsKv: parked.sessionsKv,
-    aiResults: [noTask]
+    aiResults: [coreEnvelope('continue', 'JOB_SEEKING', { operation: 'continue' })],
+    useCoreInterpreter: true
   });
   assert.equal(resumed.response.status, 200);
   assert.equal(resumed.savedState.step, 'WORK_HISTORY_INTERVIEW');
@@ -1027,7 +1052,8 @@ test('real WhatsApp webhook restores a Worker-checkpointed work-history intervie
     initialState: resumed.savedState,
     usersKv: resumed.usersKv,
     sessionsKv: resumed.sessionsKv,
-    aiResults: [noTask]
+    aiResults: [coreEnvelope('continue', 'JOB_SEEKING', { operation: 'continue' }, 'NEW_REQUEST')],
+    useCoreInterpreter: true
   });
   assert.equal(secondContinue.response.status, 200);
   assert.equal(secondContinue.savedState.step, 'WORK_HISTORY_INTERVIEW');
@@ -1046,7 +1072,8 @@ test('plain continue during an active work-history interview repeats the current
     text: 'continue',
     initialState: original,
     initialSession: { jobOnboardingActive: true, parkedJobOnboarding: false },
-    aiResults: [noTask]
+    aiResults: [coreEnvelope('continue', 'JOB_SEEKING', { operation: 'continue' }, 'NEW_REQUEST')],
+    useCoreInterpreter: true
   });
 
   assert.equal(result.response.status, 200);
