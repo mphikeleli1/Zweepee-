@@ -4279,7 +4279,7 @@ export class WhatsAppSessionEngine {
       const restaurantRequest = parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
         savedArea: session.activeAddress || '',
-        store: groundedIntents.find(task => task.intent === 'FOOD_GROCERY_ORDER')?.entities?.store || ''
+        store: singleFrontDoorTask?.intent === 'FOOD_GROCERY_ORDER' ? singleFrontDoorTask.entities?.store || '' : ''
       });
       if (restaurantRequest) {
         const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
