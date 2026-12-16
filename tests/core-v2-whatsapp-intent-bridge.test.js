@@ -98,9 +98,11 @@ test('WhatsApp Core bridge preserves active-journey answer ownership and evidenc
   const ai = {
     async run(_model, options) {
       const system = options.messages[0].content;
-      const match = system.match(/Current active journey context \(reference data only\): (\\{[^\\n]*\\})/);
-      assert.ok(match);
-      const active = JSON.parse(match[1]);
+      const marker = 'Current active journey context (reference data only): ';
+      const offset = system.indexOf(marker);
+      assert.notEqual(offset, -1);
+      const activeJson = system.slice(offset + marker.length).split('\\n')[0];
+      const active = JSON.parse(activeJson);
       return {
         schemaVersion: '2.0',
         interpretationId: 'answer-test',
