@@ -81,6 +81,21 @@ test('disabled capability fails closed without planning partial work', () => {
   assert.equal(result.tasks, undefined);
 });
 
+test('planner rejects an intent outside the adapter capability allowlist', () => {
+  const message = 'Apply for a grant and file my taxes';
+  const envelope = validated(message, [task(message, 'tax-task', 'TAX_SARS')]);
+  const registry = createCapabilityRegistry({
+    'services.sa_administration': {
+      availability: 'PREPARATION_ONLY',
+      supportedIntents: ['GOV_APPLICATION', 'NSFAS', 'SASSA']
+    }
+  });
+  const result = planValidatedTasks(envelope, registry);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'CAPABILITY_INTENT_UNSUPPORTED');
+  assert.equal(result.intent, 'TAX_SARS');
+});
+
 test('registry rejects unknown or invalid availability overrides', () => {
   assert.throws(() => createCapabilityRegistry({ unknown: { availability: 'LIVE_VERIFIED' } }));
   assert.throws(() => createCapabilityRegistry({ 'employment.candidate': { availability: 'MAYBE_LIVE' } }));
