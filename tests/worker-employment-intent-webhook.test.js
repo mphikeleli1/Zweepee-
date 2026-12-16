@@ -2515,14 +2515,18 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
       language: 'en', tasks: [],
       active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
       clarifying_question: null
-    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }],
+    }, { verdict: 'ANSWER', clarifying_question: '', tasks: [] }, {
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }],
     captureClassifierContext: true,
     browserBinding,
     db
   });
   assert.equal(selected.response.status, 200);
   const menuReply = selected.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(menuReply, /KFC — Sandton/);
+  assert.match(menuReply, /KFC — Sandton/, 'AI calls=' + selected.aiCalls + '; classifier=' + JSON.stringify(selected.classifierResults));
   assert.match(menuReply, /Zinger Meal — R89\.90/);
   assert.match(menuReply, /ask for approval before any order/i);
   assert.equal(browserCalls.length, 2, 'branch selection should run one catalogue browser session');
