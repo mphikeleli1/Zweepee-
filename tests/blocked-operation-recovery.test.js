@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
 function fakeDb(initialState, initialUpdatedAt = 100) {
   let row = { state_json: JSON.stringify(initialState), updated_at: initialUpdatedAt };
@@ -104,4 +105,77 @@ test('an expired CLAIMED lease can be atomically reclaimed after a crashed read 
   assert.equal(result.operation.status, 'CLAIMED');
   assert.equal(result.operation.claimToken, 'recovery-owner');
   assert.equal(result.operation.attempts, 1);
+});
+
+function makeSessionEngine(adapter) {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  engine.commerce.publicClickCollect = { get: () => adapter };
+  engine.employmentJourney.claimBlockedOperation = async (_phone, id, token, now) => ({
+    success: true, status: 'CLAIMED',
+    operation: { ...blockedOperation, id, status: 'CLAIMED', claimToken: token, leaseUntil: now + 30000, attempts: 1 }
+  });
+  engine.saveSession = async () => {};
+  return engine;
+}
+
+const blockedOperation = {
+  id: 'op-kfc-live', kind: 'PUBLIC_RESTAURANT_ORDER', label: 'KFC in Sandton',
+  brandId: 'kfc', brandName: 'KFC', area: 'Sandton',
+  stage: 'DISCOVER', status: 'BLOCKED',
+  createdAt: Date.now(), expiresAt: Date.now() + 1800000, attempts: 0
+};
+
+test('retry resumes the saved KFC discovery and returns verified menu items', async () => {
+  const adapter = {
+    discover: async ({ area }) => {
+      assert.equal(area, 'Sandton');
+      return { available: true, channelUrl: 'https://order.kfc.co.za/sandton', branchId: 'kfc-sandton', branch: 'Sandton' };
+    },
+    fetchCatalog: async ({ channelUrl }) => {
+      assert.equal(channelUrl, 'https://order.kfc.co.za/sandton');
+      return [{ id: 'zinger', name: 'Zinger Meal', priceCents: 8990 }];
+    }
+  };
+  const engine = makeSessionEngine(adapter);
+  const session = { blockedOperations: [{ ...blockedOperation }] };
+  const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
+  assert.match(result.text, /KFC — Sandton/);
+  assert.match(result.text, /Zinger Meal — R89\.90/);
+  assert.equal(session.blockedOperations[0].status, 'DONE');
+});
+
+test('failed catalogue retry preserves the exact selected branch for another retry', async () => {
+  const adapter = {
+    discover: async () => { throw new Error('must not rediscover a selected branch'); },
+    fetchCatalog: async ({ channelUrl, area }) => {
+      assert.equal(channelUrl, 'https://order.kfc.co.za/sandton');
+      assert.equal(area, 'Sandton');
+      return [];
+    }
+  };
+  const engine = makeSessionEngine(adapter);
+  const session = { blockedOperations: [{
+    ...blockedOperation, stage: 'CATALOG',
+    channelUrl: 'https://order.kfc.co.za/sandton', branchId: 'kfc-sandton',
+    branchName: 'Sandton'
+  }] };
+  const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
+  assert.match(result.text, /selected branch are saved/);
+  assert.equal(session.blockedOperations[0].status, 'BLOCKED');
+  assert.equal(session.blockedOperations[0].channelUrl, 'https://order.kfc.co.za/sandton');
+});
+
+test('retry that discovers candidate branches preserves them for customer selection', async () => {
+  const adapter = {
+    discover: async () => ({ available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates: [
+      { title: 'KFC Sandton', url: 'https://order.kfc.co.za/sandton' }
+    ] }),
+    fetchCatalog: async () => { throw new Error('catalogue must wait for branch selection'); }
+  };
+  const engine = makeSessionEngine(adapter);
+  const session = { blockedOperations: [{ ...blockedOperation }] };
+  const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
+  assert.match(result.text, /Reply with the number/);
+  assert.equal(session.blockedOperations[0].stage, 'SELECT_BRANCH');
+  assert.equal(session.pendingPublicBranchSelection.operationId, blockedOperation.id);
 });
