@@ -138,7 +138,7 @@ export class CloudflareBrowserRunBridge {
     }
   }
 
-  isConfigured() { return Boolean(this.browser && typeof this.browser.script === 'function'); }
+  isConfigured() { return Boolean(this.browser && typeof this.browser.acquire === 'function' && typeof this.browser.script === 'function'); }
 
   async run(script, values = {}, allowedDomains = []) {
     if (!this.isConfigured() || typeof this.browser.acquire !== 'function') {
