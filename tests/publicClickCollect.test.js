@@ -624,7 +624,7 @@ test('registrable host validation rejects unlisted shared public suffixes and ho
   }
 });
 
-test('fixed-chain adapters stay fail-closed without verified retailer egress or approved automation', async () => {
+test('fixed-chain discovery uses configured native Browser Run and fails closed on browser errors', async () => {
   let acquired = 0;
   const adapter = new PublicClickCollectAdapter('kfc', {
     env: { BROWSER: {
@@ -632,11 +632,11 @@ test('fixed-chain adapters stay fail-closed without verified retailer egress or 
       script: async () => { throw new Error('must remain unused'); }
     } }
   });
-  assert.equal(adapter.isConfigured(), false);
+  assert.equal(adapter.isConfigured(), true);
   const result = await adapter.discover({ area: 'Sandton' });
   assert.equal(result.available, false);
-  assert.equal(result.code, 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED');
-  assert.equal(acquired, 0);
+  assert.equal(result.code, 'BROWSER_RUN_FAILED');
+  assert.equal(acquired, 1);
 });;
 
 test('fixed-chain and open-world automation requests reject redirects and carry a bounded timeout', async () => {
