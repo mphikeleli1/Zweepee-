@@ -273,11 +273,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
       return { response: JSON.stringify({
         schemaVersion: '2.0', interpretationId: 'recovery-clarification',
         language: 'en',
-        tasks: [{
-          taskId: 'recovery-clarification-task', intent: 'OTHER',
-          evidence: [{ start: 0, end: message.length, text: message }],
-          entities: [], missing: [], confidence: 0.99
-        }],
+        tasks: [],
         journey: { disposition: 'NONE' }
       }) };
     }}
@@ -494,11 +490,7 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
       return { response: JSON.stringify({
         schemaVersion: '2.0', interpretationId: 'recovery-clarification',
         language: 'en',
-        tasks: [{
-          taskId: 'recovery-clarification-task', intent: 'OTHER',
-          evidence: [{ start: 0, end: message.length, text: message }],
-          entities: [], missing: [], confidence: 0.99
-        }],
+        tasks: [],
         journey: { disposition: 'NONE' }
       }) };
     }}
