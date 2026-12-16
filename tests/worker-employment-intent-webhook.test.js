@@ -367,6 +367,74 @@ test('signed Meta messages without provider IDs are quarantined and acknowledged
   assert.equal(aiCalls, 0);
 });
 
+test('blank and overlong Green-API provider IDs are quarantined instead of entering deduplication retry loops', async () => {
+  const original = completedState();
+  const db = makeDb();
+  for (const messageId of ['   ', 'x'.repeat(257)]) {
+    const result = await sendWhatsAppMessage({
+      text: 'Get me KFC',
+      initialState: original,
+      aiResults: [noTask],
+      messageId,
+      db
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.result.rejected, 1);
+    assert.equal(result.aiCalls, 0);
+    assert.deepEqual(result.savedState, original);
+  }
+  assert.equal(db.inboundRejections.size, 2);
+  assert.deepEqual([...db.inboundRejections.values()].map(x => x.reason), [
+    'INVALID_PROVIDER_MESSAGE_ID', 'INVALID_PROVIDER_MESSAGE_ID'
+  ]);
+});
+
+test('Meta messages without sender identities are quarantined before session handling', async () => {
+  const db = makeDb();
+  const secret = 'meta-test-secret-for-inbound-quarantine';
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [{ changes: [{ value: { messages: [{
+      id: 'meta-no-sender-1',
+      type: 'text',
+      text: { body: 'Get me KFC' }
+    }] } }] }]
+  });
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signatureBytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
+  const signature = 'sha256=' + Array.from(signatureBytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  let aiCalls = 0;
+  const env = {
+    DB: db,
+    USER_PASSPORT_DO: makeSenderNamespace(),
+    USERS_KV: makeKv(),
+    SESSIONS_KV: makeKv(),
+    CATALOG_CACHE_KV: makeKv(),
+    META_APP_SECRET: secret,
+    AI: { async run() { aiCalls++; throw new Error('AI must not run for a Meta event without sender identity'); } }
+  };
+  const request = () => new Request('https://worker.example/api/v25/webhook/whatsapp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-hub-signature-256': signature },
+    body: rawBody
+  });
+  const first = await handleWebhookRequest(request(), env, { waitUntil() {} });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).rejected, 1);
+  assert.equal(aiCalls, 0);
+  assert.equal([...db.inboundRejections.values()][0].reason, 'MISSING_SENDER_ID');
+  const retry = await handleWebhookRequest(request(), env, { waitUntil() {} });
+  assert.equal(retry.status, 200);
+  assert.equal(db.inboundRejections.size, 1);
+  assert.equal(aiCalls, 0);
+});
+
 test('food requests are not routed by a restaurant phrase recogniser', async () => {
   const original = completedState();
   const result = await sendWhatsAppMessage({
