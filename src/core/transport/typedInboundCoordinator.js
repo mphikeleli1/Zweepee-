@@ -57,22 +57,24 @@ export async function coordinateTypedInboundEvent({
 
   if (claimed.replay) {
     if (!claimed.recoveryRequired) return { ...claimed.result, replayed: true };
-    const recovered = await adapter.reconcile({
-      ...adapterContext, envelope, actorId, provider, eventId,
+    if (typeof eventStore.reclaimRecovery !== 'function') {
+      return fail('INBOUND_EVENT_RECOVERY_CLAIM_UNAVAILABLE', { retrySafe: true });
+    }
+    const reclaimed = await eventStore.reclaimRecovery({
+      provider, eventId, actorId, messageHash,
       previousResult: claimed.result, now: now()
     });
-    if (!recovered?.ok && recovered?.retrySafe !== true) {
-      const saved = await eventStore.complete({
-        provider, eventId, actorId, messageHash,
-        token: claimed.token, result: recovered || fail('INBOUND_MODALITY_RECONCILIATION_FAILED'),
-        now: now()
-      });
-      return saved?.ok ? recovered : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
+    if (!reclaimed?.ok || reclaimed.claimed !== true || typeof reclaimed.token !== 'string') {
+      return fail('INBOUND_EVENT_RECOVERY_NOT_CLAIMED', { retrySafe: true });
     }
+    const recovered = await adapter.reconcile({
+      ...adapterContext, envelope, actorId, provider, eventId,
+      previousResult: reclaimed.previousResult, now: now()
+    });
     const pending = recovered?.retrySafe === true;
     const saved = pending
-      ? await eventStore.markRecoveryRequired({ provider, eventId, actorId, messageHash, token: claimed.token, result: recovered, now: now() })
-      : await eventStore.complete({ provider, eventId, actorId, messageHash, token: claimed.token, result: recovered, now: now() });
+      ? await eventStore.markRecoveryRequired({ provider, eventId, actorId, messageHash, token: reclaimed.token, result: recovered, now: now() })
+      : await eventStore.complete({ provider, eventId, actorId, messageHash, token: reclaimed.token, result: recovered || fail('INBOUND_MODALITY_RECONCILIATION_FAILED'), now: now() });
     return saved?.ok ? { ...recovered, recovered: true } : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
   }
 
