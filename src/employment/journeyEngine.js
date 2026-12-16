@@ -179,6 +179,7 @@ export class EmploymentJourneyEngine {
       claimToken,
       leaseUntil: timestamp + 60000,
       attempts: Number(operation.attempts || 0) + 1,
+      lastAttemptAt: timestamp,
       updatedAt: timestamp
     };
     operations[index] = claimed;
