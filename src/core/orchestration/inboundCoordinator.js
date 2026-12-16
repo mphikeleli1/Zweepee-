@@ -133,6 +133,7 @@ async function coordinateClaimedInboundMessage({
   journeyAdapters = null,
   adapterContext = {},
   resolveAnswerSchema = null,
+  interpretInbound = interpretInboundMessage,
   eventStore = null,
   eventClaimToken = null,
   messageHash = null,
@@ -178,7 +179,8 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
-  const interpretation = await interpretInboundMessage(env, message, {
+  if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
+  const interpretation = await interpretInbound(env, message, {
     activeJourney: activeJourneyContext(currentJourney, answerSchema)
   });
   if (!interpretation.ok) return fail(interpretation.code, {
