@@ -77,6 +77,20 @@ INSERT INTO employment_applications
 VALUES ('application-2', 'candidate-1', 'vacancy-1', 'MR-TEST-2', 5, 5);
 SQL
 assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_applications WHERE candidate_id='candidate-1' AND vacancy_id='vacancy-1';")" "2" "candidate can reapply to same vacancy"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_employment_applications_queue','idx_employment_applications_ref','idx_employment_applications_candidate_vacancy','idx_recruitment_audit_application','idx_employment_notifications_queue');")" "5" "rebuilt employment indexes restored"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM pragma_table_info('employment_applications') WHERE name IN ('application_pack_json','application_pack_version','application_pack_reviewed_at','application_pack_sha256');")" "4" "application-pack snapshot columns retained"
+
+# Existing notification deduplication remains enforced after its table rebuild.
+if sqlite3 -batch -bail "$DB_FILE" <<'SQL'
+PRAGMA foreign_keys=ON;
+INSERT INTO employment_candidate_notifications
+  (notification_id, application_id, candidate_id, notification_type, message_text, created_at, updated_at)
+VALUES ('notification-duplicate', 'application-1', 'candidate-1', 'APPLICATION_UPDATE', 'Test notification', 5, 5);
+SQL
+then
+  echo "FAIL: notification uniqueness constraint was lost" >&2
+  exit 1
+fi
 
 violations="$(sqlite3 -batch "$DB_FILE" 'PRAGMA foreign_key_check;')"
 if [[ -n "$violations" ]]; then
