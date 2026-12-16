@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { interpretMessage, resolveGroundedJourneyOwner } from '../src/intentLayer.js';
+import { buildMessages, interpretMessage, resolveGroundedJourneyOwner } from '../src/intentLayer.js';
 
 function fakeDb(initialState, initialUpdatedAt = 100) {
   let row = { state_json: JSON.stringify(initialState), updated_at: initialUpdatedAt };
@@ -364,4 +364,28 @@ test('exact Retry control is accepted only inside the matching blocked-operation
   const appended = await interpretMessage(env, 'Retry, order McDonalds', context);
   assert.equal(appended.ok, false);
   assert.ok(aiCalls > 0);
+});
+
+
+test('complete active-journey context retains a later blocked KFC operation beyond the old prompt limit', () => {
+  const activeJourneys = Array.from({ length: 5 }, (_, index) => ({
+    type: 'unrelated-saved-journey-' + index,
+    journeyLabel: 'Unrelated task ' + index,
+    currentQuestion: 'x'.repeat(850)
+  }));
+  activeJourneys.push({
+    type: 'blocked-operation-expiry-confirmation',
+    selector: 'KFC',
+    journeyLabel: 'KFC in Sandton',
+    currentQuestion: 'This saved KFC operation expired. Ask whether the user wants to retry this exact saved operation.',
+    answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry', 'try again', 'continue'] } }
+  });
+  const messages = buildMessages('Retry', {
+    activeJourney: { type: 'multiple-active-journeys' },
+    activeJourneys
+  });
+  const prompt = messages.map(message => message.content).join('\\n');
+  assert.match(prompt, /blocked-operation-expiry-confirmation/);
+  assert.match(prompt, /KFC in Sandton/);
+  assert.match(prompt, /This saved KFC operation expired/);
 });
