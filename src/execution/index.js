@@ -160,14 +160,19 @@ export class ExecutionService {
     const connector = this.registry.resolve(item.provider, item.domain);
     const adapter = connector.adapter;
     if (typeof adapter.lookupByIdempotencyKey !== 'function' ||
-        adapter.supportsIdempotencyKey !== true) {
+        adapter.supportsIdempotencyKey !== true ||
+        typeof this.store.claimRecovery !== 'function' ||
+        typeof this.store.finishRecovery !== 'function' ||
+        typeof this.store.releaseRecovery !== 'function') {
       return this.#public(item);
     }
 
-    // Atomic claim: only one recovery worker may reconcile this execution.
-    const claimed = await this.store.compareAndSet(executionId, EXECUTION_STATES.UNKNOWN, {
-      state: EXECUTION_STATES.APPROVED, updatedAt: this.clock()
-    });
+    // A lease is owned by a random token. It expires after five minutes so a
+    // dead worker cannot strand recovery; all writes require the same token.
+    const token = this.idFactory();
+    const claimedAt = this.clock();
+    const leaseUntil = new Date(Date.parse(claimedAt) + 5 * 60 * 1000).toISOString();
+    const claimed = await this.store.claimRecovery(executionId, token, claimedAt, leaseUntil);
     if (!claimed) return this.#public(await this.store.get(executionId));
 
     const context = {
@@ -180,46 +185,36 @@ export class ExecutionService {
       if (lookup.status === 'FOUND' && lookup.submission && typeof lookup.submission === 'object') {
         submission = lookup.submission;
       } else if (lookup.status === 'NOT_FOUND' && lookup.definitive === true) {
-        // Reuse the original key. The provider contract must deduplicate it.
+        // Reuse the original key; provider-side idempotency remains mandatory.
         submission = record(await adapter.execute(item.operation, context));
       } else {
-        await this.store.compareAndSet(executionId, EXECUTION_STATES.APPROVED, {
-          state: EXECUTION_STATES.UNKNOWN,
-          errorCode: 'PROVIDER_OUTCOME_STILL_UNKNOWN',
+        await this.store.finishRecovery(executionId, token, {
+          state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_OUTCOME_STILL_UNKNOWN',
           updatedAt: this.clock()
         });
         return this.#public(await this.store.get(executionId));
       }
 
-      const moved = await this.store.compareAndSet(executionId, EXECUTION_STATES.APPROVED, {
-        state: EXECUTION_STATES.SUBMITTED, submission, submittedAt: this.clock(), updatedAt: this.clock()
-      });
-      if (!moved) return this.#public(await this.store.get(executionId));
       const verification = record(await adapter.verify(submission, context));
-      if (verification.verified === true) {
-        await this.store.compareAndSet(executionId, EXECUTION_STATES.SUBMITTED, {
-          state: EXECUTION_STATES.SUCCEEDED, evidence: verification.evidence || null,
-          verifiedAt: this.clock(), updatedAt: this.clock()
-        });
-      } else {
-        await this.store.compareAndSet(executionId, EXECUTION_STATES.SUBMITTED, {
-          state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_CONFIRMATION_NOT_VERIFIED',
-          evidence: verification.evidence || null, updatedAt: this.clock()
-        });
-      }
+      const finished = await this.store.finishRecovery(executionId, token, {
+        state: verification.verified === true ? EXECUTION_STATES.SUCCEEDED : EXECUTION_STATES.UNKNOWN,
+        submission, evidence: verification.evidence || null,
+        errorCode: verification.verified === true ? null : 'PROVIDER_CONFIRMATION_NOT_VERIFIED',
+        submittedAt: this.clock(),
+        verifiedAt: verification.verified === true ? this.clock() : null,
+        updatedAt: this.clock()
+      });
+      if (!finished) return this.#public(await this.store.get(executionId));
     } catch (error) {
-      const current = await this.store.get(executionId);
-      if (current?.state === EXECUTION_STATES.APPROVED) {
-        const providerCode = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
-          ? error.code : 'PROVIDER_RECOVERY_FAILED';
-        await this.store.compareAndSet(executionId, EXECUTION_STATES.APPROVED, {
-          state: EXECUTION_STATES.UNKNOWN, errorCode: providerCode, updatedAt: this.clock()
-        });
-      } else if (current?.state === EXECUTION_STATES.SUBMITTED) {
-        await this.store.compareAndSet(executionId, EXECUTION_STATES.SUBMITTED, {
-          state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_VERIFICATION_FAILED',
-          evidence: { submission: current.submission || null, verificationFailed: true },
-          updatedAt: this.clock()
+      const providerCode = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
+        ? error.code : 'PROVIDER_RECOVERY_FAILED';
+      // Release only our own lease. The UNKNOWN record and original key remain.
+      await this.store.releaseRecovery(executionId, token, this.clock());
+      // Persist a safe code only if this worker still owns the lease.
+      const refreshed = await this.store.get(executionId);
+      if (refreshed?.state === EXECUTION_STATES.UNKNOWN && !refreshed.recoveryLeaseUntil) {
+        await this.store.compareAndSet(executionId, EXECUTION_STATES.UNKNOWN, {
+          errorCode: providerCode, updatedAt: this.clock()
         });
       }
     }
@@ -249,6 +244,26 @@ export class MemoryExecutionStore {
   async create(item) {
     if (this.#records.has(item.id)) throw new Error('EXECUTION_ALREADY_EXISTS');
     this.#records.set(item.id, structuredClone(item));
+  }
+  async claimRecovery(id, token, now, leaseUntil) {
+    const current = this.#records.get(id);
+    if (!current || current.state !== EXECUTION_STATES.UNKNOWN) return false;
+    if (current.recoveryToken && current.recoveryLeaseUntil && current.recoveryLeaseUntil > now) return false;
+    this.#records.set(id, { ...current, recoveryToken: token, recoveryLeaseUntil: leaseUntil });
+    return true;
+  }
+  async finishRecovery(id, token, patch) {
+    const current = this.#records.get(id);
+    if (!current || current.state !== EXECUTION_STATES.UNKNOWN || current.recoveryToken !== token) return false;
+    const next = { ...current, ...structuredClone(patch), recoveryToken: null, recoveryLeaseUntil: null };
+    this.#records.set(id, next);
+    return true;
+  }
+  async releaseRecovery(id, token, now) {
+    const current = this.#records.get(id);
+    if (!current || current.state !== EXECUTION_STATES.UNKNOWN || current.recoveryToken !== token) return false;
+    this.#records.set(id, { ...current, recoveryToken: null, recoveryLeaseUntil: null, updatedAt: now });
+    return true;
   }
   async compareAndSet(id, expectedState, patch) {
     const current = this.#records.get(id);
