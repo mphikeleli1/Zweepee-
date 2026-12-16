@@ -732,6 +732,8 @@ test('customer checkout handoff closes sessions when the retailer redirects outs
       script: async () => new Response(JSON.stringify({ success: true, result: {
         ok: false, code: 'CUSTOMER_CHANNEL_REDIRECTED_OUTSIDE_VERIFIED_DOMAIN'
       }})),
+      devtools: { listTargets: async () => [] },
+      getLiveView: async () => ({ devtoolsFrontendUrl: 'https://live.browser.run/test' }),
       closeSession: async () => { closed = true; }
     }}
   });
