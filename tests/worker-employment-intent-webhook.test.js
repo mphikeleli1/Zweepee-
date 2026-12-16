@@ -233,14 +233,17 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       },
       body: JSON.stringify(payload)
     });
-    const deps = captureClassifierContext ? {
+    // This suite exercises the mature legacy WhatsApp handlers with their original
+    // deterministic contract. Core's production gate is covered by its own bridge
+    // tests; inject the legacy interpreter here so these handler tests stay focused.
+    const deps = {
       interpretMessage: async (...args) => {
-        classifierContexts.push(args[2]);
+        if (captureClassifierContext) classifierContexts.push(args[2]);
         const result = await interpretMessage(...args);
-        classifierResults.push(result);
+        if (captureClassifierContext) classifierResults.push(result);
         return result;
       }
-    } : {};
+    };
     const response = await handleWebhookRequest(request, env, ctx, deps);
     await Promise.all(pending);
     return {
