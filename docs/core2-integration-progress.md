@@ -2,7 +2,7 @@
 
 Integration branch: `integration/core2-preserve-features-20261216`
 
-Latest verified implementation commit: `335e69f6b7767fecd1f9c9ad12022537bf0d7ca7`
+Latest verified implementation commit: `b42452f18731f7450add78e1127c4d4611d1339a`
 
 Latest documentation commit includes the state-continuity audit; the current branch also includes the read-only legacy-state inventory and employer-registration checkpoint coverage.
 
@@ -17,10 +17,10 @@ Draft comparison PRs: #254 (Core source against integration branch) and #255 (in
 - Core runtime accepts explicit deterministic capability adapters by exact capability ID. It rejects unknown or incomplete adapters; every adapter must implement `start()`, `advance()` and `reconcile()`.
 - Each adapter must declare a unique `supportedIntents` allowlist limited to intents assigned to that capability. Runtime availability is derived from the adapter's actual allowlist, not from a broad capability-family label. The planner rejects an unsupported intent before task persistence, and dispatch independently checks the allowlist immediately before invoking `start()`.
 - Employment adapter allowlist is explicit: `JOB_SEEKING`, `CV_REQUEST`, and `APPLICATION_ANSWER_CORRECTION`. This declares supported intent entry points; it does not claim every employment sub-feature is production-live.
-- Added a state-continuity audit at `docs/core2-state-continuity-map.md`. It records the existing `mrai_journey_state` source, restored legacy session fields, separate business records and the missing Core bridge. This is an audit only; no state migration or cutover has occurred.
+- Added a state-continuity audit at `docs/core2-state-continuity-map.md`. It records the existing `mrai_journey_state` source, restored legacy session fields, separate business records and the missing Core bridge. This is an audit only; no state migration or cutover has occurred.\n- Added `inspectLegacyFoodState()` as a typed, read-only continuity contract for the food checkout and public restaurant retry state. It validates basket/quote/pricing invariants, binds KFC branch selection to its exact saved operation, classifies mixed `blockedOperations` entries by kind, and redacts internal claim tokens. It is not a writer, importer or live food adapter; `migrationReady` remains false.
 
 ## Latest CI evidence
-GitHub Actions run `49821211417` completed successfully for exact implementation commit `335e69f6b7767fecd1f9c9ad12022537bf0d7ca7`: 1,237 tests passed, all 63 SQL migrations replayed successfully, and `PRAGMA foreign_key_check` was clean. The Cloudflare Workers Builds check also completed successfully for this SHA. Earlier full-suite evidence remains historical; the current run supersedes it.
+GitHub Actions run `49822711797` completed successfully for exact implementation commit `b42452f18731f7450add78e1127c4d4611d1339a`: 1,246 tests passed, all 63 SQL migrations replayed successfully, and `PRAGMA foreign_key_check` was clean. Earlier full-suite evidence remains historical; the current run supersedes it.
 
 
 - Added a provider-neutral typed WhatsApp inbound envelope at `src/core/transport/inboundEnvelope.js`. It preserves the original provider/event/actor identity and timestamp and distinguishes text, button, location, audio, document and image events. Media is represented only by opaque references; raw bytes and credentials are not accepted as content. Invalid identity, timestamps, coordinates, lengths and media references fail closed. Unit coverage is in `tests/core-v2-inbound-envelope.test.js`. This is a tested contract layer, not yet wired into the Worker or the Core coordinator; current production ingress remains legacy.
