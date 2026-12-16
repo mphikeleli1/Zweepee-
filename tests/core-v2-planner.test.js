@@ -44,6 +44,22 @@ test('planner rejects plain or forged model output that did not pass the validat
   assert.equal(result.code, 'UNVALIDATED_INTERPRETATION');
 });
 
+test('planner recognises each Google Workspace operation as a typed Core capability without enabling execution', () => {
+  const intents = [
+    'GOOGLE_ACCOUNT_STATUS', 'GOOGLE_ACCOUNT_CONNECT', 'GOOGLE_DRIVE',
+    'GOOGLE_DOCS_CREATE', 'GOOGLE_GMAIL_READ', 'GOOGLE_CALENDAR',
+    'GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'
+  ];
+  for (const intent of intents) {
+    const message = 'Google request';
+    const envelope = validated(message, [task(message, 'google-' + intent.toLowerCase(), intent)]);
+    const result = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
+    assert.equal(result.ok, true, intent);
+    assert.equal(result.tasks[0].capabilityId, 'productivity.work_assistant', intent);
+    assert.equal(result.tasks[0].availability, 'DISABLED', intent);
+  }
+});
+
 test('planner maps a validated job request to the employment capability without executing it', () => {
   const message = 'Find me a job';
   const envelope = validated(message, [task(message, 't-1', 'JOB_SEEKING')]);
