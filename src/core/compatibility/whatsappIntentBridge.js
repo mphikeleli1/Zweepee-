@@ -90,6 +90,7 @@ function canonicalOperation(intent, field, rawValue) {
     if (exact(['list', 'show', 'check', 'view', 'see'])) return 'LIST';
     if (exact(['create', 'add', 'schedule', 'book'])) return 'CREATE';
   }
+  if (intent === 'JOB_SEEKING' && exact(['continue', 'resume', 'carry on', 'continue interview', 'resume interview', 'continue work history', 'resume work history'])) return 'RESUME_WORK_HISTORY';
   if (intent === 'CV_REQUEST') {
     if (exact(['create', 'make', 'draft', 'create draft', 'make a draft'])) return 'CREATE_DRAFT';
     if (exact(['regenerate', 'rebuild', 'new draft', 'regenerate draft'])) return 'REGENERATE_DRAFT';
