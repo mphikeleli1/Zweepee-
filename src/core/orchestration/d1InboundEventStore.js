@@ -55,7 +55,8 @@ export function createD1InboundEventStore(db) {
         SELECT actor_id, message_hash, message_text, event_timestamp, payload_json, status, result_json, lease_expires_at
         FROM ${TABLE} WHERE provider = ? AND event_id = ? LIMIT 1
       `).bind(provider, eventId).first();
-      if (!row || row.actor_id !== actorId || row.message_hash !== messageHash) {
+      if (!row || row.actor_id !== actorId || row.message_hash !== messageHash ||
+          (payloadJson !== null && row.payload_json !== payloadJson)) {
         return fail('INBOUND_EVENT_IDENTITY_CONFLICT');
       }
       if (row.status === 'COMPLETED' || row.status === 'RECOVERY_REQUIRED') {
