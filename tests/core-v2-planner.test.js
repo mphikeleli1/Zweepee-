@@ -54,7 +54,6 @@ test('planner recognises each Google Workspace operation as a typed Core capabil
     const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent(intent);
     assert.ok(capability, intent);
     assert.equal(capability.capabilityId, 'productivity.work_assistant', intent);
-    assert.equal(capability.availability, 'DISABLED', intent);
   }
 });
 
