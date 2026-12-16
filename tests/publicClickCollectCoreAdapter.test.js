@@ -39,7 +39,7 @@ test('Core merchant adapter discovers an open-world verified collection channel 
         ok: true, businessVerified: true, identityEvidenceId: 'evidence-1',
         businessId: 'business-1', businessName: 'Independent Pharmacy',
         category: 'Pharmacy', area: 'Sandton', branch: 'Sandton',
-        channelUrl: 'https://www.pharmacy.example/order', verifiedHost: 'pharmacy.example',
+        channelUrl: 'https://www.pharmacy.co.za/order', verifiedHost: 'pharmacy.co.za',
         channelType: 'WEB', fulfilment: 'CLICK_AND_COLLECT'
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
