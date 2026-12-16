@@ -9,7 +9,7 @@ export async function quarantineWhatsAppInboundEvent(db, {
   if (typeof rawBody !== 'string' || !Number.isSafeInteger(itemIndex) || itemIndex < 0) {
     throw new Error('INVALID_INBOUND_QUARANTINE_FINGERPRINT_INPUT');
   }
-  if (!['MISSING_PROVIDER_MESSAGE_ID', 'INVALID_PROVIDER_MESSAGE_ID', 'MISSING_SENDER_ID'].includes(reason)) throw new Error('INVALID_INBOUND_QUARANTINE_REASON');
+  if (!['MISSING_PROVIDER_MESSAGE_ID', 'INVALID_PROVIDER_MESSAGE_ID', 'MISSING_SENDER_ID', 'INVALID_SENDER_ID'].includes(reason)) throw new Error('INVALID_INBOUND_QUARANTINE_REASON');
 
   // Store only a one-way fingerprint: never persist message text, phone numbers,
   // media URLs, or the raw provider payload in the rejection ledger.
