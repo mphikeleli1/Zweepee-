@@ -39,7 +39,9 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const foodAdapter = {
     capabilityId: 'commerce.food',
-    async start() { return { ok: true, outcome: 'FOOD_TASK_PREPARED' }; }
+    async start() { return { ok: true, outcome: 'FOOD_TASK_PREPARED' }; },
+    async advance() { return { ok: true, outcome: 'FOOD_TASK_ADVANCED' }; },
+    async reconcile() { return { ok: true, outcome: 'FOOD_TASK_RECONCILED' }; }
   };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
@@ -53,6 +55,6 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
   }), /Unknown Core 2.0 capability adapter/);
   assert.throws(() => createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
-    capabilityAdapters: { 'commerce.food': { capabilityId: 'commerce.food' } }
-  }), /deterministic start/);
+    capabilityAdapters: { 'commerce.food': { capabilityId: 'commerce.food', async start() {}, async advance() {} } }
+  }), /deterministic start\(\), advance\(\) and reconcile\(\)/);
 });
