@@ -290,6 +290,28 @@ test('inbound WhatsApp messages without provider IDs are quarantined once and ac
   assert.equal(retry.aiCalls, 0);
 });
 
+test('inbound quarantine failure returns retryable 503 and never processes the message', async () => {
+  const original = completedState();
+  const unavailableDb = {
+    prepare() {
+      throw new Error('SIMULATED_D1_OUTAGE');
+    }
+  };
+  const result = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    aiResults: [noTask],
+    omitMessageId: true,
+    db: unavailableDb
+  });
+
+  assert.equal(result.response.status, 503);
+  assert.equal(result.result.error, 'INBOUND_QUARANTINE_UNAVAILABLE');
+  assert.equal(result.aiCalls, 0, 'a malformed event must not reach the classifier if quarantine persistence fails');
+  assert.deepEqual(result.savedState, original, 'a malformed event must not mutate state when D1 is unavailable');
+  assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 0);
+});
+
 test('food requests are not routed by a restaurant phrase recogniser', async () => {
   const original = completedState();
   const result = await sendWhatsAppMessage({
