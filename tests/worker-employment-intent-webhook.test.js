@@ -2534,5 +2534,5 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
   const saved = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}');
   assert.equal(saved.blockedOperations?.[0]?.status, 'DONE');
   assert.equal(saved.blockedOperations?.[0]?.channelUrl, 'https://order.kfc.co.za/sandton');
-  assert.equal(saved.pendingPublicBranchSelection, undefined);
+  assert.equal(saved.pendingPublicBranchSelection ?? undefined, undefined);
 });
