@@ -13,12 +13,12 @@ const value = (task, type, max = 160) => {
   return typeof item?.value === 'string' ? item.value.trim().slice(0, max) : '';
 };
 
-export function createPublicClickCollectTaskAdapter({ taskStore, env = {}, fetchImpl } = {}) {
+export function createPublicClickCollectTaskAdapter({ taskStore, env = {}, fetchImpl, capabilityId = 'commerce.food', supportedIntents = ['FOOD_GROCERY_ORDER'] } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
   const discovery = new AnyPublicBusinessAdapter({ env, ...(fetchImpl ? { fetchImpl } : {}) });
   return Object.freeze({
-    capabilityId: 'commerce.public_click_collect',
-    supportedIntents: Object.freeze(['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING']),
+    capabilityId,
+    supportedIntents: Object.freeze([...supportedIntents]),
 
     async start({ actorId, task, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId || !task.taskId ||
