@@ -269,7 +269,7 @@ test('inbound WhatsApp messages without provider IDs are quarantined once and ac
   assert.equal(first.aiCalls, 0, 'malformed inbound messages must never reach the classifier');
   assert.deepEqual(first.savedState, original, 'malformed inbound messages must not mutate employment state');
   assert.equal(first.outbound.filter(item => item.url.includes('/sendMessage/')).length, 0);
-  assert.equal(db.inboundRejections.size, 2);
+  assert.equal(db.inboundRejections.size, 1);
   const [record] = db.inboundRejections.values();
   assert.equal(record.provider, 'GREEN_API');
   assert.equal(record.reason, 'MISSING_PROVIDER_MESSAGE_ID');
@@ -425,12 +425,12 @@ test('Meta messages without sender identities are quarantined before session han
   });
   const first = await handleWebhookRequest(request(), env, { waitUntil() {} });
   assert.equal(first.status, 200);
-  assert.equal((await first.json()).rejected, 1);
+  assert.equal((await first.json()).rejected, 2);
   assert.equal(aiCalls, 0);
   assert.deepEqual([...db.inboundRejections.values()].map(x => x.reason), ['MISSING_SENDER_ID', 'INVALID_SENDER_ID']);
   const retry = await handleWebhookRequest(request(), env, { waitUntil() {} });
   assert.equal(retry.status, 200);
-  assert.equal(db.inboundRejections.size, 1);
+  assert.equal(db.inboundRejections.size, 2);
   assert.equal(aiCalls, 0);
 });
 
