@@ -1005,7 +1005,7 @@ test('Worker sends a KFC typo request through Core without resuming the employme
   assert.equal(result.savedState.step, 'COMPLETED');
   assert.equal(result.savedState.data.targetRole, 'Store Manager');
   assert.ok(result.outbound.some(item => item.url.includes('/sendMessage/')),
-    'the Core-classified food request must receive a WhatsApp response');
+    'the Core-classified food request must receive a WhatsApp response: ' + JSON.stringify({ webhook: result.result, outbound: result.outbound }));
   assert.ok(!result.outbound.some(item => /work history|store manager interview/i.test(String(item.body?.message || ''))),
     'the food request must not bleed into the saved employment interview');
 });
