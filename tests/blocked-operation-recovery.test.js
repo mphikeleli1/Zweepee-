@@ -107,13 +107,16 @@ test('an expired CLAIMED lease can be atomically reclaimed after a crashed read 
   assert.equal(result.operation.attempts, 1);
 });
 
-function makeSessionEngine(adapter) {
+function makeSessionEngine(adapter, session) {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   engine.commerce.publicClickCollect = { get: () => adapter };
-  engine.employmentJourney.claimBlockedOperation = async (_phone, id, token, now) => ({
-    success: true, status: 'CLAIMED',
-    operation: { ...blockedOperation, id, status: 'CLAIMED', claimToken: token, leaseUntil: now + 30000, attempts: 1 }
-  });
+  engine.employmentJourney.claimBlockedOperation = async (_phone, id, token, now) => {
+    const current = session.blockedOperations.find(item => item.id === id);
+    return {
+      success: true, status: 'CLAIMED',
+      operation: { ...current, status: 'CLAIMED', claimToken: token, leaseUntil: now + 30000, attempts: Number(current.attempts || 0) + 1 }
+    };
+  };
   engine.saveSession = async () => {};
   return engine;
 }
@@ -136,8 +139,8 @@ test('retry resumes the saved KFC discovery and returns verified menu items', as
       return [{ id: 'zinger', name: 'Zinger Meal', priceCents: 8990 }];
     }
   };
-  const engine = makeSessionEngine(adapter);
   const session = { blockedOperations: [{ ...blockedOperation }] };
+  const engine = makeSessionEngine(adapter, session);
   const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
   assert.match(result.text, /KFC — Sandton/);
   assert.match(result.text, /Zinger Meal — R89\.90/);
@@ -153,12 +156,12 @@ test('failed catalogue retry preserves the exact selected branch for another ret
       return [];
     }
   };
-  const engine = makeSessionEngine(adapter);
   const session = { blockedOperations: [{
     ...blockedOperation, stage: 'CATALOG',
     channelUrl: 'https://order.kfc.co.za/sandton', branchId: 'kfc-sandton',
     branchName: 'Sandton'
   }] };
+  const engine = makeSessionEngine(adapter, session);
   const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
   assert.match(result.text, /selected branch are saved/);
   assert.equal(session.blockedOperations[0].status, 'BLOCKED');
@@ -172,8 +175,8 @@ test('retry that discovers candidate branches preserves them for customer select
     ] }),
     fetchCatalog: async () => { throw new Error('catalogue must wait for branch selection'); }
   };
-  const engine = makeSessionEngine(adapter);
   const session = { blockedOperations: [{ ...blockedOperation }] };
+  const engine = makeSessionEngine(adapter, session);
   const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
   assert.match(result.text, /Reply with the number/);
   assert.equal(session.blockedOperations[0].stage, 'SELECT_BRANCH');
