@@ -66,13 +66,14 @@ test('adapter sends a generic public customer checkout task, not a restaurant AP
       request = { url, body: JSON.parse(options.body) };
       return new Response(JSON.stringify({
         ok: true, channelUrl: 'https://burgerking.co.za/order', branch: 'Sandton',
-        channelType: 'WEB'
+        branchId: 'branch-sandton-01', channelType: 'WEB'
       }), { status: 200 });
     }
   });
   const result = await adapter.discover({ area: 'Sandton' });
   assert.equal(result.available, true);
   assert.equal(result.channelUrl, 'https://burgerking.co.za/order');
+  assert.equal(result.branchId, 'branch-sandton-01');
   assert.equal(request.body.contract, 'mrai.public-click-collect.v1');
   assert.deepEqual(request.body.allowedHosts, ['burgerking.co.za']);
   assert.equal(request.body.operation, 'discover');
@@ -91,8 +92,9 @@ test('fixed-brand catalogue uses the configured bridge and returns only fresh pr
       ] }));
     }
   });
-  const items = await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' });
+  const items = await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order', branchId: 'kfc-sandton-01' });
   assert.equal(request.operation, 'catalog');
+  assert.equal(request.branchId, 'kfc-sandton-01');
   assert.equal(request.channelUrl, 'https://kfc.co.za/order');
   assert.deepEqual(items.map(item => item.id), ['meal-1']);
   assert.equal(items[0].storeName, 'KFC');
