@@ -444,6 +444,33 @@ test('universal discovery rejects businesses that cannot verify branch collectio
 });
 
 
+test('open-world merchant policy cannot be overridden by operation payload fields', async () => {
+  let body;
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async (_url, options) => {
+      body = JSON.parse(options.body);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200, headers: { 'content-type': 'application/json' }
+      });
+    }
+  });
+  await adapter.call('discover_any', {
+    operation: 'place_order',
+    discoveryMode: 'CLOSED',
+    categoryPolicy: 'ALLOWLIST_ONLY',
+    unlistedCategoriesAllowed: false,
+    restrictedGoodsPolicy: 'BYPASS',
+    supportedCategories: ['ONLY']
+  });
+  assert.equal(body.operation, 'discover_any');
+  assert.equal(body.discoveryMode, 'OPEN_WORLD');
+  assert.equal(body.categoryPolicy, 'OPEN_WORLD');
+  assert.equal(body.unlistedCategoriesAllowed, true);
+  assert.equal(body.restrictedGoodsPolicy, 'CUSTOMER_MUST_COMPLETE_MERCHANT_AGE_OR_ELIGIBILITY_CHECKS');
+  assert.ok(body.supportedCategories.includes('PHARMACY'));
+});
+
 test('open-world candidate verification rejects a different merchant domain returned by the runner', async () => {
   const adapter = new AnyPublicBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
