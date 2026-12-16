@@ -44,10 +44,7 @@ const task = {
   ]
 };
 test('Core merchant adapter verifies the exact public channel selected by the customer', async () => {
-  const original = task('RETAIL_SHOPPING', [
-    { type: 'store', value: 'independent pharmacy' },
-    { type: 'collection_location', value: 'Sandton' }
-  ]);
+  const original = structuredClone(task);
   const store = makeStore(original);
   const journeys = makeJourneyStore();
   const calls = [];
