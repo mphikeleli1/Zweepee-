@@ -24,22 +24,22 @@ Core 2.0 source baseline: PR #233 head 88ab6915482254f4c1c2f036d4f436f09679eefc
 - The preservation baseline already uses 0049 for scheduled-job result summaries, 0050 for approved employment application snapshots, 0052 for WhatsApp recovery state, 0053 for WhatsApp inbound rejections, and 0054 for execution recovery leases.
 - PR #233's registry maps many service intents, but its typed runtime registers only employment candidate/CV task and journey adapters. Registry presence is not implementation evidence.
 
-## Collision-free migration import plan (proposed; not yet authored or rehearsed)
-Do not copy PR #233 migration filenames into the preservation branch. Preserve all existing migration files unchanged. Allocate fresh IDs after 0054, subject to a final complete-tree and D1-schema check:
+## Canonical migration sequence (files present; full rehearsal still required)
+The complete migration-directory inventory exposed a second collision set: six canonical Core/employment migrations already existed at 0056-0061, including combined migrations. Eight duplicate files added during the initial integration pass have been removed. Preserve the canonical files and do not reintroduce the duplicate names.
 
-| New ID | Source migration | Purpose |
+| ID | Canonical file | Purpose |
 |---|---|---|
-| 0055 | 0047_core_v2_journeys.sql | Core journey store |
-| 0056 | 0048_core_v2_approvals.sql | Action-specific approval ledger |
-| 0057 | 0048_core_v2_one_active_journey_per_actor.sql | One-active-journey invariant |
-| 0058 | 0049_core_v2_tasks.sql | Durable task store |
-| 0059 | 0049_whatsapp_inbound_side_effect_guard.sql | Inbound side-effect marker |
-| 0060 | 0050_core_v2_inbound_events.sql | Durable inbound event claims |
-| 0061 | 0051_core_v2_inbound_event_payload.sql | Original message and timestamp retention |
-| 0062 | 0052_employment_reapplication_history.sql | Reapplication history-preserving table rebuild |
-| 0063 | 0053_employment_application_pack_snapshot.sql | Reviewed application-pack snapshot fields |
+| 0055 | 0055_core_v2_journeys.sql | Core journey store |
+| 0056 | 0056_core_v2_approvals_and_journey_invariant.sql | Action-specific approvals and one-active-journey invariant |
+| 0057 | 0057_core_v2_tasks_and_inbound_side_effect_guard.sql | Durable tasks and inbound side-effect marker |
+| 0058 | 0058_core_v2_inbound_events.sql | Durable inbound event claims |
+| 0059 | 0059_core_v2_inbound_event_payload.sql | Original message and timestamp retention |
+| 0060 | 0060_employment_reapplication_history.sql | Reapplication history-preserving table rebuild |
+| 0061 | 0061_employment_application_pack_snapshot.sql | Reviewed application-pack snapshot fields |
 
-This is a numbering proposal, not permission to run migrations. Before authoring: inspect every migration and the exact schema at the integration head; verify whether any source migration effects already exist in that schema; rehearse all required SQL in order against a disposable copy; verify foreign keys, indexes, rollback/recovery behavior and existing row preservation. Never run on production in this phase.
+Migration 0060 was corrected to copy `approved_snapshot_json` and `approved_snapshot_hash`, introduced by 0050, rather than silently dropping those existing approval-evidence fields during its table rebuild. A disposable SQLite smoke test with representative application, event, recruitment-audit and notification rows passed `foreign_key_check` and preserved those rows and snapshot values. This was a focused SQL test, not a complete replay of all migrations or a D1 rehearsal.
+
+This sequence is not permission to run migrations. Complete-tree, exact baseline, full migration replay, row/index/FK checks and rollback/recovery review remain mandatory. Never run on production in this phase.
 
 ## Capability migration acceptance ledger
 
