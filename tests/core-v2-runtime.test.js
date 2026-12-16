@@ -118,6 +118,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
   assert.deepEqual(inventory.groups.map((group) => group.owner).sort(), ['commerce.food', 'employment.candidate']);
   assert.deepEqual(inventory.unknownFields, ['opaqueFutureFeature']);
   assert.equal(inventory.requiresReview, true);
+  assert.equal(inventory.migrationReady, false);
   assert.equal(inventory.groups.find((group) => group.owner === 'employment.candidate').fieldCount, 2);
   assert.equal(JSON.stringify(inventory).includes('secret basket contents'), false);
   assert.equal(JSON.stringify(inventory).includes('candidate data'), false);
