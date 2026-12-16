@@ -1,11 +1,12 @@
 # Core 2.0 migration reconciliation
 
-Status: migration files authored on integration branch; NOT rehearsed; NOT approved for production.
+Status: canonical migration inventory reconciled; focused SQLite smoke test passed; full migration replay NOT completed; NOT approved for production.
 
 Preservation base: PR #252 head 8f68caf5a80456a21bbf62b5552a730138eeb974.
-Latest authored migration head is recorded by the integration branch itself.
+Current integration branch: integration/core2-preserve-features-20261216.
 
 ## Collision findings
+
 The preservation chain already uses:
 - 0049_scheduled_job_result_summary.sql
 - 0050_employment_approved_application_snapshot.sql
@@ -13,28 +14,36 @@ The preservation chain already uses:
 - 0053_whatsapp_inbound_rejections.sql
 - 0054_execution_recovery_leases.sql
 
-Core 2.0 source PR #233 uses conflicting 0048/0049 identifiers and colliding 0052/0053 employment identifiers. Its migration files therefore must not be copied under their original names.
+The complete migrations-directory inventory showed that the canonical Core/employment migrations 0056-0061 were already present, alongside eight duplicate files added in the initial integration pass. Those eight duplicate files have now been deleted. The canonical files are retained; no applied migration was changed or renumbered.
 
-## Integration migration files
-The following collision-free files now exist on the integration branch:
-- 0055_core_v2_journeys.sql (the corresponding source SQL is the PR #233 0047 journey migration)
-- 0056_core_v2_approvals.sql
-- 0057_core_v2_one_active_journey_per_actor.sql
-- 0058_core_v2_tasks.sql
-- 0059_whatsapp_inbound_side_effect_guard.sql
-- 0060_core_v2_inbound_events.sql
-- 0061_core_v2_inbound_event_payload.sql
-- 0062_employment_reapplication_history.sql
-- 0063_employment_application_pack_snapshot.sql
+## Canonical sequence retained
 
-The #247 change-file patch shows its prior 0051_employment_reapplication_attempts.sql was deleted; it is not being restored. The later #233 0052 reapplication-history migration is a distinct schema operation and has been assigned 0062.
+- 0055_core_v2_journeys.sql
+- 0056_core_v2_approvals_and_journey_invariant.sql
+- 0057_core_v2_tasks_and_inbound_side_effect_guard.sql
+- 0058_core_v2_inbound_events.sql
+- 0059_core_v2_inbound_event_payload.sql
+- 0060_employment_reapplication_history.sql
+- 0061_employment_application_pack_snapshot.sql
 
-## Mandatory validation before any merge or deployment
-1. Enumerate the entire migrations directory at the exact integration commit and prove 0055-0063 are unique and ordered after every existing migration.
-2. Inspect the complete integration schema and every preceding migration to confirm every referenced table and column exists at the correct point in sequence.
-3. Rehearse all migrations 0055-0063 in order against a disposable SQLite database built from the exact preservation baseline; include representative existing application rows and foreign-key checks.
-4. Specifically verify migration 0062 table rebuilds preserve all rows, indexes, foreign keys and notification/audit references; verify 0063 adds nullable-compatible snapshot fields.
-5. Run all Core 2.0 D1 store tests and the full existing regression suite against the migrated disposable database.
-6. Production D1 is untouched. These files are not permission to apply migrations.
+## Data-preservation correction
 
-No claim is made that this migration sequence is valid until the rehearsal passes.
+Migration 0060 rebuilds employment_applications and dependent event, recruitment-audit and notification tables to remove the candidate/vacancy uniqueness restriction and allow a fresh application attempt. The original rebuild omitted approved_snapshot_json and approved_snapshot_hash, which are added by migration 0050. That would have discarded existing approved-application evidence.
+
+The migration has been corrected to include both fields in the replacement table and copy them for every existing application. A focused disposable SQLite smoke test with representative rows in all four affected tables passed:
+- all four row counts preserved;
+- approved snapshot JSON/hash preserved;
+- PRAGMA foreign_key_check returned no violations;
+- candidate/vacancy uniqueness restriction absent after rebuild.
+
+This focused test does NOT prove the entire historical migration chain, production schema compatibility, all indexes/triggers, or Cloudflare D1 behavior.
+
+## Remaining mandatory validation
+
+1. Replay the complete migration history in order against a disposable database built from the exact preservation baseline.
+2. Confirm the actual D1 schema and applied migration ledger match that baseline.
+3. Check every foreign-key dependency and all table/index/trigger definitions affected by 0060.
+4. Include representative legacy rows, multiple application attempts for one candidate/vacancy, audit/event/notification rows, approved snapshots and application-pack snapshots.
+5. Run PRAGMA foreign_key_check, compare pre/post row counts and verify every preserved field.
+6. Run the full test suite and Core 2.0 store tests on the exact integration commit.
+7. Production D1 remains untouched. No merge, migration or deployment is authorized by this work.
