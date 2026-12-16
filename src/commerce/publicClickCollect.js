@@ -223,17 +223,17 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     };
   }
 
-  async fetchCatalog({ channelUrl, branchId } = {}) {
+  async fetchCatalog({ channelUrl, branchId, area } = {}) {
     const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
     if (!verifiedUrl) return [];
     const result = this.browserRun.isConfigured()
       ? await this.browserRun.catalog({
           channelUrl: verifiedUrl, verifiedHost: new URL(verifiedUrl).hostname,
           allowedHosts: this.brand.hosts, businessName: this.brand.name,
-          branch: String(branchId || '')
+          branch: String(branchId || ''), area: String(area || '')
         })
       : await this.call('catalog', {
-          channelUrl: verifiedUrl, branchId: String(branchId || ''),
+          channelUrl: verifiedUrl, branchId: String(branchId || ''), area: String(area || ''),
           fulfilment: 'CLICK_AND_COLLECT', currency: 'ZAR'
         });
     return normalisePublicCatalog(result, {
