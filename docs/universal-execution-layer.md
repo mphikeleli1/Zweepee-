@@ -60,6 +60,13 @@ The lookup contract is:
 - `{ status: 'NOT_FOUND', definitive: true }`: resubmit only with the exact original idempotency key.
 - Any ambiguous, unavailable, or unsupported lookup: retain UNKNOWN and do not resubmit.
 
+Recovery ownership is persisted in D1 as a random token plus a five-minute lease.
+The row stays UNKNOWN while reconciliation runs; it is never changed to APPROVED
+just to claim it. D1 claims are atomic and only the current token can complete or
+release a lease. If a worker dies, another worker can reclaim the lease after expiry.
+A stale worker cannot overwrite the newer worker's result. The same lease contract
+is implemented by the in-memory test store.
+
 The WhatsApp flow preserves the execution ID when an approved action becomes UNKNOWN.
 The user can send RETRY to reconcile the original action; RETRY is not a second approval
 and must not cause a duplicate submission.
@@ -107,3 +114,13 @@ tables. Google OAuth still requires the four Worker secrets documented in
 - The durable D1 execution store encrypts previews, operations, submissions and evidence using AES-GCM.
 - A separate `EXECUTION_DATA_ENCRYPTION_KEY` is required before the execution service is enabled. It must be stored as a Cloudflare Worker secret and must not be committed to source control.
 - Google Calendar verification reads the event back from the same calendar used for creation.
+
+
+## Crash-safe recovery leases
+
+Migration `0054_execution_recovery_leases.sql` adds the recovery token and expiry
+columns to `mrai_executions`. Recovery claims use a single conditional D1 UPDATE,
+not a read-then-write sequence. Finalisation and release both require the exact
+claim token. An expired claim can be reclaimed; a worker whose lease was replaced
+cannot change the execution. Recovery is unavailable on stores that do not
+implement all three lease operations.
