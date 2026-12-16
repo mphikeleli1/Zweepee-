@@ -59,6 +59,17 @@ export function resolveGroundedJourneyOwner(userText, requestedType, activeJourn
       return contractMatches[0]?.type === requestedType ? contractMatches[0].type : '';
     }
     if (contractMatches.length > 1) return '';
+    // A single explicitly declared free-text clarification (for example,
+    // "Which suburb and city should I check?") can own a plain-language answer
+    // even while unrelated journeys are parked. The model must still identify
+    // that exact journey type and mark the whole message as its answer.
+    const freeTextMatches = activeJourneys.filter(journey =>
+      journey?.answerContract?.type === 'free_text'
+    );
+    if (freeTextMatches.length === 1 &&
+        freeTextMatches[0]?.type === requestedType) {
+      return freeTextMatches[0].type;
+    }
     const match = activeJourneys.find(journey => {
       const identifiers = [
         journey?.type, journey?.applicationRef, journey?.reference, journey?.taskId,
