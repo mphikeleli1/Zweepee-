@@ -39,7 +39,7 @@ import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
 import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, getActiveEmploymentQuestion, EDUCATION_UPDATE_QUESTION, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1430,7 +1430,7 @@ const worker = {
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
             type: 'employment', step: savedEmploymentState.step,
-            currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step),
+            currentQuestion: getActiveEmploymentQuestion(savedEmploymentState),
             answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
             knownFields: Object.keys(savedEmploymentState.data || {})
           });
@@ -2189,7 +2189,7 @@ const worker = {
               onboardingState.step = 'EDUCATION_UPDATE';
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. Reply SKIP to leave your saved education unchanged.';
+              employmentReply = EDUCATION_UPDATE_QUESTION;
             }
           } else if (onboardingState.step === 'EDUCATION_UPDATE' && isEmploymentJourneyAnswer) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
