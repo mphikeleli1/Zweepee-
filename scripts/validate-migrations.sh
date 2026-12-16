@@ -65,18 +65,18 @@ assert_equal() {
     exit 1
   fi
 }
-assert_equal "$(sqlite3 "$DB_FILE" 'SELECT COUNT(*) FROM employment_applications WHERE application_id=\'application-1\';')" "1" "application row preserved"
-assert_equal "$(sqlite3 "$DB_FILE" 'SELECT COUNT(*) FROM employment_application_events WHERE event_id=\'event-1\';')" "1" "application event preserved"
-assert_equal "$(sqlite3 "$DB_FILE" 'SELECT COUNT(*) FROM employment_recruitment_audit WHERE audit_id=\'audit-1\';')" "1" "recruitment audit preserved"
-assert_equal "$(sqlite3 "$DB_FILE" 'SELECT COUNT(*) FROM employment_candidate_notifications WHERE notification_id=\'notification-1\';')" "1" "candidate notification preserved"
-assert_equal "$(sqlite3 "$DB_FILE" 'SELECT approved_snapshot_json || \':\' || approved_snapshot_hash FROM employment_applications WHERE application_id=\'application-1\';')" '{"approved":true}:snapshot-hash-1' "approved application evidence preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_applications WHERE application_id='application-1';")" "1" "application row preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_application_events WHERE event_id='event-1';")" "1" "application event preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_recruitment_audit WHERE audit_id='audit-1';")" "1" "recruitment audit preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_candidate_notifications WHERE notification_id='notification-1';")" "1" "candidate notification preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT approved_snapshot_json || ':' || approved_snapshot_hash FROM employment_applications WHERE application_id='application-1';")" '{"approved":true}:snapshot-hash-1' "approved application evidence preserved"
 sqlite3 -batch -bail "$DB_FILE" <<'SQL'
 PRAGMA foreign_keys=ON;
 INSERT INTO employment_applications
   (application_id, candidate_id, vacancy_id, application_ref, created_at, updated_at)
 VALUES ('application-2', 'candidate-1', 'vacancy-1', 'MR-TEST-2', 5, 5);
 SQL
-assert_equal "$(sqlite3 "$DB_FILE" 'SELECT COUNT(*) FROM employment_applications WHERE candidate_id=\'candidate-1\' AND vacancy_id=\'vacancy-1\';')" "2" "candidate can reapply to same vacancy"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_applications WHERE candidate_id='candidate-1' AND vacancy_id='vacancy-1';")" "2" "candidate can reapply to same vacancy"
 
 violations="$(sqlite3 -batch "$DB_FILE" 'PRAGMA foreign_key_check;')"
 if [[ -n "$violations" ]]; then
