@@ -2,9 +2,9 @@
 
 Integration branch: `integration/core2-preserve-features-20261216`
 
-Latest verified implementation commit: `62cc7c85296bd6d5345384b6fc271b33660963ef`
+Latest verified implementation commit: `892983e4b9071bb669107c3d142e007c4874be0f`
 
-Latest documentation commit includes the state-continuity audit: `14ab2ec3cd77807dd88daaeeb35c3c80548f7d00`.
+Latest documentation commit includes the state-continuity audit; the current branch also includes the read-only legacy-state inventory and employer-registration checkpoint coverage.
 
 Draft comparison PRs: #254 (Core source against integration branch) and #255 (integration branch against main). Neither is approved for merge or release.
 
@@ -18,25 +18,21 @@ Draft comparison PRs: #254 (Core source against integration branch) and #255 (in
 - Added a state-continuity audit at `docs/core2-state-continuity-map.md`. It records the existing `mrai_journey_state` source, restored legacy session fields, separate business records and the missing Core bridge. This is an audit only; no state migration or cutover has occurred.
 
 ## Latest CI evidence
-GitHub Actions run `49814813175`, exact implementation commit `62cc7c85296bd6d5345384b6fc271b33660963ef`:
-- 1,218 tests passed.
-- 0 tests failed.
-- All 62 migrations replayed successfully in disposable SQLite.
-- All seeded preservation, index, application-pack column and notification-uniqueness checks passed.
-- Foreign-key check clean.
+GitHub Actions run `49818527070` completed successfully for exact implementation commit `892983e4b9071bb669107c3d142e007c4874be0f`. Earlier full-suite evidence remains run `49814813175` on `62cc7c85296bd6d5345384b6fc271b33660963ef`: 1,218 tests passed, all 62 migrations replayed, preservation/index/application-pack/notification-uniqueness checks passed, and foreign-key check was clean.
 
 ## Not complete — release blockers
-- `src/worker.js` does not import or call `createCoreV2Runtime`. Production inbound messages still flow through the legacy intent classifier and WhatsApp session engine.
+- `src/worker.js` does not import or call `createCoreV2Runtime`. The authenticated webhook still parses Green-API/Meta messages, performs voice transcription and document/menu-photo special handling, constructs `WhatsAppSessionEngine`, runs the legacy front-door interpretation, and then calls `sessionEngine.handleIncomingMessage()`. The same legacy session engine is also instantiated in other webhook paths. This confirms the new Core is not yet on production ingress.
+- The Worker’s existing inbound side-effect ledger, sender-lock/fencing, document intake, voice transcription, button/location handling and menu-photo extraction are production responsibilities that must be explicitly preserved or moved behind Core-owned deterministic adapters before replacing the handler. The new Core inbound event store is separate; it is not yet a drop-in replacement for those controls.
 - No non-employment capability adapters have been implemented. Food ordering/delivery, Google, transport, payments, commerce, business services, travel and other preserved service families are not yet executable through Core 2.0.
-- The current Core task/journey model has not yet been reconciled with all legacy KV, D1, Durable Object, queue, basket, order, approval, payment and provider-recovery state.
+- The current Core task/journey model has not yet been reconciled with all legacy KV, D1, Durable Object, queue, basket, order, approval, payment and provider-recovery state. The new compatibility reader only reads the durable `mrai_journey_state` checkpoint; the inventory is metadata-only and explicitly marks migration as not ready.
 - Production Cloudflare D1 applied-migration ledger and live schema have not been independently reconciled.
 - No full Worker dry-run or live WhatsApp Core 2.0 ingress test has been performed.
 - No merge, production migration, secret change or deployment has occurred.
 
 ## Next engineering sequence
 1. Reconcile the actual Cloudflare D1 applied-migration ledger/schema and indexes against the repository; prepare rollback/recovery evidence before any production migration proposal.
-2. Define typed inbound event handling for text, voice transcription, buttons, locations, documents/media and provider callbacks, preserving original event identity and idempotency.
-3. Build the state compatibility layer for the exact legacy state shapes documented in `docs/core2-state-continuity-map.md`; retain each existing business table as the authoritative record until a reviewed ownership change.
+2. Complete a handler-by-handler ingress inventory, then define typed Core inbound events for text, voice transcription, buttons, locations, documents/media and provider callbacks, preserving original event identity, sender fencing and idempotency.
+3. Extend the read-only compatibility layer from metadata inventory to a typed, conflict-detecting continuity contract for the exact legacy state shapes documented in `docs/core2-state-continuity-map.md`; retain each existing business table as authoritative until a reviewed ownership change.
 4. Port service families into explicit deterministic capability adapters, preserving their existing state and provider safeguards. No legacy phrase router/session engine fallback.
 5. Add adapter parity and real-world interruption/retry/replay tests for each service family.
 6. Replace the Worker inbound route with a thin authenticated/deduplicated transport boundary that calls Core 2.0 only. Do not cut over while any preserved feature lacks a working Core adapter.
