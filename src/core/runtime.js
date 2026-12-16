@@ -44,10 +44,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
       throw new TypeError('Unknown Core 2.0 capability adapter: ' + capabilityId);
     }
-    if (!adapter || adapter.capabilityId !== capabilityId || typeof adapter.start !== 'function') {
-      throw new TypeError('Core 2.0 capability adapter requires a matching capabilityId and deterministic start()');
+    if (!adapter || adapter.capabilityId !== capabilityId ||
+        typeof adapter.start !== 'function' || typeof adapter.advance !== 'function' ||
+        typeof adapter.reconcile !== 'function') {
+      throw new TypeError('Core 2.0 capability adapter requires matching capabilityId plus deterministic start(), advance() and reconcile()');
     }
-    if (typeof adapter.advance === 'function') journeyAdapterMap[capabilityId] = adapter;
+    journeyAdapterMap[capabilityId] = adapter;
     taskAdapterMap[capabilityId] = adapter;
   }
   const taskAdapters = Object.freeze(taskAdapterMap);
