@@ -499,9 +499,13 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
 }
 
 const worker = {
-  async fetch(request, env, ctx, internalDeps = {}) {
-    // The optional dependency is an internal test seam. Cloudflare continues to
-    // invoke the public fetch handler with its standard three arguments.
+  async fetch(request, env, ctx) {
+    return worker.handleWebhookRequest(request, env, ctx);
+  },
+
+  // Internal handler keeps the Cloudflare fetch signature unchanged and allows
+  // integration tests to inject a call-through classifier dependency.
+  async handleWebhookRequest(request, env, ctx, internalDeps = {}) {
     const classifyMessage = typeof internalDeps.interpretMessage === 'function'
       ? internalDeps.interpretMessage
       : interpretMessage;
@@ -4748,7 +4752,7 @@ const worker = {
 // Internal entry point for integration tests. Production Cloudflare requests
 // continue through worker.fetch(request, env, ctx) with the real classifier.
 export async function handleWebhookRequest(request, env, ctx, deps = {}) {
-  return worker.fetch(request, env, ctx, deps);
+  return worker.handleWebhookRequest(request, env, ctx, deps);
 }
 
 export default worker;
