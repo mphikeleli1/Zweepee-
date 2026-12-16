@@ -127,8 +127,10 @@ export async function inspectLegacyFoodState(snapshot) {
   }
   if (present('step')) {
     if (!validText(state.step, 80)) return fail('LEGACY_FOOD_STEP_INVALID', 'step');
-    if (FOOD_STEPS.has(state.step) &&
-        !(state.step === 'AWAITING_NEW_ADDRESS' && !Array.isArray(state.cart))) {
+    const hasFoodCart = Array.isArray(state.cart) && state.cart.length > 0;
+    const hasFoodOrder = validText(state.restaurantOrderId, 128) ||
+      (typeof state.transactionId === 'string' && state.transactionId.startsWith('food-'));
+    if (FOOD_STEPS.has(state.step) && (hasFoodCart || hasFoodOrder)) {
       food.step = state.step;
     }
   }
