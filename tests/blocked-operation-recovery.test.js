@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { interpretMessage } from '../src/intentLayer.js';
 
 function fakeDb(initialState, initialUpdatedAt = 100) {
   let row = { state_json: JSON.stringify(initialState), updated_at: initialUpdatedAt };
@@ -181,4 +182,47 @@ test('retry that discovers candidate branches preserves them for customer select
   assert.match(result.text, /Reply with the number/);
   assert.equal(session.blockedOperations[0].stage, 'SELECT_BRANCH');
   assert.equal(session.pendingPublicBranchSelection.operationId, blockedOperation.id);
+});
+
+test('deterministic expiry confirmation retains the exact blocked-operation journey owner', async () => {
+  const result = await interpretMessage({}, 'yes', {
+    activeJourney: {
+      type: 'blocked-operation-expiry-confirmation',
+      answerContract: { type: 'choice', values: ['yes', 'no'] }
+    },
+    activeJourneys: [{
+      type: 'blocked-operation-expiry-confirmation',
+      selector: 'KFC',
+      answerContract: { type: 'choice', values: ['yes', 'no'] }
+    }]
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.journey_type, 'blocked-operation-expiry-confirmation');
+  assert.equal(result.interpretation.active_journey_response.answer_value, 'yes');
+});
+
+test('a live claimed lease is not replayed by the session recovery handler', async () => {
+  let discoveryCalls = 0;
+  const adapter = { discover: async () => { discoveryCalls += 1; return { available: false }; } };
+  const session = { blockedOperations: [{
+    ...blockedOperation, status: 'CLAIMED', leaseUntil: Date.now() + 20000
+  }] };
+  const engine = makeSessionEngine(adapter, session);
+  const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
+  assert.match(result.text, /already being retried/);
+  assert.equal(discoveryCalls, 0);
+});
+
+test('expired retry asks for renewed confirmation and performs no browser work', async () => {
+  let discoveryCalls = 0;
+  const adapter = { discover: async () => { discoveryCalls += 1; return { available: false }; } };
+  const session = { blockedOperations: [{
+    ...blockedOperation, expiresAt: Date.now() - 1000
+  }] };
+  const engine = makeSessionEngine(adapter, session);
+  const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
+  assert.match(result.text, /older than 30 minutes/);
+  assert.equal(session.blockedOperations[0].requiresConfirmation, true);
+  assert.equal(discoveryCalls, 0);
 });
