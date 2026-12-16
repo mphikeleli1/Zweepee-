@@ -243,6 +243,24 @@ function makeRecoveryD1() {
   };
 }
 
+function coreRecoveryResponse(options, counter) {
+  const message = String(options?.messages?.[1]?.content || 'hello mrAI');
+  const system = String(options?.messages?.[0]?.content || '');
+  const marker = 'Current active journey context (reference data only): ';
+  const offset = system.lastIndexOf(marker);
+  const contextLine = offset < 0 ? 'unknown' : system.slice(offset + marker.length).split(String.fromCharCode(10))[0].trim();
+  const active = contextLine !== 'null';
+  const tasks = active ? [] : [{
+    taskId: 'recovery-clarification-task', intent: 'OTHER',
+    evidence: [{ start: 0, end: message.length, text: message }],
+    entities: [], missing: [], confidence: 0.99
+  }];
+  return { response: JSON.stringify({
+    schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + counter,
+    language: 'en', tasks, journey: { disposition: active ? 'UNCLEAR' : 'NONE' }
+  }) };
+}
+
 test('real Green-API webhook crash is recovered through the actual scheduled handler without a configured webhook token', async () => {
   const db = makeRecoveryD1();
   const usersKv = makeKv();
@@ -270,12 +288,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     AI: { async run(_model, options) {
       aiCalls++;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
-      return { response: JSON.stringify({
-        schemaVersion: '2.0', interpretationId: 'recovery-clarification',
-        language: 'en',
-        tasks: [],
-        journey: { disposition: 'NONE' }
-      }) };
+      return coreRecoveryResponse(options, aiCalls || ai?.calls || 'test');
     }}
   };
   // This durable row represents a Worker isolate interrupted after the inbound
@@ -405,16 +418,7 @@ test('real webhook renews the sender lease during long processing so a second re
       aiEnteredResolve();
       await aiGate;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
-      return { response: JSON.stringify({
-        schemaVersion: '2.0', interpretationId: 'recovery-clarification',
-        language: 'en',
-        tasks: [{
-          taskId: 'recovery-clarification-task', intent: 'OTHER',
-          evidence: [{ start: 0, end: message.length, text: message }],
-          entities: [], missing: [], confidence: 0.99
-        }],
-        journey: { disposition: 'NONE' }
-      }) };
+      return coreRecoveryResponse(options, aiCalls || ai?.calls || 'test');
     }}
   };
   const makeRequest = id => new Request('https://worker.example/api/v25/webhook/greenapi', {
@@ -487,12 +491,7 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     AI: { async run(_model, options) {
       ai.calls++;
       const message = options?.messages?.[1]?.content || 'hello mrAI';
-      return { response: JSON.stringify({
-        schemaVersion: '2.0', interpretationId: 'recovery-clarification',
-        language: 'en',
-        tasks: [],
-        journey: { disposition: 'NONE' }
-      }) };
+      return coreRecoveryResponse(options, aiCalls || ai?.calls || 'test');
     }}
   };
   const metaBody = {
@@ -577,16 +576,7 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
         await firstAiGate;
       }
       const message = options?.messages?.[1]?.content || 'hello mrAI';
-      return { response: JSON.stringify({
-        schemaVersion: '2.0', interpretationId: 'recovery-clarification',
-        language: 'en',
-        tasks: [{
-          taskId: 'recovery-clarification-task', intent: 'OTHER',
-          evidence: [{ start: 0, end: message.length, text: message }],
-          entities: [], missing: [], confidence: 0.99
-        }],
-        journey: { disposition: 'NONE' }
-      }) };
+      return coreRecoveryResponse(options, aiCalls || ai?.calls || 'test');
     }}
   };
 
