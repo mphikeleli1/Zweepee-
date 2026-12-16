@@ -58,3 +58,34 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
     capabilityAdapters: { 'commerce.food': { capabilityId: 'commerce.food', async start() {}, async advance() {} } }
   }), /deterministic start\(\), advance\(\) and reconcile\(\)/);
 });
+
+test('Core 2.0 exposes a read-only legacy state reader without replacing legacy stores', async () => {
+  const payload = JSON.stringify({ cart: [{ item: 'existing-order-item' }] });
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        bind(...args) {
+          return {
+            async first() {
+              if (sql.includes('mrai_journey_state')) return { state_json: payload, updated_at: 77 };
+              return null;
+            }
+          };
+        }
+      };
+    },
+    batch() { return Promise.resolve([]); }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+  });
+  const snapshot = await runtime.legacyStateReader.readSnapshot('+27 82 123 4567');
+  assert.equal(snapshot.ok, true);
+  assert.equal(snapshot.source, 'mrai_journey_state');
+  assert.equal(snapshot.sourceVersion, 77);
+  assert.deepEqual(snapshot.state, { cart: [{ item: 'existing-order-item' }] });
+  assert.equal(Object.isFrozen(snapshot.state), true);
+  assert.equal(statements.filter((sql) => /^(INSERT|UPDATE|DELETE|REPLACE)/i.test(sql.trim())).length, 0);
+});
