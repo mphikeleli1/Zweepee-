@@ -3221,10 +3221,10 @@ const worker = {
         // classification for the same WhatsApp message.
         if (env?.AI && env?.USERS_KV) {
           sessionEngine.aiInterpreter = async (txt) => {
+            // A single inbound WhatsApp message gets exactly one Core interpretation.
+            // Internal session text or transformed copies cannot trigger a second gate.
             if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
-            const result = await interpretWhatsAppWithCore(env, txt);
-            try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
-            return result;
+            return { ok: false, reason: 'CORE_FRONT_DOOR_CONTEXT_MISMATCH' };
           };
         }
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
