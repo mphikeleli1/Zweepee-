@@ -8,7 +8,7 @@
 import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
 import { createD1TaskStore } from './tasks/d1TaskStore.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
-import { DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
+import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
@@ -16,7 +16,7 @@ import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAdapters = {} } = {}) {
   const db = env?.DB;
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
@@ -30,13 +30,36 @@ export function createCoreV2Runtime({ env, deliverApplicationPack } = {}) {
   const eventStore = createD1InboundEventStore(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
 
-  const taskAdapters = Object.freeze({
+  if (!capabilityAdapters || typeof capabilityAdapters !== 'object' || Array.isArray(capabilityAdapters)) {
+    throw new TypeError('Core 2.0 capabilityAdapters must be a capability-ID map');
+  }
+  const taskAdapterMap = {
     'employment.candidate': employment,
     'employment.cv': employment
-  });
-  const journeyAdapters = Object.freeze({
+  };
+  const journeyAdapterMap = {
     [employment.capabilityId]: employment
-  });
+  };
+  for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
+    if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
+      throw new TypeError('Unknown Core 2.0 capability adapter: ' + capabilityId);
+    }
+    if (!adapter || adapter.capabilityId !== capabilityId || typeof adapter.start !== 'function') {
+      throw new TypeError('Core 2.0 capability adapter requires a matching capabilityId and deterministic start()');
+    }
+    if (typeof adapter.advance === 'function') journeyAdapterMap[capabilityId] = adapter;
+    taskAdapterMap[capabilityId] = adapter;
+  }
+  const taskAdapters = Object.freeze(taskAdapterMap);
+  const journeyAdapters = Object.freeze(journeyAdapterMap);
+  // A catalogue entry is not an executable capability. Disable every domain
+  // without a registered deterministic adapter before the planner can persist it.
+  const capabilityRegistry = createCapabilityRegistry(Object.fromEntries(
+    DEFAULT_CAPABILITY_REGISTRY.list().map((item) => [
+      item.capabilityId,
+      { availability: typeof taskAdapters[item.capabilityId]?.start === 'function' ? 'PREPARATION_ONLY' : 'DISABLED' }
+    ])
+  ));
 
   async function recoverInboundEvent({
     actorId, provider, eventId, messageHash, previousResult, now = Date.now()
@@ -273,7 +296,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack } = {}) {
     journeyStore,
     taskStore,
     eventStore,
-    capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY,
+    capabilityRegistry,
 
     coordinateInbound({
       message,
@@ -295,7 +318,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack } = {}) {
         recoverInboundEvent,
         journeyStore,
         taskStore,
-        capabilityRegistry: DEFAULT_CAPABILITY_REGISTRY,
+        capabilityRegistry,
         taskAdapters,
         journeyAdapters,
         resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey)
