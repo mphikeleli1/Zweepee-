@@ -25,7 +25,7 @@ import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.j
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null } = {}) {
   const rawDb = env?.DB;
-  if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
+  if (!rawDb || typeof rawDb.prepare !== 'function' || typeof rawDb.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
   }
   if (!env?.AI || typeof env.AI.run !== 'function') {
