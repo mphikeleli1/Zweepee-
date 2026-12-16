@@ -744,3 +744,48 @@ test('customer checkout handoff closes sessions when the retailer redirects outs
   assert.equal(result.code, 'CUSTOMER_CHANNEL_REDIRECTED_OUTSIDE_VERIFIED_DOMAIN');
   assert.equal(closed, true);
 });
+
+
+test('open-world discovery covers pharmacies, florists, liquor stores and unlisted merchant categories', async () => {
+  const requests = [];
+  const adapter = new AnyPublicBusinessAdapter({
+    env: {
+      CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+      CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+    },
+    fetchImpl: async (_url, options) => {
+      const request = JSON.parse(options.body);
+      requests.push(request);
+      const query = request.query;
+      const category = query === 'florist' ? 'Florist' :
+        query === 'liquor store' ? 'Liquor Retail' :
+        query === 'pharmacy' ? 'Pharmacy' : 'Specialist Retail';
+      const slug = query.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+      return new Response(JSON.stringify({
+        ok: true, businessVerified: true, businessId: 'merchant-' + slug,
+        businessName: 'Verified ' + category,
+        category,
+        channelUrl: 'https://orders.' + slug + '.co.za/collect',
+        verifiedHost: slug + '.co.za',
+        identityEvidenceId: 'identity-' + slug,
+        fulfilment: 'CLICK_AND_COLLECT'
+      }));
+    }
+  });
+
+  for (const query of ['pharmacy', 'florist', 'liquor store', 'specialist retail']) {
+    const result = await adapter.discover({ query, area: 'Sandton' });
+    assert.equal(result.available, true, query);
+    assert.equal(result.fulfilment, 'CLICK_AND_COLLECT');
+  }
+  assert.equal(requests.length, 4);
+  for (const request of requests) {
+    assert.equal(request.businessType, 'ANY');
+    assert.equal(request.discoveryMode, 'OPEN_WORLD');
+    assert.equal(request.categoryPolicy, 'OPEN_WORLD');
+    assert.equal(request.unlistedCategoriesAllowed, true);
+    assert.equal(request.restrictedGoodsPolicy, 'CUSTOMER_MUST_COMPLETE_MERCHANT_AGE_OR_ELIGIBILITY_CHECKS');
+  }
+  assert.ok(requests[0].supportedCategories.includes('LIQUOR_AND_ALCOHOL'));
+  assert.ok(requests[0].supportedCategories.includes('FLOWERS_AND_GIFTS'));
+});
