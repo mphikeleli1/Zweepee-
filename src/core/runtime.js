@@ -21,9 +21,10 @@ import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJo
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
+import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null } = {}) {
-  const db = env?.DB;
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null } = {}) {
+  const rawDb = env?.DB;
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
   }
@@ -33,6 +34,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (interpretInbound !== null && typeof interpretInbound !== 'function') {
     throw new TypeError('Core 2.0 interpretInbound must be a validated interpreter function');
   }
+  if (assertWriteOwnership !== null && typeof assertWriteOwnership !== 'function') {
+    throw new TypeError('Core 2.0 assertWriteOwnership must be a function');
+  }
+  // Fence each D1 operation, not only the bridge entrypoint. A sender lease
+  // can be lost while Core is awaiting interpretation or adapter work.
+  const db = assertWriteOwnership
+    ? createOwnershipGuardedD1(rawDb, assertWriteOwnership)
+    : rawDb;
 
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
