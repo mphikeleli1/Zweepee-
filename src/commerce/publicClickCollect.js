@@ -465,6 +465,34 @@ export class AnyPublicBusinessAdapter {
     });
   }
 
+  async startCustomerCheckoutHandoff(discovery = {}) {
+    const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
+    if (!channelUrl || discovery.businessVerified !== true ||
+        !String(discovery.identityEvidenceId || '').trim() ||
+        discovery.fulfilment !== 'CLICK_AND_COLLECT') {
+      return { ok: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
+    }
+    if (!this.browserRun.isConfigured()) {
+      return { ok: false, code: 'BROWSER_LIVE_VIEW_NOT_CONFIGURED' };
+    }
+    const result = await this.browserRun.startCustomerHandoff({
+      channelUrl,
+      verifiedHost: String(discovery.verifiedHost).toLowerCase(),
+      businessName: String(discovery.businessName || ''),
+      allowedHosts: [String(discovery.verifiedHost).toLowerCase()]
+    });
+    if (!result.ok) return result;
+    return {
+      ...result,
+      businessId: String(discovery.businessId || ''),
+      businessName: String(discovery.businessName || ''),
+      branch: String(discovery.branch || ''),
+      area: String(discovery.area || ''),
+      fulfilment: 'CLICK_AND_COLLECT',
+      customerMustCompleteSensitiveSteps: true
+    };
+  }
+
   async placeOrder(discovery, orderData = {}) {
     const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
     if (!channelUrl || !discovery?.identityEvidenceId || discovery.fulfilment !== 'CLICK_AND_COLLECT') {
