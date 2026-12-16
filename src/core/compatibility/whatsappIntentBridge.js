@@ -155,7 +155,7 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
       tasks,
       droppedUnsupported: [],
       active_journey_response,
-      clarifying_question: disposition === 'UNCLEAR' || (disposition === 'HELP' && activeJourney?.legacyType === 'multiple-active-journeys')
+      clarifying_question: disposition === 'UNCLEAR' || tasks.some(task => task.intent === 'OTHER') || (disposition === 'HELP' && activeJourney?.legacyType === 'multiple-active-journeys')
         ? 'You have more than one unfinished task. Which saved task do you mean? Your progress is unchanged.'
         : null
     },
