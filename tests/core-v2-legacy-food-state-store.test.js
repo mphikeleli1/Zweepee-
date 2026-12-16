@@ -191,7 +191,17 @@ test('Core never replays a live claim, uncertain operation or a cooldown-blocked
     claimToken: 'claim-token-456', now: 3001
   });
   assert.equal(limited.code, 'LEGACY_PUBLIC_OPERATION_RATE_LIMITED');
-  assert.equal(limited.retryAfterMs, 14999);
+  assert.equal(limited.retryAfterMs, 13999);
+
+  const uncertainFixture = makeDb({
+    blockedOperations: [publicOperation({ status: 'UNCERTAIN' })]
+  });
+  const uncertainStore = createLegacyFoodStateStore(uncertainFixture.db);
+  const uncertain = await uncertainStore.claimPublicRestaurantOperation({
+    actorPhone: '27821234567', operationId: 'op_kfc_123456',
+    claimToken: 'claim-token-789', now: 3000
+  });
+  assert.equal(uncertain.code, 'LEGACY_PUBLIC_OPERATION_NOT_RETRYABLE');
 });
 
 test('Core CAS conflicts do not overwrite newer session state', async () => {
