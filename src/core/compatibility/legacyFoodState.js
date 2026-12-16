@@ -127,7 +127,10 @@ export async function inspectLegacyFoodState(snapshot) {
   }
   if (present('step')) {
     if (!validText(state.step, 80)) return fail('LEGACY_FOOD_STEP_INVALID', 'step');
-    if (FOOD_STEPS.has(state.step)) food.step = state.step;
+    if (FOOD_STEPS.has(state.step) &&
+        !(state.step === 'AWAITING_NEW_ADDRESS' && !Array.isArray(state.cart))) {
+      food.step = state.step;
+    }
   }
   for (const key of ['foodRecommendationPending', 'foodRecommendationAwaitingFoodType']) {
     if (present(key)) {
