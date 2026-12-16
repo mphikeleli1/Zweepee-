@@ -4,8 +4,8 @@
  * catalogue names, IDs) happens later in deterministic capability validators.
  */
 export const ENTITY_SCHEMAS = Object.freeze({
-  FOOD_GROCERY_ORDER: ['item', 'store', 'quantity', 'budget', 'preference', 'delivery_location', 'recipient', 'child_age', 'dietary_requirement'],
-  RETAIL_SHOPPING: ['item', 'brand', 'model', 'quantity', 'budget', 'store'],
+  FOOD_GROCERY_ORDER: ['item', 'store', 'quantity', 'budget', 'preference', 'delivery_location', 'collection_location', 'branch', 'fulfilment', 'operation', 'recipient', 'child_age', 'dietary_requirement'],
+  RETAIL_SHOPPING: ['item', 'brand', 'model', 'quantity', 'budget', 'store', 'location', 'collection_location', 'branch', 'fulfilment', 'operation'],
   GIFT_OR_DELIVERY_TO_OTHER: ['item', 'recipient', 'recipient_relationship', 'delivery_location', 'delivery_date'],
   JOB_SEEKING: ['role', 'location', 'employment_type', 'salary_range', 'industry', 'experience', 'qualification', 'language', 'vacancy_reference'],
   CV_REQUEST: ['operation', 'section', 'change'],
