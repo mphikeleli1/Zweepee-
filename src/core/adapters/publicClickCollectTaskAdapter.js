@@ -171,8 +171,31 @@ export function createPublicClickCollectTaskAdapter({
         discovery: checked.discovery, customerMustCompleteSensitiveSteps: true, orderSubmissionEnabled: false };
     },
 
-    async reconcile() {
-      return fail('CLICK_COLLECT_DISCOVERY_RECONCILIATION_NOT_REQUIRED');
+    async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
+      if (!actorId || !journeyId) return fail('CLICK_COLLECT_RECONCILIATION_IDENTITY_REQUIRED');
+      const found = await getJourney(journeyStore, actorId, journeyId);
+      if (!found.ok) return found;
+      const journey = found.journey;
+      if (journey.capability !== capabilityId || journey.data?.adapter !== ADAPTER ||
+          journey.status !== 'COMPLETED' || !journey.data?.discovery) {
+        return fail('CLICK_COLLECT_RECONCILIATION_EVIDENCE_UNAVAILABLE');
+      }
+      const taskResult = await getTask(taskStore, actorId, journey.taskId);
+      if (!taskResult.ok) return taskResult;
+      if (taskResult.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: taskResult.task, replay: true };
+      }
+      if (taskResult.task.status !== 'WAITING_FOR_USER_INPUT') {
+        return fail('CLICK_COLLECT_TASK_RECONCILIATION_STATE_CONFLICT');
+      }
+      const saved = await transitionTask(taskStore, {
+        actorId, taskId: journey.taskId, expectedVersion: taskResult.task.version,
+        nextStatus: 'PREPARED',
+        patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: journey.data.discovery } }
+      }, now);
+      return saved.ok
+        ? { ok: true, outcome: 'VERIFIED_MERCHANT_CHANNEL_PREPARED', task: saved.task, discovery: journey.data.discovery }
+        : fail('MERCHANT_DISCOVERY_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
     }
   });
 }
