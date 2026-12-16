@@ -205,6 +205,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
       brandId: this.brandId,
       brandName: this.brand.name,
       branch: String(result.branch || '').trim() || null,
+      branchId: String(result.branchId || '').trim() || null,
       channelUrl,
       channelType: ['WEB', 'APP_WEBVIEW'].includes(result.channelType) ? result.channelType : 'WEB'
     };
