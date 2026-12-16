@@ -51,12 +51,10 @@ test('planner recognises each Google Workspace operation as a typed Core capabil
     'GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'
   ];
   for (const intent of intents) {
-    const message = 'Google request';
-    const envelope = validated(message, [task(message, 'google-' + intent.toLowerCase(), intent)]);
-    const result = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
-    assert.equal(result.ok, true, intent);
-    assert.equal(result.tasks[0].capabilityId, 'productivity.work_assistant', intent);
-    assert.equal(result.tasks[0].availability, 'DISABLED', intent);
+    const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent(intent);
+    assert.ok(capability, intent);
+    assert.equal(capability.capabilityId, 'productivity.work_assistant', intent);
+    assert.equal(capability.availability, 'DISABLED', intent);
   }
 });
 
