@@ -294,3 +294,12 @@ test('expired abandoned CLAIMED operation returns to BLOCKED for renewed confirm
   assert.equal(session.blockedOperations[0].leaseUntil, null);
   assert.equal(session.blockedOperations[0].requiresConfirmation, true);
 });
+
+test('UNCERTAIN operations are never replayed by the retry handler', async () => {
+  let discoveryCalls = 0;
+  const session = { blockedOperations: [{ ...blockedOperation, status: 'UNCERTAIN' }] };
+  const engine = makeSessionEngine({ discover: async () => { discoveryCalls += 1; } }, session);
+  const result = await engine.resumeBlockedOperation('27820000000', session, blockedOperation.id);
+  assert.match(result.text, /outcome.*uncertain/i);
+  assert.equal(discoveryCalls, 0);
+});
