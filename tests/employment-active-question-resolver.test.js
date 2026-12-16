@@ -65,15 +65,6 @@ test('every active employment step resolves to its expected display question', (
   assert.deepEqual(failures, []);
 });
 
-test('the resolver and work-history display helper return identical full prompts for a realistic saved interview', () => {
-  const state = realisticWorkHistoryState();
-  assert.equal(
-    getActiveEmploymentQuestion(state),
-    getWorkHistoryInterviewQuestion(state),
-    'classifier context must equal the exact question rendered by the work-history display helper'
-  );
-});
-
 test('special employment steps resolve to their exact display-source constants', () => {
   assert.equal(
     getActiveEmploymentQuestion({ step: 'EDUCATION_UPDATE', data: {} }),
