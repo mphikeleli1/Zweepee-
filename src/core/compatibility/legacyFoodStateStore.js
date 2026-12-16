@@ -70,19 +70,30 @@ export function createLegacyFoodStateStore(db) {
     try { state = JSON.parse(row.state_json); }
     catch (_) { return fail('LEGACY_FOOD_SOURCE_JSON_CORRUPT'); }
     if (!isRecord(state)) return fail('LEGACY_FOOD_SOURCE_SHAPE_INVALID');
-    return { ok: true, phoneNumber, state, sourcePayload: row.state_json, sourceVersion: Number(row.updated_at) };
+    const sourceVersion = Number(row.updated_at);
+    const continuity = await inspectLegacyFoodState({
+      ok: true, source: TABLE, actorId: phoneNumber, sourceVersion,
+      sourcePayload: row.state_json, state
+    });
+    if (!continuity.ok) {
+      return fail('LEGACY_FOOD_SOURCE_CONTINUITY_INVALID', {
+        reason: continuity.code, field: continuity.field
+      });
+    }
+    return { ok: true, phoneNumber, state, sourcePayload: row.state_json, sourceVersion };
   }
 
   async function compareAndSwap(source, nextState, now) {
+    if (!Number.isSafeInteger(now) || now < 0) return fail('LEGACY_FOOD_TIMESTAMP_INVALID');
     const version = nextVersion(source.sourceVersion, now);
     const payload = JSON.stringify(nextState);
+    const sourceHash = await sha256(payload);
+    if (!sourceHash) return fail('LEGACY_FOOD_SOURCE_HASH_UNAVAILABLE');
     const result = await db.prepare(
       `UPDATE ${TABLE} SET state_json = ?, updated_at = ?
        WHERE phone_number = ? AND updated_at = ? AND state_json = ?`
     ).bind(payload, version, source.phoneNumber, source.sourceVersion, source.sourcePayload).run();
     if (Number(result?.meta?.changes || 0) !== 1) return fail('LEGACY_FOOD_SOURCE_VERSION_CONFLICT', { retrySafe: true });
-    const sourceHash = await sha256(payload);
-    if (!sourceHash) return fail('LEGACY_FOOD_SOURCE_HASH_UNAVAILABLE', { retrySafe: true });
     return { ok: true, actorId: source.phoneNumber, sourceVersion: version, sourceHash };
   }
 
