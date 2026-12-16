@@ -19,12 +19,12 @@ The Worker session engine explicitly restores these fields from `mrai_journey_st
 | `heavyweightJourney`, `pendingDestinationClarification` | Government/service guidance and destination clarification |
 | `pendingOrchestration`, `activeOrchestrationTaskId`, `lastCompletedHeavyweightJourney` | Multi-request orchestration and resumable task selection |
 | `pendingBusinessOperationClarification` | Business task clarification |
-| `blockedOperations` | Exact-context blocked-operation retry/recovery |
+| `blockedOperations` | Mixed-service blocked-operation records; each entry must be classified by its exact `kind` before any domain import. Never migrate the whole array as one service |
 | `flow`, `parkedFlow`, `parkedSessionJourneys` | Existing multi-step journeys and interruption/resume |
 | `jobOnboardingActive`, `parkedJobOnboarding`, `pendingLeverQuestions`, `pendingApplicationPack`, `cvAwaiting`, `employerRegistrationDraft` | Candidate onboarding, CV, application-pack review and answer continuity |
 | `universalEmailDraft`, `gmailInboxResults`, `selectedGmailMessage`, `workspaceDraft`, `pendingUniversalExecution`, `pendingAgentExecution` | Google Workspace and approved execution state |
 | `driveBrowseDraft`, `driveManagementDraft`, `driveFileResults`, `googleDocDraft` | Google Drive and Docs workflows |
-| `restaurantMenuStep`, `restaurantMenuDraft`, `pendingPublicRestaurantBrand`, `pendingPublicBranchSelection` | Restaurant menu setup and public click-and-collect branch selection |
+| `restaurantMenuStep`, `restaurantMenuDraft` | Restaurant-owner menu setup and publication |\n| `pendingPublicRestaurantBrand`, `pendingPublicBranchSelection` | Public restaurant click-and-collect discovery and branch selection (`commerce.food`) |
 | `foodRecommendationPending`, `foodRecommendationAwaitingFoodType`, `foodRecommendationBudgetCents` | Food recommendation and ordering continuation |
 | `cart`, `deliveryQuote`, `pricing`, `transactionId`, `restaurantOrderId`, `activeAddress`, `step` | Food basket, delivery quote, pricing, payment and order continuation |
 
@@ -33,6 +33,20 @@ The session engine also creates ordinary KV session defaults such as `selectedSt
 ## Read-only checkpoint inventory now implemented
 
 `src/core/compatibility/legacyStateReader.js` reads the durable checkpoint without writing it. `src/core/compatibility/legacyStateInventory.js` classifies known checkpoint fields by feature owner, records the source version and SHA-256 fingerprint, and flags unknown fields for review. The inventory returns metadata only; it does not expose checkpoint values to the interpreter. A regression test covers food basket state, candidate/application-pack state, employer registration state, unknown future fields and absence of checkpoint values from the inventory output. This is an audit/continuity primitive, not a state import or cutover.
+
+## Typed read-only food continuity contract
+
+`src/core/compatibility/legacyFoodState.js` exposes `inspectLegacyFoodState(snapshot)`. It does not write either legacy or Core tables and always returns `migrationReady: false`.
+
+The contract:
+- Validates owner-confirmed basket lines, a single restaurant and pickup address, unique item IDs and the 20-line limit.
+- Validates the exact live courier quote and integer-cent pricing evidence. An approval-stage checkout is rejected if its basket subtotal, quote amount or all-in total do not reconcile.
+- Classifies only `PUBLIC_RESTAURANT_ORDER` entries from the mixed `blockedOperations` list as public restaurant recovery. Other operation types remain in the legacy source and are counted, not copied.
+- Binds a pending branch selection to the exact saved operation ID, brand, area and candidate list. Orphaned or changed branch selections fail closed.
+- Removes internal blocked-operation claim tokens from the returned continuity payload and reports only whether claim-token evidence was present.
+- Does not infer that a public branch URL is verified, that a menu is live, or that an order/payment/courier action succeeded.
+
+The regression tests cover KFC branch recovery, owner-confirmed checkout evidence, mixed-service blocked operations, branch conflicts, shared non-food address prompts, and claim-token redaction. This is a typed read-only import contract, not a state migration or a live Core food adapter.
 
 ## Separate durable records that must remain authoritative
 - Candidate identity/profile, CV documents, vacancies, application attempts, approved snapshots, application packs, application events, recruitment audit and candidate notifications remain in their existing employment tables.
