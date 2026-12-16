@@ -1567,12 +1567,24 @@ const worker = {
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
-        const retryableBlockedOperations = Array.isArray(s.blockedOperations)
-          ? s.blockedOperations.filter(operation => operation?.status === 'BLOCKED' &&
-              Number(operation.expiresAt || 0) > Date.now())
+        const savedBlockedOperations = Array.isArray(s.blockedOperations)
+          ? s.blockedOperations.filter(operation => operation?.status === 'BLOCKED')
           : [];
-        if (retryableBlockedOperations.length === 1) {
-          const operation = retryableBlockedOperations[0];
+        const expiredBlockedOperations = savedBlockedOperations.filter(operation =>
+          Number(operation.expiresAt || 0) > 0 && Number(operation.expiresAt) <= Date.now());
+        const liveBlockedOperations = savedBlockedOperations.filter(operation =>
+          !(Number(operation.expiresAt || 0) > 0 && Number(operation.expiresAt) <= Date.now()));
+        if (savedBlockedOperations.length === 1 && expiredBlockedOperations.length === 1) {
+          const operation = expiredBlockedOperations[0];
+          activeJourneyContexts.push({
+            type: 'blocked-operation-expiry-confirmation',
+            journeyLabel: operation.label || operation.brandName || operation.kind || 'saved operation',
+            currentQuestion: 'This saved operation has expired. Ask the user whether they still want to retry this exact saved operation. Do not execute unless the user explicitly confirms yes.',
+            step: operation.stage || 'EXPIRED',
+            answerContract: { type: 'choice', values: ['yes', 'no'] }
+          });
+        } else if (liveBlockedOperations.length === 1 && savedBlockedOperations.length === 1) {
+          const operation = liveBlockedOperations[0];
           activeJourneyContexts.push({
             type: 'blocked-operation-recovery',
             journeyLabel: operation.label || operation.brandName || operation.kind || 'saved operation',
@@ -1580,12 +1592,12 @@ const worker = {
             step: operation.stage || 'BLOCKED',
             answerContract: { type: 'control', values: ['retry', 'try again', 'continue'] }
           });
-        } else if (retryableBlockedOperations.length > 1) {
+        } else if (savedBlockedOperations.length > 1) {
           activeJourneyContexts.push({
             type: 'multiple-blocked-operations',
             journeyLabel: 'saved operations',
             currentQuestion: 'There are multiple saved blocked operations: ' +
-              retryableBlockedOperations.map(operation => operation.label || operation.brandName || operation.kind || operation.id).join('; ') +
+              savedBlockedOperations.map(operation => operation.label || operation.brandName || operation.kind || operation.id).join('; ') +
               '. Ask the user which exact operation they want to retry. Do not execute any until one is identified.'
           });
         }
