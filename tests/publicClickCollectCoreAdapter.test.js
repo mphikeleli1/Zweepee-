@@ -58,7 +58,7 @@ test('Core merchant adapter discovers an open-world verified collection channel 
 test('Core merchant adapter refuses to discover without a merchant and collection area', async () => {
   const adapter = createPublicClickCollectTaskAdapter({ taskStore: makeStore(task('RETAIL_SHOPPING', [
     { type: 'item', value: 'headphones' }
-  ])) });
+  ])), capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING'] });
   const result = await adapter.start({
     actorId: 'wa:+27000000000',
     task: task('RETAIL_SHOPPING', [{ type: 'item', value: 'headphones' }])
