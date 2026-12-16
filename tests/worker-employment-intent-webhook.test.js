@@ -360,7 +360,7 @@ test('signed Meta messages without provider IDs are quarantined and acknowledged
   assert.equal(db.inboundRejections.size, 1);
   assert.equal([...db.inboundRejections.values()][0].provider, 'META_WEBHOOK');
 
-  const duplicate = await worker.fetch(request(), env, { waitUntil() {} });
+  const duplicate = await handleWebhookRequest(request(), env, { waitUntil() {} });
   assert.equal(duplicate.status, 200);
   assert.equal((await duplicate.json()).rejected, 1);
   assert.equal(db.inboundRejections.size, 1, 'Meta redelivery must reuse the durable quarantine fingerprint');
