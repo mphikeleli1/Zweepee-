@@ -56,3 +56,36 @@ test('application-pack progress is included in the durable D1 checkpoint', async
   const saved = JSON.parse(boundValues[1]);
   assert.deepEqual(saved.pendingApplicationPack, pack);
 });
+
+test('a unique free-text clarification can own a plain location reply while unrelated journeys are parked', () => {
+  const active = [
+    ...journeys,
+    {
+      type: 'restaurant-area-selection',
+      journeyLabel: 'restaurant branch location',
+      answerContract: { type: 'free_text' }
+    }
+  ];
+  assert.equal(
+    resolveGroundedJourneyOwner('Sandton', 'restaurant-area-selection', active),
+    'restaurant-area-selection'
+  );
+});
+
+test('free-text clarification cannot steal an answer when more than one free-text journey is active', () => {
+  const active = [
+    { type: 'restaurant-area-selection', answerContract: { type: 'free_text' } },
+    { type: 'moving-destination-clarification', answerContract: { type: 'free_text' } }
+  ];
+  assert.equal(
+    resolveGroundedJourneyOwner('Sandton', 'restaurant-area-selection', active),
+    ''
+  );
+});
+
+test('a model cannot assign a free-text answer to a journey that did not declare that contract', () => {
+  assert.equal(
+    resolveGroundedJourneyOwner('Sandton', 'employment', journeys),
+    ''
+  );
+});
