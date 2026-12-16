@@ -67,7 +67,7 @@ test('Core merchant adapter discovers an open-world verified collection channel 
         ok: true, businessVerified: true, identityEvidenceId: 'evidence-1',
         businessId: 'business-1', businessName: 'Independent Pharmacy',
         category: 'Pharmacy', area: 'Sandton', branch: 'Sandton',
-        channelUrl: 'https://www.pharmacy.example.com/order', verifiedHost: 'pharmacy.example.com',
+        channelUrl: 'https://www.pharmacy.co.za/order', verifiedHost: 'pharmacy.co.za',
         channelType: 'WEB', fulfilment: 'CLICK_AND_COLLECT'
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -111,7 +111,7 @@ test('Core merchant adapter asks one missing discovery question and resumes thro
         ok: true, businessVerified: true, identityEvidenceId: 'evidence-2',
         businessId: 'business-2', businessName: 'Independent Pharmacy',
         category: 'Pharmacy', area: 'Sandton', branch: 'Sandton',
-        channelUrl: 'https://www.pharmacy.example.com/order', verifiedHost: 'pharmacy.example.com',
+        channelUrl: 'https://www.pharmacy.co.za/order', verifiedHost: 'pharmacy.co.za',
         channelType: 'WEB', fulfilment: 'CLICK_AND_COLLECT'
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
