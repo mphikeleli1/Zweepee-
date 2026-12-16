@@ -745,7 +745,8 @@ test('Google Calendar uses a stable client event ID and reconciles accepted even
       const event = JSON.parse(options.body);
       return new Response(JSON.stringify({id:event.id,htmlLink:'https://calendar.google.com/event?eid='+event.id}),{status:200,headers:{'Content-Type':'application/json'}});
     }
-    return new Response(JSON.stringify({id:'calendar-event-stable',htmlLink:'https://calendar.google.com/event?eid=calendar-event-stable'}),{status:200,headers:{'Content-Type':'application/json'}});
+    const eventId = decodeURIComponent(String(url).split('/').pop());
+    return new Response(JSON.stringify({id:eventId,htmlLink:'https://calendar.google.com/event?eid='+eventId}),{status:200,headers:{'Content-Type':'application/json'}});
   };
   const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
   const prepared = await adapter.prepare({
