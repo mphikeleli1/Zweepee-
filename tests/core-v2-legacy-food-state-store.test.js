@@ -249,7 +249,7 @@ test('Core food discovery recovery cannot mark an external order completed witho
   });
   assert.equal(completed.ok, false);
   assert.equal(completed.code, 'LEGACY_PUBLIC_OPERATION_STATUS_TRANSITION_INVALID');
-  assert.equal((await store.read('27821234567')).publicRestaurantOperations[0].status, 'CLAIMED');
+  assert.equal((await store.read('27821234567')).foodState.publicRestaurantOperations[0].status, 'CLAIMED');
 });
 
 test('Core refuses to claim non-food operations and expired public requests', async () => {
