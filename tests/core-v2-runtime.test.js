@@ -89,3 +89,35 @@ test('Core 2.0 exposes a read-only legacy state reader without replacing legacy 
   assert.equal(Object.isFrozen(snapshot.state), true);
   assert.equal(statements.filter((sql) => /^(INSERT|UPDATE|DELETE|REPLACE)/i.test(sql.trim())).length, 0);
 });
+
+test('Core 2.0 inventories legacy feature state by owner without exposing values', async () => {
+  const payload = JSON.stringify({
+    cart: [{ item: 'secret basket contents' }],
+    deliveryQuote: { amount: 100 },
+    pendingApplicationPack: { private: 'candidate data' },
+    opaqueFutureFeature: { token: 'must not be copied' }
+  });
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return { async first() { return { state_json: payload, updated_at: 88 }; } };
+        }
+      };
+    },
+    batch() { return Promise.resolve([]); }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+  });
+  const inventory = await runtime.inspectLegacyState('+27 82 123 4567');
+  assert.equal(inventory.ok, true);
+  assert.equal(inventory.sourceVersion, 88);
+  assert.equal(inventory.totalFields, 4);
+  assert.deepEqual(inventory.groups.map((group) => group.owner).sort(), ['commerce.food', 'employment.candidate']);
+  assert.deepEqual(inventory.unknownFields, ['opaqueFutureFeature']);
+  assert.equal(inventory.requiresReview, true);
+  assert.equal(JSON.stringify(inventory).includes('secret basket contents'), false);
+  assert.equal(JSON.stringify(inventory).includes('candidate data'), false);
+  assert.match(inventory.sourceHash, /^[a-f0-9]{64}$/);
+});
