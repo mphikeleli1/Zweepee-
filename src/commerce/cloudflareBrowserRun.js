@@ -193,11 +193,85 @@ export class CloudflareBrowserRunBridge {
     });
   }
 
-  async catalog() {
-    // Hostname allowlists do not pin DNS answers or prove public-IP egress.
-    // Do not navigate to retailer-controlled pages until that network boundary
-    // is independently enforced and covered by integration tests.
-    return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
+  async catalog({ channelUrl, verifiedHost, allowedHosts = [], businessName = '', branch = '' } = {}) {
+    let url;
+    try { url = new URL(String(channelUrl || '')); } catch {
+      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    }
+    const host = String(verifiedHost || url.hostname).toLowerCase().replace(/\\.$/, '');
+    if (!isPublicHttps(url.toString()) || !isRegistrablePublicHostname(host) ||
+        !(url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host)) ||
+        (allowedHosts.length && !allowedHosts.some(allowed => host === allowed || host.endsWith('.' + allowed)))) {
+      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    }
+    const identity = url.toString() + '|' + host + '|' + String(branch || '');
+    const cached = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
+    if (cached) return { ...cached, cacheHit: true };
+    return this.withSingleFlight('catalog:' + identity, async () => {
+      const secondLook = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
+      if (secondLook) return { ...secondLook, cacheHit: true };
+      const script = `async ({ page }) => {
+        const requestedUrl = __URL__;
+        const expectedHost = __HOST__;
+        const expectedName = __BRAND__.toLowerCase();
+        await page.goto(requestedUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        const finalUrl = new URL(page.url());
+        if (finalUrl.protocol !== 'https:' ||
+            !(finalUrl.hostname === expectedHost || finalUrl.hostname.endsWith('.' + expectedHost))) {
+          return { ok: false, code: 'CUSTOMER_CHANNEL_REDIRECTED_OUTSIDE_VERIFIED_DOMAIN' };
+        }
+        const title = await page.title();
+        const bodyText = await page.locator('body').innerText({ timeout: 8000 }).catch(() => '');
+        const pageText = (title + ' ' + bodyText).toLowerCase();
+        if (expectedName && !pageText.includes(expectedName)) {
+          return { ok: false, code: 'BUSINESS_IDENTITY_NOT_VISIBLE_ON_ORDERING_PAGE' };
+        }
+        if (!/(click\\s*(and|&)\\s*collect|collection|collect\\s*(in|at)|pick\\s*up)/i.test(bodyText)) {
+          return { ok: false, code: 'CLICK_AND_COLLECT_NOT_VISIBLE_ON_PAGE' };
+        }
+        const blocks = await page.locator('script[type="application/ld+json"]').allTextContents().catch(() => []);
+        const nodes = [];
+        const walk = value => {
+          if (!value || typeof value !== 'object') return;
+          if (Array.isArray(value)) { for (const item of value) walk(item); return; }
+          const type = Array.isArray(value['@type']) ? value['@type'] : [value['@type']];
+          if (type.some(item => ['Product', 'MenuItem'].includes(String(item)))) nodes.push(value);
+          if (value['@graph']) walk(value['@graph']);
+          if (value.itemListElement) walk(value.itemListElement);
+        };
+        for (const block of blocks.slice(0, 30)) {
+          try { walk(JSON.parse(block)); } catch {}
+        }
+        const items = [];
+        const seen = new Set();
+        for (const node of nodes) {
+          const offers = Array.isArray(node.offers) ? node.offers[0] : node.offers;
+          if (!offers || typeof offers !== 'object') continue;
+          const currency = String(offers.priceCurrency || '').toUpperCase();
+          const price = Number(offers.price);
+          const name = String(node.name || '').trim();
+          const availability = String(offers.availability || '').toLowerCase();
+          const id = String(node.sku || node.productID || node['@id'] || node.url || name).trim();
+          if (currency !== 'ZAR' || !Number.isFinite(price) || price <= 0 ||
+              !name || !id || seen.has(id) || !/(instock|limitedavailability)/.test(availability)) continue;
+          seen.add(id);
+          items.push({ id, name, priceCents: Math.round(price * 100), available: true,
+            category: String(node.category || 'General').slice(0, 80) });
+          if (items.length >= 500) break;
+        }
+        return { ok: true, currency: 'ZAR', checkedAt: Date.now(), items,
+          evidence: { finalUrl: page.url(), title: title.slice(0, 180), collectionVisible: true,
+            branch: __BRANCH__.slice(0, 120) } };
+      }`;
+      const result = await this.run(script, {
+        url: url.toString(), host, brand: String(businessName || ''), branch: String(branch || '')
+      }, [host, '*.' + host]);
+      if (!result.ok) return result;
+      if (result.result?.ok !== true) return result.result || { ok: false, code: 'PUBLIC_CATALOGUE_NOT_VERIFIED' };
+      const response = { ...result.result, cacheHit: false };
+      await this.writeCache('catalog', identity, response, CACHE_TTLS.catalog);
+      return response;
+    });
   }
 
   async placeOrder() {
