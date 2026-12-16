@@ -141,8 +141,8 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     this.brand = brand;
     this.env = env;
     this.fetchImpl = fetchImpl;
-    // Retailer browsing remains disabled until the outbound DNS/IP boundary is independently verified.
-    this.browserRun = null;
+    // Browser Run is used for public discovery and guarded, read-only catalogue retrieval.
+    this.browserRun = new CloudflareBrowserRunBridge(env);
   }
 
   isConfigured() {
@@ -192,14 +192,26 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
 
   async discover({ area, branchQuery } = {}) {
     if (!String(area || '').trim()) return { available: false, code: 'AREA_REQUIRED' };
+    if (this.browserRun.isConfigured()) {
+      const found = await this.browserRun.discover({
+        query: this.brand.name + (branchQuery ? ' ' + String(branchQuery).trim() : ''),
+        area: String(area).trim()
+      });
+      if (!found.ok) return { available: false, code: found.code };
+      const candidates = (found.candidates || []).filter(item => {
+        try {
+          const host = new URL(item.url).hostname.toLowerCase();
+          return this.brand.hosts.some(allowed => host === allowed || host.endsWith('.' + allowed));
+        } catch { return false; }
+      }).slice(0, 5);
+      return candidates.length
+        ? { available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates, brandId: this.brandId, brandName: this.brand.name }
+        : { available: false, code: 'NO_VERIFIED_PUBLIC_CHANNEL_CANDIDATES' };
+    }
     const result = await this.call('discover', { area: String(area).trim(), branchQuery: String(branchQuery || '').trim() });
     if (!result.ok) return { available: false, code: result.code };
     const channelUrl = safeHttpsUrl(result.channelUrl, this.brand.hosts);
     if (!channelUrl) return { available: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    if (this.browserRun?.isConfigured() &&
-        (result.brandVerified !== true || result.orderingChannelVisible !== true)) {
-      return { available: false, code: 'BRAND_OR_ORDERING_CHANNEL_NOT_VERIFIED' };
-    }
     return {
       available: true,
       brandId: this.brandId,
