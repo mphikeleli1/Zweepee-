@@ -309,6 +309,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
 
     coordinateInbound({
       message,
+      payload = null,
       actorId,
       provider,
       eventId,
@@ -318,6 +319,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
       return coordinateInboundMessage({
         env,
         message,
+        payload,
         actorId,
         provider,
         eventId,
