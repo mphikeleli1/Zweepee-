@@ -399,9 +399,25 @@ export class AnyPublicBusinessAdapter {
     };
   }
 
-  async fetchCatalog() {
-    // Applies to open-world retailers and legacy automation runners as well.
-    return [];
+  async fetchCatalog(discovery = {}) {
+    if (!this.browserRun.isConfigured()) return [];
+    const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
+    if (!channelUrl) return [];
+    const result = await this.browserRun.catalog({
+      channelUrl,
+      verifiedHost: discovery.verifiedHost
+    });
+    if (!result.ok || !isFreshCatalog(result.checkedAt)) return [];
+    return result.items.map(item => ({
+      id: item.id,
+      name: item.name,
+      priceCents: item.priceCents,
+      currency: item.currency,
+      available: item.available,
+      sourceUrl: result.sourceUrl,
+      checkedAt: result.checkedAt,
+      needsHumanReview: true
+    }));
   }
 
   async placeOrder(discovery, orderData = {}) {
