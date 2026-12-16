@@ -57,14 +57,30 @@ async function senderLockRequest(stub, path, token) {
 function makeDb() {
   const inboundActions = new Map();
   const inboundRejections = new Map();
+  const journeyStates = new Map();
   return {
     inboundRejections,
+    journeyStates,
     prepare(sql) {
       return {
         bind(...args) {
           return {
             async run() {
               const query = sql.trimStart();
+              if (query.startsWith('INSERT INTO mrai_journey_state')) {
+                const [phone, state_json, updated_at] = args;
+                journeyStates.set(phone, { state_json, updated_at });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('UPDATE mrai_journey_state SET state_json')) {
+                const [state_json, updated_at, phone, expectedUpdatedAt, expectedState] = args;
+                const current = journeyStates.get(phone);
+                if (!current || current.updated_at !== expectedUpdatedAt || current.state_json !== expectedState) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                journeyStates.set(phone, { state_json, updated_at });
+                return { success: true, meta: { changes: 1 } };
+              }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
                 return { success: true, meta: { changes: 1 } };
               }
@@ -106,6 +122,9 @@ function makeDb() {
             },
             async first() {
               const query = sql.trimStart();
+              if (query.includes('FROM mrai_journey_state')) {
+                return journeyStates.get(args[0]) || null;
+              }
               if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*)')) {
                 const [provider, messageId] = args;
                 return { count: [...inboundActions.values()].filter(row => row.provider === provider && row.messageId === messageId).length };
@@ -2332,4 +2351,77 @@ test('real WhatsApp webhook refuses a second message while the first sender requ
 
   const firstResult = await firstRequest;
   assert.equal(firstResult.response.status, 200);
+});
+
+
+test('real WhatsApp webhook restores a blocked KFC request from D1 and Retry resumes its saved Sandton operation', async () => {
+  const db = makeDb();
+  const first = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('FOOD_GROCERY_ORDER', 'Get me KFC', 'get KFC')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }],
+    db
+  });
+  assert.equal(first.response.status, 200);
+  assert.match(first.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '', /Which suburb and city/i);
+
+  const second = await sendWhatsAppMessage({
+    text: 'Sandton',
+    initialState: completedState(),
+    usersKv: first.usersKv,
+    sessionsKv: first.sessionsKv,
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: 'Sandton',
+        answer_value: 'Sandton', journey_type: 'restaurant-area-selection'
+      },
+      clarifying_question: null
+    }],
+    db
+  });
+  assert.equal(second.response.status, 200);
+  const blocked = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}').blockedOperations || [];
+  assert.equal(blocked.length, 1, 'the KFC request must be durably checkpointed before recovery');
+  assert.equal(blocked[0].brandId, 'kfc');
+  assert.equal(blocked[0].area, 'Sandton');
+  assert.equal(blocked[0].status, 'BLOCKED');
+  assert.match(second.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '', /KFC/i);
+
+  // Drop the session KV cache to model a fresh Worker isolate. The retry must
+  // recover the saved operation from D1 and use its original brand and area.
+  const retry = await sendWhatsAppMessage({
+    text: 'Retry',
+    initialState: completedState(),
+    usersKv: second.usersKv,
+    sessionsKv: makeKv(),
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: {
+        is_answer: true, is_help_request: false, evidence: 'Retry',
+        answer_value: 'retry', journey_type: 'blocked-operation-recovery'
+      },
+      clarifying_question: null
+    }],
+    captureClassifierContext: true,
+    db
+  });
+  assert.equal(retry.response.status, 200);
+  assert.equal(retry.classifierContexts.length, 1);
+  assert.equal(retry.classifierContexts[0]?.type, 'blocked-operation-recovery');
+  const reply = retry.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /KFC/i);
+  assert.match(reply, /Sandton/i);
+  assert.doesNotMatch(reply, /Which suburb and city/i);
+  const afterRetry = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}').blockedOperations || [];
+  assert.equal(afterRetry.length, 1);
+  assert.equal(afterRetry[0].attempts, 1, 'the saved retry must be atomically claimed exactly once');
+  assert.equal(afterRetry[0].status, 'BLOCKED', 'a still-unavailable read-only catalogue remains retryable');
 });
