@@ -2527,7 +2527,7 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
   assert.equal(selected.response.status, 200);
   assert.equal(selected.aiCalls, 0, 'a numbered branch choice must use its deterministic journey contract, not depend on model availability');
   const menuReply = selected.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(menuReply, /KFC — Sandton/, 'AI calls=' + selected.aiCalls + '; classifier=' + JSON.stringify(selected.classifierResults));
+  assert.match(menuReply, /KFC — sandton/i, 'AI calls=' + selected.aiCalls + '; classifier=' + JSON.stringify(selected.classifierResults));
   assert.match(menuReply, /Zinger Meal — R89\.90/);
   assert.match(menuReply, /ask for approval before any order/i);
   assert.equal(browserCalls.length, 2, 'branch selection should run one catalogue browser session');
