@@ -56,7 +56,9 @@ async function senderLockRequest(stub, path, token) {
 
 function makeDb() {
   const inboundActions = new Map();
+  const inboundRejections = new Map();
   return {
+    inboundRejections,
     prepare(sql) {
       return {
         bind(...args) {
@@ -64,6 +66,13 @@ function makeDb() {
             async run() {
               const query = sql.trimStart();
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_rejections')) {
+                const [provider, fingerprint, reason, eventType, createdAt] = args;
+                const key = provider + ':' + fingerprint;
+                if (inboundRejections.has(key)) return { success: true, meta: { changes: 0 } };
+                inboundRejections.set(key, { provider, fingerprint, reason, eventType, createdAt });
                 return { success: true, meta: { changes: 1 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
@@ -145,7 +154,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -159,7 +168,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     return Response.json({ idMessage: 'mock-outbound-message' });
   };
   const env = {
-    DB: makeDb(),
+    DB: existingDb || makeDb(),
     USER_PASSPORT_DO: senderNamespace || makeSenderNamespace(),
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
@@ -222,7 +231,8 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       aiInputs,
       classifierContexts,
       usersKv,
-      sessionsKv
+      sessionsKv,
+      db: env.DB
     };
   } finally {
     globalThis.fetch = originalFetch;
@@ -243,20 +253,41 @@ const completedState = () => ({
   data: { targetRole: 'Store Manager', experienceAndSkills: 'Retail management' }
 });
 
-test('inbound WhatsApp messages without provider IDs are rejected before processing', async () => {
+test('inbound WhatsApp messages without provider IDs are quarantined once and acknowledged without blocking the queue', async () => {
   const original = completedState();
-  const result = await sendWhatsAppMessage({
+  const db = makeDb();
+  const first = await sendWhatsAppMessage({
     text: 'Get me KFC',
     initialState: original,
     aiResults: [noTask],
-    omitMessageId: true
+    omitMessageId: true,
+    db
   });
 
-  assert.equal(result.response.status, 503);
-  assert.equal(result.result.error, 'MISSING_PROVIDER_MESSAGE_ID');
-  assert.equal(result.aiCalls, 0, 'untracked inbound messages must not reach the classifier');
-  assert.deepEqual(result.savedState, original, 'untracked inbound messages must not mutate employment state');
-  assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 0);
+  assert.equal(first.response.status, 200);
+  assert.equal(first.result.rejected, 1);
+  assert.equal(first.aiCalls, 0, 'malformed inbound messages must never reach the classifier');
+  assert.deepEqual(first.savedState, original, 'malformed inbound messages must not mutate employment state');
+  assert.equal(first.outbound.filter(item => item.url.includes('/sendMessage/')).length, 0);
+  assert.equal(db.inboundRejections.size, 1);
+  const [record] = db.inboundRejections.values();
+  assert.equal(record.provider, 'GREEN_API');
+  assert.equal(record.reason, 'MISSING_PROVIDER_MESSAGE_ID');
+  assert.equal(record.eventType, 'incomingMessageReceived');
+  assert.equal(record.fingerprint.length, 64);
+  assert.equal(JSON.stringify(record).includes('Get me KFC'), false, 'quarantine must not persist message content');
+
+  const retry = await sendWhatsAppMessage({
+    text: 'Get me KFC',
+    initialState: original,
+    aiResults: [noTask],
+    omitMessageId: true,
+    db
+  });
+  assert.equal(retry.response.status, 200);
+  assert.equal(retry.result.rejected, 1);
+  assert.equal(db.inboundRejections.size, 1, 'provider retries must hit the same unique quarantine fingerprint');
+  assert.equal(retry.aiCalls, 0);
 });
 
 test('food requests are not routed by a restaurant phrase recogniser', async () => {
