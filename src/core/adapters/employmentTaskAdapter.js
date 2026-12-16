@@ -68,6 +68,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
 
   return Object.freeze({
     capabilityId: 'employment.candidate',
+    supportedIntents: Object.freeze(['JOB_SEEKING', 'CV_REQUEST', 'APPLICATION_ANSWER_CORRECTION']),
 
     async start({ actorId, task, now = Date.now() } = {}) {
       if (task?.intent === 'APPLICATION_ANSWER_CORRECTION') {
