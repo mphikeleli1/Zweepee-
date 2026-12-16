@@ -225,7 +225,46 @@ export function createPublicClickCollectTaskAdapter({
         return { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', journey: advanced.journey, task: saved.task };
       }
 
-      const checked = await findVerifiedChannel(data.merchant, data.area);
+      let checked;
+      if (journey.data.awaiting === 'candidate') {
+        const candidate = Array.isArray(journey.data.candidates)
+          ? journey.data.candidates.find((item) => item.id === String(answer).trim())
+          : null;
+        if (!candidate) return fail('MERCHANT_CANDIDATE_SELECTION_NOT_FOUND');
+        let verified;
+        try {
+          verified = await discovery.verifyCandidate({
+            query: data.merchant, area: data.area, candidate
+          });
+        } catch (_) {
+          return fail('MERCHANT_CANDIDATE_VERIFICATION_PENDING', { retrySafe: true });
+        }
+        if (!verified?.available) return fail(
+          verified?.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED',
+          { retrySafe: ['PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE','PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'].includes(verified?.code) }
+        );
+        let catalogue = Array.isArray(verified.catalogue) ? verified.catalogue.slice(0, 100) : [];
+        if (!catalogue.length) {
+          try { catalogue = (await discovery.fetchCatalog(verified)).slice(0, 100); } catch (_) {}
+        }
+        checked = { ok: true, discovery: {
+          businessVerified: true,
+          businessId: verified.businessId || null,
+          businessName: verified.businessName,
+          category: verified.category,
+          branch: verified.branch,
+          area: verified.area,
+          channelUrl: verified.channelUrl,
+          verifiedHost: verified.verifiedHost,
+          channelType: verified.channelType,
+          identityEvidenceId: verified.identityEvidenceId,
+          fulfilment: 'CLICK_AND_COLLECT',
+          catalogue,
+          catalogueStatus: catalogue.length ? 'VERIFIED_ITEMS_AVAILABLE' : 'LIVE_CATALOGUE_UNAVAILABLE'
+        } };
+      } else {
+        checked = await findVerifiedChannel(data.merchant, data.area);
+      }
       if (!checked.ok) return checked;
       const completed = await advanceJourney(journeyStore, {
         actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
