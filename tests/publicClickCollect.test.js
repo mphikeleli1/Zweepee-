@@ -789,3 +789,63 @@ test('open-world discovery covers pharmacies, florists, liquor stores and unlist
   assert.ok(requests[0].supportedCategories.includes('LIQUOR_AND_ALCOHOL'));
   assert.ok(requests[0].supportedCategories.includes('FLOWERS_AND_GIFTS'));
 });
+
+
+test('open-world merchant handoff lets the customer complete restricted or sensitive checkout steps on the verified merchant site', async () => {
+  const calls = [];
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { BROWSER: {
+      acquire: async options => {
+        calls.push(['acquire', options]);
+        return { sessionId: 'merchant-session-1' };
+      },
+      script: async (code, options) => {
+        calls.push(['script', options]);
+        return new Response(JSON.stringify({ success: true, result: {
+          ok: true, finalUrl: 'https://orders.example-liquor.co.za/checkout',
+          title: 'Verified Liquor Store Checkout'
+        }}));
+      },
+      devtools: { listTargets: async sessionId => {
+        calls.push(['targets', sessionId]);
+        return [{ id: 'merchant-target-1', type: 'page', url: 'https://orders.example-liquor.co.za/checkout' }];
+      }},
+      getLiveView: async sessionId => {
+        calls.push(['liveView', sessionId]);
+        return { devtoolsFrontendUrl: 'https://live.browser.run/ui/inspector?token=merchant-short-lived' };
+      },
+      closeSession: async id => calls.push(['close', id])
+    }}
+  });
+  const discovery = {
+    businessVerified: true, businessId: 'liquor-42',
+    businessName: 'Verified Liquor Store', category: 'Liquor Retail',
+    channelUrl: 'https://orders.example-liquor.co.za/collect',
+    verifiedHost: 'example-liquor.co.za', identityEvidenceId: 'merchant-proof',
+    fulfilment: 'CLICK_AND_COLLECT', branch: 'Sandton', area: 'Sandton'
+  };
+  const result = await adapter.startCustomerCheckoutHandoff(discovery);
+  assert.equal(result.ok, true);
+  assert.equal(result.sessionId, 'merchant-session-1');
+  assert.equal(result.liveViewUrl, 'https://live.browser.run/ui/inspector?token=merchant-short-lived');
+  assert.equal(result.customerMustCompleteSensitiveSteps, true);
+  assert.equal(result.businessId, 'liquor-42');
+  assert.deepEqual(calls[0][1].guardrails, {
+    allowedDomains: ['example-liquor.co.za', '*.example-liquor.co.za']
+  });
+  assert.equal(calls.some(call => call[0] === 'close'), false);
+});
+
+test('open-world merchant handoff rejects missing identity or collection proof before browser access', async () => {
+  let acquired = 0;
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { BROWSER: { acquire: async () => { acquired++; return { sessionId: 'should-not-open' }; } } }
+  });
+  const result = await adapter.startCustomerCheckoutHandoff({
+    channelUrl: 'https://orders.example-shop.co.za/checkout',
+    verifiedHost: 'example-shop.co.za',
+    fulfilment: 'CLICK_AND_COLLECT'
+  });
+  assert.deepEqual(result, { ok: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' });
+  assert.equal(acquired, 0);
+});
