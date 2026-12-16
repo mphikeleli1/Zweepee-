@@ -59,6 +59,19 @@ export async function collectCore2ArchitectureAudit() {
     'processHeavyweightRuleBookRequest'
   ].filter(marker => session.includes(marker));
 
+  // These are independent pre-Core execution paths in the live Worker. Keep
+  // them visible in the audit: counting only phrase handlers inside the
+  // session engine misses direct employment, Google and session dispatches.
+  const workerLegacyDispatchMarkers = [
+    'new WhatsAppSessionEngine(',
+    'sessionEngine.handleIncomingMessage(',
+    'new EmploymentJourneyEngine(',
+    'new JobSeekerOnboardingEngine(',
+    'new AgentExecutionEngine(',
+    'new PersonalAgent(',
+    'classifyMessage(env,'
+  ].filter(marker => worker.includes(marker));
+
   const executionAuthorities = [
     ['src/execution/index.js', /export class ExecutionService/],
     ['src/lib/executionEngine.js', /export class AgentExecutionEngine/],
@@ -72,6 +85,7 @@ export async function collectCore2ArchitectureAudit() {
     core2RuntimeEntrypointPresent: contents.has('src/core2/index.js') || contents.has('src/core2/runtime.js'),
     legacyPhraseCounts,
     workerBypassMarkers,
+    workerLegacyDispatchMarkers,
     legacySessionCalls,
     independentExecutionAuthorities: executionAuthorities,
     status: 'LEGACY_ORCHESTRATION_REMAINS',
@@ -83,7 +97,7 @@ export async function collectCore2ArchitectureAudit() {
   };
 
   const hasLegacy = Object.values(legacyPhraseCounts).some(Boolean) ||
-    workerBypassMarkers.length > 0 || legacySessionCalls.length > 0 ||
+    workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
     executionAuthorities.length > 1 || !report.core2RuntimeEntrypointPresent;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
