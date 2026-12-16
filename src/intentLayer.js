@@ -289,7 +289,7 @@ export async function interpretMessage(env, userText, context = null) {
   const controlContract = context?.activeJourney?.answerContract;
   if (controlContract?.type === 'control') {
     const normalizedControl = String(userText || '').trim().toLowerCase()
-      .replace(/[.!?,;]+$/g, '').replace(/\\s+/g, ' ');
+      .replace(/[.!?,;]+$/g, '').replace(/\s+/g, ' ');
     const controlValue = (controlContract.values || []).find(value =>
       String(value || '').trim().toLowerCase() === normalizedControl
     );
