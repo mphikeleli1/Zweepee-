@@ -24,7 +24,7 @@ test('Core 2.0 runtime refuses to start without isolated D1 and AI bindings', ()
   }), /Workers AI/);
 });
 
-test('Core 2.0 disables every capability without a deterministic adapter', () => {
+test('Core 2.0 enables only registered deterministic capability adapters', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
