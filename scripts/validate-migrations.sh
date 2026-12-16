@@ -81,7 +81,7 @@ assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM sqlite_master WHERE typ
 assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM pragma_table_info('employment_applications') WHERE name IN ('application_pack_json','application_pack_version','application_pack_reviewed_at','application_pack_sha256');")" "4" "application-pack snapshot columns retained"
 
 # Existing notification deduplication remains enforced after its table rebuild.
-if sqlite3 -batch -bail "$DB_FILE" <<'SQL'
+if sqlite3 -batch -bail "$DB_FILE" 2>/dev/null <<'SQL'
 PRAGMA foreign_keys=ON;
 INSERT INTO employment_candidate_notifications
   (notification_id, application_id, candidate_id, notification_type, message_text, created_at, updated_at)
