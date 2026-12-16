@@ -40,6 +40,12 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, j
         startedTasks: started
       });
     }
+    if (!Array.isArray(adapter.supportedIntents) || !adapter.supportedIntents.includes(task.intent)) {
+      return fail('CAPABILITY_INTENT_UNSUPPORTED', {
+        capabilityId: task.capabilityId, intent: task.intent, taskId: task.taskId,
+        startedTasks: started
+      });
+    }
     let result;
     try { result = await adapter.start({ ...adapterContext, actorId, task, now: now() }); }
     catch (_) {
@@ -337,15 +343,23 @@ async function coordinateClaimedInboundMessage({
   if (!plan.ok) return fail(plan.code, { taskId: plan.taskId || null, intent: plan.intent || null });
 
   if (taskAdapters) {
-    const unsupported = plan.tasks.find((task) =>
-      typeof taskAdapters[task.capabilityId]?.start !== 'function'
-    );
+    const unsupported = plan.tasks.find((task) => {
+      const adapter = taskAdapters[task.capabilityId];
+      return typeof adapter?.start !== 'function' ||
+        !Array.isArray(adapter.supportedIntents) ||
+        !adapter.supportedIntents.includes(task.intent);
+    });
     if (unsupported) {
-      return fail('CAPABILITY_ADAPTER_UNAVAILABLE', {
-        capabilityId: unsupported.capabilityId,
-        intent: unsupported.intent,
-        taskId: unsupported.taskId
-      });
+      return fail(
+        typeof taskAdapters[unsupported.capabilityId]?.start === 'function'
+          ? 'CAPABILITY_INTENT_UNSUPPORTED'
+          : 'CAPABILITY_ADAPTER_UNAVAILABLE',
+        {
+          capabilityId: unsupported.capabilityId,
+          intent: unsupported.intent,
+          taskId: unsupported.taskId
+        }
+      );
     }
   }
 
