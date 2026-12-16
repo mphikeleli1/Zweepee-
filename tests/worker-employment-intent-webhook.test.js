@@ -708,8 +708,15 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
       `singular activeJourney mismatch. Captured context: ${JSON.stringify(capturedContext, null, 2)}`);
   }
   const escapedClassifierQuestion = JSON.stringify(expectedClassifierQuestion).slice(1, -1);
-  assert.ok(result.aiInputs.some(input => JSON.stringify(input).includes(escapedClassifierQuestion)),
-    `interpretMessage → env.AI.run prompt must include the current question. Captured context: ${JSON.stringify(capturedContext, null, 2)}`);
+  const aiInputStrings = [];
+  const collectStrings = value => {
+    if (typeof value === 'string') aiInputStrings.push(value);
+    else if (Array.isArray(value)) value.forEach(collectStrings);
+    else if (value && typeof value === 'object') Object.values(value).forEach(collectStrings);
+  };
+  result.aiInputs.forEach(collectStrings);
+  assert.ok(aiInputStrings.some(value => value.includes(escapedClassifierQuestion)),
+    `interpretMessage → env.AI.run prompt must include the current question. Captured context: ${JSON.stringify(capturedContext, null, 2)}. AI input strings: ${JSON.stringify(aiInputStrings.map(value => value.slice(0, 2000)), null, 2)}`);
   assert.equal(result.savedState.step, 'COMPLETED', 'the old interview must be parked, not advanced');
   assert.ok(result.savedState.data.workHistoryInterviewPausedAt);
   assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
