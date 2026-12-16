@@ -6,6 +6,7 @@ import { CommerceAggregator } from '../commerce/aggregator.js';
 import { CLICK_COLLECT_BRANDS } from '../commerce/publicClickCollect.js';
 import { parsePublicRestaurantRequest } from '../commerce/publicRestaurantIntent.js';
 import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
+import { getCustomerFoodOrderStatus } from '../commerce/foodOrderOperations.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { appendParkedSessionJourney } from './journeyCheckpoint.js';
@@ -4402,25 +4403,8 @@ export class WhatsAppSessionEngine {
       if (statusMatch) {
         const order = await menuService.getCustomerOrder(statusMatch[1], waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
-        const statusText = {
-          PENDING_RESTAURANT: 'Waiting for the restaurant to accept.',
-          ACCEPTED_BY_RESTAURANT: 'Restaurant accepted. Waiting for your payment.',
-          PAYMENT_PENDING: 'Waiting for Paystack to confirm your payment.',
-          PAID: 'Payment verified. Courier booking is pending.',
-          COURIER_BOOKED: 'Courier booked. Your order is being prepared for collection.',
-          PICKED_UP: 'Courier has collected your order.',
-          IN_TRANSIT: 'Your order is on its way.',
-          DELIVERED: 'Your order has been delivered.',
-          DELIVERY_FAILED: 'Courier reported a delivery problem. Support intervention is required.',
-          REJECTED_BY_RESTAURANT: 'Restaurant declined the order. No payment was taken.',
-          CANCELLED: 'Order request was cancelled.',
-          EXPIRED: 'The courier quote expired before payment was completed. No payment was taken.'
-        };
-        if (order.status === 'PAYMENT_PENDING' && order.payment_status === 'PENDING' &&
-            Number(order.quote_expires_at) <= Date.now()) {
-          statusText.PAYMENT_PENDING = 'The courier quote expired after the Paystack link was created. Do not pay the old link; it may still be active. If you already paid, do not pay again and contact support.';
-        }
-        return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
+        const status = getCustomerFoodOrderStatus(order, Date.now());
+        return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${status.message}${status.courierEtaMinutes ? `\nCourier ETA: ${status.courierEtaMinutes} minutes.` : ''}${status.courierTrackingUrl ? `\nTrack delivery: ${status.courierTrackingUrl}` : ''}` };
       }
 
       const paymentMatch = menuText.match(/^pay order\s+([A-Za-z0-9_-]{6,100})\s+([^\s@]+@[^\s@]+\.[^\s@]+)[.! ]*$/i);

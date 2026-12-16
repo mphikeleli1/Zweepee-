@@ -873,3 +873,36 @@ test('restaurant decision after quote expiry queues durable notices for both cus
   assert.match(writes[0].sql, /food_expiry_customer_notice_state='PENDING'/);
   assert.match(writes[0].sql, /food_expiry_owner_notice_state='PENDING'/);
 });
+
+import { getCustomerFoodOrderStatus } from '../src/commerce/foodOrderOperations.js';
+
+test('food order status operation is read-only and formats persisted status facts', () => {
+  const result = getCustomerFoodOrderStatus({
+    status: 'COURIER_BOOKED',
+    payment_status: 'PAID',
+    courier_eta_minutes: 18,
+    courier_tracking_url: 'https://courier.example/track/123'
+  }, 1000);
+  assert.deepEqual(result, {
+    status: 'COURIER_BOOKED',
+    message: 'Courier booked. Your order is being prepared for collection.',
+    courierEtaMinutes: 18,
+    courierTrackingUrl: 'https://courier.example/track/123',
+    expiredUnpaidLink: false
+  });
+});
+
+test('food order status warns against paying an expired Paystack link', () => {
+  const result = getCustomerFoodOrderStatus({
+    status: 'PAYMENT_PENDING',
+    payment_status: 'PENDING',
+    quote_expires_at: 999
+  }, 1000);
+  assert.equal(result.expiredUnpaidLink, true);
+  assert.match(result.message, /Do not pay the old link/);
+});
+
+test('food order status rejects missing orders and invalid evaluation times', () => {
+  assert.throws(() => getCustomerFoodOrderStatus(null, 1000), /persisted food order/);
+  assert.throws(() => getCustomerFoodOrderStatus({ status: 'PAID' }, NaN), /evaluation time/);
+});
