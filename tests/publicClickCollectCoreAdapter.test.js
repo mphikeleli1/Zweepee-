@@ -32,14 +32,14 @@ test('Core merchant adapter discovers an open-world verified collection channel 
   const store = makeStore(task());
   const adapter = createPublicClickCollectTaskAdapter({
     taskStore: store,
-    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example/api', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.com/api', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async (_url, options) => {
       request = JSON.parse(options.body);
       return new Response(JSON.stringify({
         ok: true, businessVerified: true, identityEvidenceId: 'evidence-1',
         businessId: 'business-1', businessName: 'Independent Pharmacy',
         category: 'Pharmacy', area: 'Sandton', branch: 'Sandton',
-        channelUrl: 'https://www.pharmacy.co.za/order', verifiedHost: 'pharmacy.co.za',
+        channelUrl: 'https://www.pharmacy.example.com/order', verifiedHost: 'pharmacy.example.com',
         channelType: 'WEB', fulfilment: 'CLICK_AND_COLLECT'
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
