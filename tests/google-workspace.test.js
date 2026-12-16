@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth, readGoogleResponseTextLimited } from '../src/integrations/googleWorkspace.js';
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
+import { ConnectorRegistry, ExecutionService, MemoryExecutionStore, EXECUTION_STATES } from '../src/execution/index.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
@@ -788,4 +789,52 @@ test('Google Workspace does not claim retry support for Gmail sends or Drive wri
   const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl:async()=>new Response('{}',{status:200})});
   const result = await adapter.lookupByIdempotencyKey({kind:'gmail.send',email:'b@example.com'},{userId:'27820000000'});
   assert.deepEqual(result,{status:'UNSUPPORTED'});
+});
+
+
+test('end-to-end universal execution recovers a Calendar timeout without creating a duplicate', async () => {
+  let postAttempts = 0;
+  let lookupAttempts = 0;
+  let providerEvent = null;
+  const fetchImpl = async (url, options = {}) => {
+    if (options.method === 'POST') {
+      postAttempts++;
+      providerEvent = JSON.parse(options.body);
+      // Simulate Google accepting the event while the response is lost.
+      throw new Error('simulated connection reset after provider acceptance');
+    }
+    lookupAttempts++;
+    if (!providerEvent) return new Response(JSON.stringify({error:{message:'Not found'}}),{status:404});
+    return new Response(JSON.stringify({
+      id:providerEvent.id,summary:providerEvent.summary,
+      htmlLink:'https://calendar.google.com/event?eid='+providerEvent.id
+    }),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const registry = new ConnectorRegistry().register({
+    provider:'google-workspace',domains:['calendar'],adapter
+  });
+  const service = new ExecutionService({
+    registry,store:new MemoryExecutionStore(),idFactory:()=> 'calendar-recovery-e2e-1'
+  });
+  const prepared = await service.prepare({
+    userId:'27820000000',provider:'google-workspace',domain:'calendar',action:'calendar.create',
+    input:{
+      email:'b@example.com',
+      event:{
+        summary:'Supplier meeting',
+        start:{dateTime:'2026-12-20T09:00:00+02:00'},
+        end:{dateTime:'2026-12-20T10:00:00+02:00'}
+      }
+    }
+  });
+  const uncertain = await service.approveAndExecute({
+    executionId:prepared.id,userId:'27820000000',approval:true,previewVersion:prepared.previewVersion
+  });
+  assert.equal(uncertain.state,EXECUTION_STATES.UNKNOWN);
+  const recovered = await service.recoverUnknown({executionId:prepared.id,userId:'27820000000'});
+  assert.equal(recovered.state,EXECUTION_STATES.SUCCEEDED);
+  assert.equal(postAttempts,1,'the original event POST must not be repeated');
+  assert.equal(lookupAttempts,2,'one lookup for recovery and one for final verification');
+  assert.equal(recovered.submission.eventId,providerEvent.id);
 });
