@@ -64,6 +64,8 @@ The WhatsApp flow preserves the execution ID when an approved action becomes UNK
 The user can send RETRY to reconcile the original action; RETRY is not a second approval
 and must not cause a duplicate submission.
 
+Google Calendar event creation is the first connected provider operation with this contract: mrAI assigns the event ID before approval, submits that exact ID to Google, and checks that ID before any retry. This makes a timeout recoverable without creating a second event. Gmail sends, Docs creation, Drive writes, employment applications, restaurant checkout and transport bookings are not enabled by this change; they require their own provider-supported idempotency/reconciliation implementation.
+
 A provider is not considered retry-enabled merely because it supports the shared API.
 Its adapter must implement and test authoritative lookup and idempotent resubmission.
 Until then, mrAI must keep the action pending and tell the user to check the provider
