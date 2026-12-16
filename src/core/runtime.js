@@ -57,10 +57,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
       throw new TypeError('Unknown Core 2.0 capability adapter: ' + capabilityId);
     }
+    const descriptor = DEFAULT_CAPABILITY_REGISTRY.list().find((item) => item.capabilityId === capabilityId);
     if (!adapter || adapter.capabilityId !== capabilityId ||
         typeof adapter.start !== 'function' || typeof adapter.advance !== 'function' ||
-        typeof adapter.reconcile !== 'function') {
-      throw new TypeError('Core 2.0 capability adapter requires matching capabilityId plus deterministic start(), advance() and reconcile()');
+        typeof adapter.reconcile !== 'function' ||
+        !Array.isArray(adapter.supportedIntents) || adapter.supportedIntents.length === 0 ||
+        adapter.supportedIntents.some((intent) => !descriptor.intents.includes(intent)) ||
+        new Set(adapter.supportedIntents).size !== adapter.supportedIntents.length) {
+      throw new TypeError('Core 2.0 capability adapter requires matching capabilityId, an exact supportedIntents allowlist, and deterministic start(), advance() and reconcile()');
     }
     journeyAdapterMap[capabilityId] = adapter;
     taskAdapterMap[capabilityId] = adapter;
@@ -72,7 +76,16 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
   const capabilityRegistry = createCapabilityRegistry(Object.fromEntries(
     DEFAULT_CAPABILITY_REGISTRY.list().map((item) => [
       item.capabilityId,
-      { availability: typeof taskAdapters[item.capabilityId]?.start === 'function' ? 'PREPARATION_ONLY' : 'DISABLED' }
+      (() => {
+        const adapter = taskAdapters[item.capabilityId];
+        const supportedIntents = Array.isArray(adapter?.supportedIntents)
+          ? adapter.supportedIntents.filter((intent) => item.intents.includes(intent))
+          : [];
+        return {
+          availability: supportedIntents.length > 0 ? 'PREPARATION_ONLY' : 'DISABLED',
+          supportedIntents
+        };
+      })()
     ])
   ));
 
