@@ -292,10 +292,17 @@ export class WhatsAppSessionEngine {
   async resumeBlockedOperation(waId, session, operationId) {
     const operations = Array.isArray(session.blockedOperations) ? session.blockedOperations : [];
     const operation = operations.find(item => item?.id === operationId);
-    if (!operation || operation.status !== 'BLOCKED') {
+    if (!operation) {
       return { text: 'I could not find that saved operation in a retryable state. Your other saved work has been left untouched.' };
     }
     const now = Date.now();
+    if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > now) {
+      return { text: 'That request is already being retried. I will not start a duplicate attempt.' };
+    }
+    if (operation.status !== 'BLOCKED' &&
+        !(operation.status === 'CLAIMED' && Number(operation.leaseUntil) <= now)) {
+      return { text: 'I could not find that saved operation in a retryable state. Your other saved work has been left untouched.' };
+    }
     if (Number(operation.expiresAt || 0) <= now) {
       operation.requiresConfirmation = true;
       await this.saveSession(waId, session);
