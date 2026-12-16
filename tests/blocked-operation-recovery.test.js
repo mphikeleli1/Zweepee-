@@ -94,3 +94,14 @@ test('compare-and-set conflict prevents a stale snapshot from claiming an operat
   assert.equal(result.success, false);
   assert.equal(result.status, 'CLAIM_CONFLICT');
 });
+
+test('an expired CLAIMED lease can be atomically reclaimed after a crashed read attempt', async () => {
+  const abandoned = { ...operation, status: 'CLAIMED', claimToken: 'abandoned', leaseUntil: 4000 };
+  const db = fakeDb({ blockedOperations: [abandoned] });
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.claimBlockedOperation('27820000000', operation.id, 'recovery-owner', 5000);
+  assert.equal(result.success, true);
+  assert.equal(result.operation.status, 'CLAIMED');
+  assert.equal(result.operation.claimToken, 'recovery-owner');
+  assert.equal(result.operation.attempts, 1);
+});
