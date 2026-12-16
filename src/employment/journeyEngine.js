@@ -167,7 +167,7 @@ export class EmploymentJourneyEngine {
       ...operation,
       status: 'CLAIMED',
       claimToken,
-      leaseUntil: timestamp + 30000,
+      leaseUntil: timestamp + 60000,
       attempts: Number(operation.attempts || 0) + 1,
       updatedAt: timestamp
     };
@@ -178,6 +178,33 @@ export class EmploymentJourneyEngine {
     ).bind(JSON.stringify(state), timestamp, phoneNumber, row.updated_at, row.state_json).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CLAIM_CONFLICT' };
     return { success: true, status: 'CLAIMED', operation: claimed };
+  }
+
+  async renewBlockedOperationClaim(phone, operationId, claimToken, timestamp = Date.now()) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber || !operationId || !claimToken) return { success: false, status: 'INVALID_INPUT' };
+    const row = await this.db.prepare(
+      'SELECT state_json, updated_at FROM mrai_journey_state WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!row) return { success: false, status: 'NOT_FOUND' };
+    const state = parseJson(row.state_json, {});
+    const operations = Array.isArray(state.blockedOperations) ? state.blockedOperations : [];
+    const index = operations.findIndex(item => item?.id === operationId);
+    if (index < 0) return { success: false, status: 'NOT_FOUND' };
+    const operation = operations[index];
+    if (operation.status !== 'CLAIMED' || operation.claimToken !== claimToken ||
+        Number(operation.leaseUntil || 0) <= timestamp) {
+      return { success: false, status: 'CLAIM_LOST', operation };
+    }
+    const renewed = { ...operation, leaseUntil: timestamp + 60000, updatedAt: timestamp };
+    operations[index] = renewed;
+    state.blockedOperations = operations;
+    const result = await this.db.prepare(
+      'UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ?'
+    ).bind(JSON.stringify(state), timestamp, phoneNumber, row.updated_at, row.state_json).run();
+    if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CLAIM_CONFLICT' };
+    return { success: true, status: 'RENEWED', operation: renewed };
   }
 
   async getUniversalJourneyState(phone) {
