@@ -17,8 +17,9 @@ import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOn
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
+import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAdapters = {} } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAdapters = {}, modalityAdapters = {} } = {}) {
   const db = env?.DB;
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
@@ -33,6 +34,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
   const legacyStateReader = createLegacyStateReader(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
 
+  if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
+    throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
+  }
+  for (const [contentType, adapter] of Object.entries(modalityAdapters)) {
+    if (!['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE'].includes(contentType) ||
+        !adapter || typeof adapter.handle !== 'function' || typeof adapter.reconcile !== 'function') {
+      throw new TypeError('Core 2.0 modality adapter requires a supported content type plus deterministic handle() and reconcile()');
+    }
+  }
   if (!capabilityAdapters || typeof capabilityAdapters !== 'object' || Array.isArray(capabilityAdapters)) {
     throw new TypeError('Core 2.0 capabilityAdapters must be a capability-ID map');
   }
@@ -333,6 +343,31 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, capabilityAda
         taskAdapters,
         journeyAdapters,
         resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey)
+      });
+    },
+    coordinateInboundEnvelope({ envelope, now } = {}) {
+      if (!envelope || envelope.schemaVersion !== '2.0' ||
+          typeof envelope.provider !== 'string' || typeof envelope.eventId !== 'string' ||
+          typeof envelope.actorId !== 'string' || !Number.isSafeInteger(envelope.receivedAt) ||
+          !envelope.content || typeof envelope.content.type !== 'string') {
+        return Promise.resolve({ ok: false, code: 'INVALID_TYPED_INBOUND_ENVELOPE' });
+      }
+      if (envelope.content.type === 'TEXT') {
+        if (typeof envelope.content.text !== 'string') {
+          return Promise.resolve({ ok: false, code: 'INBOUND_TEXT_INVALID' });
+        }
+        return coordinateInbound({
+          message: envelope.content.text,
+          payload: { schemaVersion: envelope.schemaVersion, content: envelope.content, correlationId: envelope.correlationId || null },
+          actorId: envelope.actorId,
+          provider: envelope.provider,
+          eventId: envelope.eventId,
+          eventTimestamp: envelope.receivedAt,
+          now
+        });
+      }
+      return coordinateTypedInboundEvent({
+        envelope, eventStore, modalityAdapters, now
       });
     }
   });
