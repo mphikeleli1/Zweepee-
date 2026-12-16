@@ -124,7 +124,7 @@ test('WhatsApp Core bridge preserves active-journey answer ownership and evidenc
       answerContract: { type: 'free_text' }
     }
   });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.interpretation.active_journey_response.is_answer, true);
   assert.equal(result.interpretation.active_journey_response.evidence, message);
   assert.equal(result.interpretation.active_journey_response.journey_type, 'work-history-interview');
