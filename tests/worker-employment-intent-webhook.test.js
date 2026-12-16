@@ -180,6 +180,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   let aiCalls = 0;
   const aiInputs = [];
   const classifierContexts = [];
+  const classifierResults = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : {};
@@ -234,7 +235,9 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     const deps = captureClassifierContext ? {
       interpretMessage: async (...args) => {
         classifierContexts.push(args[2]);
-        return interpretMessage(...args);
+        const result = await interpretMessage(...args);
+        classifierResults.push(result);
+        return result;
       }
     } : {};
     const response = await handleWebhookRequest(request, env, ctx, deps);
@@ -249,6 +252,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       aiCalls,
       aiInputs,
       classifierContexts,
+      classifierResults,
       usersKv,
       sessionsKv,
       db: env.DB
@@ -2389,7 +2393,7 @@ test('real WhatsApp webhook restores a blocked KFC request from D1 and Retry res
   });
   assert.equal(second.response.status, 200);
   const blocked = JSON.parse(db.journeyStates.get(sender)?.state_json || '{}').blockedOperations || [];
-  assert.equal(blocked.length, 1, 'the KFC request must be durably checkpointed before recovery; D1=' + JSON.stringify([...db.journeyStates.entries()]) + '; reply=' + JSON.stringify(second.outbound) + '; context=' + JSON.stringify(second.classifierContexts));
+  assert.equal(blocked.length, 1, 'the KFC request must be durably checkpointed before recovery; D1=' + JSON.stringify([...db.journeyStates.entries()]) + '; reply=' + JSON.stringify(second.outbound) + '; context=' + JSON.stringify(second.classifierContexts) + '; classified=' + JSON.stringify(second.classifierResults));
   assert.equal(blocked[0].brandId, 'kfc');
   assert.equal(blocked[0].area, 'Sandton');
   assert.equal(blocked[0].status, 'BLOCKED');
