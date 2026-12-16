@@ -3220,12 +3220,10 @@ const worker = {
         };
         // Reuse the front-door interpretation; never make a second, competing
         // classification for the same WhatsApp message.
-        let aiUsedForReply = false;
         if (env?.AI && env?.USERS_KV) {
           sessionEngine.aiInterpreter = async (txt) => {
-            aiUsedForReply = true;
             if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
-            const result = await interpretMessage(env, txt);
+            const result = await interpretWhatsAppWithCore(env, txt);
             try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
             return result;
           };
@@ -3331,18 +3329,7 @@ const worker = {
           }
         }
 
-        // AI intent layer: SHADOW MODE. Runs after the reply is sent and changes nothing the user sees.
-        if (!aiUsedForReply && !buttonPayload && !locationObj && String(messageText).trim().length > 3 && env?.AI && !/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(String(messageText).trim())) {
-          const shadow = (async () => {
-            try {
-              // Only read messages from people who finished setup (never name/address answers).
-              if (env?.USERS_KV && !(await env.USERS_KV.get(`users:${sender}`))) return;
-              const result = await interpretMessage(env, messageText);
-              await logInterpretation(env?.SESSIONS_KV, sender, messageText, result);
-            } catch (_) { /* never let shadow mode affect the reply */ }
-          })();
-          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(shadow);
-        }
+        // No second shadow classifier: every natural-language interpretation is handled by Core at the front door.
 
         return await inboundResponse(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
           headers: { 'Content-Type': 'application/json' }
