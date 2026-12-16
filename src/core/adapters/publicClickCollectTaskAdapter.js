@@ -4,6 +4,7 @@
  * submits orders, takes payment, or exposes browser credentials.
  */
 import { AnyPublicBusinessAdapter } from '../../commerce/publicClickCollect.js';
+import { isPublicHttps, isRegistrablePublicHostname } from '../../commerce/cloudflareBrowserRun.js';
 import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 
@@ -13,22 +14,32 @@ const value = (task, type, max = 160) => {
   const item = Array.isArray(task?.entities) ? task.entities.find((entity) => entity?.type === type) : null;
   return typeof item?.value === 'string' ? item.value.trim().slice(0, max) : '';
 };
-const questionFor = (field) => ({
-  questionId: field === 'merchant' ? 'merchant-name' : 'collection-area',
-  text: field === 'merchant'
-    ? 'Which shop or merchant should I check for click-and-collect?'
-    : 'Which town, suburb or area should I check for collection?',
-  answerContract: { type: 'free_text', maxLength: 160 }
-});
+const questionFor = (field, candidates = []) => {
+  if (field === 'candidate') return {
+    questionId: 'merchant-channel-choice',
+    text: 'I found possible ordering pages. Which one should I verify? Reply with the number:\\n' +
+      candidates.map((item) => item.id + '. ' + item.title).join('\\n'),
+    answerContract: { type: 'choice', values: candidates.map((item) => item.id) }
+  };
+  return {
+    questionId: field === 'merchant' ? 'merchant-name' : 'collection-area',
+    text: field === 'merchant'
+      ? 'Which shop or merchant should I check for click-and-collect?'
+      : 'Which town, suburb or area should I check for collection?',
+    answerContract: { type: 'free_text', maxLength: 160 }
+  };
+};
 
 export function resolvePublicClickCollectAnswerSchema(journey) {
   if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
-      journey.data?.adapter !== ADAPTER || !['merchant', 'area'].includes(journey.data?.awaiting)) return null;
+      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'candidate'].includes(journey.data?.awaiting)) return null;
   const max = journey.data.awaiting === 'merchant' ? 120 : 160;
   return Object.freeze({
     contract: journey.currentQuestion?.answerContract,
     validate(answer) {
-      return typeof answer === 'string' && answer.trim().length > 0 && answer.trim().length <= max;
+      if (typeof answer !== 'string' || !answer.trim()) return false;
+      if (journey.data.awaiting === 'candidate') return Array.isArray(journey.data.candidates) && journey.data.candidates.some((candidate) => candidate.id === answer.trim());
+      return answer.trim().length <= max;
     }
   });
 }
