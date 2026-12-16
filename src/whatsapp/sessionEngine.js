@@ -4037,19 +4037,32 @@ export class WhatsAppSessionEngine {
           (operation?.status === 'BLOCKED' ||
             (operation?.status === 'CLAIMED' && Number(operation.leaseUntil || 0) <= Date.now())) &&
           Number(operation.expiresAt || 0) <= Date.now());
-      if (expired.length === 1) {
-        const answer = String(blockedRecoveryResponse.answer_value || '').trim().toLowerCase();
-        if (['yes', 'confirm', 'continue', 'retry'].includes(answer)) {
-          expired[0].expiresAt = Date.now() + 30 * 60 * 1000;
-          expired[0].requiresConfirmation = false;
-          await this.saveSession(waId, session);
-          return await this.resumeBlockedOperation(waId, session, expired[0].id);
-        }
-        if (['no', 'cancel', 'stop'].includes(answer)) {
-          expired[0].requiresConfirmation = true;
-          await this.saveSession(waId, session);
-          return { text: 'No retry started. I have kept the saved request and its details.' };
-        }
+      const normalizedMessage = String(menuText || '').toLowerCase()
+        .replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();
+      const expiredMatches = expired.filter(operation => {
+        const identifiers = [operation.brandName, operation.label, operation.area, operation.branchName]
+          .filter(Boolean).map(value => String(value).toLowerCase()
+            .replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim())
+          .filter(value => value.length >= 3);
+        return identifiers.some(identifier => normalizedMessage.includes(identifier));
+      });
+      const selectedExpired = expired.length === 1 ? expired[0]
+        : expiredMatches.length === 1 ? expiredMatches[0] : null;
+      const answer = String(blockedRecoveryResponse.answer_value || '').trim().toLowerCase();
+      if (expired.length > 1 && !selectedExpired) {
+        return { text: 'You have more than one expired saved request. Which service or business do you want me to retry? ' +
+          expired.map(operation => operation.label || operation.brandName || operation.kind).join('; ') };
+      }
+      if (selectedExpired && ['yes', 'confirm', 'continue', 'retry'].includes(answer)) {
+        selectedExpired.expiresAt = Date.now() + 30 * 60 * 1000;
+        selectedExpired.requiresConfirmation = false;
+        await this.saveSession(waId, session);
+        return await this.resumeBlockedOperation(waId, session, selectedExpired.id);
+      }
+      if (selectedExpired && ['no', 'cancel', 'stop'].includes(answer)) {
+        selectedExpired.requiresConfirmation = true;
+        await this.saveSession(waId, session);
+        return { text: 'No retry started. I have kept the saved request and its details.' };
       }
     }
     if (!buttonPayload && blockedRecoveryResponse?.is_answer === true &&
