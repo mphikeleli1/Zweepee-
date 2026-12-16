@@ -182,8 +182,14 @@ export async function executeCoreAction({
   }, now);
   if (!consumed.ok) return consumed;
 
+  // Approval consumption and provider execution are separate awaits. Recheck
+  // ownership after consuming the one-shot approval, immediately before the
+  // provider side effect. If the lease was lost in between, do not execute.
+  if (!(await senderOwnershipIsValid(assertWriteOwnership))) {
+    return { ok: false, code: 'SENDER_OWNERSHIP_LOST', retryAllowed: false };
+  }
+
   try {
-    if (assertWriteOwnership) await assertWriteOwnership();
     const result = await executionService.approveAndExecute({
       executionId,
       userId: actorId,
