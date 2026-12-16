@@ -446,42 +446,39 @@ test('browser-run URL validation rejects private, loopback, link-local and reser
   assert.equal(isPublicHttps('https://[2606:4700:4700::1111]/'), true);
 });
 
-test('browser-run catalogue uses exact verified-host guardrails and extracts live-priced items', async () => {
-  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
-  let acquiredOptions;
-  let executed = false;
-  const bridge = new CloudflareBrowserRunBridge({
-    BROWSER: {
-      acquire: async options => { acquiredOptions = options; return { sessionId: 'catalog-session' }; },
-      script: async (code, options) => {
-        executed = code.includes('application/ld+json') && options.sessionId === 'catalog-session';
-        return new Response(JSON.stringify({ success: true, result: {
-          items: [{ id: 'zinger|8990', name: 'Zinger meal', priceCents: 8990, currency: 'ZAR', available: true }],
-          sourceUrl: 'https://order.example.co.za/menu', checkedAt: Date.now()
-        } }));
-      },
-      closeSession: async () => {}
-    }
-  });
-  const result = await bridge.catalog({
-    channelUrl: 'https://order.example.co.za/menu', verifiedHost: 'example.co.za'
-  });
-  assert.deepEqual(acquiredOptions.guardrails, { allowedDomains: ['example.co.za', '*.example.co.za'] });
-  assert.equal(executed, true);
-  assert.equal(result.ok, true);
-  assert.equal(result.items[0].priceCents, 8990);
-  assert.equal(result.needsHumanReview, true);
-});
-
-test('browser-run catalogue rejects public-suffix roots before browser acquisition', async () => {
+test('browser-run retailer catalogue navigation remains disabled until DNS/IP egress is verified', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
   let acquired = 0;
   const bridge = new CloudflareBrowserRunBridge({
-    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); }, script: async () => new Response('{}') }
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+  });
+  const result = await bridge.catalog({
+    channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(acquired, 0);
+});
+test('browser-run retailer catalogue does not acquire a browser for unsafe roots either', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
   });
   const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'UNVERIFIED_CUSTOMER_CHANNEL');
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(acquired, 0);
+});
+test('browser-run catalogue fail-closed behavior also covers public-suffix inputs', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+  });
+  const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
   assert.equal(acquired, 0);
 });
 test('open-world discovery rejects a public suffix presented as a verified business domain', async () => {
@@ -543,22 +540,19 @@ test('registrable host validation rejects unlisted shared public suffixes and ho
   }
 });
 
-test('fixed-chain discovery uses Browser Run without retailer API credentials', async () => {
+test('fixed-chain adapters stay fail-closed without verified retailer egress or approved automation', async () => {
   let acquired = 0;
   const adapter = new PublicClickCollectAdapter('kfc', {
     env: { BROWSER: {
-      acquire: async () => { acquired++; return { sessionId: 'search-session' }; },
-      script: async () => new Response(JSON.stringify({ success: true, result: {
-        candidates: [], checkedAt: Date.now()
-      } })),
-      closeSession: async () => {}
+      acquire: async () => { acquired++; throw new Error('must remain unused'); },
+      script: async () => { throw new Error('must remain unused'); }
     } }
   });
-  assert.equal(adapter.isConfigured(), true);
+  assert.equal(adapter.isConfigured(), false);
   const result = await adapter.discover({ area: 'Sandton' });
   assert.equal(result.available, false);
-  assert.equal(result.code, 'OFFICIAL_ORDERING_CHANNEL_NOT_FOUND');
-  assert.equal(acquired, 1);
+  assert.equal(result.code, 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED');
+  assert.equal(acquired, 0);
 });;
 
 test('fixed-chain and open-world automation requests reject redirects and carry a bounded timeout', async () => {
