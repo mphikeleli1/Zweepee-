@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { collectCore2ArchitectureAudit } from '../scripts/audit-core2-architecture.mjs';
+
+test('Core 2.0 migration guard detects the currently reachable legacy architecture', async () => {
+  const report = await collectCore2ArchitectureAudit();
+  assert.ok(report.sourceFileCount > 0);
+  assert.equal(report.status, 'MIGRATION_REQUIRED');
+  assert.equal(report.core2RuntimeEntrypointPresent, false);
+  assert.ok(report.legacyPhraseCounts.sessionEngine > 0);
+  assert.ok(report.legacyPhraseCounts.round2Handlers > 0);
+  assert.ok(report.legacyPhraseCounts.regressionHandlers > 0);
+  assert.ok(report.workerBypassMarkers.includes('new JobSeekerOnboardingEngine'));
+  assert.ok(report.legacySessionCalls.length > 0);
+  assert.ok(report.independentExecutionAuthorities.length > 1);
+});
+
+test('Core 2.0 source audit explicitly disclaims production deployment proof', async () => {
+  const report = await collectCore2ArchitectureAudit();
+  assert.ok(report.limitations.some(item => item.includes('deployed Worker version')));
+});
