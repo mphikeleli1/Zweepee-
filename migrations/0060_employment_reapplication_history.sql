@@ -15,6 +15,8 @@ CREATE TABLE employment_applications_new (
   submitted_at INTEGER,
   last_checked_at INTEGER,
   outcome TEXT,
+  approved_snapshot_json TEXT,
+  approved_snapshot_hash TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   FOREIGN KEY (candidate_id) REFERENCES employment_candidates(candidate_id),
@@ -24,12 +26,14 @@ CREATE TABLE employment_applications_new (
 INSERT INTO employment_applications_new (
   application_id, candidate_id, vacancy_id, application_ref, status,
   approval_status, approved_at, submission_channel, provider_reference,
-  submitted_at, last_checked_at, outcome, created_at, updated_at
+  submitted_at, last_checked_at, outcome, approved_snapshot_json,
+  approved_snapshot_hash, created_at, updated_at
 )
 SELECT
   application_id, candidate_id, vacancy_id, application_ref, status,
   approval_status, approved_at, submission_channel, provider_reference,
-  submitted_at, last_checked_at, outcome, created_at, updated_at
+  submitted_at, last_checked_at, outcome, approved_snapshot_json,
+  approved_snapshot_hash, created_at, updated_at
 FROM employment_applications;
 
 CREATE TABLE employment_application_events_new (
