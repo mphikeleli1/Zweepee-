@@ -48,6 +48,27 @@ The shared service owns lifecycle and policy. Provider adapters own API details.
 ## Persistence
 The production store must provide durable, atomic compare-and-set transitions. The in-memory store shipped with this first implementation is for tests/local development only. Implement the production store with Cloudflare D1 transactions or Durable Objects. Store OAuth secrets in an encrypted token store, not execution rows.
 
+## Safe recovery of uncertain outcomes
+
+The shared execution service exposes `recoverUnknown({ executionId, userId })`.
+It never treats a timeout as proof of failure and never replays an UNKNOWN action
+unless the provider adapter explicitly declares `supportsIdempotencyKey = true`
+and implements `lookupByIdempotencyKey(operation, context)`.
+
+The lookup contract is:
+- `{ status: 'FOUND', submission }`: verify the original provider result; do not resubmit.
+- `{ status: 'NOT_FOUND', definitive: true }`: resubmit only with the exact original idempotency key.
+- Any ambiguous, unavailable, or unsupported lookup: retain UNKNOWN and do not resubmit.
+
+The WhatsApp flow preserves the execution ID when an approved action becomes UNKNOWN.
+The user can send RETRY to reconcile the original action; RETRY is not a second approval
+and must not cause a duplicate submission.
+
+A provider is not considered retry-enabled merely because it supports the shared API.
+Its adapter must implement and test authoritative lookup and idempotent resubmission.
+Until then, mrAI must keep the action pending and tell the user to check the provider
+rather than claim that retry is complete.
+
 ## Provider rollout
 1. Gmail: OAuth, thread search/read, draft, approved send, sent-message verification.
 2. Google Calendar: availability, create/update/RSVP/cancel and event verification.
