@@ -1572,35 +1572,19 @@ const worker = {
               operation?.status === 'BLOCKED' ||
               (operation?.status === 'CLAIMED' && Number(operation.leaseUntil || 0) <= Date.now()))
           : [];
-        const expiredBlockedOperations = savedBlockedOperations.filter(operation =>
-          Number(operation.expiresAt || 0) > 0 && Number(operation.expiresAt) <= Date.now());
-        const liveBlockedOperations = savedBlockedOperations.filter(operation =>
-          !(Number(operation.expiresAt || 0) > 0 && Number(operation.expiresAt) <= Date.now()));
-        if (savedBlockedOperations.length === 1 && expiredBlockedOperations.length === 1) {
-          const operation = expiredBlockedOperations[0];
+        for (const operation of savedBlockedOperations) {
+          const expired = Number(operation.expiresAt || 0) > 0 && Number(operation.expiresAt) <= Date.now();
           activeJourneyContexts.push({
-            type: 'blocked-operation-expiry-confirmation',
+            type: expired ? 'blocked-operation-expiry-confirmation' : 'blocked-operation-recovery',
+            selector: operation.brandName || operation.label || operation.id,
             journeyLabel: operation.label || operation.brandName || operation.kind || 'saved operation',
-            currentQuestion: 'This saved operation has expired. Ask the user whether they still want to retry this exact saved operation. Do not execute unless the user explicitly confirms yes.',
-            step: operation.stage || 'EXPIRED',
-            answerContract: { type: 'choice', values: ['yes', 'no'] }
-          });
-        } else if (liveBlockedOperations.length === 1 && savedBlockedOperations.length === 1) {
-          const operation = liveBlockedOperations[0];
-          activeJourneyContexts.push({
-            type: 'blocked-operation-recovery',
-            journeyLabel: operation.label || operation.brandName || operation.kind || 'saved operation',
-            currentQuestion: 'A previously blocked operation is saved. The user may ask to retry or continue it. Resume only this exact saved operation; do not treat the message as a new task.',
-            step: operation.stage || 'BLOCKED',
-            answerContract: { type: 'control', values: ['retry', 'try again', 'continue'] }
-          });
-        } else if (savedBlockedOperations.length > 1) {
-          activeJourneyContexts.push({
-            type: 'multiple-blocked-operations',
-            journeyLabel: 'saved operations',
-            currentQuestion: 'There are multiple saved blocked operations: ' +
-              savedBlockedOperations.map(operation => operation.label || operation.brandName || operation.kind || operation.id).join('; ') +
-              '. Ask the user which exact operation they want to retry. Do not execute any until one is identified.'
+            currentQuestion: expired
+              ? 'This saved operation has expired. Ask the user whether they still want to retry this exact saved operation. Do not execute unless the user explicitly confirms yes.'
+              : 'A previously blocked operation is saved. The user may ask to retry or continue it. Resume only this exact saved operation; do not treat the message as a new task.',
+            step: operation.stage || (expired ? 'EXPIRED' : 'BLOCKED'),
+            answerContract: expired
+              ? { type: 'choice', values: ['yes', 'no'] }
+              : { type: 'control', values: ['retry', 'try again', 'continue'] }
           });
         }
         if (s.pendingBusinessOperationClarification) activeJourneyContexts.push({
