@@ -614,6 +614,36 @@ test('real WhatsApp webhook clarifies an ambiguous reply falsely labelled as an 
   assert.match(replies[0].body.message, /answering the current question/i);
 });
 
+test('a legitimate work-history answer receives the exact active interview question in classifier context', async () => {
+  const original = originalState();
+  const currentQuestion = getWorkHistoryInterviewQuestion(original);
+  const answer = 'I personally monitored daily sales and stock performance.';
+  const result = await sendWhatsAppMessage({
+    text: answer,
+    initialState: original,
+    aiResults: [
+      {
+        language: 'en', tasks: [],
+        active_journey_response: { is_answer: true, is_help_request: false, evidence: answer },
+        clarifying_question: null
+      },
+      {
+        language: 'en', tasks: [],
+        active_journey_response: { is_answer: true, is_help_request: false, evidence: answer },
+        clarifying_question: null
+      },
+      { verdict: 'ANSWER', tasks: [] }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.ok(result.aiInputs.some(input => JSON.stringify(input).includes(currentQuestion)),
+    'the classifier must receive the exact question currently shown to the candidate');
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index + 1,
+    'a legitimate answer should advance the interview exactly once');
+  assert.equal(result.savedState.data.workHistoryInterview.answers[Object.keys(result.savedState.data.workHistoryInterview.answers).at(-1)], answer);
+});
+
 test('real WhatsApp webhook parks a Store Manager interview for a new drone-job request and resumes the same question', async () => {
   const original = originalState();
   const message = 'Find me a job as a drone specialist pilot';
