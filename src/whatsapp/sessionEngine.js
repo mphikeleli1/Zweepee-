@@ -289,6 +289,122 @@ export class WhatsAppSessionEngine {
     }
   }
 
+  async resumeBlockedOperation(waId, session, operationId) {
+    const operations = Array.isArray(session.blockedOperations) ? session.blockedOperations : [];
+    const operation = operations.find(item => item?.id === operationId);
+    if (!operation || operation.status !== 'BLOCKED') {
+      return { text: 'I could not find that saved operation in a retryable state. Your other saved work has been left untouched.' };
+    }
+    const now = Date.now();
+    if (Number(operation.expiresAt || 0) <= now) {
+      operation.requiresConfirmation = true;
+      await this.saveSession(waId, session);
+      return { text: 'That saved ' + (operation.label || 'request') + ' is older than 30 minutes. I have kept its details, but please send a fresh request if you still want me to continue.' };
+    }
+    if (operation.stage === 'SELECT_BRANCH') {
+      const candidates = Array.isArray(operation.candidates) ? operation.candidates : [];
+      return { text: 'Your ' + operation.label + ' request is waiting for branch selection. Reply with the number of the branch you want:\n\n' +
+        candidates.map((item, index) => (index + 1) + '. ' + (item.title || operation.brandName + ' ordering page') + '\n' + item.url).join('\n\n') };
+    }
+    const claimToken = globalThis.crypto?.randomUUID?.() ||
+      ('claim_' + now + '_' + Math.random().toString(36).slice(2, 10));
+    const claim = await this.employmentJourney.claimBlockedOperation(waId, operationId, claimToken, now);
+    if (!claim.success) {
+      if (claim.status === 'BUSY' || claim.status === 'CLAIM_CONFLICT') {
+        return { text: 'That request is already being retried. I will not start a duplicate attempt.' };
+      }
+      if (claim.status === 'EXPIRED') {
+        operation.requiresConfirmation = true;
+        await this.saveSession(waId, session);
+        return { text: 'That saved request has expired. I kept its details, but need you to send a fresh request before continuing.' };
+      }
+      return { text: 'I could not safely claim that saved request for retry. Nothing has been repeated. Please try again shortly.' };
+    }
+    Object.assign(operation, claim.operation);
+    await this.saveSession(waId, session);
+    try {
+      if (operation.kind !== 'PUBLIC_RESTAURANT_ORDER') {
+        operation.status = 'BLOCKED';
+        operation.reason = 'NO_DETERMINISTIC_HANDLER';
+        operation.leaseUntil = null;
+        await this.saveSession(waId, session);
+        return { text: 'I have kept that request, but its service handler is not available to retry yet. Nothing has been actioned.' };
+      }
+      const adapter = this.commerce.publicClickCollect.get(operation.brandId);
+      if (!adapter) {
+        operation.status = 'BLOCKED';
+        operation.reason = 'ADAPTER_UNAVAILABLE';
+        operation.leaseUntil = null;
+        await this.saveSession(waId, session);
+        return { text: 'The ' + operation.brandName + ' connection is still unavailable. I have kept your request; nothing has been ordered.' };
+      }
+      if (operation.stage === 'DISCOVER') {
+        const branch = await adapter.discover({ area: operation.area });
+        if (!branch.available) {
+          if (branch.code === 'HUMAN_SELECTION_REQUIRED' && branch.candidates?.length) {
+            operation.stage = 'SELECT_BRANCH';
+            operation.candidates = branch.candidates.slice(0, 5);
+            operation.status = 'BLOCKED';
+            operation.reason = null;
+            operation.leaseUntil = null;
+            session.pendingPublicBranchSelection = {
+              operationId: operation.id, brandId: operation.brandId, area: operation.area,
+              candidates: operation.candidates, createdAt: operation.createdAt
+            };
+            await this.saveSession(waId, session);
+            return { text: 'I found public ' + operation.brandName + ' ordering-page candidates near ' + operation.area + '. Reply with the number for the correct branch:\n\n' +
+              operation.candidates.map((item, index) => (index + 1) + '. ' + (item.title || operation.brandName + ' ordering page') + '\n' + item.url).join('\n\n') };
+          }
+          operation.status = 'BLOCKED';
+          operation.reason = branch.code || 'DISCOVERY_UNAVAILABLE';
+          operation.leaseUntil = null;
+          await this.saveSession(waId, session);
+          return { text: 'I retried your ' + operation.label + ', but the branch connection is still unavailable. I have kept the request. Nothing has been ordered.' };
+        }
+        operation.stage = 'CATALOG';
+        operation.channelUrl = branch.channelUrl;
+        operation.branchId = branch.branchId || '';
+        operation.branchName = branch.branch || operation.area;
+        operation.leaseUntil = null;
+        operation.status = 'BLOCKED';
+        await this.saveSession(waId, session);
+      }
+      if (operation.stage === 'CATALOG') {
+        const items = await adapter.fetchCatalog({
+          area: operation.area, channelUrl: operation.channelUrl,
+          branchId: operation.branchId || ''
+        });
+        if (!items.length) {
+          operation.status = 'BLOCKED';
+          operation.reason = 'CATALOGUE_UNAVAILABLE';
+          operation.leaseUntil = null;
+          await this.saveSession(waId, session);
+          return { text: 'I retried your ' + operation.label + ', but could not verify a live priced menu yet. Your request and selected branch are saved. Nothing has been ordered.' };
+        }
+        operation.status = 'DONE';
+        operation.completedAt = Date.now();
+        operation.leaseUntil = null;
+        delete session.pendingPublicBranchSelection;
+        await this.saveSession(waId, session);
+        return { text: '🍽️ *' + operation.brandName + ' — ' + (operation.branchName || operation.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' +
+          items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') +
+          '\n\nTell me what you want. I will show you the basket and ask for approval before any order.' };
+      }
+      operation.status = 'BLOCKED';
+      operation.reason = 'UNKNOWN_RECOVERY_STAGE';
+      operation.leaseUntil = null;
+      await this.saveSession(waId, session);
+      return { text: 'I kept your request, but its saved step needs attention before I can safely continue.' };
+    } catch (error) {
+      operation.status = 'BLOCKED';
+      operation.reason = 'READ_ONLY_RETRY_FAILED';
+      operation.leaseUntil = null;
+      await this.saveSession(waId, session);
+      console.warn('[blocked-operation-recovery] read retry failed:', error?.message || 'unknown');
+      return { text: 'The retry did not complete. I have kept your request and will not claim anything was ordered.' };
+    }
+  }
+
   // Every legacy scenario is passed through this fail-closed boundary. Older
   // scenario packs often contain demo prices, named recipients, fleet claims or
   // invented confirmations. A declared provider gap must override that payload.
@@ -3885,6 +4001,18 @@ export class WhatsAppSessionEngine {
       : [];
     const frontDoorTasks = buildOrchestrationTasks(frontDoorInterpretation);
     const singleFrontDoorTask = frontDoorTasks.length === 1 ? frontDoorTasks[0] : null;
+    const blockedRecoveryResponse = frontDoorInterpretation?.active_journey_response;
+    if (!buttonPayload && blockedRecoveryResponse?.is_answer === true &&
+        blockedRecoveryResponse?.journey_type === 'blocked-operation-recovery' &&
+        String(blockedRecoveryResponse.evidence || '').trim() === menuText) {
+      const retryable = (Array.isArray(session.blockedOperations) ? session.blockedOperations : [])
+        .filter(operation => operation?.status === 'BLOCKED');
+      if (retryable.length === 1) return await this.resumeBlockedOperation(waId, session, retryable[0].id);
+    }
+    if (!buttonPayload && blockedRecoveryResponse?.is_answer === true &&
+        blockedRecoveryResponse?.journey_type === 'multiple-blocked-operations') {
+      return { text: 'You have more than one saved request. Please tell me which one you want to retry by naming the service or business.' };
+    }
 
     // The saved clarification owns only a validated answer from its explicit
     // choice contract. Separate requests are left for the normal interruption
@@ -3979,13 +4107,38 @@ export class WhatsAppSessionEngine {
         const choice = menuText.match(/^([1-5])$/);
         if (choice) {
           const candidate = pending.candidates?.[Number(choice[1]) - 1];
-          delete session.pendingPublicBranchSelection;
-          await this.saveSession(waId, session);
           const adapter = this.commerce.publicClickCollect.get(pending.brandId);
           const selectedUrl = candidate?.url;
-          if (!adapter || !selectedUrl) return { text: 'That store-page choice is no longer available. Please start the request again.' };
+          if (!adapter || !selectedUrl) return { text: 'That store-page choice is no longer available. Your saved request has been kept; please choose another listed result.' };
+          const savedOperation = (session.blockedOperations || []).find(item => item.id === pending.operationId);
+          if (savedOperation) {
+            savedOperation.stage = 'CATALOG';
+            savedOperation.channelUrl = selectedUrl;
+            savedOperation.branchId = '';
+            savedOperation.branchName = candidate.title || pending.area;
+            savedOperation.status = 'BLOCKED';
+            savedOperation.reason = null;
+            savedOperation.candidates = pending.candidates;
+            await this.saveSession(waId, session);
+          }
           const items = await adapter.fetchCatalog({ channelUrl: selectedUrl, branchId: '', area: pending.area });
-          if (!items.length) return { text: 'I checked the selected public page but could not verify the business, collection service and live priced menu. No order has been placed. Please choose another result or send a new request.' };
+          if (!items.length) {
+            if (savedOperation) {
+              savedOperation.status = 'BLOCKED';
+              savedOperation.reason = 'CATALOGUE_UNAVAILABLE';
+              await this.saveSession(waId, session);
+            }
+            return { text: 'I checked the selected public page but could not verify the business, collection service and live priced menu. Your selected branch is saved. Send *Retry* when you want me to check it again. No order has been placed.' };
+          }
+          if (savedOperation) {
+            savedOperation.status = 'DONE';
+            savedOperation.completedAt = Date.now();
+            delete session.pendingPublicBranchSelection;
+            await this.saveSession(waId, session);
+          } else {
+            delete session.pendingPublicBranchSelection;
+            await this.saveSession(waId, session);
+          }
           const brand = CLICK_COLLECT_BRANDS[pending.brandId];
           return { text: '🍽️ *' + brand.name + ' — ' + pending.area + '*\\nLive menu checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show the basket and ask for approval before any order.' };
         }
