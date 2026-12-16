@@ -323,6 +323,10 @@ export class WhatsAppSessionEngine {
       ('claim_' + now + '_' + Math.random().toString(36).slice(2, 10));
     const claim = await this.employmentJourney.claimBlockedOperation(waId, operationId, claimToken, now);
     if (!claim.success) {
+      if (claim.status === 'RATE_LIMITED') {
+        const seconds = Math.max(1, Math.ceil(Number(claim.retryAfterMs || 0) / 1000));
+        return { text: 'I just checked that request. Please wait ' + seconds + ' seconds before retrying so I do not start unnecessary browser sessions.' };
+      }
       if (claim.status === 'BUSY' || claim.status === 'CLAIM_CONFLICT') {
         return { text: 'That request is already being retried. I will not start a duplicate attempt.' };
       }
