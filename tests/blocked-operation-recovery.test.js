@@ -303,3 +303,23 @@ test('UNCERTAIN operations are never replayed by the retry handler', async () =>
   assert.match(result.text, /outcome.*uncertain/i);
   assert.equal(discoveryCalls, 0);
 });
+
+test('exact Retry control is accepted only inside the matching blocked-operation journey', async () => {
+  let aiCalls = 0;
+  const env = { AI: { run: async () => { aiCalls += 1; return { response: 'not-json' }; } } };
+  const context = {
+    activeJourney: {
+      type: 'blocked-operation-recovery',
+      answerContract: { type: 'control', values: ['retry', 'try again', 'continue'] }
+    }
+  };
+  const result = await interpretMessage(env, 'Retry', context);
+  assert.equal(result.ok, true);
+  assert.equal(result.model, 'deterministic-control');
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.journey_type, 'blocked-operation-recovery');
+  assert.equal(aiCalls, 0);
+  const appended = await interpretMessage(env, 'Retry, order McDonalds', context);
+  assert.equal(appended.ok, false);
+  assert.equal(aiCalls, 1);
+});
