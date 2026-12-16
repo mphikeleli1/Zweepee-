@@ -17,6 +17,7 @@ import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
+import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
@@ -1032,7 +1033,10 @@ const worker = {
         // per-message deduplication and sender-session ordering within Meta batches.
         let processed = 0;
         let duplicates = 0;
+        let rejected = 0;
+        let inboundItemIndex = 0;
         for (const inboundItem of inboundItems) {
+          const currentInboundItemIndex = inboundItemIndex++;
           const greenMessage = inboundItem.greenMessage;
           const metaMessage = inboundItem.metaMessage;
           let inboundEventClaim = null;
@@ -1096,17 +1100,35 @@ const worker = {
             buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
           }
-          // A provider message ID is mandatory: without it, durable deduplication
-          // cannot protect the session from provider retries. Fail closed and let
-          // the provider retry rather than processing an untracked inbound message.
+          // A provider ID is required for normal processing. Quarantine malformed
+          // deliveries durably, then acknowledge them so Green-API's FIFO webhook
+          // queue is not blocked by an event that can never acquire a stable ID.
           if (sender && !inboundMessageId) {
-            console.error('[whatsapp-inbound-dedupe] rejected inbound message without provider message ID');
-            return new Response(JSON.stringify({
-              success: false, retry: true, error: 'MISSING_PROVIDER_MESSAGE_ID'
-            }), {
-              status: 503,
-              headers: { 'Retry-After': '30', 'Content-Type': 'application/json' }
-            });
+            try {
+              const quarantined = await quarantineWhatsAppInboundEvent(env?.DB, {
+                provider: providerType,
+                rawBody: rawWebhookBody,
+                itemIndex: currentInboundItemIndex,
+                reason: 'MISSING_PROVIDER_MESSAGE_ID',
+                eventType: providerType === 'GREEN_API' ? 'incomingMessageReceived' : 'META_MESSAGE'
+              });
+              console.warn('[whatsapp-inbound-quarantine] malformed inbound event recorded', {
+                provider: providerType,
+                fingerprint: quarantined.fingerprint,
+                reason: 'MISSING_PROVIDER_MESSAGE_ID',
+                duplicate: !quarantined.inserted
+              });
+              rejected++;
+              continue;
+            } catch (quarantineError) {
+              console.error('[whatsapp-inbound-quarantine] durable quarantine unavailable:', quarantineError?.message || 'unknown');
+              return new Response(JSON.stringify({
+                success: false, retry: true, error: 'INBOUND_QUARANTINE_UNAVAILABLE'
+              }), {
+                status: 503,
+                headers: { 'Retry-After': '60', 'Content-Type': 'application/json' }
+              });
+            }
           }
           // Serialize all inbound messages for this WhatsApp sender across Worker isolates.
           // Event-ID deduplication remains a separate protection inside the critical section.
@@ -3304,7 +3326,7 @@ const worker = {
           if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
           else processed++;
         }
-        return new Response(JSON.stringify({ success: true, processed, duplicates }), { headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ success: true, processed, duplicates, rejected }), { headers: { 'Content-Type': 'application/json' } });
       } catch (err) {
         console.error(`[whatsapp-webhook] batch failed: ${err?.message || 'unknown'}`);
         return new Response(JSON.stringify({ success: false, error: 'Webhook batch could not be parsed safely' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
