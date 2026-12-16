@@ -4033,7 +4033,10 @@ export class WhatsAppSessionEngine {
         String(blockedRecoveryResponse.evidence || '').trim() === menuText &&
         blockedRecoveryResponse?.journey_type === 'blocked-operation-expiry-confirmation') {
       const expired = (Array.isArray(session.blockedOperations) ? session.blockedOperations : [])
-        .filter(operation => operation?.status === 'BLOCKED' && Number(operation.expiresAt || 0) <= Date.now());
+        .filter(operation =>
+          (operation?.status === 'BLOCKED' ||
+            (operation?.status === 'CLAIMED' && Number(operation.leaseUntil || 0) <= Date.now())) &&
+          Number(operation.expiresAt || 0) <= Date.now());
       if (expired.length === 1) {
         const answer = String(blockedRecoveryResponse.answer_value || '').trim().toLowerCase();
         if (['yes', 'confirm', 'continue', 'retry'].includes(answer)) {
