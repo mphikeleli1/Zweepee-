@@ -1,7 +1,7 @@
 # Core 2.0 integration progress
 
 Integration branch: integration/core2-preserve-features-20261216
-Latest work commit: 1aaf7e8003f7b918f302358ee954d9bcb686c5d7
+Latest work commit: 8d708a965536e5ad82f004023f8a765bf0f0fa98
 Draft comparison PRs: #254 (Core source against integration branch) and #255 (integration branch against main). Do not merge either as a release.
 
 ## Completed in this work session
@@ -12,14 +12,15 @@ Draft comparison PRs: #254 (Core source against integration branch) and #255 (in
 - Verified that 23 Core 2.0 source modules and 18 Core 2.0 tests already exist on the integration branch and are byte-identical to PR #233's source versions. They were present in the branch tree; they were not newly imported in this work session.
 - Confirmed that src/worker.js still does not import or call createCoreV2Runtime. The Core runtime registers only employment candidate/CV task adapters. The broad capability registry is a catalogue, not evidence of working handlers.
 - Investigated the latest GitHub Actions run for PR #255's merge commit: 1,214 of 1,216 tests passed. The two failures were both in tests/core-v2-feature-catalog.test.js: one stale catalogue reference to a nonexistent src/employment/jobMatching.js, and eight existing legacy source files omitted from the preservation catalogue.
-- Corrected the feature catalogue: removed the nonexistent jobMatching.js reference and added the eight preserved employment/WhatsApp modules. New CI result has not yet been observed.
+- Corrected the feature catalogue: removed the nonexistent jobMatching.js reference and added the eight preserved employment/WhatsApp modules.
+- Re-ran GitHub Actions on the exact updated PR merge commit. Full suite: 1,216 tests, 1,216 passed, 0 failed (run 49812663151).
 
 ## Not completed
 - Full historical migration replay against a complete disposable baseline has not been run.
 - Actual Cloudflare D1 applied-migration ledger and schema have not been independently reconciled.
 - Core 2.0 is not connected to production Worker ingress.
 - No non-employment capability adapters have been implemented.
-- No full test result is available for latest commit 1aaf7e8003f7b918f302358ee954d9bcb686c5d7.
+- The 1,216/1,216 CI result validates the PR #255 merge commit that includes integration head 8d708a965536e5ad82f004023f8a765bf0f0fa98. It is not a production Worker dry-run or migration rehearsal.
 - No Worker dry-run has been run on the latest integration branch head.
 - No merge, production D1 migration, secret change or deployment has occurred.
 
