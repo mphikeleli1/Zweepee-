@@ -46,6 +46,7 @@ export async function inventoryLegacySnapshot(snapshot) {
     totalFields: keys.length,
     groups,
     unknownFields,
-    requiresReview: unknownFields.length > 0 || groups.some((group) => group.owner !== 'employment.candidate')
+    requiresReview: keys.length > 0,
+    migrationReady: false
   };
 }
