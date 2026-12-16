@@ -39,6 +39,7 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const foodAdapter = {
     capabilityId: 'commerce.food',
+    supportedIntents: ['FOOD_GROCERY_ORDER'],
     async start() { return { ok: true, outcome: 'FOOD_TASK_PREPARED' }; },
     async advance() { return { ok: true, outcome: 'FOOD_TASK_ADVANCED' }; },
     async reconcile() { return { ok: true, outcome: 'FOOD_TASK_RECONCILED' }; }
@@ -49,6 +50,8 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
   });
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').availability, 'PREPARATION_ONLY');
   assert.equal(runtime.capabilityRegistry.getByIntent('RETAIL_SHOPPING').availability, 'DISABLED');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').supportedIntents, ['FOOD_GROCERY_ORDER']);
+  assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').supportedIntents.includes('RETAIL_SHOPPING'), false);
   assert.throws(() => createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
     capabilityAdapters: { 'commerce.unknown': foodAdapter }
