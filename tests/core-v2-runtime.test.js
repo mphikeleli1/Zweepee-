@@ -24,6 +24,43 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   assert.equal(runtime.capabilityRegistry.getByIntent('CV_REQUEST').capabilityId, 'employment.cv');
 });
 
+test('Core 2.0 rechecks the sender fence immediately before its D1 writes', async () => {
+  let writes = 0;
+  let ownershipChecks = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async run() { writes += 1; return { meta: { changes: 1 } }; },
+            async first() { return null; },
+            async all() { return { results: [] }; }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      writes += statements.length;
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    assertWriteOwnership: async () => {
+      ownershipChecks += 1;
+      throw new Error('SENDER_FENCE_LOST');
+    }
+  });
+  await assert.rejects(runtime.approvalStore.insert({
+    schemaVersion: 1, approvalId: 'approval-1', actorId: 'actor-1',
+    taskId: 'task-1', actionId: 'google-workspace:documents:create',
+    status: 'PENDING', version: 1, expiresAt: Date.now() + 60000,
+    createdAt: Date.now()
+  }), /SENDER_FENCE_LOST/);
+  assert.equal(ownershipChecks, 1);
+  assert.equal(writes, 0);
+});
+
 test('Core 2.0 runtime refuses to start without isolated D1 and AI bindings', () => {
   assert.throws(() => createCoreV2Runtime({ env: {} }), /isolated D1/);
   assert.throws(() => createCoreV2Runtime({
