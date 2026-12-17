@@ -1,3 +1,5 @@
+import { decodeLegacyState } from '../../privacy/legacyStateCrypto.js';
+
 /**
  * Read-only bridge to the existing durable WhatsApp journey checkpoint.
  *
@@ -18,7 +20,7 @@ function normalisePhone(value) {
   return /^\d{8,15}$/.test(phone) ? phone : null;
 }
 
-export function createLegacyStateReader(db) {
+export function createLegacyStateReader(db, { stateEncryptionSecret = null, stateEncryptionRequired = false } = {}) {
   if (!db || typeof db.prepare !== 'function') {
     throw new TypeError('A D1-compatible database binding is required');
   }
@@ -49,9 +51,21 @@ export function createLegacyStateReader(db) {
 
       let state;
       try {
-        state = JSON.parse(row.state_json);
-      } catch (_) {
-        return { ok: false, code: 'LEGACY_STATE_JSON_CORRUPT', retrySafe: false };
+        const decoded = await decodeLegacyState(row.state_json, {
+          secret: stateEncryptionSecret,
+          purpose: 'employment-journey-d1',
+          actorId: phoneNumber,
+          recordId: 'mrai_journey_state',
+          required: stateEncryptionRequired
+        });
+        state = decoded.value;
+      } catch (error) {
+        const code = String(error?.message || '').includes('PLAINTEXT_BLOCKED')
+          ? 'LEGACY_STATE_PLAINTEXT_BLOCKED'
+          : String(error?.message || '').includes('DECRYPTION_FAILED')
+            ? 'LEGACY_STATE_DECRYPTION_FAILED'
+            : 'LEGACY_STATE_JSON_CORRUPT';
+        return { ok: false, code, retrySafe: false };
       }
       if (!state || typeof state !== 'object' || Array.isArray(state)) {
         return { ok: false, code: 'LEGACY_STATE_SHAPE_INVALID', retrySafe: false };
