@@ -135,11 +135,17 @@ export async function collectCore2ArchitectureAudit() {
       session.includes("taskPlan?.tasks?.length && activeJourneyAnswer('multi-task-orchestration')") &&
       worker.includes("type: 'multi-task-orchestration'") &&
       worker.includes("The user has a saved multi-task plan."),
+    sessionRulebookResumeRequiresCoreAnswer:
+      session.includes("activeJourneyAnswer('parked-rulebook-flow')") &&
+      worker.includes("type: 'parked-rulebook-flow'") &&
+      session.includes("activeResponse?.journey_type === 'business-operation-clarification'");
     workerSuppliesActiveJourneyAnswerContracts:
       worker.includes("type: 'submission-approval'") &&
       worker.includes("type: 'employer-registration'") &&
       worker.includes("type: 'restaurant-menu-setup'") &&
       worker.includes("type: 'document-intake-classification'") &&
+      worker.includes("type: 'rulebook-flow'") &&
+      worker.includes("type: 'parked-rulebook-flow'") &&
       worker.includes("answerContract: { type: 'free_text' }"),
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
