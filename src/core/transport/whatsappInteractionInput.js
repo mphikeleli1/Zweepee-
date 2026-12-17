@@ -29,7 +29,7 @@ export function buildCoreInterpretationInput({
   const hasMedia = !!(mediaKind || mediaName || mediaType);
 
   if (!button && !hasLocation && !hasSelection && !hasMedia) return text;
-  if (hasSelection && !button && !hasLocation) return text;
+  if (hasSelection && !button && !hasLocation && !hasMedia) return text;
 
   const parts = [];
   if (text) parts.push('User message: ' + text);
