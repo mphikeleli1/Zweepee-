@@ -6,13 +6,27 @@ const normalise = value => String(value || '').trim().replace(/[.!?]+$/, '').tri
  * Parse a deterministic public restaurant request or its pending area reply.
  * Examples: "get me KFC", "order from Steers in Sandton", then "Rosebank".
  */
-export function parsePublicRestaurantRequest(text, { pendingBrandId = null, savedArea = '' } = {}) {
+export function parsePublicRestaurantRequest(text, { pendingBrandId = null, savedArea = '', store = '' } = {}) {
   const input = normalise(text);
   if (pendingBrandId && CLICK_COLLECT_BRANDS[pendingBrandId]) {
     const area = input.replace(/^(?:in|near)\s+/, '').trim();
     return area
       ? { brandId: pendingBrandId, area, needsArea: false, resumed: true }
       : { brandId: pendingBrandId, area: '', needsArea: true, resumed: true };
+  }
+
+  // Prefer the store entity already grounded by Core 2.0. This is catalogue
+  // resolution only; it cannot create an order or bypass branch/menu verification.
+  const validatedStore = normalise(store);
+  if (validatedStore) {
+    const match = Object.entries(CLICK_COLLECT_BRANDS).find(([, brand]) =>
+      (brand.aliases || [brand.name]).some(alias => normalise(alias) === validatedStore)
+    );
+    if (match) {
+      const [brandId] = match;
+      const area = String(savedArea || '').trim();
+      return { brandId, area, needsArea: !area, resumed: false };
+    }
   }
 
   // A standalone chain name is a complete WhatsApp ordering intent.

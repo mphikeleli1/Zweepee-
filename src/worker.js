@@ -1,4 +1,3 @@
-import { classifyIntent } from './lib/router.js';
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
@@ -54,7 +53,8 @@ import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvReje
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
-import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+import { logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
@@ -509,7 +509,7 @@ const worker = {
   async handleWebhookRequest(request, env, ctx, internalDeps = {}) {
     const classifyMessage = typeof internalDeps.interpretMessage === 'function'
       ? internalDeps.interpretMessage
-      : interpretMessage;
+      : interpretWhatsAppWithCore;
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
@@ -1392,42 +1392,6 @@ const worker = {
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
 
-        // "Continue" is a safe control command, not an interview answer or a
-        // new external task. Handle it before the AI gate so a temporary
-        // classifier outage cannot strand a saved work-history checkpoint.
-        const isWorkHistoryContinue = !buttonPayload &&
-          /^(continue|resume|carry on)[\s!.?]*$/i.test(incomingForIntent);
-        if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
-            savedEmploymentState?.data?.workHistoryInterviewPausedAt &&
-            savedEmploymentState.data.workHistoryInterview &&
-            typeof savedEmploymentState.data.workHistoryInterview === 'object' &&
-            !Array.isArray(savedEmploymentState.data.workHistoryInterview)) {
-          const interview = savedEmploymentState.data.workHistoryInterview;
-          interview.questions ||= getWorkHistoryQuestions(savedEmploymentState);
-          savedEmploymentState.step = 'WORK_HISTORY_INTERVIEW';
-          savedEmploymentState.isPaused = false;
-          delete savedEmploymentState.data.workHistoryInterviewPausedAt;
-          await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
-          savedWhatsAppSession.parkedJobOnboarding = false;
-          savedWhatsAppSession.jobOnboardingActive = true;
-          await sessionEngine.saveSession(sender, savedWhatsAppSession);
-          await transportAdapter.sendMessage(sender, {
-            text: getWorkHistoryInterviewQuestion(savedEmploymentState)
-          });
-          return await inboundResponse(JSON.stringify({
-            success: true, handled: 'work-history-interview-resume', status: 'RESTORED'
-          }), { headers: { 'Content-Type': 'application/json' } });
-        }
-        if (isWorkHistoryContinue && !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
-            savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
-            !savedEmploymentState?.data?.workHistoryInterviewPausedAt) {
-          await transportAdapter.sendMessage(sender, {
-            text: getWorkHistoryInterviewQuestion(savedEmploymentState)
-          });
-          return await inboundResponse(JSON.stringify({
-            success: true, handled: 'work-history-interview-continue', status: 'UNCHANGED'
-          }), { headers: { 'Content-Type': 'application/json' } });
-        }
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
         // outstanding question before intent classification so unrelated requests
@@ -1704,9 +1668,44 @@ const worker = {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        // Resume a paused work-history interview only when Core explicitly
+        // identifies the state-bound resume operation; no raw phrase route.
+        const isWorkHistoryContinue = frontDoorTasks.some(task =>
+          task.intent === 'JOB_SEEKING' && task.entities?.operation === 'RESUME_WORK_HISTORY'
+        );
+        if (isWorkHistoryContinue && !buttonPayload && !locationObj &&
+            !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
+            savedEmploymentState?.data?.workHistoryInterviewPausedAt &&
+            savedEmploymentState.data.workHistoryInterview &&
+            typeof savedEmploymentState.data.workHistoryInterview === 'object' &&
+            !Array.isArray(savedEmploymentState.data.workHistoryInterview)) {
+          const interview = savedEmploymentState.data.workHistoryInterview;
+          interview.questions ||= getWorkHistoryQuestions(savedEmploymentState);
+          savedEmploymentState.step = 'WORK_HISTORY_INTERVIEW';
+          savedEmploymentState.isPaused = false;
+          delete savedEmploymentState.data.workHistoryInterviewPausedAt;
+          await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
+          savedWhatsAppSession.parkedJobOnboarding = false;
+          savedWhatsAppSession.jobOnboardingActive = true;
+          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          await transportAdapter.sendMessage(sender, { text: getWorkHistoryInterviewQuestion(savedEmploymentState) });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'work-history-interview-resume', status: 'RESTORED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (isWorkHistoryContinue && !buttonPayload && !locationObj &&
+            !savedWhatsAppSession.flow && !savedWhatsAppSession.parkedFlow &&
+            savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
+            !savedEmploymentState?.data?.workHistoryInterviewPausedAt) {
+          await transportAdapter.sendMessage(sender, { text: getWorkHistoryInterviewQuestion(savedEmploymentState) });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'work-history-interview-continue', status: 'UNCHANGED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
         const replaySafeIntents = new Set(['GOOGLE_ACCOUNT_STATUS','SMALL_TALK_GREETING']);
         const hasPotentialSideEffectTask = frontDoorTasks.some(task => {
           if (replaySafeIntents.has(task.intent)) return false;
+          if (task.intent === 'JOB_SEEKING' && task.entities?.operation === 'RESUME_WORK_HISTORY') return false;
           if (task.intent === 'GOOGLE_DRIVE') return !['LIST','SEARCH','READ'].includes(String(task.entities?.operation || '').toUpperCase());
           if (task.intent === 'GOOGLE_GMAIL_READ') return !['LIST','SEARCH','READ'].includes(String(task.entities?.operation || '').toUpperCase());
           if (task.intent === 'GOOGLE_CALENDAR') return String(task.entities?.operation || '').toUpperCase() !== 'LIST';
@@ -1749,8 +1748,7 @@ const worker = {
           frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
           (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
-        const isResumeControl = /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent);
-        if (!buttonPayload && !locationObj && !isResumeControl && hasUnresolvedIntent && !frontDoorClarification) {
+        if (!buttonPayload && !locationObj && !isWorkHistoryContinue && hasUnresolvedIntent && !frontDoorClarification) {
           await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
@@ -3219,14 +3217,12 @@ const worker = {
         };
         // Reuse the front-door interpretation; never make a second, competing
         // classification for the same WhatsApp message.
-        let aiUsedForReply = false;
         if (env?.AI && env?.USERS_KV) {
           sessionEngine.aiInterpreter = async (txt) => {
-            aiUsedForReply = true;
+            // A single inbound WhatsApp message gets exactly one Core interpretation.
+            // Internal session text or transformed copies cannot trigger a second gate.
             if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
-            const result = await interpretMessage(env, txt);
-            try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
-            return result;
+            return { ok: false, reason: 'CORE_FRONT_DOOR_CONTEXT_MISMATCH' };
           };
         }
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
@@ -3330,18 +3326,7 @@ const worker = {
           }
         }
 
-        // AI intent layer: SHADOW MODE. Runs after the reply is sent and changes nothing the user sees.
-        if (!aiUsedForReply && !buttonPayload && !locationObj && String(messageText).trim().length > 3 && env?.AI && !/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(String(messageText).trim())) {
-          const shadow = (async () => {
-            try {
-              // Only read messages from people who finished setup (never name/address answers).
-              if (env?.USERS_KV && !(await env.USERS_KV.get(`users:${sender}`))) return;
-              const result = await interpretMessage(env, messageText);
-              await logInterpretation(env?.SESSIONS_KV, sender, messageText, result);
-            } catch (_) { /* never let shadow mode affect the reply */ }
-          })();
-          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(shadow);
-        }
+        // No second shadow classifier: every natural-language interpretation is handled by Core at the front door.
 
         return await inboundResponse(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
           headers: { 'Content-Type': 'application/json' }

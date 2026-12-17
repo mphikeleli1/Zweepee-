@@ -46,6 +46,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   MONEY_PAYMENTS: 'payments',
   COMPLAINT_DISPUTE: 'trust.disputes',
   APPLICATION_ANSWER_CORRECTION: 'employment.candidate',
+  APPLICATION_PACK_ANSWER: 'employment.candidate',
   SMALL_TALK_GREETING: 'conversation',
   OTHER: 'clarification'
 });
