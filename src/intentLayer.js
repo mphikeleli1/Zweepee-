@@ -528,7 +528,8 @@ export async function logInterpretation(kv, waId, text, result) {
   // candidate details, addresses, coordinates, or provider payloads.
   const safeInterpretation = result?.interpretation && typeof result.interpretation === 'object'
     ? {
-        ...result.interpretation,
+        language: String(result.interpretation.language || 'unknown').slice(0, 24),
+        droppedUnsupported: Number(result.interpretation.droppedUnsupported || 0),
         tasks: Array.isArray(result.interpretation.tasks)
           ? result.interpretation.tasks.map(task => ({
               intent: String(task?.intent || 'OTHER').slice(0, 80),
