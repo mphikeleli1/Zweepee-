@@ -90,7 +90,34 @@ function canonicalOperation(intent, field, rawValue) {
     if (exact(['list', 'show', 'check', 'view', 'see'])) return 'LIST';
     if (exact(['create', 'add', 'schedule', 'book'])) return 'CREATE';
   }
-  if (intent === 'JOB_SEEKING' && exact(['continue', 'resume', 'carry on', 'continue interview', 'resume interview', 'continue work history', 'resume work history'])) return 'RESUME_WORK_HISTORY';
+  if (intent === 'JOB_SEEKING') {
+    const controls = new Map([
+      ['continue', 'RESUME_WORK_HISTORY'], ['resume', 'RESUME_WORK_HISTORY'],
+      ['carry on', 'RESUME_WORK_HISTORY'], ['continue interview', 'RESUME_WORK_HISTORY'],
+      ['resume interview', 'RESUME_WORK_HISTORY'], ['continue work history', 'RESUME_WORK_HISTORY'],
+      ['resume work history', 'RESUME_WORK_HISTORY'],
+      ['resume job search', 'RESUME_JOB_SEARCH'], ['continue job search', 'RESUME_JOB_SEARCH'],
+      ['pause job search', 'PAUSE_JOB_SEARCH'], ['cancel job search', 'PAUSE_JOB_SEARCH'],
+      ['stop job search', 'PAUSE_JOB_SEARCH'], ['exit job search', 'PAUSE_JOB_SEARCH'],
+      ['pause jobs', 'PAUSE_JOB_SEARCH'], ['cancel jobs', 'PAUSE_JOB_SEARCH'],
+      ['stop jobs', 'PAUSE_JOB_SEARCH'], ['exit jobs', 'PAUSE_JOB_SEARCH'],
+      ['what is my saved job title', 'VIEW_SAVED_JOB_TITLE'], ['what job title is saved', 'VIEW_SAVED_JOB_TITLE'],
+      ['what role is saved', 'VIEW_SAVED_JOB_TITLE'], ['what position is saved', 'VIEW_SAVED_JOB_TITLE'],
+      ['stop job applications', 'REVOKE_APPLICATION_MANDATE'], ['revoke job applications', 'REVOKE_APPLICATION_MANDATE'],
+      ['disable job applications', 'REVOKE_APPLICATION_MANDATE'],
+      ['enable job applications', 'ENABLE_APPLICATION_MANDATE'],
+      ['pack reviewed', 'REVIEW_APPLICATION_PACK'], ['cv approved', 'APPROVE_APPLICATION_CV'],
+      ['approve', 'APPROVE_APPLICATION'], ['yes approve', 'APPROVE_APPLICATION'],
+      ['decline', 'DECLINE_APPLICATION'], ['no', 'DECLINE_APPLICATION'],
+      ['applied', 'REPORT_EXTERNAL_APPLICATION'], ['i applied', 'REPORT_EXTERNAL_APPLICATION'], ['done', 'REPORT_EXTERNAL_APPLICATION'],
+      ['interview', 'REPORT_APPLICATION_OUTCOME'], ['rejected', 'REPORT_APPLICATION_OUTCOME'],
+      ['offer', 'REPORT_APPLICATION_OUTCOME'], ['withdrawn', 'REPORT_APPLICATION_OUTCOME'],
+      ['reapply', 'REAPPLY_APPLICATION'],
+      ['what information did you send', 'VIEW_APPLICATION_DISCLOSURE'],
+      ['my job applications', 'LIST_APPLICATIONS']
+    ]);
+    return controls.get(value) || rawValue;
+  }
   if (intent === 'CV_REQUEST') {
     if (exact(['create', 'make', 'draft', 'create draft', 'make a draft'])) return 'CREATE_DRAFT';
     if (exact(['regenerate', 'rebuild', 'new draft', 'regenerate draft'])) return 'REGENERATE_DRAFT';
