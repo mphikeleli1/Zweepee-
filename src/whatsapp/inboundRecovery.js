@@ -26,6 +26,10 @@ export async function reconcileStaleWhatsAppInboundEvents(db, {
   let replayed = 0;
   let notified = 0;
   let skipped = 0;
+  // A batch may contain many quarantined messages from one sender. Send at most
+  // one resend notice per sender per reconciliation pass; mark the remaining
+  // events as notified too, so the next pass cannot create another notice storm.
+  const resendNoticeSentTo = new Set();
 
   for (const candidate of stale.results || []) {
     let candidatePayload = null;
@@ -99,12 +103,14 @@ export async function reconcileStaleWhatsAppInboundEvents(db, {
       }
 
       let noticeSent = false;
+      const senderNoticeKey = payload?.sender ? `${candidate.provider}:${payload.sender}` : null;
       try {
-        if (payload?.sender && ['GREEN_API','META_WEBHOOK'].includes(candidate.provider)) {
+        if (senderNoticeKey && !resendNoticeSentTo.has(senderNoticeKey) && ['GREEN_API','META_WEBHOOK'].includes(candidate.provider)) {
           noticeSent = await notify({
             provider: candidate.provider, messageId: candidate.message_id,
             sender: payload.sender, token, text: RESEND_MESSAGE, senderLock
           }) === true;
+          if (noticeSent) resendNoticeSentTo.add(senderNoticeKey);
         }
       } catch (noticeError) {
         console.error('[whatsapp-inbound-recovery] notice failed:', noticeError?.message || 'unknown');
