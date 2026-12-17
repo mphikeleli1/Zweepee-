@@ -243,6 +243,24 @@ function makeRecoveryD1() {
   };
 }
 
+function coreRecoveryResponse(options, counter) {
+  const message = String(options?.messages?.[1]?.content || 'hello mrAI');
+  const system = String(options?.messages?.[0]?.content || '');
+  const marker = 'Current active journey context (reference data only): ';
+  const offset = system.lastIndexOf(marker);
+  const contextLine = offset < 0 ? 'unknown' : system.slice(offset + marker.length).split(String.fromCharCode(10))[0].trim();
+  const active = contextLine !== 'null';
+  const tasks = active ? [] : [{
+    taskId: 'recovery-clarification-task', intent: 'OTHER',
+    evidence: [{ start: 0, end: message.length, text: message }],
+    entities: [], missing: [], confidence: 0.99
+  }];
+  return { response: JSON.stringify({
+    schemaVersion: '2.0', interpretationId: 'recovery-clarification-' + counter,
+    language: 'en', tasks, journey: { disposition: active ? 'UNCLEAR' : 'NONE' }
+  }) };
+}
+
 test('real Green-API webhook crash is recovered through the actual scheduled handler without a configured webhook token', async () => {
   const db = makeRecoveryD1();
   const usersKv = makeKv();
@@ -267,11 +285,10 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
     // Deliberately no GREEN_API_WEBHOOK_TOKEN: this reproduces legacy live configuration.
-    AI: { async run() {
+    AI: { async run(_model, options) {
       aiCalls++;
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
+      const message = options?.messages?.[1]?.content || 'hello mrAI';
+      return coreRecoveryResponse(options, 'test');
     }}
   };
   // This durable row represents a Worker isolate interrupted after the inbound
@@ -291,13 +308,13 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
   try {
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 12345 }, env, scheduledCtx);
 
-    assert.ok(aiCalls >= 2, 'recovery must re-enter the actual webhook and run the intent and active-journey classifiers');
+    assert.ok(aiCalls >= 1, 'recovery must re-enter the actual webhook and pass through Core intent interpretation');
     const callsAfterRecovery = aiCalls;
     assert.equal(event.status, 'COMPLETED', 'the recovered webhook must persist completion');
     assert.equal(event.recovery_attempts, 1);
     assert.equal(outbound.filter(item => item.url.includes('/sendMessage/')).length, 1,
       'the recovered webhook must produce one normal WhatsApp reply');
-    assert.match(outbound.find(item => item.url.includes('/sendMessage/')).body.message, /please clarify/i);
+    assert.match(outbound.find(item => item.url.includes('/sendMessage/')).body.message, /what would you like me to do|more than one unfinished task/i);
 
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 23456 }, env, scheduledCtx);
     assert.equal(aiCalls, callsAfterRecovery, 'a later scheduled pass must not replay the completed event');
@@ -310,7 +327,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
 
 
 
-const aiOk = (counter) => ({ async run() { counter.n++; return { response: JSON.stringify({ language:'en', tasks:[], active_journey_response:{is_answer:false,is_help_request:false,evidence:''}, clarifying_question:'Please clarify.' }) }; } });
+const aiOk = (counter) => ({ async run(_model, input) { counter.n++; const message = String(input?.messages?.[1]?.content || 'hello mrAI'); const system = String(input?.messages?.[0]?.content || ''); const marker = 'Current active journey context (reference data only): '; const offset = system.lastIndexOf(marker); const contextJson = offset < 0 ? 'unknown' : system.slice(offset + marker.length).split(String.fromCharCode(10))[0].trim(); const hasActiveJourney = contextJson !== 'null'; const taskList = hasActiveJourney ? [] : [{ taskId:'task-1', intent:'OTHER', evidence:[{ start:0, end:message.length, text:message }], entities:[], missing:[], confidence:0.99 }]; return { response: JSON.stringify({ schemaVersion:'2.0', interpretationId:'recovery-test-' + counter.n, language:'en', tasks:taskList, journey: hasActiveJourney ? { disposition:'UNCLEAR' } : { disposition:'NONE' } }) }; } });
 const hook = (id, text='hello mrAI') => new Request('https://w.example/api/v25/webhook/greenapi', { method:'POST', headers:{'Content-Type':'application/json'},
   body: JSON.stringify({ typeWebhook:'incomingMessageReceived', idMessage:id, senderData:{chatId:'27820000000@c.us'}, messageData:{typeMessage:'textMessage',textMessageData:{textMessage:text}} }) });
 function setup() {
@@ -335,7 +352,7 @@ test('REAL: interrupted-before-side-effect webhook -> 503 RETRYABLE -> scheduled
     row.updated_at = Date.now() - 10 * 60 * 1000; // age past recovery threshold
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() }, env, { waitUntil() {} });
     assert.equal(row.status, 'COMPLETED'); assert.equal(row.recovery_attempts, 1);
-    assert.ok(ai.n >= 2, 'replay re-entered the real webhook (both classifiers ran)');
+    assert.ok(ai.n >= 1, 'replay re-entered the real webhook and passed through Core intent interpretation');
     assert.equal(replies().length, 1);
     const after = ai.n;
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 1 }, env, { waitUntil() {} });
@@ -397,12 +414,11 @@ test('real webhook renews the sender lease during long processing so a second re
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
-    AI: { async run() {
+    AI: { async run(_model, options) {
       aiEnteredResolve();
       await aiGate;
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
+      const message = options?.messages?.[1]?.content || 'hello mrAI';
+      return coreRecoveryResponse(options, 'test');
     }}
   };
   const makeRequest = id => new Request('https://worker.example/api/v25/webhook/greenapi', {
@@ -472,11 +488,10 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     SESSIONS_KV: makeKv(),
     CATALOG_CACHE_KV: makeKv(),
     META_APP_SECRET: appSecret,
-    AI: { async run() {
+    AI: { async run(_model, options) {
       ai.calls++;
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
+      const message = options?.messages?.[1]?.content || 'hello mrAI';
+      return coreRecoveryResponse(options, 'test');
     }}
   };
   const metaBody = {
@@ -512,10 +527,10 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
 
     assert.equal(event.status, 'COMPLETED', 'scheduler replay must pass Meta HMAC verification and complete through worker.fetch');
     assert.equal(event.recovery_attempts, 1);
-    assert.ok(ai.calls >= 2, 'the recovered Meta webhook must execute both normal classifiers');
+    assert.ok(ai.calls >= 1, 'the recovered Meta webhook must pass through Core intent interpretation');
     assert.equal(sent.length, 1, 'signed recovery must send exactly one normal Meta WhatsApp reply');
     assert.equal(sent[0].to, sender);
-    assert.match(sent[0].text, /please clarify/i);
+    assert.match(sent[0].text, /what would you like me to do|more than one unfinished task/i);
 
     const callsAfterRecovery = ai.calls;
     await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() + 23456 }, env, { waitUntil() {} });
@@ -554,15 +569,14 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
     GREEN_API_INSTANCE_ID: 'i',
     GREEN_API_TOKEN: 't',
     GREEN_API_URL: 'https://g.example',
-    AI: { async run() {
+    AI: { async run(_model, options) {
       aiCalls++;
       if (aiCalls === 1) {
         enterFirstAi();
         await firstAiGate;
       }
-      return { response: JSON.stringify({ language: 'en', tasks: [],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: 'Please clarify.' }) };
+      const message = options?.messages?.[1]?.content || 'hello mrAI';
+      return coreRecoveryResponse(options, 'test');
     }}
   };
 
