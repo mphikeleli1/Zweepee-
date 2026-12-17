@@ -1482,8 +1482,19 @@ const worker = {
         if (s.gmailInboxResults) activeJourneyContexts.push({ type: 'google-gmail-result-selection', count: s.gmailInboxResults.messages?.length || 0 });
         if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', step: s.googleDocDraft.step || null });
         if (s.pendingUniversalExecution) activeJourneyContexts.push({ type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null });
-        if (s.pendingAgentExecution) activeJourneyContexts.push({ type: 'submission-approval', destination: s.pendingAgentExecution.destinationId || null, status: s.pendingAgentExecution.status || null });
-        if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
+        if (s.pendingAgentExecution) activeJourneyContexts.push({
+          type: 'submission-approval',
+          destination: s.pendingAgentExecution.destinationId || null,
+          status: s.pendingAgentExecution.status || null,
+          currentQuestion: 'A previously prepared submission is awaiting the user’s instruction. Interpret submit, cancel, status or a user-reported submission reference only as a response to this exact saved execution; do not submit a different task.',
+          answerContract: { type: 'free_text' }
+        });
+        if (s.employerRegistrationDraft) activeJourneyContexts.push({
+          type: 'employer-registration',
+          step: s.employerRegistrationDraft.step || null,
+          currentQuestion: 'The employer registration draft is waiting for the next field at step ' + String(s.employerRegistrationDraft.step || 'unknown') + '. Treat the message as an answer only if it supplies that field; a separate request must not advance the draft.',
+          answerContract: { type: 'free_text' }
+        });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
         const savedBlockedOperations = Array.isArray(s.blockedOperations)
@@ -1530,7 +1541,14 @@ const worker = {
           step: 'BUSINESS_OPERATION',
           answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
         });
-        if (s.restaurantMenuStep) activeJourneyContexts.push({ type: 'restaurant-menu-setup', step: s.restaurantMenuStep });
+        if (s.restaurantMenuStep) activeJourneyContexts.push({
+          type: 'restaurant-menu-setup',
+          step: s.restaurantMenuStep,
+          currentQuestion: 'The restaurant menu setup is waiting at step ' + String(s.restaurantMenuStep) + '. Treat the message as an answer only if it answers that exact setup step; a separate request must not advance the setup.',
+          answerContract: s.restaurantMenuStep === 'AUTH'
+            ? { type: 'choice', values: ['YES', 'NO'] }
+            : { type: 'free_text' }
+        });
         if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({
           type: 'restaurant-area-selection',
           brand: s.pendingPublicRestaurantBrand,
