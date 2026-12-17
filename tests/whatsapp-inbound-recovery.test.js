@@ -240,6 +240,24 @@ test('a recovery batch sends at most one resend notice per sender', async () => 
 });
 
 
+
+test('an uncertain resend outcome is not retried for duplicate sender events in the same batch', async () => {
+  const db = recoveryDb([
+    staleEvent({ message_id: 'message-a', processing_phase: 'SIDE_EFFECT' }),
+    staleEvent({ message_id: 'message-b', processing_phase: 'SIDE_EFFECT', updated_at: 2 })
+  ]);
+  let noticeAttempts = 0;
+  const result = await reconcileStaleWhatsAppInboundEvents(db, {
+    now: 10 * 60 * 1000,
+    async replay() { assert.fail('unsafe events must not replay'); },
+    async notify() { noticeAttempts++; throw new Error('provider outcome uncertain'); }
+  });
+  assert.equal(noticeAttempts, 1);
+  assert.equal(result.skipped, 2);
+  assert.equal([...db.events.values()].filter(row => row.recovery_notified_at != null).length, 2);
+});
+
+
 test('Green-API recovery uses the same legacy no-token authorization policy as live inbound webhooks', async () => {
   assert.equal(await verifyGreenApiWebhookAuthorization('', undefined), true);
   assert.equal(await verifyGreenApiWebhookAuthorization('', 'Bearer unexpected-token'), false);
