@@ -3,8 +3,14 @@ import { validateInterpretationEnvelope } from './validator.js';
 import { ENTITY_SCHEMAS, CONFIDENCE_THRESHOLDS } from './entitySchemas.js';
 
 const STRUCTURED_OUTPUT_MODELS = Object.freeze([
-  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  '@cf/meta/llama-3.1-8b-instruct'
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+]);
+
+// These Workers AI model IDs are retired. Ignore them even when AI_MODEL
+// still points at an older deployment setting.
+const RETIRED_MODELS = new Set([
+  '@cf/meta/llama-3.1-8b-instruct',
+  '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'
 ]);
 
 const DEFAULT_MODELS = Object.freeze([
@@ -13,6 +19,100 @@ const DEFAULT_MODELS = Object.freeze([
   '@cf/openai/gpt-oss-120b',
   '@cf/google/gemma-4-26b-a4b-it'
 ]);
+
+// Native Workers AI expects a bare JSON Schema in response_format.json_schema.
+const CORE_INTERPRETATION_JSON_SCHEMA = Object.freeze({
+  type: 'object',
+  properties: {
+    schemaVersion: { type: 'string', enum: [INTERPRETATION_SCHEMA_VERSION] },
+    interpretationId: { type: 'string' },
+    language: { type: 'string' },
+    tasks: {
+      type: 'array',
+      maxItems: 8,
+      items: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string' },
+          intent: { type: 'string', enum: CORE_INTENTS },
+          evidence: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 6,
+            items: {
+              type: 'object',
+              properties: {
+                start: { type: 'integer' },
+                end: { type: 'integer' },
+                text: { type: 'string' }
+              },
+              required: ['start', 'end', 'text'],
+              additionalProperties: false
+            }
+          },
+          entities: {
+            type: 'array',
+            maxItems: 24,
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string' },
+                value: { type: 'string' },
+                evidence: {
+                  type: 'object',
+                  properties: {
+                    start: { type: 'integer' },
+                    end: { type: 'integer' },
+                    text: { type: 'string' }
+                  },
+                  required: ['start', 'end', 'text'],
+                  additionalProperties: false
+                }
+              },
+              required: ['type', 'value', 'evidence'],
+              additionalProperties: false
+            }
+          },
+          missing: { type: 'array', items: { type: 'string' } },
+          confidence: { type: 'number' }
+        },
+        required: ['taskId', 'intent', 'evidence', 'entities', 'missing', 'confidence'],
+        additionalProperties: false
+      }
+    },
+    journey: {
+      type: 'object',
+      properties: {
+        disposition: { type: 'string', enum: ['NONE', 'ANSWER', 'HELP', 'NEW_REQUEST', 'MIXED', 'UNCLEAR'] },
+        journeyId: { type: 'string' },
+        questionId: { type: 'string' },
+        stateVersion: { type: 'integer' },
+        answer: {
+          type: 'object',
+          properties: {
+            value: {},
+            evidence: {
+              type: 'object',
+              properties: {
+                start: { type: 'integer' },
+                end: { type: 'integer' },
+                text: { type: 'string' }
+              },
+              required: ['start', 'end', 'text'],
+              additionalProperties: false
+            }
+          },
+          required: ['value', 'evidence'],
+          additionalProperties: false
+        }
+      },
+      required: ['disposition'],
+      additionalProperties: false
+    }
+  },
+  required: ['schemaVersion', 'interpretationId', 'language', 'tasks', 'journey'],
+  additionalProperties: false
+});
 
 function extractOutput(output) {
   if (typeof output === 'string') return output;
@@ -157,8 +257,9 @@ function taskAgreementSignature(envelope) {
   return envelope.tasks.map((task) => ({
     intent: task.intent,
     entities: task.entities.map(({ type, value }) => ({ type, value }))
-      .sort((a, b) => a.type.localeCompare(b.type) || a.value.localeCompare(b.value)),
-    missing: [...task.missing].sort()
+      .sort((a, b) => a.type.localeCompare(b.type) || a.value.localeCompare(b.value))
+    // task.missing is model-authored free text, not a deterministic routing
+    // or clarification contract. Do not let wording differences veto agreement.
   }));
 }
 
@@ -201,9 +302,9 @@ export async function interpretInboundMessage(env, message, context = {}, option
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, code: 'AI_UNAVAILABLE' };
 
   const configured = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : DEFAULT_MODELS[0];
-  // Prefer the two Workers AI models documented to support JSON Mode. Keep the
-  // configured and previous models as strict-validation fallbacks, not as trusted shortcuts.
-  const models = [...new Set([...DEFAULT_MODELS, configured])];
+  // Keep custom model configuration as a fallback, but never call a known retired ID.
+  const models = [...new Set([...DEFAULT_MODELS, configured])]
+    .filter((model) => !RETIRED_MODELS.has(model));
   const messages = buildCoreInterpretationMessages(message, context);
   const validation = validationOptions(context, options);
   const errors = [];
@@ -218,7 +319,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
         max_tokens: 1400,
         temperature: 0,
         ...(STRUCTURED_OUTPUT_MODELS.includes(model)
-          ? { response_format: { type: 'json_object' } }
+          ? { response_format: { type: 'json_schema', json_schema: CORE_INTERPRETATION_JSON_SCHEMA } }
           : {})
       });
     } catch (error) {
