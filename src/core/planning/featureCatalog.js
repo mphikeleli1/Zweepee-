@@ -79,7 +79,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['tests/execution.test.js']),
   entry('communication.whatsapp', 'WhatsApp inbound/outbound, onboarding, branding and interactive UI', ['OTHER'],
     ['src/worker.js', 'src/intentLayer.js', 'src/whatsapp/aiReply.js', 'src/whatsapp/transport.js', 'src/whatsapp/onboarding.js', 'src/whatsapp/branding.js', 'src/whatsapp/uiBuilder.js', 'src/whatsapp/inboundActionLedger.js', 'src/whatsapp/inboundQuarantine.js', 'src/whatsapp/inboundRecovery.js', 'src/whatsapp/inboundPayloadCrypto.js', 'src/privacy/legacyStateCrypto.js', 'src/privacy/legacyJourneyMigration.js', 'src/whatsapp/journeyCheckpoint.js', 'src/whatsapp/regressionHandlers.js', 'src/whatsapp/round2Handlers.js', 'src/whatsapp/ruleBookRender.js', 'src/whatsapp/sessionEngine.js', 'src/whatsapp/sessionLock.js'],
-    ['tests/greenapi.test.js', 'tests/greenapi-webhook-auth.test.js', 'tests/whatsapp-inbound-dedupe.test.js', 'tests/whatsapp-branding.test.js']),
+    ['tests/greenapi.test.js', 'tests/greenapi-webhook-auth.test.js', 'tests/whatsapp-inbound-dedupe.test.js', 'tests/whatsapp-branding.test.js', 'tests/legacy-state-encryption.test.js', 'tests/legacy-journey-migration.test.js', 'tests/core-v2-legacy-state-reader.test.js', 'tests/core-v2-legacy-food-state-store.test.js']),
   entry('communication.voice', 'Voice notes, transcription and outbound voice calling', ['OTHER'],
     ['src/voice.js', 'src/voiceCalling/krosai.js'],
     ['tests/voice.test.js', 'tests/krosaiVoiceCalling.test.js']),
