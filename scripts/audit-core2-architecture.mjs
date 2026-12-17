@@ -131,6 +131,10 @@ export async function collectCore2ArchitectureAudit() {
       session.includes("activeJourneyAnswer('document-intake-classification')") &&
       session.includes("if (intakeSession.pendingDocumentIntake &&") &&
       !session.includes("intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED'"),
+    sessionTaskPlanControlsRequireOwnedJourney:
+      session.includes("taskPlan?.tasks?.length && activeJourneyAnswer('multi-task-orchestration')") &&
+      worker.includes("type: 'multi-task-orchestration'") &&
+      worker.includes("The user has a saved multi-task plan."),
     workerSuppliesActiveJourneyAnswerContracts:
       worker.includes("type: 'submission-approval'") &&
       worker.includes("type: 'employer-registration'") &&
