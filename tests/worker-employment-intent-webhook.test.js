@@ -1365,6 +1365,7 @@ test('an active CV follow-up is parked during a new food request and restored wi
     text: foodRequest,
     initialState: original,
     initialSession: { cvAwaiting: true },
+    useCoreInterpreter: true,
     aiResults: [{
       schemaVersion: '2.0',
       interpretationId: 'test-food-request',
@@ -1392,6 +1393,7 @@ test('an active CV follow-up is parked during a new food request and restored wi
     text: resumeText,
     usersKv: first.usersKv,
     sessionsKv: first.sessionsKv,
+    useCoreInterpreter: true,
     aiResults: [{
       schemaVersion: '2.0',
       interpretationId: 'test-resume-saved-task',
