@@ -234,7 +234,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       run: async (_model, input) => {
         if (beforeAI) await beforeAI();
         aiInputs.push(input);
-        const result = aiResults[Math.min(aiCalls, aiResults.length - 1)];
+        const result = classifierResult?.interpretation || aiResults[Math.min(aiCalls, aiResults.length - 1)];
         aiCalls += 1;
         return { response: JSON.stringify(result || { language: 'en', tasks: [], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: 'Please clarify.' }) };
       }
