@@ -27,3 +27,23 @@ test('legacy guide dispatch rejects an unrecognised Core destination ID', () => 
     null
   );
 });
+
+test('an active legacy guide cannot consume an answer without the exact Core interpretation', () => {
+  const engine = Object.create(WhatsAppSessionEngine.prototype);
+  const session = {
+    heavyweightJourney: {
+      destinationId: 'NSFAS',
+      destinationLabel: 'NSFAS',
+      stepIndex: 0,
+      answers: {}
+    }
+  };
+
+  const result = engine.processLegacyHeavyweightRuleBookRequest(
+    'test-user', 'yes', session, {}
+  );
+
+  assert.match(result.text, /could not reliably interpret/i);
+  assert.equal(session.heavyweightJourney.stepIndex, 0);
+  assert.deepEqual(session.heavyweightJourney.answers, {});
+});
