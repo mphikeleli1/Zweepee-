@@ -128,7 +128,8 @@ test('event identity cannot be transferred to another actor or changed content',
 });
 
 test('recovery-required events replay the recovery result and never re-enter interpretation', async () => {
-  const store = createD1InboundEventStore(fakeDb(), KEY);
+  const storeDb = fakeDb();
+  const store = createD1InboundEventStore(storeDb, KEY);
   const claim = await store.claim(identity);
   const result = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result });
@@ -165,12 +166,14 @@ test('reclaims a recovery-required event without rerunning interpretation', asyn
 
 
 test('expired recovery lease can be reclaimed using its stored recovery result', async () => {
-  const store = createD1InboundEventStore(fakeDb(), KEY);
+  const storeDb = fakeDb();
+  const store = createD1InboundEventStore(storeDb, KEY);
   const claim = await store.claim({ ...identity, now: 100 });
   const previousResult = { ok: false, code: 'TASK_ADAPTER_START_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result: previousResult, now: 101 });
   const recovery = await store.reclaimRecovery({ ...identity, previousResult, now: 200 });
   assert.equal(recovery.ok, true);
+  assert.equal(isEncryptedCoreRecord([...storeDb.rows.values()][0].result_json), true);
   const afterCrash = await store.claim({ ...identity, now: 120201 });
   assert.equal(afterCrash.ok, true);
   assert.equal(afterCrash.recovery, true);
