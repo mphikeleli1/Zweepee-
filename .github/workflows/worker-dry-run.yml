@@ -3,6 +3,7 @@ name: Cloudflare Worker dry-run build
 on:
   push:
     branches:
+      - feat/encrypt-passport-do-20261217
       - fix/application-pack-question-interruption
       - fix/universal-blocked-operation-recovery-20261216
       - fix/universal-execution-safe-recovery-20261216

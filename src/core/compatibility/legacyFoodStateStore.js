@@ -7,6 +7,7 @@
  */
 import { createLegacyStateReader } from './legacyStateReader.js';
 import { inspectLegacyFoodState } from './legacyFoodState.js';
+import { decodeLegacyState, encodeLegacyState } from '../../privacy/legacyStateCrypto.js';
 
 const TABLE = 'mrai_journey_state';
 const CLAIM_MS = 60000;
@@ -51,11 +52,11 @@ function nextVersion(current, now) {
   return Math.max(Number(now), Number(current) + 1);
 }
 
-export function createLegacyFoodStateStore(db) {
+export function createLegacyFoodStateStore(db, { stateEncryptionSecret = null, stateEncryptionRequired = false } = {}) {
   if (!db || typeof db.prepare !== 'function') {
     throw new TypeError('A D1-compatible database binding is required');
   }
-  const reader = createLegacyStateReader(db);
+  const reader = createLegacyStateReader(db, { stateEncryptionSecret, stateEncryptionRequired });
 
   async function readRow(actorPhone) {
     const phoneNumber = normalisePhone(actorPhone);
@@ -68,8 +69,21 @@ export function createLegacyFoodStateStore(db) {
       return fail('LEGACY_FOOD_SOURCE_INVALID');
     }
     let state;
-    try { state = JSON.parse(row.state_json); }
-    catch (_) { return fail('LEGACY_FOOD_SOURCE_JSON_CORRUPT'); }
+    try {
+      const decoded = await decodeLegacyState(row.state_json, {
+        secret: stateEncryptionSecret,
+        purpose: 'employment-journey-d1',
+        actorId: phoneNumber,
+        recordId: 'mrai_journey_state',
+        required: stateEncryptionRequired
+      });
+      state = decoded.value;
+    } catch (error) {
+      const message = String(error?.message || '');
+      return fail(message.includes('DECRYPTION_FAILED') ? 'LEGACY_FOOD_SOURCE_DECRYPTION_FAILED' :
+        message.includes('PLAINTEXT_BLOCKED') ? 'LEGACY_FOOD_SOURCE_PLAINTEXT_BLOCKED' :
+          'LEGACY_FOOD_SOURCE_JSON_CORRUPT');
+    }
     if (!isRecord(state)) return fail('LEGACY_FOOD_SOURCE_SHAPE_INVALID');
     const sourceVersion = Number(row.updated_at);
     const continuity = await inspectLegacyFoodState({
@@ -87,7 +101,13 @@ export function createLegacyFoodStateStore(db) {
   async function compareAndSwap(source, nextState, now) {
     if (!Number.isSafeInteger(now) || now < 0) return fail('LEGACY_FOOD_TIMESTAMP_INVALID');
     const version = nextVersion(source.sourceVersion, now);
-    const payload = JSON.stringify(nextState);
+    const payload = await encodeLegacyState(nextState, {
+      secret: stateEncryptionSecret,
+      purpose: 'employment-journey-d1',
+      actorId: source.phoneNumber,
+      recordId: 'mrai_journey_state',
+      required: stateEncryptionRequired
+    });
     const sourceHash = await sha256(payload);
     if (!sourceHash) return fail('LEGACY_FOOD_SOURCE_HASH_UNAVAILABLE');
     const result = await db.prepare(

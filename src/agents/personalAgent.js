@@ -1,4 +1,5 @@
 import { BusinessAgent } from './businessAgent.js';
+import { encodeLegacyState, decodeLegacyState } from '../privacy/legacyStateCrypto.js';
 
 export class UserPassportDO {
   constructor(state, env) {
@@ -50,7 +51,50 @@ export class UserPassportDO {
     }
     if (url.pathname === '/passport') {
       if (!['GET', 'POST'].includes(request.method)) return new Response('Method Not Allowed', { status: 405 });
-      let passport = await this.state.storage.get('passport');
+      const passportActorId = typeof this.state?.id?.toString === 'function'
+        ? this.state.id.toString()
+        : null;
+      if (!passportActorId) return new Response('Passport identity unavailable', { status: 503 });
+      const encryptionRequired = this.env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true ||
+        this.env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true';
+      let storedPassport = await this.state.storage.get('passport');
+      let passport = {};
+      let legacyPassport = false;
+      if (storedPassport !== undefined && storedPassport !== null) {
+        try {
+          if (typeof storedPassport === 'string') {
+            const decodedPassport = await decodeLegacyState(storedPassport, {
+              secret: this.env?.LEGACY_STATE_ENCRYPTION_KEY,
+              purpose: 'personal-agent-passport-do',
+              actorId: passportActorId,
+              recordId: 'passport',
+              required: encryptionRequired
+            });
+            passport = decodedPassport.value;
+            legacyPassport = decodedPassport.legacy === true;
+          } else if (encryptionRequired) {
+            return new Response('Legacy passport migration required', { status: 503 });
+          } else if (storedPassport && typeof storedPassport === 'object' && !Array.isArray(storedPassport)) {
+            passport = storedPassport;
+            legacyPassport = true;
+          } else {
+            return new Response('Passport storage invalid', { status: 503 });
+          }
+          // Migrate the one passport being accessed; never bulk-rewrite live DO storage.
+          if (legacyPassport && this.env?.LEGACY_STATE_ENCRYPTION_KEY) {
+            const migrated = await encodeLegacyState(passport, {
+              secret: this.env.LEGACY_STATE_ENCRYPTION_KEY,
+              purpose: 'personal-agent-passport-do',
+              actorId: passportActorId,
+              recordId: 'passport',
+              required: encryptionRequired
+            });
+            await this.state.storage.put('passport', migrated);
+          }
+        } catch {
+          return new Response('Passport storage unavailable', { status: 503 });
+        }
+      }
       if (request.method === 'POST') {
         if (!request.body) return new Response('Invalid JSON body', { status: 400 });
         const declared = request.headers.get('content-length');
@@ -76,13 +120,20 @@ export class UserPassportDO {
           for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
           const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
           if (!body || typeof body !== 'object' || Array.isArray(body)) return new Response('Invalid JSON body', { status: 400 });
-          passport = { ...(passport || {}), ...body, updatedAt: Date.now() };
-          await this.state.storage.put('passport', passport);
+          passport = { ...passport, ...body, updatedAt: Date.now() };
+          const serialized = await encodeLegacyState(passport, {
+            secret: this.env?.LEGACY_STATE_ENCRYPTION_KEY,
+            purpose: 'personal-agent-passport-do',
+            actorId: passportActorId,
+            recordId: 'passport',
+            required: encryptionRequired
+          });
+          await this.state.storage.put('passport', serialized);
         } catch {
           return new Response('Invalid JSON body', { status: 400 });
         }
       }
-      return new Response(JSON.stringify(passport || {}), {
+      return new Response(JSON.stringify(passport), {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
     }
