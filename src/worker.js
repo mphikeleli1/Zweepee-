@@ -1862,7 +1862,11 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
-        if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent) &&
+        const isCoreAuthorizedSavedTaskResume = frontDoorTasks.some(task =>
+          task.intent === 'RESUME_SAVED_TASK' && task.evidence === incomingForIntent
+        ) && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true &&
+          frontDoorInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
+        if (!buttonPayload && !locationObj && isCoreAuthorizedSavedTaskResume &&
             Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
           if (frontDoorInterpretation?.ok) {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
