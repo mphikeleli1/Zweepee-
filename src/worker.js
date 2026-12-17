@@ -1668,6 +1668,16 @@ const worker = {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        // Diagnostics must remain available even when unrelated journeys are parked.
+        // The message itself has already passed through Core 2.0; show prior records,
+        // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
+        if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
+          const entries = (await readInterpretations(env?.SESSIONS_KV, sender))
+            .filter(entry => String(entry.text || '').trim() !== String(messageText || '').trim());
+          const dbg = { text: formatInterpretations(entries) };
+          const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
+          return await inboundResponse(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Resume a paused work-history interview only when Core explicitly
         // identifies the state-bound resume operation; no raw phrase route.
         const isWorkHistoryContinue = frontDoorTasks.some(task =>
@@ -3224,12 +3234,6 @@ const worker = {
             if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
             return { ok: false, reason: 'CORE_FRONT_DOOR_CONTEXT_MISMATCH' };
           };
-        }
-        if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
-          const entries = await readInterpretations(env?.SESSIONS_KV, sender);
-          const dbg = { text: formatInterpretations(entries) };
-          const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
-          return await inboundResponse(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
         sessionEngine.lastInputWasVoice = !!voiceHeard;
         // Carry the already-computed front-door classification into the session engine.
