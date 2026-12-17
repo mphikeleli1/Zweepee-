@@ -51,6 +51,17 @@ export const EMPLOYMENT_SOURCE_NETWORK = Object.freeze([
     ]
   },
   {
+    lane: 'EDUCATION_FUNDING_AND_FREE_TRAINING',
+    label: 'Bursaries, study funding and free training',
+    sources: [
+      { id: 'BURSARIES_AND_SCHOLARSHIPS', label: 'University, college, school and private bursaries and scholarships', state: 'PLANNED' },
+      { id: 'STUDY_GRANTS_AND_FINANCIAL_AID', label: 'Study grants, financial aid and employer study assistance', state: 'PLANNED' },
+      { id: 'FREE_ONLINE_COURSES', label: 'Free online courses and no-cost certifications', state: 'PLANNED' },
+      { id: 'FREE_VOCATIONAL_TRAINING', label: 'Free vocational, artisan and digital skills training', state: 'PLANNED' },
+      { id: 'TVET_SETA_AND_PUBLIC_TRAINING', label: 'TVET colleges, SETAs and public training programmes', state: 'PLANNED' }
+    ]
+  },
+  {
     lane: 'EARLY_CAREER_AND_SPECIALIST',
     label: 'Learnerships and specialist opportunities',
     sources: [
