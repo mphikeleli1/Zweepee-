@@ -69,7 +69,11 @@ export const EMPLOYMENT_SOURCE_NETWORK = Object.freeze([
       { id: 'PUBLIC_HIGH_SCHOOL_ADMISSIONS', label: 'Public high-school applications, placement and transfers', state: 'PLANNED' },
       { id: 'INDEPENDENT_SCHOOL_ADMISSIONS', label: 'Independent and private school admissions', state: 'PLANNED' },
       { id: 'SCHOOL_ADMISSIONS_APPEALS', label: 'Admissions appeals, waitlists and placement follow-up', state: 'PLANNED' },
-      { id: 'SCHOOL_FEES_AND_ASSISTANCE', label: 'School fees, exemptions, financial assistance and scholarships', state: 'PLANNED' }
+      { id: 'SCHOOL_FEES_AND_ASSISTANCE', label: 'School fees, statutory exemptions, financial assistance and scholarships', state: 'PLANNED' },
+      { id: 'SCHOOL_ADMISSIONS_DOCUMENTS', label: 'Birth certificates, proof of residence, previous reports and application document checks', state: 'PLANNED' },
+      { id: 'SCHOOL_TRANSFERS_AND_RELOCATIONS', label: 'In-year school transfers, relocation and cross-province placement', state: 'PLANNED' },
+      { id: 'SCHOOL_WAITLIST_AND_APPEALS', label: 'Placement status, waitlists, admission decisions and appeals follow-up', state: 'PLANNED' },
+      { id: 'SCHOOL_SUPPORT_SERVICES', label: 'Learner support, inclusive education referrals and school transport information', state: 'PLANNED' }
     ]
   },
   {
@@ -79,7 +83,23 @@ export const EMPLOYMENT_SOURCE_NETWORK = Object.freeze([
       { id: 'GRADE_12_POSTSCHOOL_APPLICATIONS', label: 'Grade 12 and school-leaver university, university of technology and TVET applications', state: 'PLANNED' },
       { id: 'SCHOOL_LEAVER_BURSARIES', label: 'School-leaver bursaries, scholarships and financial aid', state: 'PLANNED' },
       { id: 'SCHOOL_LEAVER_TRAINING', label: 'School-leaver learnerships, apprenticeships and skills programmes', state: 'PLANNED' },
-      { id: 'SCHOOL_LEAVER_GAP_YEAR', label: 'Structured gap-year, youth and volunteering opportunities', state: 'PLANNED' }
+      { id: 'SCHOOL_LEAVER_GAP_YEAR', label: 'Structured gap-year, youth and volunteering opportunities', state: 'PLANNED' },
+      { id: 'MATRIC_EXAM_AND_RESULTS', label: 'Final-year exam registration, examination timetables, results and result queries', state: 'PLANNED' },
+      { id: 'MATRIC_CERTIFICATE_SERVICES', label: 'Senior Certificate and National Senior Certificate replacement and verification routes', state: 'PLANNED' },
+      { id: 'POSTSCHOOL_APPLICATION_TRACKING', label: 'Application references, missing-document requests, offers, acceptances and deadlines', state: 'PLANNED' }
+    ]
+  },
+  {
+    lane: 'TERTIARY_ADMISSIONS_AND_STUDENT_LIFECYCLE',
+    label: 'College, university and student registration journey',
+    sources: [
+      { id: 'UNIVERSITY_ADMISSIONS', label: 'University and university of technology applications and admission requirements', state: 'PLANNED' },
+      { id: 'TVET_COLLEGE_ADMISSIONS', label: 'TVET and public college applications, programmes and entry requirements', state: 'PLANNED' },
+      { id: 'PRIVATE_COLLEGE_ADMISSIONS', label: 'Accredited private college and skills-provider applications', state: 'PLANNED' },
+      { id: 'STUDENT_RESIDENCE_APPLICATIONS', label: 'Campus residence and student accommodation applications', state: 'PLANNED' },
+      { id: 'STUDENT_REGISTRATION', label: 'Offer acceptance, subject or programme selection, registration and enrolment', state: 'PLANNED' },
+      { id: 'STUDENT_FINANCIAL_AID', label: 'NSFAS portal handoff, institutional aid, appeals and funding-status follow-up', state: 'PLANNED' },
+      { id: 'STUDENT_APPLICATION_TRACKING', label: 'Application status, reference numbers, outstanding conditions and registration deadlines', state: 'PLANNED' }
     ]
   },
   {
