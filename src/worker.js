@@ -19,6 +19,7 @@ import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/tran
 import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
+import { encryptInboundPayload } from './whatsapp/inboundPayloadCrypto.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
@@ -142,7 +143,7 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
   }
 }
 
-export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null, recoveryToken = null) {
+export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null, recoveryToken = null, encryptionSecret = null) {
   const source = String(provider || '');
   const id = String(messageId || '').trim();
   if (!id) return { claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID' };
@@ -159,8 +160,8 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
     return { claimed: false, deduplicated: true, duplicate: true, record: { status: recovery?.status || 'UNCERTAIN' } };
   }
   const token = crypto.randomUUID();
-  const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
-    ? JSON.stringify({
+  const normalizedPayload = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? {
         sender: String(payload.sender || '').slice(0, 128),
         messageText: String(payload.messageText || '').slice(0, 12000),
         buttonPayload: payload.buttonPayload ? String(payload.buttonPayload).slice(0, 500) : null,
@@ -169,8 +170,11 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
           : null,
         receivedAt: now,
         replayableText: payload.replayableText === true
-      })
+      }
     : null;
+  // Recovery is optional. If the encryption secret is unavailable, retain no
+  // message text, phone number, button payload or location in D1.
+  const safePayload = await encryptInboundPayload(normalizedPayload, encryptionSecret);
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
     (provider, message_id, received_at, status, processing_token, updated_at, payload_json)
     VALUES (?, ?, ?, 'PROCESSING', ?, ?, ?)`)
@@ -1220,7 +1224,7 @@ const worker = {
           inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
             sender, messageText, buttonPayload, location: locationObj,
             replayableText: !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia && (!metaMessage || metaMessage.type === 'text')
-          }, request.headers.get('x-mrai-inbound-replay-token'));
+          }, request.headers.get('x-mrai-inbound-replay-token'), env?.EXECUTION_DATA_ENCRYPTION_KEY);
           if (!inboundEventClaim.claimed) {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
