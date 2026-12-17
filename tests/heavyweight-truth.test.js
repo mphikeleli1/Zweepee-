@@ -459,7 +459,12 @@ test('explicit resume restores the saved session journey without treating the co
   };
   engine.getSession = async () => session;
   engine.saveSession = async () => {};
-  const result = await engine.handleIncomingMessage('27820000000', 'continue previous task');
+  const resumeText = 'continue previous task';
+  engine._lastAiInterpretation = { text: resumeText, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'RESUME_SAVED_TASK', confidence: 0.96, evidence: resumeText, summary: 'resume saved task' }],
+    active_journey_response: { is_answer: false, is_help_request: false }
+  } } };
+  const result = await engine.handleIncomingMessage('27820000000', resumeText);
   assert.equal(session.restaurantMenuStep, 'ITEMS');
   assert.equal(session.restaurantMenuDraft.restaurantName, 'My Restaurant');
   assert.equal(session.parkedSessionJourneys.length, 0);
@@ -481,7 +486,12 @@ test('resuming an older session journey checkpoints the currently active journey
   };
   engine.getSession = async () => session;
   engine.saveSession = async () => {};
-  const result = await engine.handleIncomingMessage('27820000000', 'resume previous task');
+  const resumeText = 'resume previous task';
+  engine._lastAiInterpretation = { text: resumeText, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'RESUME_SAVED_TASK', confidence: 0.96, evidence: resumeText, summary: 'resume saved task' }],
+    active_journey_response: { is_answer: false, is_help_request: false }
+  } } };
+  const result = await engine.handleIncomingMessage('27820000000', resumeText);
   assert.equal(session.googleDocDraft.step, 'body');
   assert.equal(session.restaurantMenuStep, undefined);
   assert.equal(session.parkedSessionJourneys.length, 1);
