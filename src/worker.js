@@ -1308,66 +1308,6 @@ const worker = {
           }
         });
         const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
-        if (greenMessage?.media?.kind === 'document') {
-          const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
-          if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
-            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          const stored = await saveJobResume(env, greenMessage.media, sender);
-          if (!stored.success) {
-            const reason = stored.status === 'RESUME_TOO_LARGE'
-              ? 'That document is too large. Please send a file smaller than 10 MB.'
-              : stored.status === 'RESUME_PASSWORD_PROTECTED'
-                ? 'This Word document appears to be encrypted or password-protected. Please remove the password protection and resend it. I have not tried to bypass its protection.'
-                : stored.status === 'RESUME_FILE_INVALID'
-                  ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
-                  : 'I could not safely save that document. Please try again.';
-            await transportAdapter.sendMessage(sender, { text: reason });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
-          const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
-          pendingDocuments.push({
-            objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType,
-            size: stored.size, receivedAt: Date.now(), extractedText: stored.extractedText || '',
-            suggestedClassification: stored.classification || null, classificationConfidence: stored.confidence || 'none',
-            classificationReason: stored.reason || '', extractionMethod: stored.extractionMethod || 'none'
-          });
-          await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
-          const intakeSession = await sessionEngine.getSession(sender);
-          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
-          if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
-          await sessionEngine.saveSession(sender, intakeSession);
-          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const jobCvState = await jobCvEngine.getOnboardingState(sender);
-          const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
-          const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
-          if (awaitingExistingCv) {
-            jobCvState.step = 'AWAITING_CV_CONFIRMATION';
-            jobCvState.data ||= {};
-            jobCvState.data.pendingCvDocument = {
-              objectKey: stored.key, fileName: stored.fileName,
-              classificationSuggestion: stored.classification || null,
-              extractedTextAvailable: !!stored.extractedText,
-              replacement: awaitingCvReplacement
-            };
-            await jobCvEngine.saveOnboardingState(sender, jobCvState);
-          }
-          const onboardingReply = !profile.name
-            ? await sessionEngine.handleIncomingMessage(sender, 'hello')
-            : null;
-          const suggestionText = awaitingExistingCv
-            ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
-            : stored.classification
-              ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
-              : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
-          const reply = onboardingReply?.text
-            ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
-            : `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
-          await transportAdapter.sendMessage(sender, { text: reply });
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
-        }
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
           if (ownerSession.restaurantMenuStep !== 'ITEMS') {
@@ -1655,6 +1595,11 @@ const worker = {
           messageText,
           buttonPayload,
           location: locationObj,
+          media: greenMessage?.media ? {
+            kind: greenMessage.media.kind || 'media',
+            fileName: greenMessage.media.fileName || null,
+            mimeType: greenMessage.media.mimeType || greenMessage.media.contentType || null
+          } : null,
           storedSelection: isStoredGoogleSelection ? {
             index: storedSelectionIndex + 1,
             source: isStoredDriveSelection ? 'DRIVE' : 'GMAIL'
@@ -1929,6 +1874,63 @@ const worker = {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (greenMessage?.media?.kind === 'document') {
+          const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
+          if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
+            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const stored = await saveJobResume(env, greenMessage.media, sender);
+          if (!stored.success) {
+            const reason = stored.status === 'RESUME_TOO_LARGE'
+              ? 'That document is too large. Please send a file smaller than 10 MB.'
+              : stored.status === 'RESUME_PASSWORD_PROTECTED'
+                ? 'This Word document appears to be encrypted or password-protected. Please remove the password protection and resend it. I have not tried to bypass its protection.'
+                : stored.status === 'RESUME_FILE_INVALID'
+                  ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
+                  : 'I could not safely save that document. Please try again.';
+            await transportAdapter.sendMessage(sender, { text: reason });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+          const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
+          pendingDocuments.push({
+            objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType,
+            size: stored.size, receivedAt: Date.now(), extractedText: stored.extractedText || '',
+            suggestedClassification: stored.classification || null, classificationConfidence: stored.confidence || 'none',
+            classificationReason: stored.reason || '', extractionMethod: stored.extractionMethod || 'none'
+          });
+          await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
+          const intakeSession = await sessionEngine.getSession(sender);
+          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
+          if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
+          await sessionEngine.saveSession(sender, intakeSession);
+          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const jobCvState = await jobCvEngine.getOnboardingState(sender);
+          const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
+          const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
+          if (awaitingExistingCv) {
+            jobCvState.step = 'AWAITING_CV_CONFIRMATION';
+            jobCvState.data ||= {};
+            jobCvState.data.pendingCvDocument = {
+              objectKey: stored.key, fileName: stored.fileName,
+              classificationSuggestion: stored.classification || null,
+              extractedTextAvailable: !!stored.extractedText,
+              replacement: awaitingCvReplacement
+            };
+            await jobCvEngine.saveOnboardingState(sender, jobCvState);
+          }
+const suggestionText = awaitingExistingCv
+            ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
+            : stored.classification
+              ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+              : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
+          const reply = onboardingReply?.text
+            ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
+            : `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
+          await transportAdapter.sendMessage(sender, { text: reply });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
         // Employment-mandate replies are handled only by the owning onboarding journey
         // after the universal gate has established answer ownership. Never intercept a
