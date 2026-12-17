@@ -4335,6 +4335,7 @@ const worker = {
     const inboundRecoveryTask = await runScheduledTask({
       db: env?.DB, runId, taskName: 'whatsapp_inbound_recovery', scheduledAt,
       work: async () => reconcileStaleWhatsAppInboundEvents(env?.DB, {
+        encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY,
         acquireSenderLock: async ({ sender }) => {
           const namespace = env?.USER_PASSPORT_DO;
           if (!namespace) return null;
