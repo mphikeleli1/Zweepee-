@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1TaskStore } from '../src/core/tasks/d1TaskStore.js';
+import { encryptCoreRecord } from '../src/core/persistence/encryptedRecord.js';
+const KEY = 'test-core-state-encryption-key-32chars-minimum';
 
 const task = {
   schemaVersion: 1, taskId: 't-1', actorId: 'wa:1', interpretationId: 'i-1',
@@ -12,6 +14,19 @@ const task = {
   providerReceipt: null, completionEvidence: null, failureCode: null,
   createdAt: 10, updatedAt: 10
 };
+
+
+async function encryptedRow(record) {
+  return {
+    task_id: record.taskId, actor_id: record.actorId, interpretation_id: record.interpretationId,
+    inbound_event_id: record.inboundEventId || null, inbound_message_hash: record.inboundMessageHash || null,
+    interrupted_journey_id: record.interruptedJourneyId || null,
+    interrupted_journey_version: record.interruptedJourneyVersion ?? null,
+    journey_disposition: record.journeyDisposition || 'NONE',
+    status: record.status, version: record.version,
+    record_json: await encryptCoreRecord(record, KEY, 'core_v2_tasks', record.actorId, record.taskId)
+  };
+}
 
 function fakeDb({ changes = 1, row = null, batchChanges = 1 } = {}) {
   const calls = [];
@@ -48,12 +63,7 @@ test('D1 task store refuses to claim atomic persistence if any batch insert did 
 });
 
 test('D1 task store decodes only actor-owned matching task records', async () => {
-  const row = {
-    task_id: 't-1', actor_id: 'wa:1', interpretation_id: 'i-1',
-    inbound_event_id: null, inbound_message_hash: null, interrupted_journey_id: null,
-    interrupted_journey_version: null, journey_disposition: 'NONE',
-    status: 'PLANNED', version: 1, record_json: JSON.stringify(task)
-  };
+  const row = await encryptedRow(task);
   assert.deepEqual(await createD1TaskStore(fakeDb({ row })).get('wa:1', 't-1'), task);
   assert.equal(await createD1TaskStore(fakeDb({ row: { ...row, actor_id: 'wa:other' } })).get('wa:1', 't-1'), null);
   assert.equal(await createD1TaskStore(fakeDb({ row: { ...row, version: 2 } })).get('wa:1', 't-1'), null);
@@ -80,7 +90,7 @@ test('D1 task store requires atomic batch support', () => {
 
 
 test('D1 task store treats an exact full-batch retry as idempotent', async () => {
-  const row = { record_json: JSON.stringify(task) };
+  const row = await encryptedRow(task);
   const db = fakeDb({ row });
   assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').createBatch([task]), true);
   assert.equal(db.calls.some((call) => call.batch), false);
@@ -96,7 +106,7 @@ test('D1 task replay remains idempotent after the task has advanced', async () =
     version: 3,
     pendingQuestion: { questionId: 'q-2', text: 'Where?', answerContract: { type: 'free_text' } }
   };
-  const db = fakeDb({ row: { record_json: JSON.stringify(advanced) } });
+  const db = fakeDb({ row: await encryptedRow(advanced) });
   assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').createBatch([{
     ...task, inboundEventId: 'event-1', inboundMessageHash: 'message-hash-1'
   }]), true);
@@ -109,7 +119,7 @@ test('D1 task replay rejects the same event ID when inbound message content chan
     inboundEventId: 'event-1',
     inboundMessageHash: 'original-message-hash'
   };
-  const db = fakeDb({ row: { record_json: JSON.stringify(existing) } });
+  const db = fakeDb({ row: await encryptedRow(existing) });
   assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').createBatch([{
     ...task,
     inboundEventId: 'event-1',
@@ -141,6 +151,7 @@ test('D1 task store can recover every actor-owned task from one provider-scoped 
     interruptedJourneyVersion: 4,
     journeyDisposition: 'NEW_REQUEST'
   };
+  const row = await encryptedRow(record);
   let sql = '';
   const db = {
     async batch(statements) { return statements.map(() => ({ meta: { changes: 1 } })); },
@@ -152,12 +163,7 @@ test('D1 task store can recover every actor-owned task from one provider-scoped 
           assert.equal(eventId, 'GREEN_API:event-1');
           return { async all() {
             return { results: [{
-              task_id: record.taskId, actor_id: record.actorId,
-              interpretation_id: record.interpretationId, inbound_event_id: record.inboundEventId,
-              inbound_message_hash: record.inboundMessageHash, interrupted_journey_id: record.interruptedJourneyId,
-              interrupted_journey_version: record.interruptedJourneyVersion, journey_disposition: record.journeyDisposition,
-              status: record.status,
-              version: record.version, record_json: JSON.stringify(record)
+              ...row
             }] };
           } };
         }
