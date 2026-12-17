@@ -50,14 +50,25 @@ test('routes typed button events only to their explicit deterministic modality a
   const store = eventStore();
   const calls = [];
   const adapters = { BUTTON: {
-    async handle(input) { calls.push(input.envelope.content); return { ok: true, outcome: 'BUTTON_HANDLED' }; },
+    async interpret(input) { return { ok: true, message: 'The user selected Confirm for the current task.', context: {} }; },
+    async handle(input) { calls.push({ content: input.envelope.content, interpretation: input.interpretation }); return { ok: true, outcome: 'BUTTON_HANDLED' }; },
     async reconcile() { return { ok: true, outcome: 'BUTTON_RECONCILED' }; }
   } };
-  const result = await coordinateTypedInboundEvent({ envelope, eventStore: store, modalityAdapters: adapters });
+  const result = await coordinateTypedInboundEvent({
+    envelope, eventStore: store, modalityAdapters: adapters,
+    env: { AI: {} },
+    interpretInbound: async (_env, message) => ({ ok: true, value: { message, tasks: [], journey: { disposition: 'ANSWER' } } })
+  });
   assert.equal(result.ok, true);
   assert.equal(result.outcome, 'BUTTON_HANDLED');
-  assert.deepEqual(calls, [envelope.content]);
-  const replay = await coordinateTypedInboundEvent({ envelope, eventStore: store, modalityAdapters: adapters });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].content, envelope.content);
+  assert.equal(calls[0].interpretation.journey.disposition, 'ANSWER');
+  const replay = await coordinateTypedInboundEvent({
+    envelope, eventStore: store, modalityAdapters: adapters,
+    env: { AI: {} },
+    interpretInbound: async () => ({ ok: true, value: { tasks: [], journey: { disposition: 'ANSWER' } } })
+  });
   assert.equal(replay.replayed, true);
   assert.equal(calls.length, 1);
 });
@@ -68,12 +79,35 @@ test('fails closed when a modality adapter is absent and never flattens the even
   assert.equal(result.code, 'INBOUND_MODALITY_ADAPTER_UNAVAILABLE');
 });
 
+
+test('never executes a typed event when Core interpretation fails or is unavailable', async () => {
+  let executions = 0;
+  const adapters = { BUTTON: {
+    async interpret() { return { ok: true, message: 'Confirm the current task.' }; },
+    async handle() { executions += 1; return { ok: true }; },
+    async reconcile() { return { ok: true }; }
+  } };
+  const unavailable = await coordinateTypedInboundEvent({
+    envelope, eventStore: eventStore(), modalityAdapters: adapters
+  });
+  assert.equal(unavailable.code, 'CORE_INTERPRETER_UNAVAILABLE');
+  const rejected = await coordinateTypedInboundEvent({
+    envelope, eventStore: eventStore(), modalityAdapters: adapters,
+    env: { AI: {} },
+    interpretInbound: async () => ({ ok: false, code: 'INTERPRETATION_FAILED_CLOSED' })
+  });
+  assert.equal(rejected.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.equal(executions, 0);
+});
+
 test('preserves retryable modality outcomes in the durable recovery ledger', async () => {
   const store = eventStore();
   const result = await coordinateTypedInboundEvent({
-    envelope, eventStore: store,
+    envelope, eventStore: store, env: { AI: {} },
+    interpretInbound: async () => ({ ok: true, value: { tasks: [], journey: { disposition: 'ANSWER' } } }),
     modalityAdapters: {
       BUTTON: {
+        async interpret() { return { ok: true, message: 'Confirm this current task.' }; },
         async handle() { return { ok: false, code: 'PROVIDER_RESULT_UNKNOWN', retrySafe: true }; },
         async reconcile() { return { ok: true, outcome: 'RECONCILED' }; }
       }
