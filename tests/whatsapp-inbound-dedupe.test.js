@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent, markWhatsAppInboundEventPhase
 } from '../src/worker.js';
+import { decryptStoredJson } from '../src/execution/d1Store.js';
+
+const ENCRYPTION_SECRET = 'test-execution-encryption-secret-32-chars';
 
 function fakeDb() {
   const events = new Map();
@@ -184,9 +187,12 @@ test('normalized inbound payload is durably retained for later reconciliation', 
   const result = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-payload', {
     sender: '+27123456789', messageText: 'Please order food', buttonPayload: 'CONFIRM',
     location: { latitude: -26.2, longitude: 28.0 }
-  });
+  }, null, ENCRYPTION_SECRET);
   assert.equal(result.claimed, true);
-  const saved = db.events.get('GREEN_API:message-payload').payloadJson;
+  const ciphertext = db.events.get('GREEN_API:message-payload').payloadJson;
+  assert.match(ciphertext, /^enc:v1:/);
+  assert.equal(ciphertext.includes('Please order food'), false);
+  const saved = await decryptStoredJson(ciphertext, ENCRYPTION_SECRET);
   assert.equal(saved.sender, '+27123456789');
   assert.equal(saved.messageText, 'Please order food');
   assert.equal(saved.buttonPayload, 'CONFIRM');
