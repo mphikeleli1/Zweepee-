@@ -85,5 +85,11 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
-  "previews": {}
+  "previews": {},
+  "r2_buckets": [
+    {
+      "binding": "MRAI_VAULT_BUCKET",
+      "bucket_name": "mrai-user-vault-prod"
+    }
+  ]
 }
