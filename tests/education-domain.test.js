@@ -99,7 +99,7 @@ test('provider success requires authoritative receipt evidence; unknown outcomes
   assert.equal(unknown.status, 'SUBMISSION_UNKNOWN');
   assert.equal(transitionEducationApplication(unknown, {
     type: 'BEGIN_SUBMISSION', applicationId: 'app-1', now: 1800000004000
-  }).code, 'EDUCATION_TRANSITION_UNSUPPORTED');
+  }).code, 'EDUCATION_SUBMISSION_NOT_APPROVED');
   const confirmed = transitionEducationApplication(unknown, {
     type: 'CONFIRM_PROVIDER_RECEIPT', applicationId: 'app-1',
     providerReference: 'REF-123', evidenceId: 'portal-receipt-1', now: 1800000005000
