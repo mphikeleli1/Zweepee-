@@ -1251,6 +1251,21 @@ test('42. Proactive Intelligent Sourcing Clarification Intercept', async () => {
   await sessionEngine.handleIncomingMessage('27842222222', 'Sandton');
   await sessionEngine.handleIncomingMessage('27842222222', 'John');
 
+  // Simulate the same validated Core 2.0 result that the production Worker
+  // supplies before the session engine can enter a shopping clarification.
+  sessionEngine._lastAiInterpretation = {
+    text: 'Get me Sony headphones',
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'RETAIL_SHOPPING',
+          confidence: 0.95,
+          evidence: 'Get me Sony headphones'
+        }]
+      }
+    }
+  };
   const clarificationScreen = await sessionEngine.handleIncomingMessage('27842222222', 'Get me Sony headphones');
   assert.equal(clarificationScreen.type, 'PROACTIVE_CLARIFICATION_SCREEN');
   assert.ok(clarificationScreen.text.includes('Intelligent Sourcing Clarification'));
