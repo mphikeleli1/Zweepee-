@@ -44,10 +44,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     ? createOwnershipGuardedD1(rawDb, assertWriteOwnership)
     : rawDb;
 
-  const journeyStore = createD1JourneyStore(db);
-  const taskStore = createD1TaskStore(db);
+  const coreStateEncryptionSecret = env?.CORE_STATE_ENCRYPTION_KEY;
+  if (typeof coreStateEncryptionSecret !== 'string' || coreStateEncryptionSecret.length < 32) {
+    throw new TypeError('Core 2.0 requires CORE_STATE_ENCRYPTION_KEY (minimum 32 characters)');
+  }
+  const journeyStore = createD1JourneyStore(db, coreStateEncryptionSecret);
+  const taskStore = createD1TaskStore(db, coreStateEncryptionSecret);
   const eventStore = createD1InboundEventStore(db);
-  const approvalStore = createD1ApprovalStore(db);
+  const approvalStore = createD1ApprovalStore(db, coreStateEncryptionSecret);
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
   // This preserves legacy checkout state without taking over order/payment execution.
