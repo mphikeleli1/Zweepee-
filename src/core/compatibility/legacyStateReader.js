@@ -64,6 +64,8 @@ export function createLegacyStateReader(db, { stateEncryptionSecret = null, stat
           ? 'LEGACY_STATE_PLAINTEXT_BLOCKED'
           : String(error?.message || '').includes('DECRYPTION_FAILED')
             ? 'LEGACY_STATE_DECRYPTION_FAILED'
+            : String(error?.message || '').includes('LEGACY_SHAPE_INVALID')
+            ? 'LEGACY_STATE_SHAPE_INVALID'
             : 'LEGACY_STATE_JSON_CORRUPT';
         return { ok: false, code, retrySafe: false };
       }
