@@ -106,6 +106,16 @@ export async function collectCore2ArchitectureAudit() {
       !worker.includes("sessionEngine.handleIncomingMessage(sender, 'hello')"),
     workerUnsupportedMediaFallbackAfterCoreGate:
       worker.indexOf("if (greenMessage?.unsupportedMedia && !String(messageText || '').trim())") > coreFailureGateIndex,
+    workerSuppliesAccountErasureJourneyContext: worker.includes("type: 'account-erasure-confirmation'") &&
+      worker.includes("values: ['CONFIRM DELETE MY ACCOUNT', 'CANCEL']"),
+    sessionAccountErasureRequiresCoreIntent:
+      session.includes("task.intent === 'ACCOUNT_MANAGEMENT'") &&
+      session.indexOf("task.intent === 'ACCOUNT_MANAGEMENT'") > session.indexOf('const gateTasks =') &&
+      !session.includes("if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)"),
+    sessionAccountErasureConfirmationRequiresOwnedJourney:
+      session.includes("gateSession.pendingAccountErasure &&") &&
+      session.includes("gateInterpretation.interpretation.active_journey_response?.is_answer === true") &&
+      session.includes("journey_type === 'account-erasure-confirmation'"),
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
     sessionDoesNotResolveRawDestination: !session.includes('resolveDestination(incoming)'),
