@@ -214,6 +214,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   };
   const env = {
     DB: existingDb || makeDb(),
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-data-encryption-key',
     USER_PASSPORT_DO: senderNamespace || makeSenderNamespace(),
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
