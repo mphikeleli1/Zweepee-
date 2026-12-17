@@ -123,6 +123,8 @@ export async function collectCore2ArchitectureAudit() {
       session.includes("hasCoreOperation('JOB_SEEKING', 'CHECK_APPLICATION_STATUS')") &&
       session.includes("hasCoreTask('CV_REQUEST')") &&
       session.includes("hasCoreOperation('BUSINESS_HELP', 'CLEAR_BUSINESS_PROFILE')"),
+    sessionNameChangesRequireCore:
+      session.includes("hasCoreOperation('PROFILE_MANAGEMENT', 'UPDATE_NAME')"),
     sessionSubmissionControlsRequireOwnedJourney:
       session.includes("activeJourneyAnswer('submission-approval')") &&
       session.includes("activeJourneyAnswer('employer-registration')") &&
