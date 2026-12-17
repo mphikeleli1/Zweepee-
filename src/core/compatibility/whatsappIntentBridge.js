@@ -67,7 +67,7 @@ const ENTITY_ALIASES = Object.freeze({
   question_number: 'question_number'
 });
 
-function canonicalOperation(intent, field, rawValue) {
+export function canonicalOperation(intent, field, rawValue) {
   const value = String(rawValue || '').trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
   const exact = (values) => values.includes(value);
   if (field === 'section' && intent === 'CV_REQUEST') {
