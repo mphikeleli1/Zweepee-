@@ -33,6 +33,7 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
   assert.equal(report.intentGateChecks.workerClassifiesEveryInboundInteractionBeforeDispatch, true);
   assert.equal(report.intentGateChecks.workerFailsClosedOnCoreFailure, true);
   assert.equal(report.intentGateChecks.workerDocumentIntakeAfterCoreGate, true);
+  assert.equal(report.intentGateChecks.workerSessionDispatchesRequireCoreInterpretation, true);
   assert.equal(report.intentGateChecks.workerUnsupportedMediaFallbackAfterCoreGate, true);
   assert.equal(report.intentGateChecks.workerSuppliesAccountErasureJourneyContext, true);
   assert.equal(report.intentGateChecks.sessionAccountErasureRequiresCoreIntent, true);
