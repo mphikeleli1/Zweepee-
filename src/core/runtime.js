@@ -425,6 +425,13 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return coordinateTypedInboundEvent({
         envelope, eventStore, modalityAdapters, env,
         interpretInbound: interpretInbound || interpretInboundMessage,
+        adapterContext: {
+          env, journeyStore, taskStore, capabilityRegistry,
+          resolveAnswerSchema: (journey) =>
+            resolveApplicationPackAnswerSchema(journey) ||
+            resolveEmploymentOnboardingAnswerSchema(journey) ||
+            resolvePublicClickCollectAnswerSchema(journey)
+        },
         now
       });
     }
