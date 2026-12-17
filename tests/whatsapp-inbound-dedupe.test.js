@@ -135,7 +135,7 @@ test('scheduled recovery token can reclaim only the exact event lease it owns', 
   const db = fakeDb();
   const first = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', {
     sender: '+27123456789', messageText: 'Show my Drive files', replayableText: true
-  });
+  }, null, ENCRYPTION_SECRET);
   const row = db.events.get('GREEN_API:message-recovery');
   const recoveryToken = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   Object.assign(row, { processing_token: recoveryToken, token: recoveryToken, status: 'PROCESSING' });
@@ -145,7 +145,7 @@ test('scheduled recovery token can reclaim only the exact event lease it owns', 
   assert.equal(recovered.token, recoveryToken);
   const wrong = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', null, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
   assert.equal(wrong.claimed, false);
-  assert.equal(row.payloadJson.replayableText, true);
+  assert.equal((await decryptStoredJson(row.payloadJson, ENCRYPTION_SECRET)).replayableText, true);
   assert.ok(first.token);
 });
 
