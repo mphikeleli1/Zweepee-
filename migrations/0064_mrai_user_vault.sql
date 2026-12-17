@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS mrai_vault_items (
   metadata_ciphertext TEXT NOT NULL CHECK (metadata_ciphertext LIKE 'enc:v1:%'),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  PRIMARY KEY (owner_actor_id, item_id)
+  PRIMARY KEY (owner_key, item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_mrai_vault_items_owner_updated
   ON mrai_vault_items(owner_key, updated_at DESC);
