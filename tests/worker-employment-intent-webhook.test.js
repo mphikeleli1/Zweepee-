@@ -222,6 +222,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    INBOUND_DATA_ENCRYPTION_KEY: 'test-inbound-encryption-key-32-characters',
     ...(browserBinding ? { BROWSER: browserBinding } : {}),
     ...(googleEnabled ? {
       GOOGLE_CLIENT_ID: 'test-client-id',

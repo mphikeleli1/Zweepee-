@@ -1,4 +1,5 @@
 import { isInboundEventReplaySafe } from './inboundActionLedger.js';
+import { decryptInboundPayload } from './inboundPayloadCrypto.js';
 
 const RESEND_MESSAGE = "I didn't finish your last message. Please send it again.";
 
@@ -13,7 +14,7 @@ export function wrapInboundExecutionService(service, beforeExecute) {
 }
 
 export async function reconcileStaleWhatsAppInboundEvents(db, {
-  replay, notify, acquireSenderLock, releaseSenderLock,
+  replay, notify, acquireSenderLock, releaseSenderLock, encryptionSecret,
   now = Date.now(), staleAfterMs = 5 * 60 * 1000, maxAttempts = 3
 } = {}) {
   if (!db?.prepare) throw new Error('D1_UNAVAILABLE');
@@ -33,7 +34,7 @@ export async function reconcileStaleWhatsAppInboundEvents(db, {
 
   for (const candidate of stale.results || []) {
     let candidatePayload = null;
-    try { candidatePayload = JSON.parse(String(candidate.payload_json || '')); } catch (_) {}
+    try { candidatePayload = await decryptInboundPayload(candidate.payload_json, encryptionSecret); } catch (_) {}
     let senderLock = null;
     if (candidatePayload?.sender && typeof acquireSenderLock === 'function') {
       try {
@@ -60,7 +61,7 @@ export async function reconcileStaleWhatsAppInboundEvents(db, {
         WHERE provider=? AND message_id=? AND processing_token=? LIMIT 1`)
         .bind(candidate.provider, candidate.message_id, token).first();
       let payload = null;
-      try { payload = JSON.parse(String(event?.payload_json || '')); } catch (_) {}
+      try { payload = await decryptInboundPayload(event?.payload_json, encryptionSecret); } catch (_) {}
 
       let actionCount = null;
       try {

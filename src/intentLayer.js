@@ -524,7 +524,31 @@ export async function logInterpretation(kv, waId, text, result) {
   if (!kv) return;
   let log = [];
   try { const raw = await kv.get(LOG_KEY(waId)); if (raw) log = JSON.parse(raw); } catch (_) {}
-  log.unshift({ at: new Date().toISOString(), text: String(text).slice(0, 300), ...result });
+  // Diagnostic history must never retain raw user messages, extracted entities,
+  // candidate details, addresses, coordinates, or provider payloads.
+  const safeInterpretation = result?.interpretation && typeof result.interpretation === 'object'
+    ? {
+        language: String(result.interpretation.language || 'unknown').slice(0, 24),
+        droppedUnsupported: Number(result.interpretation.droppedUnsupported || 0),
+        tasks: Array.isArray(result.interpretation.tasks)
+          ? result.interpretation.tasks.map(task => ({
+              intent: String(task?.intent || 'OTHER').slice(0, 80),
+              confidence: Number(task?.confidence || 0),
+              summary: 'Request classified',
+              entities: {},
+              missing: Array.isArray(task?.missing) ? task.missing.map(value => String(value).slice(0, 80)) : []
+            }))
+          : []
+      }
+    : undefined;
+  log.unshift({
+    at: new Date().toISOString(),
+    text: '[message content withheld]',
+    ok: result?.ok === true,
+    reason: result?.ok === true ? undefined : 'Interpretation unavailable',
+    ms: Number(result?.ms || 0),
+    interpretation: safeInterpretation
+  });
   await kv.put(LOG_KEY(waId), JSON.stringify(log.slice(0, 10)), { expirationTtl: 86400 * 7 });
 }
 

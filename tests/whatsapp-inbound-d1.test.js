@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+const TEST_ENCRYPTION_KEY = 'test-inbound-encryption-key-32-characters';
 import { claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent } from '../src/worker.js';
 
 function statefulD1() {
@@ -62,8 +63,8 @@ function statefulD1() {
 test('D1 duplicate insert is atomic and a duplicate in-flight event is not reclaimed', async () => {
   const db = statefulD1();
   const [first, second] = await Promise.all([
-    claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-1', { sender: '27820000000', messageText: 'first' }),
-    claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-1', { sender: '27820000000', messageText: 'first' })
+    claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-1', { sender: '27820000000', messageText: 'first' }, null, TEST_ENCRYPTION_KEY),
+    claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-1', { sender: '27820000000', messageText: 'first' }, null, TEST_ENCRYPTION_KEY)
   ]);
   assert.equal([first, second].filter(x => x.claimed).length, 1);
   assert.equal([first, second].filter(x => x.duplicate).length, 1);
