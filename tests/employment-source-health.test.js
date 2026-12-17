@@ -63,6 +63,15 @@ test('employment source health reports provider configuration without exposing s
     }
   });
   assert.equal(result.status, 200);
+  const lanes = result.body.sourceNetwork;
+  assert.deepEqual(lanes.map((lane) => lane.lane), [
+    'GOVERNMENT_AND_PUBLIC_SERVICE', 'DIRECT_EMPLOYERS', 'RECRUITMENT_PLATFORMS',
+    'JOB_BOARDS_AND_AGENCIES', 'EARLY_CAREER_AND_SPECIALIST'
+  ]);
+  const allSources = lanes.flatMap((lane) => lane.sources);
+  assert.equal(allSources.find((source) => source.id === 'ADZUNA').state, 'PERMISSION_GATED');
+  assert.equal(allSources.find((source) => source.id === 'DPSA_CIRCULARS').state, 'INTEGRATED');
+  assert.equal(allSources.find((source) => source.id === 'WORKDAY').state, 'PLANNED');
   const bySource = Object.fromEntries(result.body.sources.map((item) => [item.source, item]));
   assert.equal(bySource.DPSA.state, 'NOT_RUN');
   assert.equal(bySource.GOVPOSTS.state, 'BLOCKED_PERMISSION');
