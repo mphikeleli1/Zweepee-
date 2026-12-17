@@ -55,9 +55,9 @@ export async function decodeLegacyState(serialized, {
   if (!serialized.startsWith(PREFIX)) {
     if (required) throw new Error('LEGACY_STATE_PLAINTEXT_BLOCKED');
     let legacy;
-    try { legacy = JSON.parse(serialized); } catch { throw new Error('LEGACY_STATE_LEGACY_JSON_INVALID'); }
+    try { legacy = JSON.parse(serialized); } catch { throw new Error('LEGACY_STATE_LEGACY_JSON_CORRUPT'); }
     if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) {
-      throw new Error('LEGACY_STATE_LEGACY_JSON_INVALID');
+      throw new Error('LEGACY_STATE_LEGACY_SHAPE_INVALID');
     }
     return { value: legacy, legacy: true };
   }
