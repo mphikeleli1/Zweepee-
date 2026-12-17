@@ -277,6 +277,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
   };
   const env = {
     DB: db,
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-encryption-secret-32-chars',
     USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
@@ -406,6 +407,7 @@ test('real webhook renews the sender lease during long processing so a second re
   globalThis.clearInterval = () => {};
   const env = {
     DB: db,
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-encryption-secret-32-chars',
     USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
@@ -483,6 +485,7 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
   };
   const env = {
     DB: db,
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-encryption-secret-32-chars',
     USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: makeKv(),
     SESSIONS_KV: makeKv(),
@@ -562,6 +565,7 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
   };
   const env = {
     DB: db,
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-encryption-secret-32-chars',
     USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: makeKv(),
     SESSIONS_KV: makeKv(),
