@@ -23,7 +23,7 @@ function cleanActor(value) {
 function cleanName(value) {
   if (typeof value !== 'string') return '';
   const name = value.trim().slice(0, MAX_NAME_LENGTH);
-  return /[\\\\/\\u0000-\\u001f]/.test(name) ? '' : name;
+  return /[\\/]/.test(name) || /[\\u0000-\\u001f]/.test(name) ? '' : name;
 }
 function validDocument(bytes, fileName, contentType) {
   const extension = fileName.toLowerCase().split('.').pop();
