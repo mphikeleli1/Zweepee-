@@ -37,7 +37,7 @@ function fakeDb({ changes = 1, row = null, batchChanges = 1 } = {}) {
 
 test('D1 task store creates the entire ordered task batch atomically', async () => {
   const db = fakeDb();
-  const store = createD1TaskStore(db);
+  const store = createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum');
   assert.equal(await store.createBatch([task, { ...task, taskId: 't-2', order: 1 }]), true);
   assert.deepEqual(db.calls.at(-1), { batch: 2 });
 });
@@ -62,7 +62,7 @@ test('D1 task store decodes only actor-owned matching task records', async () =>
 test('D1 task CAS checks actor, task, prior version and prior status', async () => {
   const db = fakeDb({ changes: 1 });
   const next = { ...task, status: 'NEEDS_CLARIFICATION', version: 2, updatedAt: 20 };
-  assert.equal(await createD1TaskStore(db).compareAndSwap('wa:1', 't-1', 1, 'PLANNED', next), true);
+  assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').compareAndSwap('wa:1', 't-1', 1, 'PLANNED', next), true);
   assert.match(db.calls[0].sql, /version = \? AND status = \?/);
   assert.deepEqual(db.calls[0].values.slice(-4), ['wa:1', 't-1', 1, 'PLANNED']);
 });
@@ -82,7 +82,7 @@ test('D1 task store requires atomic batch support', () => {
 test('D1 task store treats an exact full-batch retry as idempotent', async () => {
   const row = { record_json: JSON.stringify(task) };
   const db = fakeDb({ row });
-  assert.equal(await createD1TaskStore(db).createBatch([task]), true);
+  assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').createBatch([task]), true);
   assert.equal(db.calls.some((call) => call.batch), false);
 });
 
@@ -97,7 +97,7 @@ test('D1 task replay remains idempotent after the task has advanced', async () =
     pendingQuestion: { questionId: 'q-2', text: 'Where?', answerContract: { type: 'free_text' } }
   };
   const db = fakeDb({ row: { record_json: JSON.stringify(advanced) } });
-  assert.equal(await createD1TaskStore(db).createBatch([{
+  assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').createBatch([{
     ...task, inboundEventId: 'event-1', inboundMessageHash: 'message-hash-1'
   }]), true);
   assert.equal(db.calls.some((call) => call.batch), false);
@@ -110,7 +110,7 @@ test('D1 task replay rejects the same event ID when inbound message content chan
     inboundMessageHash: 'original-message-hash'
   };
   const db = fakeDb({ row: { record_json: JSON.stringify(existing) } });
-  assert.equal(await createD1TaskStore(db).createBatch([{
+  assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').createBatch([{
     ...task,
     inboundEventId: 'event-1',
     inboundMessageHash: 'changed-message-hash'
@@ -125,7 +125,7 @@ test('D1 task replay rejects changed intent evidence even when task ID is unchan
     inboundMessageHash: 'message-hash-1'
   };
   const db = fakeDb({ row: { record_json: JSON.stringify(existing) } });
-  assert.equal(await createD1TaskStore(db).createBatch([{
+  assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').createBatch([{
     ...existing,
     evidence: [{ start: 0, end: 5, text: 'other' }]
   }]), false);
@@ -164,7 +164,7 @@ test('D1 task store can recover every actor-owned task from one provider-scoped 
       };
     }
   };
-  const records = await createD1TaskStore(db).listByInboundEvent('wa:1', 'GREEN_API:event-1');
+  const records = await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').listByInboundEvent('wa:1', 'GREEN_API:event-1');
   assert.deepEqual(records, [record]);
   assert.match(sql, /ORDER BY task_order ASC/);
 });
