@@ -45,7 +45,9 @@ test('passport writes encrypted storage and reads it back for the same Durable O
   assert.match(state.read(), /^enc:v1:/);
   assert.equal(state.read().includes('Private Candidate'), false);
   const read = await durable.fetch(new Request('https://mrai.test/passport'));
-  assert.deepEqual(await read.json(), { name: 'Private Candidate', updatedAt: (await read.clone().json()).updatedAt });
+  const restored = await read.json();
+  assert.equal(restored.name, 'Private Candidate');
+  assert.equal(Number.isFinite(restored.updatedAt), true);
 });
 
 test('passport strict mode refuses legacy plaintext records and keyless writes', async () => {
