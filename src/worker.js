@@ -1927,7 +1927,7 @@ const worker = {
             };
             await jobCvEngine.saveOnboardingState(sender, jobCvState);
           }
-const suggestionText = awaitingExistingCv
+          const suggestionText = awaitingExistingCv
             ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
             : stored.classification
               ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
