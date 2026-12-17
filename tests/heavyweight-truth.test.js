@@ -485,7 +485,7 @@ test('raw resume wording cannot restore a saved journey without Core authorizati
   const result = await engine.handleIncomingMessage('27820000000', 'continue previous task');
   assert.equal(session.restaurantMenuStep, undefined);
   assert.equal(session.parkedSessionJourneys.length, 1);
-  assert.match(result.text, /could not reliably understand|clarify|unfinished task/i);
+  assert.equal(session.parkedSessionJourneys[0].fields.restaurantMenuStep, 'ITEMS');
 });
 
 test('resuming an older session journey checkpoints the currently active journey instead of overwriting it', async () => {
