@@ -91,7 +91,7 @@ test('recognises the exact drone specialist pilot request as a new request durin
 
 test('fails closed when independent models disagree on the requested capability', async () => {
   const message = 'Please help me with this';
-  const byCall = ['JOB_SEEKING', 'LEGAL_HELP', 'TAX_SARS'];
+  const byCall = ['JOB_SEEKING', 'LEGAL_HELP', 'TAX_SARS', 'JOB_SEEKING', 'LEGAL_HELP'];
   let calls = 0;
   const env = {
     AI: {
@@ -113,7 +113,7 @@ test('fails closed when independent models disagree on the requested capability'
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
-  assert.equal(calls, 3);
+  assert.equal(calls, 5);
 });
 
 test('fails closed when the AI binding is unavailable', async () => {
