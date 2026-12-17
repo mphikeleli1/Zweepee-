@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1InboundEventStore } from '../src/core/orchestration/d1InboundEventStore.js';
+import { decryptCoreRecord, isEncryptedCoreRecord } from '../src/core/persistence/encryptedRecord.js';
+const KEY = 'test-core-state-encryption-key-32chars-minimum';
 
 function fakeDb() {
   const rows = new Map();
@@ -95,7 +97,7 @@ const identity = {
 };
 
 test('claims a new inbound event once and blocks concurrent duplicate processing', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   const first = await store.claim(identity);
   assert.equal(first.ok, true);
   assert.equal(first.claimed, true);
@@ -105,11 +107,12 @@ test('claims a new inbound event once and blocks concurrent duplicate processing
 
 test('completed inbound events replay the recorded result without reprocessing', async () => {
   const storeDb = fakeDb();
-  const store = createD1InboundEventStore(storeDb);
+  const store = createD1InboundEventStore(storeDb, KEY);
   const claim = await store.claim(identity);
   const result = { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED', journeyId: 'journey-1' };
   assert.equal((await store.complete({ ...identity, token: claim.token, result })).ok, true);
   assert.equal([...storeDb.rows.values()][0].message_text, null);
+  assert.equal(isEncryptedCoreRecord([...storeDb.rows.values()][0].result_json), true);
   const replay = await store.claim(identity);
   assert.equal(replay.ok, true);
   assert.equal(replay.replay, true);
@@ -117,7 +120,7 @@ test('completed inbound events replay the recorded result without reprocessing',
 });
 
 test('event identity cannot be transferred to another actor or changed content', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   const claim = await store.claim(identity);
   await store.complete({ ...identity, token: claim.token, result: { ok: true } });
   assert.equal((await store.claim({ ...identity, actorId: '27829999999@c.us' })).code, 'INBOUND_EVENT_IDENTITY_CONFLICT');
@@ -125,10 +128,12 @@ test('event identity cannot be transferred to another actor or changed content',
 });
 
 test('recovery-required events replay the recovery result and never re-enter interpretation', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const storeDb = fakeDb();
+  const store = createD1InboundEventStore(storeDb, KEY);
   const claim = await store.claim(identity);
   const result = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result });
+  assert.equal(isEncryptedCoreRecord([...storeDb.rows.values()][0].result_json), true);
   const replay = await store.claim(identity);
   assert.equal(replay.replay, true);
   assert.equal(replay.recoveryRequired, true);
@@ -136,7 +141,7 @@ test('recovery-required events replay the recovery result and never re-enter int
 });
 
 test('a stale or forged claim token cannot complete an inbound event', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   await store.claim(identity);
   const result = await store.complete({ ...identity, token: 'wrong-token', result: { ok: true } });
   assert.deepEqual(result, { ok: false, code: 'INBOUND_EVENT_COMPLETION_NOT_RECORDED' });
@@ -144,7 +149,7 @@ test('a stale or forged claim token cannot complete an inbound event', async () 
 
 
 test('reclaims a recovery-required event without rerunning interpretation', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   const claim = await store.claim(identity);
   const previousResult = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result: previousResult });
@@ -161,12 +166,14 @@ test('reclaims a recovery-required event without rerunning interpretation', asyn
 
 
 test('expired recovery lease can be reclaimed using its stored recovery result', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const storeDb = fakeDb();
+  const store = createD1InboundEventStore(storeDb, KEY);
   const claim = await store.claim({ ...identity, now: 100 });
   const previousResult = { ok: false, code: 'TASK_ADAPTER_START_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result: previousResult, now: 101 });
   const recovery = await store.reclaimRecovery({ ...identity, previousResult, now: 200 });
   assert.equal(recovery.ok, true);
+  assert.equal(isEncryptedCoreRecord([...storeDb.rows.values()][0].result_json), true);
   const afterCrash = await store.claim({ ...identity, now: 120201 });
   assert.equal(afterCrash.ok, true);
   assert.equal(afterCrash.recovery, true);
@@ -175,7 +182,7 @@ test('expired recovery lease can be reclaimed using its stored recovery result',
 });
 
 test('expired initial processing returns the original message payload for universal-gate recovery', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   await store.claim({ ...identity, now: 100 });
   const stale = await store.claim({ ...identity, now: 120101 });
   assert.equal(stale.ok, true);
@@ -189,7 +196,7 @@ test('expired initial processing returns the original message payload for univer
 
 test('write-ahead validated answers survive an isolate crash and are returned for exact replay', async () => {
   const db = fakeDb();
-  const store = createD1InboundEventStore(db);
+  const store = createD1InboundEventStore(db, KEY);
   const claim = await store.claim({ ...identity, now: 100 });
   const preparedAnswer = {
     code: 'VALIDATED_JOURNEY_ANSWER',
@@ -214,7 +221,7 @@ test('write-ahead validated answers survive an isolate crash and are returned fo
 
 test('typed provider payload is preserved across lease expiry and cleared after completion', async () => {
   const db = fakeDb();
-  const store = createD1InboundEventStore(db);
+  const store = createD1InboundEventStore(db, KEY);
   const payload = {
     type: 'location',
     location: { latitude: -26.1076, longitude: 28.0567 },
@@ -223,7 +230,9 @@ test('typed provider payload is preserved across lease expiry and cleared after 
   const first = await store.claim({ ...identity, payload, now: 100 });
   assert.equal(first.ok, true);
   const stored = [...db.rows.values()][0];
-  assert.deepEqual(JSON.parse(stored.payload_json), payload);
+  assert.equal(isEncryptedCoreRecord(stored.payload_json), true);
+  assert.equal(isEncryptedCoreRecord(stored.message_text), true);
+  assert.deepEqual((await decryptCoreRecord(stored.payload_json, KEY, 'core_v2_inbound_events', identity.actorId, identity.eventId + ':payload')).value, payload);
   const recovered = await store.claim({ ...identity, payload, now: 120101 });
   assert.equal(recovered.ok, true);
   assert.equal(recovered.recovery, true);
@@ -233,7 +242,7 @@ test('typed provider payload is preserved across lease expiry and cleared after 
 });
 
 test('rejects invalid or oversized typed provider payloads before claiming event', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   assert.equal((await store.claim({ ...identity, payload: [] })).code, 'INVALID_INBOUND_EVENT_PAYLOAD');
   assert.equal((await store.claim({ ...identity, payload: { blob: 'x'.repeat(260000) } })).code, 'INBOUND_EVENT_PAYLOAD_TOO_LARGE');
 });
