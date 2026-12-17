@@ -1,3 +1,5 @@
+import { getEmploymentSourceNetwork } from './sourceRegistry.js';
+
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
 
 function constantTimeEqual(a, b) {
@@ -121,6 +123,7 @@ export async function getEmploymentSourceHealth({ request, env, now = Date.now()
       success: true,
       generatedAt: now,
       freshnessWindowMs: maxAgeMs,
+      sourceNetwork: getEmploymentSourceNetwork(),
       sources
     }
   };
