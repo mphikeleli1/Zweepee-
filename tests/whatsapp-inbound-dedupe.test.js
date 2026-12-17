@@ -33,7 +33,7 @@ function fakeDb() {
                 const [provider, messageId, receivedAt, token, updatedAt, payloadJson] = args;
                 const key = provider + ':' + messageId;
                 if (events.has(key)) return { meta: { changes: 0 } };
-                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, processing_token: token, updatedAt, payloadJson: payloadJson ? JSON.parse(payloadJson) : null, processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0 });
+                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, processing_token: token, updatedAt, payloadJson: payloadJson || null, processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0 });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='PROCESSING'") && sql.includes("status='RETRYABLE'")) {
