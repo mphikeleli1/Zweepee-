@@ -58,15 +58,15 @@ test('D1 task store creates the entire ordered task batch atomically', async () 
 });
 
 test('D1 task store refuses to claim atomic persistence if any batch insert did not occur', async () => {
-  const store = createD1TaskStore(fakeDb({ batchChanges: 0 }));
+  const store = createD1TaskStore(fakeDb({ batchChanges: 0 }), KEY);
   assert.equal(await store.createBatch([task]), false);
 });
 
 test('D1 task store decodes only actor-owned matching task records', async () => {
   const row = await encryptedRow(task);
-  assert.deepEqual(await createD1TaskStore(fakeDb({ row })).get('wa:1', 't-1'), task);
-  assert.equal(await createD1TaskStore(fakeDb({ row: { ...row, actor_id: 'wa:other' } })).get('wa:1', 't-1'), null);
-  assert.equal(await createD1TaskStore(fakeDb({ row: { ...row, version: 2 } })).get('wa:1', 't-1'), null);
+  assert.deepEqual(await createD1TaskStore(fakeDb({ row }), KEY).get('wa:1', 't-1'), task);
+  assert.equal(await createD1TaskStore(fakeDb({ row: { ...row, actor_id: 'wa:other' } }), KEY).get('wa:1', 't-1'), null);
+  assert.equal(await createD1TaskStore(fakeDb({ row: { ...row, version: 2 } }), KEY).get('wa:1', 't-1'), null);
 });
 
 test('D1 task CAS checks actor, task, prior version and prior status', async () => {
@@ -78,7 +78,7 @@ test('D1 task CAS checks actor, task, prior version and prior status', async () 
 });
 
 test('D1 task CAS returns false on stale concurrent updates', async () => {
-  const store = createD1TaskStore(fakeDb({ changes: 0 }));
+  const store = createD1TaskStore(fakeDb({ changes: 0 }), KEY);
   assert.equal(await store.compareAndSwap('wa:1', 't-1', 1, 'PLANNED', {
     ...task, status: 'NEEDS_CLARIFICATION', version: 2
   }), false);
@@ -134,7 +134,7 @@ test('D1 task replay rejects changed intent evidence even when task ID is unchan
     inboundEventId: 'event-1',
     inboundMessageHash: 'message-hash-1'
   };
-  const db = fakeDb({ row: { record_json: JSON.stringify(existing) } });
+  const db = fakeDb({ row: await encryptedRow(existing) });
   assert.equal(await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').createBatch([{
     ...existing,
     evidence: [{ start: 0, end: 5, text: 'other' }]
