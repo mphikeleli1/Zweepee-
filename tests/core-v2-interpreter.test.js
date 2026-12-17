@@ -39,11 +39,11 @@ test('recognises the exact drone specialist pilot request as a new request durin
     tasks: [{
       taskId: 'drone-job-request',
       intent: 'JOB_SEEKING',
-      evidence: [{ start: 0, end: message.length, text: message }],
+      evidence: [{ start: 1, end: message.length - 1, text: message }],
       entities: [{
         type: 'role',
         value: role,
-        evidence: { start, end: start + role.length, text: role }
+        evidence: { start: start + 1, end: start + role.length - 1, text: role }
       }],
       missing: [],
       confidence: 0.95
@@ -70,6 +70,10 @@ test('recognises the exact drone specialist pilot request as a new request durin
   assert.equal(calls, 2, 'independent confirmation must still be required');
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
   assert.equal(result.value.tasks[0].entities[0].value, role);
+  assert.equal(result.value.tasks[0].entities[0].evidence.start, start);
+  assert.equal(result.value.tasks[0].entities[0].evidence.end, start + role.length);
+  assert.equal(result.value.tasks[0].evidence[0].start, 0);
+  assert.equal(result.value.tasks[0].evidence[0].end, message.length);
   assert.equal(result.value.journey.disposition, 'NEW_REQUEST');
 });
 
