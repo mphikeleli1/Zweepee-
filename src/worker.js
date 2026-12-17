@@ -1674,9 +1674,17 @@ const worker = {
             '. Interpret the incoming number as a selection from this exact list. Do not start a new search or perform a write.',
           answerContract: { type: 'choice' }
         } : null;
-        const coreActiveJourneyContexts = savedSelectionJourneyContext
-          ? [...activeJourneyContexts, savedSelectionJourneyContext]
-          : activeJourneyContexts;
+        const existingSelectionContextIndex = isStoredDriveSelection
+          ? activeJourneyContexts.findIndex(item => item.type === 'google-drive-file-selection')
+          : isStoredGmailSelection
+            ? activeJourneyContexts.findIndex(item => item.type === 'google-gmail-result-selection')
+            : -1;
+        const coreActiveJourneyContexts = !savedSelectionJourneyContext
+          ? activeJourneyContexts
+          : existingSelectionContextIndex >= 0
+            ? activeJourneyContexts.map((item, index) =>
+                index === existingSelectionContextIndex ? savedSelectionJourneyContext : item)
+            : [...activeJourneyContexts, savedSelectionJourneyContext];
         const coreActiveJourneyContext = savedSelectionJourneyContext
           ? (coreActiveJourneyContexts.length === 1
               ? savedSelectionJourneyContext
