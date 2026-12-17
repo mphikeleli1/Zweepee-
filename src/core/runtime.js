@@ -50,7 +50,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   }
   const journeyStore = createD1JourneyStore(db, coreStateEncryptionSecret);
   const taskStore = createD1TaskStore(db, coreStateEncryptionSecret);
-  const eventStore = createD1InboundEventStore(db);
+  const eventStore = createD1InboundEventStore(db, coreStateEncryptionSecret);
   const approvalStore = createD1ApprovalStore(db, coreStateEncryptionSecret);
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
