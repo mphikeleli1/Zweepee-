@@ -28,10 +28,9 @@ function memoryD1() {
             profiles.set(owner + '|' + profileId, { record_ciphertext, profile_type: profileType, guardian_profile_id: guardianId });
           } else if (sql.includes('INSERT INTO education_applications')) {
             const [owner, applicationId, subjectId, status, record_ciphertext] = values;
-            applications.set(owner + '|' + applicationId, { subject_profile_id: subjectId, status, record_ciphertext });
+            applications.set(owner + '|' + applicationId, { subject_profile_id: subjectId, status, record_ciphertext, version: 1 });
           }
-          return { meta: { changes: 1 } };
-        }
+          if (sql.includes('UPDATE education_applications')) {\n            const [status, record_ciphertext, updated_at, owner, applicationId, expectedVersion] = values;\n            const key = owner + '|' + applicationId;\n            const row = applications.get(key);\n            if (!row || row.version !== expectedVersion) return { meta: { changes: 0 } };\n            applications.set(key, { ...row, status, record_ciphertext, updated_at, version: row.version + 1 });\n            return { meta: { changes: 1 } };\n          }\n          return { meta: { changes: 1 } };\n        }
       };
       return statement;
     }
@@ -64,7 +63,7 @@ test('education profiles and applications are encrypted and owner-scoped', async
   assert.equal(result.ok, true);
   assert.match(db.applications.get('actor-a|app-1').record_ciphertext, /^enc:v1:/);
   assert.equal(await store.getApplication('actor-b', 'app-1'), null);
-  assert.equal((await store.getApplication('actor-a', 'app-1')).subjectProfileId, 'child-1');
+  assert.equal((await store.getApplication('actor-a', 'app-1')).subjectProfileId, 'child-1');\n  const reviewed = await store.transitionApplication('actor-a', 'app-1', 1, {\n    type: 'PREPARE_REVIEW', previewHash: 'preview-hash', now: 1800000001000\n  });\n  assert.equal(reviewed.ok, true);\n  assert.equal(reviewed.version, 2);\n  assert.equal((await store.transitionApplication('actor-a', 'app-1', 1, {\n    type: 'PREPARE_REVIEW', previewHash: 'replay', now: 1800000002000\n  })).code, 'EDUCATION_APPLICATION_VERSION_CONFLICT');\n  assert.equal((await store.transitionApplication('actor-b', 'app-1', 2, {\n    type: 'PREPARE_REVIEW', previewHash: 'other', now: 1800000002000\n  })).code, 'EDUCATION_APPLICATION_NOT_FOUND');
 });
 
 test('a learner cannot be created without a same-owner guardian profile', async () => {
