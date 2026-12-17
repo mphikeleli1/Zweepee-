@@ -19,7 +19,7 @@ async function deriveKey(secret) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt','decrypt']);
 }
-async function encryptJson(value, secret) {
+export async function encryptStoredJson(value, secret) {
   if (value == null) return null;
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(secret);
@@ -28,7 +28,7 @@ async function encryptJson(value, secret) {
   );
   return 'enc:v1:' + encode(new Uint8Array([...iv, ...new Uint8Array(encrypted)]));
 }
-async function decryptJson(value, secret, fallback = null) {
+export async function decryptStoredJson(value, secret, fallback = null) {
   if (value == null) return fallback;
   // Backward compatibility for any pre-encryption rows; new writes are always encrypted.
   if (!String(value).startsWith('enc:v1:')) return parse(value, fallback);
@@ -60,10 +60,10 @@ export class D1ExecutionStore {
     return {
       id: row.id, userId: row.user_id, provider: row.provider, domain: row.domain,
       action: row.action, accountId: row.account_id, state: row.state,
-      previewVersion: row.preview_version, preview: await decryptJson(row.preview_json, secret, {}),
-      operation: await decryptJson(row.operation_json, secret, {}),
-      submission: await decryptJson(row.submission_json, secret),
-      evidence: await decryptJson(row.evidence_json, secret),
+      previewVersion: row.preview_version, preview: await decryptStoredJson(row.preview_json, secret, {}),
+      operation: await decryptStoredJson(row.operation_json, secret, {}),
+      submission: await decryptStoredJson(row.submission_json, secret),
+      evidence: await decryptStoredJson(row.evidence_json, secret),
       errorCode: row.error_code,
       createdAt: row.created_at, updatedAt: row.updated_at,
       approvedAt: row.approved_at, submittedAt: row.submitted_at, verifiedAt: row.verified_at,
@@ -80,10 +80,10 @@ export class D1ExecutionStore {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).bind(
       item.id,item.userId,item.provider,item.domain,item.action,item.accountId,item.state,
-      item.previewVersion || 1,await encryptJson(item.preview,this.encryptionSecret),
-      await encryptJson(item.operation,this.encryptionSecret),
-      await encryptJson(item.submission,this.encryptionSecret),
-      await encryptJson(item.evidence,this.encryptionSecret),item.errorCode,
+      item.previewVersion || 1,await encryptStoredJson(item.preview,this.encryptionSecret),
+      await encryptStoredJson(item.operation,this.encryptionSecret),
+      await encryptStoredJson(item.submission,this.encryptionSecret),
+      await encryptStoredJson(item.evidence,this.encryptionSecret),item.errorCode,
       item.createdAt,item.updatedAt
     ).run();
   }
@@ -113,7 +113,7 @@ export class D1ExecutionStore {
     for (const [key, column] of [['submission','submission_json'],['evidence','evidence_json']]) {
       if (Object.hasOwn(patch, key)) {
         sets.push(column + ' = ?');
-        values.push(await encryptJson(patch[key], this.encryptionSecret));
+        values.push(await encryptStoredJson(patch[key], this.encryptionSecret));
       }
     }
     if (!sets.length) throw new Error('EMPTY_EXECUTION_UPDATE');
@@ -152,7 +152,7 @@ export class D1ExecutionStore {
     ]) {
       if (Object.hasOwn(patch, key)) {
         sets.push(column + ' = ?');
-        values.push(await encryptJson(patch[key],this.encryptionSecret));
+        values.push(await encryptStoredJson(patch[key],this.encryptionSecret));
       }
     }
     if (!sets.length) throw new Error('EMPTY_EXECUTION_UPDATE');
