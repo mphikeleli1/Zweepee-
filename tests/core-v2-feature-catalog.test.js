@@ -4,6 +4,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CORE_V2_FEATURE_CATALOG, getFeatureById, getFeaturesForIntent } from '../src/core/planning/featureCatalog.js';
+import { CORE_INTENTS } from '../src/core/interpretation/schema.js';
 
 test('feature migration catalogue has unique stable IDs and explicit truthful statuses', () => {
   const ids = CORE_V2_FEATURE_CATALOG.map((feature) => feature.id);
@@ -49,6 +50,11 @@ test('every legacy source file is represented in the preservation catalogue', ()
   const catalogued = new Set(CORE_V2_FEATURE_CATALOG.flatMap((feature) => feature.sourceModules));
   const missing = files.filter((file) => !catalogued.has(file));
   assert.deepEqual(missing, []);
+});
+
+test('every canonical Core intent is represented in the feature preservation catalogue', () => {
+  const uncovered = CORE_INTENTS.filter((intent) => getFeaturesForIntent(intent).length === 0);
+  assert.deepEqual(uncovered, []);
 });
 
 test('Google Workspace intents map only to their matching preserved feature areas', () => {
