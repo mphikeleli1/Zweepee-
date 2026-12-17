@@ -127,7 +127,7 @@ function legacyEntities(entities = [], intent = '') {
 export async function interpretWhatsAppWithCore(env, message, context = {}) {
   const activeJourney = makeCoreJourney(context);
   const result = await interpretInboundMessage(env, message, { activeJourney });
-  if (!result.ok) return { ok: false, reason: [result.code || 'CORE_INTERPRETATION_FAILED', ...(result.attempts || []).map(item => item.reason || item.code || 'UNKNOWN')].join(': '), attempts: result.attempts || [] };
+  if (!result.ok) return { ok: false, reason: [result.code || 'CORE_INTERPRETATION_FAILED', ...(result.attempts || []).map(item => `${item.model || 'unknown-model'}=${item.reason || item.code || 'UNKNOWN'}`)].join(': '), attempts: result.attempts || [] };
 
   const envelope = result.value;
   const tasks = envelope.tasks.map((task) => ({
