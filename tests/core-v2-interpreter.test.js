@@ -33,12 +33,11 @@ test('routes every free-form message through JSON-mode models and parses Workers
   assert.equal(result.ok, true);
   assert.equal(calls, 2);
   assert.equal(models[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
-  assert.equal(models[1].model, '@cf/meta/llama-3.1-8b-instruct');
+  assert.equal(models[1].model, '@cf/zai-org/glm-4.7-flash');
   assert.equal(models.some(({ model }) => model.includes('deepseek-r1-distill-qwen-32b')), false);
-  assert.deepEqual(models.map((item) => item.responseFormat), [
-    { type: 'json_object' },
-    { type: 'json_object' }
-  ]);
+  assert.equal(models[0].responseFormat.type, 'json_schema');
+  assert.equal(models[0].responseFormat.json_schema.properties.schemaVersion.enum[0], '2.0');
+  assert.equal(models[1].responseFormat, undefined);
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
 });
 
