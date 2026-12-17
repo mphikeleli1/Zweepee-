@@ -2041,7 +2041,7 @@ const worker = {
           const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP' && !!activeJourneyAnswerOwner;
           const isEmploymentJourneyHelp = activeJourneyHelpRequested && activeJourneyAnswerOwner === 'employment';
           const isCvReviewJourneyHelp = activeJourneyHelpRequested && /^cv-review-/.test(activeJourneyAnswerOwner);
-          const startJobSearch = isJobSearchRequest;
+          const startJobSearch = isJobSearchRequest && !jobSeekingTasks.some(task => typeof task.entities?.operation === 'string' && task.entities.operation.length > 0);
           // Park the legacy work-history interview as one atomic journey transition.
           // Keep its exact question bank, index and answers; clear the session flag so
           // the next unrelated message cannot fall back into the old interview handler.
@@ -3027,8 +3027,8 @@ const worker = {
                 : result.status === 'NOT_REPORTABLE'
                   ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your external submission.'
                   : 'I could not find an approved application awaiting your external submission. Check the reference and try again.';
-                          } else if (reapplyApplication && /^reapply\\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
-              const previousRef = incoming.match(/^reapply\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+                          } else if (reapplyApplication && /^reapply\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
+              const previousRef = incoming.match(/^reapply\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const result = await employment.reapplyToVacancy(sender, previousRef);
               if (result.success) {
                 const pending = await employment.getPendingApplications(sender, { limit: 20 });
