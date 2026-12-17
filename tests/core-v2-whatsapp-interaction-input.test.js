@@ -20,7 +20,7 @@ test('converts location pins into interpretation input without granting approval
   assert.match(value, /not approval/i);
 });
 
-test('converts saved Google result selections into state-bound interpretation input', () => {
-  assert.match(buildCoreInterpretationInput({ storedSelection: { index: 2, source: 'GMAIL' } }), /result number 2.*Gmail inbox/);
+test('keeps saved Google result selection evidence exact for Core and deterministic index validation', () => {
+  assert.equal(buildCoreInterpretationInput({ messageText: '2', storedSelection: { index: 2, source: 'GMAIL' } }), '2');
   assert.equal(buildCoreInterpretationInput({ storedSelection: { index: 0, source: 'GMAIL' } }), '');
 });
