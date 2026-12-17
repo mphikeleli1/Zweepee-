@@ -38,6 +38,7 @@ export function buildCoreInterpretationInput({
       (mediaName ? ' named "' + mediaName.replace(/["\\]/g, '') + '"' : '') +
       (mediaType ? ' with media type "' + mediaType.replace(/["\\]/g, '') + '"' : '') +
       '. Interpret the attachment and any accompanying user message in the active journey context. The attachment is not approval for an action.');
+    if (transcriptionFailed) parts.push('Voice transcription was unavailable. Interpret only the readable caption or typed text; do not invent what the audio contained.');
   }
   if (button) {
     parts.push('The user selected the interactive WhatsApp option "' + button +
