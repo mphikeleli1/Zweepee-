@@ -23,6 +23,7 @@ export const CORE_INTENTS = Object.freeze([
   'GOOGLE_GMAIL_TRASH',
   'GOV_APPLICATION',
   'NSFAS',
+  'EDUCATION_APPLICATION',
   'SASSA',
   'TRADES_HIRE',
   'LEGAL_HELP',
