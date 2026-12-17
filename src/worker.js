@@ -1672,6 +1672,7 @@ const worker = {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        const isResumeParkedTask = frontDoorTasks.some(task => task.intent === 'WORK_ASSISTANT' && task.entities?.operation === 'RESUME_PARKED_TASK');
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
         // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
@@ -1862,7 +1863,7 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
-        if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent) &&
+        if (!buttonPayload && isResumeParkedTask &&
             Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
           if (frontDoorInterpretation?.ok) {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
