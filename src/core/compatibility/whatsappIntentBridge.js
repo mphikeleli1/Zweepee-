@@ -127,7 +127,59 @@ function legacyEntities(entities = [], intent = '') {
 export async function interpretWhatsAppWithCore(env, message, context = {}) {
   const activeJourney = makeCoreJourney(context);
   const result = await interpretInboundMessage(env, message, { activeJourney });
-  if (!result.ok) return { ok: false, reason: [result.code || 'CORE_INTERPRETATION_FAILED', ...(result.attempts || []).map(item => `${item.model || 'unknown-model'}=${item.reason || item.code || 'UNKNOWN'}`)].join(': '), attempts: result.attempts || [] };
+  if (!result.ok) {
+    const safeDiagnosticDetails = (details) => {
+      if (!details || typeof details !== 'object' || Array.isArray(details)) return undefined;
+      const safe = {};
+      if (details.responseShape && typeof details.responseShape === 'object') {
+        const shape = details.responseShape;
+        const cleanKeys = value => Array.isArray(value)
+          ? value.filter(key => typeof key === 'string' && /^[A-Za-z0-9_.-]{1,60}$/.test(key)).slice(0, 20)
+          : undefined;
+        safe.responseShape = {
+          ...(typeof shape.type === 'string' ? { type: shape.type.slice(0, 20) } : {}),
+          ...(typeof shape.length === 'number' ? { length: shape.length } : {}),
+          ...(cleanKeys(shape.keys) ? { keys: cleanKeys(shape.keys) } : {}),
+          ...(['response', 'result', 'choices', 'firstChoice', 'firstChoiceMessage'].filter(key =>
+            shape[key] && typeof shape[key] === 'object'
+          ).reduce((acc, key) => {
+            const nested = shape[key];
+            acc[key] = {
+              ...(typeof nested.type === 'string' ? { type: nested.type.slice(0, 20) } : {}),
+              ...(typeof nested.length === 'number' ? { length: nested.length } : {}),
+              ...(cleanKeys(nested.keys) ? { keys: cleanKeys(nested.keys) } : {})
+            };
+            return acc;
+          }, {}) )
+        };
+      }
+      if (Array.isArray(details.differingFields)) {
+        safe.differingFields = details.differingFields.filter(value =>
+          typeof value === 'string' && /^[a-zA-Z0-9_.()[\]-]{1,100}$/.test(value)
+        ).slice(0, 20);
+      }
+      for (const key of ['expected', 'actualType', 'entityIndex', 'evidencePresent', 'offsetsValid', 'sourceTextMatches', 'valueMatchesEvidence', 'verifierModelsChecked']) {
+        const value = details[key];
+        if (typeof value === 'string' && value.length <= 40) safe[key] = value;
+        else if (typeof value === 'number' || typeof value === 'boolean') safe[key] = value;
+        else if (Array.isArray(value)) safe[key] = value.filter(item => typeof item === 'string' && item.length <= 80).slice(0, 8);
+      }
+      return Object.keys(safe).length ? safe : undefined;
+    };
+    const diagnosticAttempts = (result.attempts || []).map(item => ({
+      model: String(item.model || 'unknown-model').slice(0, 100),
+      reason: String(item.reason || item.code || 'UNKNOWN').slice(0, 100),
+      ...(safeDiagnosticDetails(item.details) ? { details: safeDiagnosticDetails(item.details) } : {})
+    }));
+    const diagnosticText = diagnosticAttempts.map(item =>
+      `${item.model}=${item.reason}${item.details ? ` ${JSON.stringify(item.details)}` : ''}`
+    );
+    return {
+      ok: false,
+      reason: [result.code || 'CORE_INTERPRETATION_FAILED', ...diagnosticText].join(': ').slice(0, 3000),
+      attempts: result.attempts || []
+    };
+  }
 
   const envelope = result.value;
   const tasks = envelope.tasks.map((task) => ({
