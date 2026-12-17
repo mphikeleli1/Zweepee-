@@ -1360,7 +1360,7 @@ test('low-confidence OTHER cannot hijack an active employment interview', async 
 
 test('an active CV follow-up is parked during a new food request and restored with its prompt', async () => {
   const original = completedState();
-  const foodRequest = 'Order a meal from a nearby restaurant';
+  const foodRequest = 'Order from Mzansi Grill';
   const first = await sendWhatsAppMessage({
     text: foodRequest,
     initialState: original,
@@ -1373,7 +1373,10 @@ test('an active CV follow-up is parked during a new food request and restored wi
         taskId: 'food-task',
         intent: 'FOOD_GROCERY_ORDER',
         evidence: [{ start: 0, end: foodRequest.length, text: foodRequest }],
-        entities: [],
+        entities: [{
+          type: 'merchant', value: 'Mzansi Grill',
+          evidence: { start: foodRequest.indexOf('Mzansi Grill'), end: foodRequest.length, text: 'Mzansi Grill' }
+        }],
         missing: [],
         confidence: 0.96
       }],
