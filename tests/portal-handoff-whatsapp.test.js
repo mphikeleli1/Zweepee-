@@ -29,6 +29,13 @@ test('WhatsApp captures a user-reported provider reference without claiming veri
     put: async (_key, value) => { saved = JSON.parse(value); }
   };
   const engine = new WhatsAppSessionEngine(kv, null, null, db, {});
+  engine._lastAiInterpretation = {
+    text: 'SUBMITTED: SARS-REF-12345',
+    result: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, is_help_request: false, journey_type: 'submission-approval', evidence: 'SUBMITTED: SARS-REF-12345' }
+    } }
+  };
   const result = await engine.handleIncomingMessage('27820000000', 'SUBMITTED: SARS-REF-12345');
   assert.equal(result.execution.status, 'USER_REPORTED_SUBMISSION');
   assert.match(result.text, /user-reported, not authority-verified/i);
@@ -62,6 +69,13 @@ test('WhatsApp STATUS reports user-reported references as unverified', async () 
     put: async () => {}
   };
   const engine = new WhatsAppSessionEngine(kv, null, null, db, {});
+  engine._lastAiInterpretation = {
+    text: 'STATUS',
+    result: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, is_help_request: false, journey_type: 'submission-approval', evidence: 'STATUS' }
+    } }
+  };
   const result = await engine.handleIncomingMessage('27820000000', 'STATUS');
   assert.match(result.text, /USER_REPORTED_SUBMISSION/);
   assert.match(result.text, /SASSA-REF-77/);
