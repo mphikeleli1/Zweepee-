@@ -30,6 +30,50 @@ test('routes every free-form message through the AI binding', async () => {
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
 });
 
+
+test('recognises the exact drone specialist pilot request as a new request during an active Store Manager interview', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const role = 'drone specialist pilot';
+  const start = message.indexOf(role);
+  const interpretation = responseFor(message, {
+    tasks: [{
+      taskId: 'drone-job-request',
+      intent: 'JOB_SEEKING',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [{
+        type: 'role',
+        value: role,
+        evidence: { start, end: start + role.length, text: role }
+      }],
+      missing: [],
+      confidence: 0.95
+    }],
+    journey: {
+      disposition: 'NEW_REQUEST',
+      journeyId: 'legacy-store-manager-interview',
+      questionId: 'work-history:51',
+      stateVersion: 51
+    }
+  });
+  const activeJourney = {
+    journeyId: 'legacy-store-manager-interview',
+    questionId: 'work-history:51',
+    stateVersion: 51,
+    question: 'What was your monthly sales cycle as Store Manager?',
+    answerContract: { type: 'free_text' },
+    answerSchema: { validate: () => true }
+  };
+  let calls = 0;
+  const env = { AI: { run: async () => { calls++; return interpretation; } } };
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+  assert.equal(result.ok, true);
+  assert.equal(calls, 2, 'independent confirmation must still be required');
+  assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
+  assert.equal(result.value.tasks[0].entities[0].value, role);
+  assert.equal(result.value.journey.disposition, 'NEW_REQUEST');
+});
+
+
 test('fails closed when independent models disagree on the requested capability', async () => {
   const message = 'Please help me with this';
   const byModel = {
