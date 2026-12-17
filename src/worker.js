@@ -1494,7 +1494,7 @@ const worker = {
           currentQuestion: 'The user is answering an active ' + String(s.flow.rb) + ' preparation flow at step ' + String(s.flow.step || 0) + '. Determine whether this message answers the current flow question or is a separate new request. Never treat a new request as an answer.',
           answerContract: { type: 'free_text' }
         });
-        if (s.parkedFlow?.rb) activeJourneyContexts.push({
+        if (!s.flow && s.parkedFlow?.rb) activeJourneyContexts.push({
           type: 'parked-rulebook-flow',
           ruleBook: s.parkedFlow.rb,
           step: s.parkedFlow.step || 0,
