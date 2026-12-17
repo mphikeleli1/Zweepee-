@@ -21,6 +21,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   CV_REQUEST: 'employment.cv',
   GOV_APPLICATION: 'services.sa_administration',
   NSFAS: 'services.sa_administration',
+  EDUCATION_APPLICATION: 'education.applications',
   SASSA: 'services.sa_administration',
   TRADES_HIRE: 'commerce.trades',
   LEGAL_HELP: 'services.legal_navigation',
