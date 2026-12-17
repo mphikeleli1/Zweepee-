@@ -209,7 +209,8 @@ test('employment lifecycle Worker controls require Core-authorised operation fla
 
 test('Core bridge canonicalises saved-task controls only under WORK_ASSISTANT', () => {
   assert.equal(canonicalOperation('WORK_ASSISTANT', 'operation', 'resume my task'), 'RESUME_PARKED_TASK');
-  assert.equal(canonicalOperation('WORK_ASSISTANT', 'operation', 'cancel my task'), 'CANCEL_ACTIVE_TASK');
+  assert.equal(canonicalOperation('WORK_ASSISTANT', 'operation', 'cancel my task'), 'CANCEL_HEAVYWEIGHT_GUIDE');
+  assert.equal(canonicalOperation('WORK_ASSISTANT', 'operation', 'cancel'), 'CANCEL_HEAVYWEIGHT_GUIDE');
   assert.equal(canonicalOperation('WORK_ASSISTANT', 'operation', 'resume my journey'), 'RESUME_PARKED_TASK');
   assert.equal(canonicalOperation('JOB_SEEKING', 'operation', 'resume my task'), 'resume my task');
 });
@@ -220,9 +221,11 @@ test('parked task restoration and heavyweight controls require Core task operati
   const session = await readFile(new URL('../src/whatsapp/sessionEngine.js', import.meta.url), 'utf8');
   assert.match(worker, /const isResumeParkedTask = frontDoorTasks\.some\(task => task\.intent === 'WORK_ASSISTANT'/);
   assert.match(worker, /!buttonPayload && isResumeParkedTask &&/);
+  assert.match(worker, /!isCoreTaskControl && hasClassifiedNewTask/);
   assert.match(session, /const explicitJourneyControl = hasMatchingClassification && cached\?\.ok === true/);
   assert.match(session, /const isResumeParkedSessionTask = gateTasks\.some\(task => task\.intent === 'WORK_ASSISTANT'/);
   assert.match(session, /if \(!buttonPayload && isResumeParkedSessionTask &&/);
   assert.match(session, /&&\s*isResumeParkedTask\) \{/);
-  assert.match(session, /if \(isCancelActiveTask\) \{/);
+  assert.match(session, /if \(isCancelHeavyweightGuide\) \{/);
+  assert.match(session, /!isCoreTaskControl && isGroundedNewTask/);
 });
