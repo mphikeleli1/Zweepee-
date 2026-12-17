@@ -1361,7 +1361,12 @@ test('CV work-history follow-up is parked during a new food request and restored
     text: 'resume',
     usersKv: first.usersKv,
     sessionsKv: first.sessionsKv,
-    aiResults: [noTask]
+    aiResults: [{
+      language: 'en',
+      tasks: [task('RESUME_SAVED_TASK', 'resume', 'resume saved task')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
   });
   const reply = resumed.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.equal(JSON.parse(await resumed.sessionsKv.get(`session:${sender}`)).cvAwaiting, true);
