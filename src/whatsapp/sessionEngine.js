@@ -2619,8 +2619,6 @@ export class WhatsAppSessionEngine {
             googleOAuth: this.universalExecution?.googleOAuth || null
           });
           if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
-          delete gateSession.pendingAccountErasure;
-          await this.saveSession(waId, gateSession);
           const googleNote = result.googleRevocationUnconfirmed
             ? '\\n\\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
             : '';
