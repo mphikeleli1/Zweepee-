@@ -100,6 +100,41 @@ test('never executes a typed event when Core interpretation fails or is unavaila
   assert.equal(executions, 0);
 });
 
+
+test('passes the exact active Core journey and answer schema into typed-event interpretation', async () => {
+  const journey = {
+    journeyId: 'journey-1', status: 'ACTIVE', version: 4, capability: 'employment.candidate',
+    currentQuestion: {
+      questionId: 'question-1', text: 'What role are you applying for?',
+      answerContract: { type: 'free_text' }
+    }
+  };
+  let seenContext = null;
+  const result = await coordinateTypedInboundEvent({
+    envelope, eventStore: eventStore(), env: { AI: { async run() { return {}; } } },
+    modalityAdapters: {
+      BUTTON: {
+        async interpret() { return { ok: true, message: 'The user selected an answer to the current question.' }; },
+        async handle({ interpretation }) { return { ok: true, outcome: interpretation.journey.disposition }; },
+        async reconcile() { return { ok: true }; }
+      }
+    },
+    adapterContext: {
+      journeyStore: { async listByActor() { return [journey]; } },
+      resolveAnswerSchema() { return { validate() { return { ok: true }; } }; }
+    },
+    interpretInbound: async (_env, _message, context) => {
+      seenContext = context;
+      return { ok: true, value: { tasks: [], journey: { disposition: 'ANSWER' } } };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(seenContext.activeJourney.journeyId, 'journey-1');
+  assert.equal(seenContext.activeJourney.questionId, 'question-1');
+  assert.equal(seenContext.activeJourney.stateVersion, 4);
+  assert.equal(typeof seenContext.activeJourney.answerSchema.validate, 'function');
+});
+
 test('preserves retryable modality outcomes in the durable recovery ledger', async () => {
   const store = eventStore();
   const result = await coordinateTypedInboundEvent({
