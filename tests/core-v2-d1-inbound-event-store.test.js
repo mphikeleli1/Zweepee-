@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1InboundEventStore } from '../src/core/orchestration/d1InboundEventStore.js';
+import { decryptCoreRecord, isEncryptedCoreRecord } from '../src/core/persistence/encryptedRecord.js';
+const KEY = 'test-core-state-encryption-key-32chars-minimum';
 
 function fakeDb() {
   const rows = new Map();
@@ -105,7 +107,7 @@ test('claims a new inbound event once and blocks concurrent duplicate processing
 
 test('completed inbound events replay the recorded result without reprocessing', async () => {
   const storeDb = fakeDb();
-  const store = createD1InboundEventStore(storeDb);
+  const store = createD1InboundEventStore(storeDb, KEY);
   const claim = await store.claim(identity);
   const result = { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED', journeyId: 'journey-1' };
   assert.equal((await store.complete({ ...identity, token: claim.token, result })).ok, true);
@@ -189,7 +191,7 @@ test('expired initial processing returns the original message payload for univer
 
 test('write-ahead validated answers survive an isolate crash and are returned for exact replay', async () => {
   const db = fakeDb();
-  const store = createD1InboundEventStore(db);
+  const store = createD1InboundEventStore(db, KEY);
   const claim = await store.claim({ ...identity, now: 100 });
   const preparedAnswer = {
     code: 'VALIDATED_JOURNEY_ANSWER',
@@ -214,7 +216,7 @@ test('write-ahead validated answers survive an isolate crash and are returned fo
 
 test('typed provider payload is preserved across lease expiry and cleared after completion', async () => {
   const db = fakeDb();
-  const store = createD1InboundEventStore(db);
+  const store = createD1InboundEventStore(db, KEY);
   const payload = {
     type: 'location',
     location: { latitude: -26.1076, longitude: 28.0567 },
@@ -223,7 +225,9 @@ test('typed provider payload is preserved across lease expiry and cleared after 
   const first = await store.claim({ ...identity, payload, now: 100 });
   assert.equal(first.ok, true);
   const stored = [...db.rows.values()][0];
-  assert.deepEqual(JSON.parse(stored.payload_json), payload);
+  assert.equal(isEncryptedCoreRecord(stored.payload_json), true);
+  assert.equal(isEncryptedCoreRecord(stored.message_text), true);
+  assert.deepEqual((await decryptCoreRecord(stored.payload_json, KEY, 'core_v2_inbound_events', identity.actorId, identity.eventId + ':payload')).value, payload);
   const recovered = await store.claim({ ...identity, payload, now: 120101 });
   assert.equal(recovered.ok, true);
   assert.equal(recovered.recovery, true);
