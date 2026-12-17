@@ -1246,12 +1246,6 @@ const worker = {
         let voiceHeard = null;
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
           const earlyTransport = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
-          if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
-            inboundPhase = 'SIDE_EFFECT';
-            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
-            await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
-          }
           if (greenMessage.audio) {
             const heard = await transcribeVoiceNote(env, greenMessage.audio);
             if (heard.ok) {
@@ -1268,7 +1262,7 @@ const worker = {
           }
         }
 
-        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media)) {
+        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia)) {
           console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
           return await inboundResponse(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
@@ -1601,7 +1595,9 @@ const worker = {
             kind: greenMessage.media.kind || 'media',
             fileName: greenMessage.media.fileName || null,
             mimeType: greenMessage.media.mimeType || greenMessage.media.contentType || null
-          } : null,
+          } : greenMessage?.unsupportedMedia ? {
+            kind: String(greenMessage.unsupportedMedia).slice(0, 40)
+          } : greenMessage?.audio ? { kind: 'audio' } : null,
           storedSelection: isStoredGoogleSelection ? {
             index: storedSelectionIndex + 1,
             source: isStoredDriveSelection ? 'DRIVE' : 'GMAIL'
@@ -1880,6 +1876,10 @@ const worker = {
         if (menuImageExtractionFailure) {
           await transportAdapter.sendMessage(sender, { text: menuImageExtractionFailure });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (greenMessage?.unsupportedMedia && !String(messageText || '').trim()) {
+          await transportAdapter.sendMessage(sender, { text: `I can't read ${String(greenMessage.unsupportedMedia).slice(0, 40)}s yet. Please type what you need, or send a voice note. 🙏` });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
