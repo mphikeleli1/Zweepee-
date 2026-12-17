@@ -67,3 +67,13 @@ test('passport Durable Object rejects unsupported methods', async () => {
   const response = await durable.fetch(new Request('https://mrai.test/passport', { method: 'DELETE' }));
   assert.equal(response.status, 405);
 });
+
+test('passport read opportunistically migrates legacy plaintext when the key is configured', async () => {
+  const state = makeState({ name: 'Legacy Candidate' });
+  const durable = new UserPassportDO(state, { LEGACY_STATE_ENCRYPTION_KEY: secret });
+  const read = await durable.fetch(new Request('https://mrai.test/passport'));
+  assert.equal((await read.json()).name, 'Legacy Candidate');
+  assert.equal(typeof state.read(), 'string');
+  assert.match(state.read(), /^enc:v1:/);
+  assert.equal(state.read().includes('Legacy Candidate'), false);
+});
