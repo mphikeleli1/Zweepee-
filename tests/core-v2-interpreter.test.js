@@ -183,7 +183,7 @@ test('fails closed when independent models disagree on the requested capability'
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
-  assert.equal(calls, 5);
+  assert.equal(calls, 4, 'the default rotation contains four non-retired models');
 });
 
 test('fails closed when the AI binding is unavailable', async () => {
