@@ -89,8 +89,12 @@ export async function collectCore2ArchitectureAudit() {
   const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
   const intentGateChecks = {
     workerDefaultsToCoreInterpreter: worker.includes(': interpretWhatsAppWithCore'),
-    workerClassifiesFreeTextBeforeDispatch: worker.includes('incomingForIntent.length > 0 && !isStoredGoogleSelection'),
-    workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && !buttonPayload && !locationObj'),
+    workerClassifiesEveryInboundInteractionBeforeDispatch:
+      worker.includes('buildCoreInterpretationInput') &&
+      worker.includes('if (coreInterpretationInput.length > 0)') &&
+      worker.includes('classifyMessage(env, coreInterpretationInput') &&
+      !worker.includes('if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection'),
+    workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && coreInterpretationInput.length > 0)'),
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
     sessionDoesNotResolveRawDestination: !session.includes('resolveDestination(incoming)'),
