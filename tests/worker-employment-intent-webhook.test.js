@@ -1375,7 +1375,7 @@ test('an active CV follow-up is parked during a new food request and restored wi
         evidence: [{ start: 0, end: foodRequest.length, text: foodRequest }],
         entities: [{
           type: 'store', value: 'Mzansi Grill',
-          evidence: { start: foodRequest.indexOf('Mzansi Grill'), end: foodRequest.length, text: 'Mzansi Grill' }
+          evidence: { start: foodRequest.indexOf('Mzansi Grill'), end: foodRequest.indexOf('Mzansi Grill') + 'Mzansi Grill'.length, text: 'Mzansi Grill' }
         }],
         missing: [],
         confidence: 0.96
