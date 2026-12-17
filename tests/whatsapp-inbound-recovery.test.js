@@ -214,6 +214,32 @@ test('events that exceed the replay attempt cap are quarantined and ask the send
 });
 
 
+
+test('a recovery batch sends at most one resend notice per sender', async () => {
+  const db = recoveryDb([
+    staleEvent({ message_id: 'message-1', processing_phase: 'SIDE_EFFECT' }),
+    staleEvent({ message_id: 'message-2', processing_phase: 'SIDE_EFFECT', updated_at: 2 }),
+    staleEvent({ message_id: 'message-3', processing_phase: 'SIDE_EFFECT', updated_at: 3 })
+  ]);
+  const messages = [];
+  const result = await reconcileStaleWhatsAppInboundEvents(db, {
+    now: 10 * 60 * 1000,
+    async replay() { assert.fail('unsafe events must not replay'); },
+    async notify(input) { messages.push(input.text); return true; }
+  });
+  assert.equal(result.notified, 1);
+  assert.equal(messages.length, 1);
+  assert.equal([...db.events.values()].filter(row => row.recovery_notified_at != null).length, 3);
+  const next = await reconcileStaleWhatsAppInboundEvents(db, {
+    now: 11 * 60 * 1000,
+    async replay() { assert.fail('unsafe events must not replay'); },
+    async notify(input) { messages.push(input.text); return true; }
+  });
+  assert.equal(next.examined, 0);
+  assert.equal(messages.length, 1);
+});
+
+
 test('Green-API recovery uses the same legacy no-token authorization policy as live inbound webhooks', async () => {
   assert.equal(await verifyGreenApiWebhookAuthorization('', undefined), true);
   assert.equal(await verifyGreenApiWebhookAuthorization('', 'Bearer unexpected-token'), false);
