@@ -211,7 +211,21 @@ test('education applications are a first-class Core intent with a separate prepa
   assert.ok(capability.featureIds.includes('education.profile_and_application_domain'));
 });
 
-test('profile name updates require a first-class Core capability', () => {\n  const nameMessage = 'My name is Busani';\n  const result = validateInterpretationEnvelope({\n    schemaVersion: '2.0', interpretationId: 'profile-name-1', language: 'en',\n    tasks: [{ taskId: 'profile-name-task', intent: 'PROFILE_MANAGEMENT',\n      evidence: [{ start: 0, end: nameMessage.length, text: nameMessage }],\n      entities: [{ type: 'name', value: 'Busani', evidence: { start: 11, end: 17, text: 'Busani' } }],\n      missing: [], confidence: 0.99 }],\n    journey: { disposition: 'NONE' }\n  }, nameMessage, { entitySchemas: ENTITY_SCHEMAS });\n  assert.equal(result.ok, true);\n  assert.equal(DEFAULT_CAPABILITY_REGISTRY.getByIntent('PROFILE_MANAGEMENT').capabilityId, 'profile.personal_details');\n});\n\ntest('account deletion is a Core intent with a deterministic privacy capability', () => {
+test('profile name updates require a first-class Core capability', () => {
+  const nameMessage = 'My name is Busani';
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'profile-name-1', language: 'en',
+    tasks: [{ taskId: 'profile-name-task', intent: 'PROFILE_MANAGEMENT',
+      evidence: [{ start: 0, end: nameMessage.length, text: nameMessage }],
+      entities: [{ type: 'name', value: 'Busani', evidence: { start: 11, end: 17, text: 'Busani' } }],
+      missing: [], confidence: 0.99 }],
+    journey: { disposition: 'NONE' }
+  }, nameMessage, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, true);
+  assert.equal(DEFAULT_CAPABILITY_REGISTRY.getByIntent('PROFILE_MANAGEMENT').capabilityId, 'profile.personal_details');
+});
+
+test('account deletion is a Core intent with a deterministic privacy capability', () => {
   const request = 'Please delete my mrAI account';
   const result = validateInterpretationEnvelope({
     schemaVersion: '2.0',
