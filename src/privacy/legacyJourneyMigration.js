@@ -48,7 +48,7 @@ export async function migrateLegacyJourneyD1Batch({
   for (const row of records) {
     const actorId = String(row?.phone_number || '');
     const serialized = row?.state_json;
-    if (!/^\\d{8,15}$/.test(actorId) || typeof serialized !== 'string' ||
+    if (!/^\d{8,15}$/.test(actorId) || typeof serialized !== 'string' ||
         !Number.isSafeInteger(Number(row?.updated_at))) {
       report.invalid += 1;
       continue;
