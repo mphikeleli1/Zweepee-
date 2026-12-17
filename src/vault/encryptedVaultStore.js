@@ -40,6 +40,11 @@ async function deriveKey(secret) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
+async function ownerLookupKey(owner, secret) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  const key = await crypto.subtle.importKey('raw', digest, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return encode(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(owner))));
+}
 function aad(owner, itemId, purpose) {
   return new TextEncoder().encode('mrai-vault:v1:' + purpose + ':' + owner + ':' + itemId);
 }
@@ -94,6 +99,7 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
         return { ok: false, code: 'VAULT_DOCUMENT_INVALID' };
       }
       const itemId = uuid();
+      const ownerKey = await ownerLookupKey(owner, encryptionSecret);
       const objectKey = 'vault/v1/' + uuid();
       const key = await deriveKey(encryptionSecret);
       const metadata = {
@@ -107,8 +113,8 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       await bucket.put(objectKey, encryptedObject, { httpMetadata: { contentType: 'application/octet-stream' } });
       try {
         await db.prepare(
-          'INSERT INTO mrai_vault_items (owner_actor_id, item_id, object_key, metadata_ciphertext, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-        ).bind(owner, itemId, objectKey, metadataCiphertext, metadata.createdAt, metadata.updatedAt).run();
+          'INSERT INTO mrai_vault_items (owner_key, item_id, object_key, metadata_ciphertext, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(ownerKey, itemId, objectKey, metadataCiphertext, metadata.createdAt, metadata.updatedAt).run();
       } catch (error) {
         try { await bucket.delete(objectKey); } catch (_) {}
         throw error;
@@ -120,9 +126,10 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       const owner = cleanActor(ownerActorId);
       const id = typeof itemId === 'string' ? itemId.trim().slice(0, 180) : '';
       if (!owner || !id) return null;
+      const ownerKey = await ownerLookupKey(owner, encryptionSecret);
       const row = await db.prepare(
-        'SELECT item_id, object_key, metadata_ciphertext FROM mrai_vault_items WHERE owner_actor_id = ? AND item_id = ? LIMIT 1'
-      ).bind(owner, id).first();
+        'SELECT item_id, object_key, metadata_ciphertext FROM mrai_vault_items WHERE owner_key = ? AND item_id = ? LIMIT 1'
+      ).bind(ownerKey, id).first();
       if (!row) return null;
       const key = await deriveKey(encryptionSecret);
       const metadata = await decryptMetadata(row.metadata_ciphertext, key, owner, id);
@@ -138,9 +145,10 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       const owner = cleanActor(ownerActorId);
       if (!owner) return [];
       const boundedLimit = Math.max(1, Math.min(100, Number.isSafeInteger(limit) ? limit : 50));
+      const ownerKey = await ownerLookupKey(owner, encryptionSecret);
       const rows = await db.prepare(
-        'SELECT item_id, metadata_ciphertext FROM mrai_vault_items WHERE owner_actor_id = ? ORDER BY updated_at DESC LIMIT ?'
-      ).bind(owner, boundedLimit).all();
+        'SELECT item_id, metadata_ciphertext FROM mrai_vault_items WHERE owner_key = ? ORDER BY updated_at DESC LIMIT ?'
+      ).bind(ownerKey, boundedLimit).all();
       const key = await deriveKey(encryptionSecret);
       const items = [];
       for (const row of rows?.results || []) {
@@ -154,12 +162,13 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       const owner = cleanActor(ownerActorId);
       const id = typeof itemId === 'string' ? itemId.trim().slice(0, 180) : '';
       if (!owner || !id) return { ok: false, code: 'VAULT_INPUT_INVALID' };
+      const ownerKey = await ownerLookupKey(owner, encryptionSecret);
       const row = await db.prepare(
-        'SELECT object_key FROM mrai_vault_items WHERE owner_actor_id = ? AND item_id = ? LIMIT 1'
-      ).bind(owner, id).first();
+        'SELECT object_key FROM mrai_vault_items WHERE owner_key = ? AND item_id = ? LIMIT 1'
+      ).bind(ownerKey, id).first();
       if (!row) return { ok: false, code: 'VAULT_ITEM_NOT_FOUND' };
       await bucket.delete(row.object_key);
-      await db.prepare('DELETE FROM mrai_vault_items WHERE owner_actor_id = ? AND item_id = ?').bind(owner, id).run();
+      await db.prepare('DELETE FROM mrai_vault_items WHERE owner_key = ? AND item_id = ?').bind(ownerKey, id).run();
       return { ok: true };
     }
   });
