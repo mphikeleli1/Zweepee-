@@ -34,6 +34,36 @@ function parseObject(output) {
   }
 }
 
+function alignExactEvidenceSpans(parsed, message) {
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.tasks)) return parsed;
+
+  const align = (span) => {
+    if (!span || typeof span !== 'object' || typeof span.text !== 'string' || !span.text) return span;
+    if (Number.isInteger(span.start) && Number.isInteger(span.end) &&
+        span.start >= 0 && span.end > span.start &&
+        message.slice(span.start, span.end) === span.text) return span;
+
+    const start = message.indexOf(span.text);
+    if (start < 0 || message.indexOf(span.text, start + 1) !== -1) return span;
+    return { ...span, start, end: start + span.text.length };
+  };
+
+  return {
+    ...parsed,
+    tasks: parsed.tasks.map((task) => {
+      if (!task || typeof task !== 'object') return task;
+      return {
+        ...task,
+        evidence: Array.isArray(task.evidence) ? task.evidence.map(align) : task.evidence,
+        entities: Array.isArray(task.entities) ? task.entities.map((entity) => {
+          if (!entity || typeof entity !== 'object') return entity;
+          return { ...entity, evidence: align(entity.evidence) };
+        }) : task.entities
+      };
+    })
+  };
+}
+
 function safeJourneyContext(activeJourney) {
   if (!activeJourney) return null;
   return {
@@ -181,7 +211,8 @@ export async function interpretInboundMessage(env, message, context = {}, option
     }
 
     const parsed = parseObject(raw);
-    const checked = validateInterpretationEnvelope(parsed, message, validation);
+    const grounded = alignExactEvidenceSpans(parsed, message);
+    const checked = validateInterpretationEnvelope(grounded, message, validation);
     if (!checked.ok) errors.push({ model, reason: checked.code });
     const result = checked.ok ? { ok: true, value: checked.value } : { ok: false, code: checked.code };
     checkedByModel.set(model, result);
