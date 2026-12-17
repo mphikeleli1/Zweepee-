@@ -157,7 +157,7 @@ export async function collectCore2ArchitectureAudit() {
       const gateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
       const inputIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
       const resumeGuardIndex = worker.indexOf('if (!buttonPayload && !locationObj && isCoreAuthorizedSavedTaskResume');
-      const normalGuardIndex = worker.indexOf('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }');
+      const normalGuardIndex = worker.lastIndexOf('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }');
       return dispatches.length === 2 &&
         gateIndex >= 0 && inputIndex >= 0 &&
         dispatches.every(index => index > gateIndex && index > inputIndex) &&
