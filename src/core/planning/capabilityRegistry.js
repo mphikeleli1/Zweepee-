@@ -19,6 +19,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   GIFT_OR_DELIVERY_TO_OTHER: 'commerce.delivery',
   JOB_SEEKING: 'employment.candidate',
   RESUME_SAVED_TASK: 'conversation',
+  ACCOUNT_MANAGEMENT: 'privacy.account_management',
   CV_REQUEST: 'employment.cv',
   GOV_APPLICATION: 'services.sa_administration',
   NSFAS: 'services.sa_administration',
