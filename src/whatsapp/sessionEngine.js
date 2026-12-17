@@ -152,7 +152,7 @@ export class WhatsAppSessionEngine {
     this.employmentJourney = new EmploymentJourneyEngine(db, {
       application: new LeverApplicationAdapter(env),
       stateEncryptionSecret: env?.LEGACY_STATE_ENCRYPTION_KEY,
-      stateEncryptionRequired: env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true' || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true'
+      stateEncryptionRequired: env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true'
     });
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
