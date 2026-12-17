@@ -223,6 +223,6 @@ test('parked task restoration and heavyweight controls require Core task operati
   assert.match(session, /const explicitJourneyControl = hasMatchingClassification && cached\?\.ok === true/);
   assert.match(session, /const isResumeParkedSessionTask = gateTasks\.some\(task => task\.intent === 'WORK_ASSISTANT'/);
   assert.match(session, /if \(!buttonPayload && isResumeParkedSessionTask &&/);
-  assert.match(session, /if \(isResumeParkedTask\) \{/);
+  assert.match(session, /&&\s*isResumeParkedTask\) \{/);
   assert.match(session, /if \(isCancelActiveTask\) \{/);
 });
