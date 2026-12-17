@@ -5,6 +5,7 @@ import { UserPassportDO } from '../src/agents/personalAgent.js';
 import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
 import { ExecutionService } from '../src/execution/index.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { buildOrchestrationTasks, normalizeInterpretation, interpretMessage } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
 
@@ -653,6 +654,43 @@ test('a grounded structured general quote operation starts the general quote flo
 
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.equal(savedSession.flow?.rb, 'QUOTE');
+});
+
+test('a new job request refreshes the role on an already completed candidate profile', async () => {
+  const originalUpsert = EmploymentJourneyEngine.prototype.upsertCandidate;
+  const originalFind = EmploymentJourneyEngine.prototype.findMatchingVacancies;
+  let upsertedProfile = null;
+  let searchedProfile = null;
+  EmploymentJourneyEngine.prototype.upsertCandidate = async function ({ profile }) {
+    upsertedProfile = structuredClone(profile);
+    return { success: true, authorised: false, candidateId: 'candidate-test' };
+  };
+  EmploymentJourneyEngine.prototype.findMatchingVacancies = async function (profile) {
+    searchedProfile = structuredClone(profile);
+    return { success: true, vacancies: [] };
+  };
+  try {
+    const message = 'Find me a job as a drone specialist pilot';
+    const jobTask = {
+      ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+      entities: { target_role: 'drone specialist pilot' }
+    };
+    const result = await sendWhatsAppMessage({
+      text: message,
+      initialState: completedState(),
+      aiResults: [
+        { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null },
+        { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null }
+      ]
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.savedState.data.targetRole, 'drone specialist pilot');
+    assert.equal(upsertedProfile.targetRole, 'drone specialist pilot');
+    assert.equal(searchedProfile.targetRole, 'drone specialist pilot');
+  } finally {
+    EmploymentJourneyEngine.prototype.upsertCandidate = originalUpsert;
+    EmploymentJourneyEngine.prototype.findMatchingVacancies = originalFind;
+  }
 });
 
 test('job requests are not routed by a job phrase recogniser', async () => {
