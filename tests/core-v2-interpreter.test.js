@@ -94,6 +94,41 @@ test('recognises the exact drone specialist pilot request as a new request durin
 
 
 
+test('normalizes omitted active-journey disposition to NEW_REQUEST only when grounded tasks exist', async () => {
+  const message = 'Get KFC';
+  const activeJourney = {
+    journeyId: 'food-location',
+    questionId: 'suburb',
+    stateVersion: 1,
+    question: 'Which suburb and city should I check?',
+    answerContract: { type: 'free_text' },
+    answerSchema: { validate: () => true }
+  };
+  const modelOutput = responseFor(message, {
+    tasks: [{
+      taskId: 'food-request',
+      intent: 'FOOD_GROCERY_ORDER',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [{
+        type: 'store',
+        value: 'KFC',
+        evidence: { start: 4, end: 7, text: 'KFC' }
+      }],
+      missing: [],
+      confidence: 0.95
+    }],
+    journey: { disposition: 'NONE' }
+  });
+  let calls = 0;
+  const env = { AI: { run: async () => { calls++; return modelOutput; } } };
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+  assert.equal(result.ok, true);
+  assert.equal(calls, 2, 'new request must still receive independent confirmation');
+  assert.equal(result.value.journey.disposition, 'NEW_REQUEST');
+  assert.equal(result.value.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(result.value.tasks[0].entities[0].value, 'KFC');
+});
+
 test('independent agreement accepts different valid evidence spans for the same grounded intent', async () => {
   const message = 'Find me a job as a drone specialist pilot';
   const first = responseFor(message, {
