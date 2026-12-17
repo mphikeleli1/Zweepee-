@@ -62,6 +62,27 @@ export const EMPLOYMENT_SOURCE_NETWORK = Object.freeze([
     ]
   },
   {
+    lane: 'SCHOOL_ADMISSIONS_AND_PLACEMENT',
+    label: 'School discovery, admissions and placement',
+    sources: [
+      { id: 'PROVINCIAL_SCHOOL_ADMISSIONS', label: 'Provincial education department online admissions portals', state: 'PLANNED' },
+      { id: 'PUBLIC_HIGH_SCHOOL_ADMISSIONS', label: 'Public high-school applications, placement and transfers', state: 'PLANNED' },
+      { id: 'INDEPENDENT_SCHOOL_ADMISSIONS', label: 'Independent and private school admissions', state: 'PLANNED' },
+      { id: 'SCHOOL_ADMISSIONS_APPEALS', label: 'Admissions appeals, waitlists and placement follow-up', state: 'PLANNED' },
+      { id: 'SCHOOL_FEES_AND_ASSISTANCE', label: 'School fees, exemptions, financial assistance and scholarships', state: 'PLANNED' }
+    ]
+  },
+  {
+    lane: 'SCHOOL_LEAVER_TRANSITIONS',
+    label: 'Final-year school learners and next-step applications',
+    sources: [
+      { id: 'GRADE_12_POSTSCHOOL_APPLICATIONS', label: 'Grade 12 and school-leaver university, university of technology and TVET applications', state: 'PLANNED' },
+      { id: 'SCHOOL_LEAVER_BURSARIES', label: 'School-leaver bursaries, scholarships and financial aid', state: 'PLANNED' },
+      { id: 'SCHOOL_LEAVER_TRAINING', label: 'School-leaver learnerships, apprenticeships and skills programmes', state: 'PLANNED' },
+      { id: 'SCHOOL_LEAVER_GAP_YEAR', label: 'Structured gap-year, youth and volunteering opportunities', state: 'PLANNED' }
+    ]
+  },
+  {
     lane: 'EARLY_CAREER_AND_SPECIALIST',
     label: 'Learnerships and specialist opportunities',
     sources: [
