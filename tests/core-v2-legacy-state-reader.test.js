@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLegacyStateReader } from '../src/core/compatibility/legacyStateReader.js';
+import { encodeLegacyState } from '../src/privacy/legacyStateCrypto.js';
 
 function makeDb(row) {
   const calls = [];
@@ -66,4 +67,32 @@ test('legacy state bridge rejects invalid actors and corrupt or malformed checkp
 
 test('legacy state bridge never accepts a missing or non-D1 database', () => {
   assert.throws(() => createLegacyStateReader(null), /D1-compatible/);
+});
+
+test('legacy state bridge decrypts authenticated checkpoints and rejects wrong keys and plaintext in strict mode', async () => {
+  const secret = 'legacy-state-test-key-at-least-32-characters';
+  const actorId = '27821234567';
+  const payload = await encodeLegacyState({ cart: [{ sku: 'private-item' }] }, {
+    secret, purpose: 'employment-journey-d1', actorId, recordId: 'mrai_journey_state'
+  });
+  const encryptedReader = createLegacyStateReader(
+    makeDb({ state_json: payload, updated_at: 1235 }),
+    { stateEncryptionSecret: secret, stateEncryptionRequired: true }
+  );
+  const result = await encryptedReader.readSnapshot(actorId);
+  assert.equal(result.ok, true);
+  assert.equal(result.state.cart[0].sku, 'private-item');
+  assert.equal(result.sourcePayload, payload);
+
+  const wrongKey = createLegacyStateReader(
+    makeDb({ state_json: payload, updated_at: 1235 }),
+    { stateEncryptionSecret: 'wrong-key-that-is-long-enough-for-testing', stateEncryptionRequired: true }
+  );
+  assert.equal((await wrongKey.readSnapshot(actorId)).code, 'LEGACY_STATE_DECRYPTION_FAILED');
+
+  const plaintext = createLegacyStateReader(
+    makeDb({ state_json: JSON.stringify({ cart: [] }), updated_at: 1235 }),
+    { stateEncryptionSecret: secret, stateEncryptionRequired: true }
+  );
+  assert.equal((await plaintext.readSnapshot(actorId)).code, 'LEGACY_STATE_PLAINTEXT_BLOCKED');
 });
