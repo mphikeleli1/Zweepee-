@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildCoreInterpretationInput } from '../src/core/transport/whatsappInteractionInput.js';
+
+test('keeps ordinary user text unchanged for Core interpretation', () => {
+  assert.equal(buildCoreInterpretationInput({ messageText: 'Find me a drone pilot job' }), 'Find me a drone pilot job');
+});
+
+test('converts button taps into interpretation input without granting approval', () => {
+  const value = buildCoreInterpretationInput({ buttonPayload: 'confirm-order' });
+  assert.match(value, /interactive WhatsApp option/);
+  assert.match(value, /not.*permission/i);
+});
+
+test('converts location pins into interpretation input without granting approval', () => {
+  const value = buildCoreInterpretationInput({ location: { latitude: -26.1, longitude: 28.0, address: 'Sandton' } });
+  assert.match(value, /location pin/);
+  assert.match(value, /Sandton/);
+  assert.match(value, /not approval/i);
+});
+
+test('converts saved Google result selections into state-bound interpretation input', () => {
+  assert.match(buildCoreInterpretationInput({ storedSelection: { index: 2, source: 'GMAIL' } }), /result number 2.*Gmail inbox/);
+  assert.equal(buildCoreInterpretationInput({ storedSelection: { index: 0, source: 'GMAIL' } }), '');
+});
