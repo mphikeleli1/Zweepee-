@@ -121,6 +121,7 @@ export function canonicalOperation(intent, field, rawValue) {
   if (intent === 'WORK_ASSISTANT') {
     const controls = new Map([
       ['resume my task', 'RESUME_PARKED_TASK'], ['continue my task', 'RESUME_PARKED_TASK'],
+      ['resume', 'RESUME_PARKED_TASK'], ['continue', 'RESUME_PARKED_TASK'],
       ['resume previous task', 'RESUME_PARKED_TASK'], ['continue previous task', 'RESUME_PARKED_TASK'],
       ['resume my previous task', 'RESUME_PARKED_TASK'], ['continue my previous task', 'RESUME_PARKED_TASK'],
       ['resume my journey', 'RESUME_PARKED_TASK'], ['continue my journey', 'RESUME_PARKED_TASK'],
