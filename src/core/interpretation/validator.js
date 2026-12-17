@@ -97,7 +97,15 @@ function validateJourney(journey, activeJourney, tasks, message) {
 export function validateInterpretationEnvelope(input, message, options = {}) {
   if (!isRecord(input)) return failure('INTERPRETATION_NOT_OBJECT');
   if (typeof message !== 'string' || message.length > MAX_MESSAGE_LENGTH) return failure('INVALID_MESSAGE');
-  if (input.schemaVersion !== INTERPRETATION_SCHEMA_VERSION) return failure('UNSUPPORTED_SCHEMA_VERSION');
+  if (input.schemaVersion !== INTERPRETATION_SCHEMA_VERSION) {
+    return failure('UNSUPPORTED_SCHEMA_VERSION', {
+      expected: INTERPRETATION_SCHEMA_VERSION,
+      actualType: typeof input.schemaVersion,
+      ...(typeof input.schemaVersion === 'string' || typeof input.schemaVersion === 'number'
+        ? { actual: String(input.schemaVersion).slice(0, 40) }
+        : {})
+    });
+  }
   if (!isText(input.interpretationId, 128)) return failure('MISSING_INTERPRETATION_ID');
   if (!isText(input.language, 12)) return failure('MISSING_LANGUAGE');
   if (!Array.isArray(input.tasks) || input.tasks.length > MAX_TASKS_PER_MESSAGE) return failure('INVALID_TASK_LIST');
@@ -129,8 +137,24 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
       if (!Array.isArray(allowedEntityTypes) || !allowedEntityTypes.includes(entity.type)) {
         return failure('ENTITY_NOT_ALLOWED_FOR_INTENT', { intent: rawTask.intent, type: entity.type });
       }
-      if (!validateSpan(entity.evidence, message)) return failure('UNGROUNDED_ENTITY');
-      if (entity.value !== entity.evidence.text) return failure('ENTITY_VALUE_NOT_EXACT_EVIDENCE');
+      if (!validateSpan(entity.evidence, message)) {
+        const span = isRecord(entity.evidence) ? entity.evidence : null;
+        const offsetsValid = !!span && isInteger(span.start) && isInteger(span.end) &&
+          span.start >= 0 && span.end > span.start && span.end <= message.length;
+        return failure('UNGROUNDED_ENTITY', {
+          entityIndex: entities.length,
+          type: entity.type,
+          evidencePresent: !!span,
+          offsetsValid,
+          sourceTextMatches: offsetsValid && typeof span.text === 'string' &&
+            span.text === message.slice(span.start, span.end)
+        });
+      }
+      if (entity.value !== entity.evidence.text) return failure('ENTITY_VALUE_NOT_EXACT_EVIDENCE', {
+        entityIndex: entities.length,
+        type: entity.type,
+        valueMatchesEvidence: false
+      });
       entities.push(Object.freeze({
         type: entity.type,
         value: entity.value,
