@@ -26,7 +26,7 @@ import { AgentExecutionEngine } from '../lib/executionEngine.js';
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
 import { createSubmissionPartnerAdapters } from '../commerce/submissionPartnerAdapter.js';
-import { resolveDestination, getDestination } from '../lib/destinationRegistry.js';
+import { getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
@@ -113,8 +113,6 @@ import { PaystackPaymentGateway } from '../payments/paystack.js';
 import { PayFastPaymentGateway } from '../payments/payfast.js';
 import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
-import { processRound2RuleBookRequest } from './round2Handlers.js';
-import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
 export class WhatsAppSessionEngine {
@@ -644,14 +642,18 @@ export class WhatsAppSessionEngine {
         }
       }
     }
+    // New destination discovery is never performed here. The only permitted
+    // entry is a destination ID already selected by the validated Core 2.0 task
+    // and carried through the one-shot orchestration dispatch. Active journey
+    // answers and controls have already been handled above.
+    if (!authorisedDestinationId) return null;
+    const destination = getDestination(authorisedDestinationId);
+    if (!destination) return null;
+    rawText = destination.label;
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
-    const destinationMatch = authorisedDestinationId ? getDestination(authorisedDestinationId) : resolveDestination(rawText);
-    const destination = destinationMatch
-      ? (destinationMatch.ambiguous ? null : destinationMatch)
-      : (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
     const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
-    const legacyEmploymentMock = destination?.id === 'EMPLOYMENT' && /\b(code 14|permanent job)\b/i.test(String(rawText || ''));
+    const legacyEmploymentMock = destination.id === 'EMPLOYMENT';
     if (destination && (!executableLegacyFlows.has(destination.id) || legacyEmploymentMock)) {
       // Let the universal multi-intent conductor and safety intercepts handle compound requests;
       // never fall through to legacy single-scenario mock responses.
@@ -728,26 +730,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Legacy Round-2 and regression phrase handlers cannot override an
-    // authorised destination selected by the universal AI gate.
-    if (!authorisedDestinationId) {
-      const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
-      if (r2Result) {
-        const providerState = String(r2Result.fetcherOutputOrGap || '').toLowerCase();
-        const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
-        if (providerUnavailable) {
-          const truthfulMessage = 'I can help prepare the information and documents for this request. The required external provider is not connected, so this is preparation only. No application has been filed, no payment or booking has been made, no benefit or licence has been approved, no appointment or professional referral has been confirmed, and no external account or record has been changed. I will only report completion when the provider returns verifiable evidence.';
-          return { ...r2Result, status: 'PREPARATION_ONLY', executed: false, finalRenderText: truthfulMessage, text: truthfulMessage };
-        }
-        return r2Result;
-      }
-  
-      const regResult = processRegressionRuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
-      if (regResult) {
-        return regResult;
-      }
-  
-      }
+
 
     const lower = (rawText || '').toLowerCase();
 
