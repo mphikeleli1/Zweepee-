@@ -4158,7 +4158,10 @@ export class WhatsAppSessionEngine {
       activeResponse?.journey_type === 'business-operation-clarification' &&
       activeResponse?.evidence &&
       String(activeResponse.evidence).trim() === String(text || '').trim();
-    if (!buttonPayload && pendingBusinessChoice && /^(?:cancel|stop)[.! ]*$/i.test(String(text || '').trim())) {
+    if (!buttonPayload && pendingBusinessChoice &&
+        activeResponse?.is_answer === true &&
+        activeResponse?.journey_type === 'business-operation-clarification' &&
+        /^(?:cancel|stop)[.! ]*$/i.test(String(text || '').trim())) {
       delete session.pendingBusinessOperationClarification;
       await this.saveSession(waId, session);
       return { text: 'Business document preparation cancelled. Nothing was created or sent.' };
