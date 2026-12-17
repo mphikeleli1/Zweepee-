@@ -25,7 +25,7 @@ export function buildCoreInterpretationInput({
   // separately to the interpreter so evidence remains grounded in the user's "1".
   const mediaKind = typeof media?.kind === 'string' ? media.kind.slice(0, 40) : '';
   const mediaName = typeof media?.fileName === 'string' ? media.fileName.slice(0, 120) : '';
-  const mediaType = typeof media?.mimeType === 'string' ? media.mimeType.slice(0, 120) : '';
+  const mediaType = typeof media?.mimeType === 'string' ? media.mimeType.slice(0, 120) : '';\n  const transcriptionFailed = media?.transcriptionFailed === true;
   const hasMedia = !!(mediaKind || mediaName || mediaType);
 
   if (!button && !hasLocation && !hasSelection && !hasMedia) return text;
