@@ -37,6 +37,9 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
   assert.equal(report.intentGateChecks.workerSuppliesAccountErasureJourneyContext, true);
   assert.equal(report.intentGateChecks.sessionAccountErasureRequiresCoreIntent, true);
   assert.equal(report.intentGateChecks.sessionAccountErasureConfirmationRequiresOwnedJourney, true);
+  assert.equal(report.intentGateChecks.sessionBusinessAndCvRoutesRequireCore, true);
+  assert.equal(report.intentGateChecks.sessionSubmissionControlsRequireOwnedJourney, true);
+  assert.equal(report.intentGateChecks.workerSuppliesActiveJourneyAnswerContracts, true);
   assert.ok(report.workerPostCoreDomainDispatchMarkers.includes("if (greenMessage?.unsupportedMedia && !String(messageText || '').trim())"));
   for (const [name, passed] of Object.entries(report.intentGateChecks)) {
     assert.equal(passed, true, name + ' must remain protected');
