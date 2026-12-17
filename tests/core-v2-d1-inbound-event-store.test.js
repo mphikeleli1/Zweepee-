@@ -97,7 +97,7 @@ const identity = {
 };
 
 test('claims a new inbound event once and blocks concurrent duplicate processing', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   const first = await store.claim(identity);
   assert.equal(first.ok, true);
   assert.equal(first.claimed, true);
@@ -119,7 +119,7 @@ test('completed inbound events replay the recorded result without reprocessing',
 });
 
 test('event identity cannot be transferred to another actor or changed content', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   const claim = await store.claim(identity);
   await store.complete({ ...identity, token: claim.token, result: { ok: true } });
   assert.equal((await store.claim({ ...identity, actorId: '27829999999@c.us' })).code, 'INBOUND_EVENT_IDENTITY_CONFLICT');
@@ -127,7 +127,7 @@ test('event identity cannot be transferred to another actor or changed content',
 });
 
 test('recovery-required events replay the recovery result and never re-enter interpretation', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   const claim = await store.claim(identity);
   const result = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result });
@@ -138,7 +138,7 @@ test('recovery-required events replay the recovery result and never re-enter int
 });
 
 test('a stale or forged claim token cannot complete an inbound event', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   await store.claim(identity);
   const result = await store.complete({ ...identity, token: 'wrong-token', result: { ok: true } });
   assert.deepEqual(result, { ok: false, code: 'INBOUND_EVENT_COMPLETION_NOT_RECORDED' });
@@ -146,7 +146,7 @@ test('a stale or forged claim token cannot complete an inbound event', async () 
 
 
 test('reclaims a recovery-required event without rerunning interpretation', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   const claim = await store.claim(identity);
   const previousResult = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result: previousResult });
@@ -163,7 +163,7 @@ test('reclaims a recovery-required event without rerunning interpretation', asyn
 
 
 test('expired recovery lease can be reclaimed using its stored recovery result', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   const claim = await store.claim({ ...identity, now: 100 });
   const previousResult = { ok: false, code: 'TASK_ADAPTER_START_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result: previousResult, now: 101 });
@@ -177,7 +177,7 @@ test('expired recovery lease can be reclaimed using its stored recovery result',
 });
 
 test('expired initial processing returns the original message payload for universal-gate recovery', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   await store.claim({ ...identity, now: 100 });
   const stale = await store.claim({ ...identity, now: 120101 });
   assert.equal(stale.ok, true);
@@ -237,7 +237,7 @@ test('typed provider payload is preserved across lease expiry and cleared after 
 });
 
 test('rejects invalid or oversized typed provider payloads before claiming event', async () => {
-  const store = createD1InboundEventStore(fakeDb());
+  const store = createD1InboundEventStore(fakeDb(), KEY);
   assert.equal((await store.claim({ ...identity, payload: [] })).code, 'INVALID_INBOUND_EVENT_PAYLOAD');
   assert.equal((await store.claim({ ...identity, payload: { blob: 'x'.repeat(260000) } })).code, 'INBOUND_EVENT_PAYLOAD_TOO_LARGE');
 });
