@@ -140,6 +140,7 @@ export function transitionEducationApplication(application, command = {}) {
       if (clean(command.actorId, 160) !== application.ownerActorId) return fail('EDUCATION_APPROVER_MISMATCH');
       const approvalId = clean(command.approvalId, 180);
       if (!approvalId) return fail('EDUCATION_ACTION_APPROVAL_ID_REQUIRED');
+      if (!Number.isSafeInteger(command.expiresAt) || command.expiresAt <= command.now || command.expiresAt > command.now + 15 * 60 * 1000) return fail('EDUCATION_APPROVAL_EXPIRY_INVALID');
       if (command.action !== 'SUBMIT_THIS_APPLICATION') return fail('EDUCATION_ACTION_APPROVAL_SCOPE_INVALID');
       next.status = 'APPROVED';
       next.approval = Object.freeze({
@@ -148,12 +149,14 @@ export function transitionEducationApplication(application, command = {}) {
         actorId: command.actorId,
         action: command.action,
         previewHash: application.previewHash,
-        approvedAt: command.now
+        approvedAt: command.now,
+        expiresAt: command.expiresAt
       });
       break;
     }
     case 'BEGIN_SUBMISSION': {
-      if (application.status !== 'APPROVED' || !application.approval ||
+      if (!Number.isSafeInteger(command.now) || !application.approval || !Number.isSafeInteger(application.approval.expiresAt) || command.now > application.approval.expiresAt ||
+          application.status !== 'APPROVED' ||
           application.approval.applicationId !== application.applicationId ||
           application.approval.previewHash !== application.previewHash ||
           application.approval.action !== 'SUBMIT_THIS_APPLICATION') {

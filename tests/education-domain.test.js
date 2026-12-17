@@ -68,7 +68,7 @@ test('approval is application-specific and bound to the exact preview', () => {
   }).code, 'EDUCATION_APPLICATION_ID_MISMATCH');
   assert.equal(transitionEducationApplication(reviewed, {
     type: 'APPROVE_SUBMISSION', applicationId: 'app-1', actorId: 'guardian-actor',
-    approvalId: 'approval-a', action: 'PAY_FEE', previewHash: 'hash-a', now: 1800000001000
+    approvalId: 'approval-a', action: 'PAY_FEE', previewHash: 'hash-a', now: 1800000001000, expiresAt: 1800000601000
   }).code, 'EDUCATION_ACTION_APPROVAL_SCOPE_INVALID');
 });
 
@@ -84,7 +84,7 @@ test('provider success requires authoritative receipt evidence; unknown outcomes
   const approved = transitionEducationApplication(reviewed, {
     type: 'APPROVE_SUBMISSION', applicationId: 'app-1', actorId: 'student-actor',
     approvalId: 'approval-1', action: 'SUBMIT_THIS_APPLICATION',
-    previewHash: 'immutable-preview', now: 1800000001000
+    previewHash: 'immutable-preview', now: 1800000001000, expiresAt: 1800000601000
   }).application;
   const pending = transitionEducationApplication(approved, {
     type: 'BEGIN_SUBMISSION', applicationId: 'app-1', now: 1800000002000
@@ -107,4 +107,26 @@ test('provider success requires authoritative receipt evidence; unknown outcomes
   assert.equal(confirmed.ok, true);
   assert.equal(confirmed.application.status, 'PROVIDER_CONFIRMED');
   assert.equal(confirmed.application.providerReceipt.providerReference, 'REF-123');
+});
+
+
+test('submission approval expires and cannot be reused', () => {
+  const draft = createEducationApplication({
+    applicationId: 'app-expiry', ownerActorId: 'actor', subjectProfileId: 'student-1',
+    providerId: 'provider', institutionId: 'institution', applicationType: 'ADMISSION', academicYear: 2027
+  }).application;
+  const reviewed = transitionEducationApplication(draft, {
+    type: 'PREPARE_REVIEW', applicationId: 'app-expiry', previewHash: 'preview', now: 1800000000000
+  }).application;
+  const approved = transitionEducationApplication(reviewed, {
+    type: 'APPROVE_SUBMISSION', applicationId: 'app-expiry', actorId: 'actor', approvalId: 'once',
+    action: 'SUBMIT_THIS_APPLICATION', previewHash: 'preview', now: 1800000001000,
+    expiresAt: 1800000301000
+  }).application;
+  assert.equal(transitionEducationApplication(approved, {
+    type: 'BEGIN_SUBMISSION', applicationId: 'app-expiry', now: 1800000301001
+  }).code, 'EDUCATION_SUBMISSION_NOT_APPROVED');
+  assert.equal(transitionEducationApplication(approved, {
+    type: 'BEGIN_SUBMISSION', applicationId: 'app-expiry', now: 1800000200000
+  }).application.status, 'SUBMISSION_PENDING');
 });
