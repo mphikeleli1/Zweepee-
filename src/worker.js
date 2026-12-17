@@ -2582,6 +2582,16 @@ const worker = {
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
             employmentReply = '⏸️ Job search paused. Your answers are saved. You can ask me about anything else; I will not continue job questions. Send RESUME JOB SEARCH whenever you want to continue.';
           } else if (startJobSearch && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+            // A new Core-authorised job request must refresh the saved role before
+            // the completed-profile path upserts or searches the candidate.
+            const jobSearchTask = frontDoorTasks.find(task => task.intent === 'JOB_SEEKING');
+            const requestedRole = String(
+              jobSearchTask?.entities?.target_role || jobSearchTask?.entities?.role || ''
+            ).trim();
+            if (requestedRole) {
+              onboardingState.data = { ...(onboardingState.data || {}), targetRole: requestedRole };
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            }
             employmentStage = 'read-basic-user-profile';
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             employmentStage = 'upsert-candidate';
