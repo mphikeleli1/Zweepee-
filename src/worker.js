@@ -1530,6 +1530,7 @@ const worker = {
         if (s.driveManagementDraft) activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
         if (s.driveBrowseDraft) activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
         if (s.driveFileResults) activeJourneyContexts.push({ type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 });
+        if (s.gmailInboxResults) activeJourneyContexts.push({ type: 'google-gmail-result-selection', count: s.gmailInboxResults.messages?.length || 0 });
         if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', step: s.googleDocDraft.step || null });
         if (s.pendingUniversalExecution) activeJourneyContexts.push({ type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null });
         if (s.pendingAgentExecution) activeJourneyContexts.push({ type: 'submission-approval', destination: s.pendingAgentExecution.destinationId || null, status: s.pendingAgentExecution.status || null });
