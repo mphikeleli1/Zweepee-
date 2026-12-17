@@ -217,7 +217,10 @@ test('profile name updates require a first-class Core capability', () => {
     schemaVersion: '2.0', interpretationId: 'profile-name-1', language: 'en',
     tasks: [{ taskId: 'profile-name-task', intent: 'PROFILE_MANAGEMENT',
       evidence: [{ start: 0, end: nameMessage.length, text: nameMessage }],
-      entities: [{ type: 'name', value: 'Busani', evidence: { start: 11, end: 17, text: 'Busani' } }],
+      entities: [
+        { type: 'operation', value: 'My name is', evidence: { start: 0, end: 10, text: 'My name is' } },
+        { type: 'name', value: 'Busani', evidence: { start: 11, end: 17, text: 'Busani' } }
+      ],
       missing: [], confidence: 0.99 }],
     journey: { disposition: 'NONE' }
   }, nameMessage, { entitySchemas: ENTITY_SCHEMAS });
