@@ -1339,6 +1339,9 @@ const worker = {
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        const savedDocumentProfile = sender
+          ? await sessionEngine.onboardingEngine.getUserProfile(sender).catch(() => ({})) || {}
+          : {};
 
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
@@ -1394,6 +1397,25 @@ const worker = {
           }
         }
         const activeJourneyContexts = [];
+        const savedPendingDocuments = Array.isArray(savedDocumentProfile.pendingDocuments)
+          ? savedDocumentProfile.pendingDocuments : [];
+        const pendingDocumentForCore = s.pendingDocumentIntake ||
+          [...savedPendingDocuments].reverse().find(doc =>
+            doc?.objectKey && !doc.classification && !doc.classificationConfirmed
+          );
+        if (pendingDocumentForCore) activeJourneyContexts.push({
+          type: 'document-intake-classification',
+          journeyLabel: 'private document classification',
+          currentQuestion: s.pendingCvProfileDraft
+            ? 'A private CV document has been saved and extracted details are awaiting the user’s choice to add those details to their career profile or keep only the CV. Do not update the profile until the user confirms.'
+            : 'A private document has been saved. Ask the user to classify it as CV, RESUME, QUALIFICATION, CERTIFICATE, REFERENCE or OTHER. Do not share or add it to a profile until confirmed.',
+          answerContract: {
+            type: 'choice',
+            values: s.pendingCvProfileDraft
+              ? ['CONFIRM CV DETAILS', 'CONFIRM PROFILE', 'YES, ADD DETAILS', 'CV ONLY', 'KEEP CV ONLY', 'DO NOT ADD DETAILS']
+              : ['CV', 'RESUME', 'QUALIFICATION', 'CERTIFICATE', 'REFERENCE', 'OTHER']
+          }
+        });
         if (s.pendingAccountErasure) activeJourneyContexts.push({
           type: 'account-erasure-confirmation',
           journeyLabel: 'mrAI personal account deletion',
