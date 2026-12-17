@@ -30,6 +30,8 @@ test('Core 2.0 source audit explicitly disclaims production deployment proof', a
 test('Core 2.0 is the only natural-language intent gate across the audited WhatsApp boundaries', async () => {
   const report = await collectCore2ArchitectureAudit();
   assert.equal(report.intentGateStatus, 'KNOWN_INTENT_GATE_BOUNDARIES_PASS', JSON.stringify(report.intentGateChecks, null, 2));
+  assert.equal(report.intentGateChecks.workerClassifiesEveryInboundInteractionBeforeDispatch, true);
+  assert.equal(report.intentGateChecks.workerFailsClosedOnCoreFailure, true);
   for (const [name, passed] of Object.entries(report.intentGateChecks)) {
     assert.equal(passed, true, name + ' must remain protected');
   }
