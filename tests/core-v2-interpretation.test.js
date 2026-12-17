@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
+import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 
 const message = 'Please find me a job as a drone pilot';
 const activeJourney = {
@@ -188,4 +189,23 @@ test('rejects unsupported intent values', () => {
   );
   assert.equal(result.ok, false);
   assert.equal(result.code, 'UNSUPPORTED_INTENT');
+});
+
+
+test('education applications are a first-class Core intent with a separate preparation-only capability', () => {
+  const educationMessage = 'Help me apply for my child to high school';
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'education-1', language: 'en',
+    tasks: [{
+      taskId: 'education-task-1', intent: 'EDUCATION_APPLICATION',
+      evidence: [{ start: 0, end: educationMessage.length, text: educationMessage }],
+      entities: [], missing: [], confidence: 0.99
+    }],
+    journey: { disposition: 'NEW_REQUEST' }
+  }, educationMessage);
+  assert.equal(result.ok, true);
+  const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent('EDUCATION_APPLICATION');
+  assert.equal(capability.capabilityId, 'education.applications');
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  assert.ok(capability.featureIds.includes('education.profile_and_application_domain'));
 });
