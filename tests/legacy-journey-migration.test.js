@@ -96,12 +96,22 @@ test('D1 journey migration uses compare-and-swap and leaves concurrently changed
   assert.deepEqual(db.getRows(), initial);
 });
 
-test('D1 journey migration rejects unsafe batch and missing encryption configuration', async () => {
-  const db = makeDb([]);
-  await assert.rejects(() => migrateLegacyJourneyD1Batch({ db }), /KEY_MISSING_OR_WEAK/);
-  await assert.rejects(() => migrateLegacyJourneyD1Batch({
-    db, secret, dryRun: false, allowWrites: true, limit: 10000
-  }).then(result => assert.equal(result.scanned, 0)));
+test('D1 journey migration rejects missing keys and caps batches at one hundred rows', async () => {
+  const emptyDb = makeDb([]);
+  await assert.rejects(() => migrateLegacyJourneyD1Batch({ db: emptyDb }), /KEY_MISSING_OR_WEAK/);
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    phone_number: String(27820000000 + index),
+    state_json: JSON.stringify({ step: 'STATE_IDLE' }),
+    updated_at: index + 1
+  }));
+  const db = makeDb(rows);
+  const result = await migrateLegacyJourneyD1Batch({
+    db, secret, dryRun: true, limit: 10000
+  });
+  assert.equal(result.scanned, 100);
+  assert.equal(result.wouldEncrypt, 100);
+  assert.equal(result.complete, false);
+  assert.equal(result.nextCursor, rows[99].phone_number);
 });
 
 test('D1 journey migration refuses to overwrite malformed or wrong-key ciphertext', async () => {
