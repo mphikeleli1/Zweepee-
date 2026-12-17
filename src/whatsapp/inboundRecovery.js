@@ -19,7 +19,6 @@ export async function reconcileStaleWhatsAppInboundEvents(db, {
 } = {}) {
   if (!db?.prepare) throw new Error('D1_UNAVAILABLE');
   if (typeof replay !== 'function' || typeof notify !== 'function') throw new Error('INBOUND_RECOVERY_HANDLERS_REQUIRED');
-  if (typeof encryptionSecret !== 'string' || encryptionSecret.length < 32) throw new Error('INBOUND_DATA_ENCRYPTION_KEY_REQUIRED');
   const staleBefore = now - staleAfterMs;
   const stale = await db.prepare(`SELECT provider,message_id,status,updated_at,payload_json
     FROM whatsapp_inbound_events
