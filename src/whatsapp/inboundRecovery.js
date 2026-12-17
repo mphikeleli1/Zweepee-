@@ -29,7 +29,7 @@ export async function reconcileStaleWhatsAppInboundEvents(db, {
   // A batch may contain many quarantined messages from one sender. Send at most
   // one resend notice per sender per reconciliation pass; mark the remaining
   // events as notified too, so the next pass cannot create another notice storm.
-  const resendNoticeSentTo = new Set();
+  const resendNoticeAttemptedFor = new Set();
 
   for (const candidate of stale.results || []) {
     let candidatePayload = null;
@@ -104,13 +104,16 @@ export async function reconcileStaleWhatsAppInboundEvents(db, {
 
       let noticeSent = false;
       const senderNoticeKey = payload?.sender ? `${candidate.provider}:${payload.sender}` : null;
+      const noticeSuppressed = Boolean(senderNoticeKey && resendNoticeAttemptedFor.has(senderNoticeKey));
       try {
-        if (senderNoticeKey && !resendNoticeSentTo.has(senderNoticeKey) && ['GREEN_API','META_WEBHOOK'].includes(candidate.provider)) {
+        if (senderNoticeKey && !noticeSuppressed && ['GREEN_API','META_WEBHOOK'].includes(candidate.provider)) {
+          // Claim the sender's one notice attempt before calling the provider;
+          // even an uncertain send outcome must not fan out across duplicate events.
+          resendNoticeAttemptedFor.add(senderNoticeKey);
           noticeSent = await notify({
             provider: candidate.provider, messageId: candidate.message_id,
             sender: payload.sender, token, text: RESEND_MESSAGE, senderLock
           }) === true;
-          if (noticeSent) resendNoticeSentTo.add(senderNoticeKey);
         }
       } catch (noticeError) {
         console.error('[whatsapp-inbound-recovery] notice failed:', noticeError?.message || 'unknown');
@@ -131,7 +134,7 @@ export async function reconcileStaleWhatsAppInboundEvents(db, {
         updated_at=?,recovery_notified_at=?,last_error=?
         WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
         .bind(Date.now(), Date.now(),
-          noticeSent ? 'REPLAY_UNSAFE_USER_ASKED_TO_RESEND' : (!payload?.sender ? 'RECOVERY_PAYLOAD_UNAVAILABLE' : 'RECOVERY_NOTICE_OUTCOME_UNKNOWN'),
+          noticeSent ? 'REPLAY_UNSAFE_USER_ASKED_TO_RESEND' : (!payload?.sender ? 'RECOVERY_PAYLOAD_UNAVAILABLE' : (noticeSuppressed ? 'RECOVERY_NOTICE_SUPPRESSED_BATCH_DUPLICATE' : 'RECOVERY_NOTICE_OUTCOME_UNKNOWN')),
           candidate.provider, candidate.message_id, token).run();
       if (noticeSent) notified++;
       else skipped++;
