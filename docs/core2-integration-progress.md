@@ -45,3 +45,14 @@ GitHub Actions run `49823676140` completed successfully for exact implementation
 7. Add architecture tests forbidding production ingress from importing/calling legacy phrase routing and session orchestration.
 8. Run full tests, migration rehearsal, Worker dry-run and independent review against one exact commit.
 9. Keep production untouched until every release gate passes and explicit owner approval is given.
+
+## Authoritative status update — 17 December 2026
+
+This section supersedes the earlier ingress status above.
+
+- PR #258 (WhatsApp Worker → Core 2.0 interpretation bridge) was merged into the feature-preserving integration branch. The full integration release PR #255 was then merged to `main` as commit `0effc0b607f974d033810be83a8a1bb586f81478`.
+- The Worker's production natural-language classifier now defaults to `interpretWhatsAppWithCore` from `src/core/compatibility/whatsappIntentBridge.js`. That bridge calls Core's `interpretInboundMessage`, then adapts its validated intent, evidence and entities to the existing deterministic handler contract.
+- Core 2.0 is the natural-language interpretation gate, not a replacement for the existing service execution layer. Deterministic handlers retain validation, authorization, approvals, state changes and external side effects. Do not route all services through the Core capability coordinator until each adapter is complete and parity-tested.
+- Existing WhatsApp media preprocessing, sender fencing, idempotency, session/state continuity, recovery and the established service handlers remain in place. Food, payments/refunds, delivery, employment, heavyweights, NSFAS, Rule Books, Google and transport are preserved as execution paths.
+- On the release head, GitHub Actions passed the full `npm test` suite (1,309 tests) and `npm run validate:migrations`. The Cloudflare Worker `wrangler deploy --dry-run` build also passed. The production deployment workflow remains push-to-main only and retains the production reviewer gate and encrypted D1 backup before migrations.
+- These checks establish code/test/build readiness; they do not establish that production D1 migrations or the Worker deployment have completed. No live WhatsApp Core 2.0 production test is claimed here.
