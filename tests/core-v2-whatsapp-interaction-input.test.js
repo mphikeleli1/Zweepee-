@@ -12,8 +12,9 @@ test('converts button taps into interpretation input without granting approval',
   assert.match(value, /not.*permission/i);
 });
 
-test('converts location pins into interpretation input without granting approval', () => {
-  const value = buildCoreInterpretationInput({ location: { latitude: -26.1, longitude: 28.0, address: 'Sandton' } });
+test('converts location pins into interpretation input without granting approval and preserves captions', () => {
+  const value = buildCoreInterpretationInput({ messageText: 'Please use this as my pickup point', location: { latitude: -26.1, longitude: 28.0, address: 'Sandton' } });
+  assert.match(value, /Please use this as my pickup point/);
   assert.match(value, /location pin/);
   assert.match(value, /Sandton/);
   assert.match(value, /not approval/i);
