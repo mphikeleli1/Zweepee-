@@ -1346,12 +1346,15 @@ test('CV work-history follow-up is parked during a new food request and restored
     text: 'Get me KFC',
     initialState: original,
     initialSession: { cvAwaiting: true },
-    aiResults: [{
-      language: 'en',
-      tasks: [task('FOOD_GROCERY_ORDER', 'Get me KFC', 'order KFC')],
-      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-      clarifying_question: null
-    }]
+    classifierResult: {
+      ok: true,
+      interpretation: {
+        language: 'en',
+        tasks: [task('FOOD_GROCERY_ORDER', 'Get me KFC', 'order KFC')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    }
   });
   const parked = JSON.parse(await first.sessionsKv.get(`session:${sender}`));
   assert.equal(parked.cvAwaiting ?? undefined, undefined, 'the CV follow-up must be parked while the food request is handled');
