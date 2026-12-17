@@ -3619,7 +3619,7 @@ export class WhatsAppSessionEngine {
     const savedDocuments = Array.isArray(documentProfile.pendingDocuments) ? documentProfile.pendingDocuments : [];
     // The profile is the durable source of truth. Recover an interrupted document
     // classification after a WhatsApp session expires or is recreated.
-    if (!intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
+    if (!intakeSession.pendingDocumentIntake &&
         activeJourneyAnswer('document-intake-classification') &&
         !buttonPayload && /^(CV|RESUME|QUALIFICATION|CERTIFICATE|REFERENCE|OTHER|CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS|CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(documentReply)) {
       const resumable = [...savedDocuments].reverse().find((doc) =>
@@ -3629,7 +3629,7 @@ export class WhatsAppSessionEngine {
         objectKey: resumable.objectKey, fileName: resumable.fileName, contentType: resumable.contentType
       };
     }
-    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
+    if (intakeSession.pendingDocumentIntake &&
         activeJourneyAnswer('document-intake-classification') && !buttonPayload) {
       const classification = documentReply;
       const profile = documentProfile;
@@ -3675,6 +3675,13 @@ export class WhatsAppSessionEngine {
         : 'Please identify the document: reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.' };
       const index = pendingDocuments.findIndex((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
       if (index >= 0) pendingDocuments[index] = { ...pendingDocuments[index], classification: kind, classificationConfirmed: true, classifiedAt: Date.now() };
+      if (kind === 'CV' && !profile.name) {
+        if (index >= 0) pendingDocuments[index] = { ...pendingDocuments[index], classification: kind, classificationConfirmed: true, classifiedAt: Date.now() };
+        await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
+        delete intakeSession.pendingDocumentIntake;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Your CV is classified and stored privately. Before I can attach it to a job-seeker profile, please tell me your name using *My name is ...*. Nothing has been shared with an employer.' };
+      }
       if (kind === 'CV') {
         const draft = extractCandidateProfileDraft(document?.extractedText || '');
         if (Object.keys(draft.fields).length) {
