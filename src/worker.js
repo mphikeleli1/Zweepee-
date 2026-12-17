@@ -1535,6 +1535,14 @@ const worker = {
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
+        if (Array.isArray(s.parkedSessionJourneys) && s.parkedSessionJourneys.length) {
+          activeJourneyContexts.push({
+            type: 'parked-session-journeys',
+            currentQuestion: 'A previously paused task is saved. The user may explicitly resume or continue that saved task.',
+            step: s.parkedSessionJourneys.length,
+            answerContract: { type: 'choice', values: ['resume', 'continue'] }
+          });
+        }
         const savedBlockedOperations = Array.isArray(s.blockedOperations)
           ? s.blockedOperations.filter(operation =>
               operation?.status === 'BLOCKED' ||
