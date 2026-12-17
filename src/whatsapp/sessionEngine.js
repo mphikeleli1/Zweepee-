@@ -3620,6 +3620,7 @@ export class WhatsAppSessionEngine {
     // The profile is the durable source of truth. Recover an interrupted document
     // classification after a WhatsApp session expires or is recreated.
     if (!intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
+        activeJourneyAnswer('document-intake-classification') &&
         !buttonPayload && /^(CV|RESUME|QUALIFICATION|CERTIFICATE|REFERENCE|OTHER|CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS|CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(documentReply)) {
       const resumable = [...savedDocuments].reverse().find((doc) =>
         doc.objectKey && !doc.classification && !doc.classificationConfirmed
@@ -3628,7 +3629,8 @@ export class WhatsAppSessionEngine {
         objectKey: resumable.objectKey, fileName: resumable.fileName, contentType: resumable.contentType
       };
     }
-    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
+    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
+        activeJourneyAnswer('document-intake-classification') && !buttonPayload) {
       const classification = documentReply;
       const profile = documentProfile;
       const pendingDocuments = savedDocuments;
