@@ -368,11 +368,11 @@ test('Core food checkpoint refuses wrong encryption key and strict plaintext dow
     stateEncryptionSecret: 'wrong-key-that-is-long-enough-for-testing',
     stateEncryptionRequired: true
   });
-  assert.equal((await wrongKeyStore.read('27821234567')).code, 'LEGACY_FOOD_SOURCE_DECRYPTION_FAILED');
+  assert.equal((await wrongKeyStore.read('27821234567')).code, 'LEGACY_STATE_DECRYPTION_FAILED');
   const plaintextFixture = makeDb({ cart: [], step: 'STATE_IDLE' });
   const strictStore = createLegacyFoodStateStore(plaintextFixture.db, {
     stateEncryptionSecret: secret,
     stateEncryptionRequired: true
   });
-  assert.equal((await strictStore.read('27821234567')).code, 'LEGACY_FOOD_SOURCE_PLAINTEXT_BLOCKED');
+  assert.equal((await strictStore.read('27821234567')).code, 'LEGACY_STATE_PLAINTEXT_BLOCKED');
 });
