@@ -472,6 +472,22 @@ test('explicit resume restores the saved session journey without treating the co
 });
 
 
+test('raw resume wording cannot restore a saved journey without Core authorization', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    parkedSessionJourneys: [{
+      fields: { restaurantMenuStep: 'ITEMS', restaurantMenuDraft: { restaurantName: 'My Restaurant' } },
+      pausedAt: Date.now()
+    }]
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  const result = await engine.handleIncomingMessage('27820000000', 'continue previous task');
+  assert.equal(session.restaurantMenuStep, undefined);
+  assert.equal(session.parkedSessionJourneys.length, 1);
+  assert.match(result.text, /could not reliably understand|clarify|unfinished task/i);
+});
+
 test('resuming an older session journey checkpoints the currently active journey instead of overwriting it', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {
