@@ -91,7 +91,7 @@ test('recognises the exact drone specialist pilot request as a new request durin
 
 test('fails closed when independent models disagree on the requested capability', async () => {
   const message = 'Please help me with this';
-  const byCall = ['JOB_SEEKING', 'LEGAL_HELP', 'TAX_SARS', 'JOB_SEEKING', 'LEGAL_HELP'];
+  const byCall = ['JOB_SEEKING', 'LEGAL_HELP', 'TAX_SARS', 'FOOD_GROCERY_ORDER', 'NSFAS'];
   let calls = 0;
   const env = {
     AI: {
