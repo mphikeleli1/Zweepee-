@@ -11,7 +11,8 @@ The encrypted Vault store and private R2 binding are repository foundations. The
 - `src/vault/encryptedVaultStore.js` requires a D1 binding, an R2 bucket, and a dedicated `VAULT_DATA_ENCRYPTION_KEY` of at least 32 characters. It encrypts file bytes and metadata with AES-GCM and scopes lookup using an HMAC-derived owner key.
 - The Vault store accepts the authenticated actor ID as an argument. Callers must never take this value from model output, message text, document metadata, or a client-supplied owner field.
 - The Core runtime in `src/core/runtime.js` is not imported by the production Worker. Registering an adapter in that runtime alone would not create a live WhatsApp feature.
-- `src/core/journeys/d1JourneyStore.js` and `src/core/policy/d1ApprovalStore.js` currently persist complete JSON records in plaintext `record_json` columns. Do not put filenames, descriptions, document bytes, identity details, learner details, or other sensitive Vault content into those records.
+- `src/core/journeys/d1JourneyStore.js`, `src/core/tasks/d1TaskStore.js`, and `src/core/policy/d1ApprovalStore.js` now encrypt complete `record_json` records with AES-GCM using a dedicated `CORE_STATE_ENCRYPTION_KEY`; the table columns retain only indexed ownership/routing/lifecycle fields. The runtime refuses to compose without a key of at least 32 characters. Existing plaintext rows are not silently accepted by these readers and require a controlled migration/reconciliation plan.
+- `src/core/orchestration/d1InboundEventStore.js` remains a separate plaintext exposure: message text, inbound payloads, and result JSON are currently stored in plaintext. It must be encrypted before Core is considered persistence-safe.
 - The Core runtime currently derives executable capability availability from registered adapters. A catalogue entry is not evidence that a capability is live.
 - The private R2 bucket is provisioned by a separate manual workflow. Its declaration in `wrangler.json` is not proof that the bucket exists.
 - Existing `RESUMES_KV` CV storage is a separate legacy path and is not made encrypted by the new Vault.
@@ -54,7 +55,7 @@ The encrypted Vault store and private R2 binding are repository foundations. The
 
 ## Release gates — all required
 
-1. **Core persistence confidentiality:** encrypt Core journey and approval record payloads at rest with a dedicated, versioned key and authenticated encryption, or redesign those records so Vault-related sensitive values are never written there. Tests must prove plaintext is not present in D1.
+1. **Core persistence confidentiality:** journey, task, and approval record payloads now use authenticated encryption with `CORE_STATE_ENCRYPTION_KEY`. Still outstanding: encrypt inbound-event message/payload/result fields; define key versioning/rotation; migrate or safely retire pre-existing plaintext journey/task/approval rows; prove all protected fields are absent from D1 plaintext.
 2. **Production Core integration:** wire Core 2.0 into the authenticated production Worker inbound path, with one universal intent gate and no legacy phrase-routing fallback for Vault operations. Prove this with integration tests and production-path audit.
 3. **Actor binding:** tests prove sender A cannot list, retrieve, or delete sender B's item, including forged model entities and replayed events.
 4. **Infrastructure:** manually provision and verify the private R2 bucket; securely provision `VAULT_DATA_ENCRYPTION_KEY` and any separate Core-state key. Never commit secrets or print them in workflow logs.
@@ -81,7 +82,7 @@ The encrypted Vault store and private R2 binding are repository foundations. The
 
 ## Rollout sequence
 
-1. Close Core journey/approval plaintext-storage risk.
+1. Complete Core persistence confidentiality: encrypt inbound-event message/payload/result fields, define key rotation/versioning, and reconcile historical plaintext records.
 2. Complete authenticated Core 2.0 production wiring and prove the sole intent gate.
 3. Implement and test the deterministic Vault adapter while feature-disabled.
 4. Provision and verify R2 and secrets through protected operational workflows.
