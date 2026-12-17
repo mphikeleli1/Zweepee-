@@ -91,11 +91,16 @@ function canonicalOperation(intent, field, rawValue) {
     if (exact(['create', 'add', 'schedule', 'book'])) return 'CREATE';
   }
   if (intent === 'JOB_SEEKING' && exact(['continue', 'resume', 'carry on', 'continue interview', 'resume interview', 'continue work history', 'resume work history'])) return 'RESUME_WORK_HISTORY';
+  if (intent === 'JOB_SEEKING' && exact(['my applications', 'my job applications', 'job status', 'application status', 'check application status'])) return 'CHECK_APPLICATION_STATUS';
+  if (intent === 'BUSINESS_HELP' && exact(['clear business profile', 'clear saved business details', 'forget my business details', 'delete my business profile'])) return 'CLEAR_BUSINESS_PROFILE';
+  if (intent === 'BUSINESS_REGISTRATION' && exact(['register as an employer', 'register my company', 'employer registration'])) return 'REGISTER_EMPLOYER';
+  if (intent === 'BUSINESS_REGISTRATION' && exact(['add my restaurant', 'register my restaurant', 'onboard my restaurant', 'add restaurant menu'])) return 'REGISTER_RESTAURANT';
   if (intent === 'CV_REQUEST') {
     if (exact(['create', 'make', 'draft', 'create draft', 'make a draft'])) return 'CREATE_DRAFT';
     if (exact(['regenerate', 'rebuild', 'new draft', 'regenerate draft'])) return 'REGENERATE_DRAFT';
     if (exact(['send', 'resend', 'deliver', 'send approved'])) return 'SEND_APPROVED';
     if (exact(['replace', 'replace document', 'swap'])) return 'REPLACE_DOCUMENT';
+    if (exact(['delete', 'remove', 'forget', 'delete cv', 'delete my cv', 'remove my cv', 'delete resume', 'delete my resume'])) return 'DELETE_SAVED_CV';
     if (exact(['update', 'edit', 'change', 'fix', 'improve', 'correct', 'rewrite', 'tailor', 'shorten', 'expand', 'format', 'add', 'remove', 'update section'])) return 'UPDATE_SECTION';
   }
   return rawValue;
