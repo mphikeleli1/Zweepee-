@@ -3,7 +3,7 @@
  * Every read/write is scoped by the authenticated WhatsApp actor. No generic
  * Core journey/task/approval/passport table is used for education payloads.
  */
-import { validateEducationProfile, createEducationApplication } from './domain.js';
+import { validateEducationProfile, createEducationApplication, transitionEducationApplication } from './domain.js';
 
 const encode = (bytes) => {
   let binary = '';
@@ -67,7 +67,7 @@ export function createD1EducationStore(db, encryptionSecret) {
         ).bind(owner, profile.guardianProfileId).first();
         if (!guardianRow) return { ok: false, code: 'GUARDIAN_PROFILE_NOT_FOUND' };
         const guardian = await decryptRecord(guardianRow.record_ciphertext, encryptionSecret);
-        if (guardian.profileType !== 'PARENT_GUARDIAN' || guardian.profileId !== profile.guardianProfileId) {
+        if (guardian.profileType !== 'PARENT_GUARDIAN' || guardian.profileId !== profile.guardianProfileId || guardian.actorId !== owner) {
           return { ok: false, code: 'GUARDIAN_PROFILE_INVALID' };
         }
       }
@@ -142,13 +142,41 @@ export function createD1EducationStore(db, encryptionSecret) {
       const applicationKey = id(applicationId);
       if (!owner || !applicationKey) return null;
       const row = await db.prepare(
-        'SELECT subject_profile_id, record_ciphertext FROM education_applications WHERE owner_actor_id = ? AND application_id = ? LIMIT 1'
+        'SELECT subject_profile_id, record_ciphertext, version FROM education_applications WHERE owner_actor_id = ? AND application_id = ? LIMIT 1'
       ).bind(owner, applicationKey).first();
       if (!row) return null;
       const application = await decryptRecord(row.record_ciphertext, encryptionSecret);
       if (application.applicationId !== applicationKey || application.ownerActorId !== owner ||
           application.subjectProfileId !== row.subject_profile_id) throw new Error('EDUCATION_APPLICATION_OWNERSHIP_MISMATCH');
       return application;
+    },
+
+    async transitionApplication(ownerActorId, applicationId, expectedVersion, command) {
+      const owner = actor(ownerActorId);
+      const applicationKey = id(applicationId);
+      if (!owner || !applicationKey || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+        return { ok: false, code: 'EDUCATION_TRANSITION_INPUT_INVALID' };
+      }
+      const row = await db.prepare(
+        'SELECT record_ciphertext, version FROM education_applications WHERE owner_actor_id = ? AND application_id = ? LIMIT 1'
+      ).bind(owner, applicationKey).first();
+      if (!row) return { ok: false, code: 'EDUCATION_APPLICATION_NOT_FOUND' };
+      if (Number(row.version) !== expectedVersion) return { ok: false, code: 'EDUCATION_APPLICATION_VERSION_CONFLICT' };
+      const current = await decryptRecord(row.record_ciphertext, encryptionSecret);
+      if (current.ownerActorId !== owner || current.applicationId !== applicationKey) {
+        throw new Error('EDUCATION_APPLICATION_OWNERSHIP_MISMATCH');
+      }
+      const transitioned = transitionEducationApplication(current, { ...command, applicationId: applicationKey });
+      if (!transitioned.ok) return transitioned;
+      const ciphertext = await encryptRecord(transitioned.application, encryptionSecret);
+      const result = await db.prepare(
+        'UPDATE education_applications SET status = ?, record_ciphertext = ?, version = version + 1, updated_at = ? WHERE owner_actor_id = ? AND application_id = ? AND version = ?'
+      ).bind(transitioned.application.status, ciphertext, transitioned.application.updatedAt,
+        owner, applicationKey, expectedVersion).run();
+      if (Number(result?.meta?.changes || 0) !== 1) {
+        return { ok: false, code: 'EDUCATION_APPLICATION_VERSION_CONFLICT' };
+      }
+      return { ok: true, application: transitioned.application, version: expectedVersion + 1 };
     }
   });
 }
