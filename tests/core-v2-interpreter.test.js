@@ -326,3 +326,29 @@ test('keeps mixed requests separate from the active journey answer', async () =>
   assert.equal(result.value.journey.disposition, 'MIXED');
   assert.equal(result.value.tasks.length, 1);
 });
+
+
+test('normalizes empty NONE during an active journey to UNCLEAR without inventing a task or advancing the journey', async () => {
+  const message = 'Get KFC';
+  const activeJourney = {
+    journeyId: 'food-location',
+    questionId: 'suburb',
+    stateVersion: 1,
+    question: 'Which suburb and city should I check?',
+    answerContract: { type: 'free_text' },
+    answerSchema: { validate: () => true }
+  };
+  const modelOutput = responseFor(message, {
+    tasks: [],
+    journey: { disposition: 'NONE' }
+  });
+  let calls = 0;
+  const env = { AI: { run: async () => { calls++; return modelOutput; } } };
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.disposition, 'UNCLEAR');
+  assert.equal(result.value.tasks.length, 0);
+  assert.equal(result.value.journey.answer, undefined);
+  assert.equal(calls, 1, 'an unclear, non-actionable interpretation must not require task consensus');
+});

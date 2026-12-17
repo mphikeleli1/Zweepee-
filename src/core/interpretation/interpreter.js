@@ -285,17 +285,19 @@ function normalizeActiveJourneyDisposition(parsed, context = {}) {
   if (!context.activeJourney || !parsed || typeof parsed !== 'object' ||
       !parsed.journey || typeof parsed.journey !== 'object') return parsed;
 
-  // NONE is reserved for messages with no active journey. If the model has
-  // independently identified one or more grounded new tasks but omitted the
-  // required journey disposition, deterministically label the tasks NEW_REQUEST.
-  // This never creates an answer, advances a journey, or supplies task content.
+  // NONE is only valid when there is no active journey. Never infer a task or
+  // an answer here: grounded tasks become NEW_REQUEST; an empty interpretation
+  // becomes UNCLEAR so the coordinator asks for clarification without acting.
   const journey = parsed.journey;
   if (journey.disposition !== 'NONE' || !Array.isArray(parsed.tasks) ||
-      parsed.tasks.length === 0 || journey.answer != null ||
-      journey.journeyId != null || journey.questionId != null || journey.stateVersion != null) {
+      journey.answer != null || journey.journeyId != null ||
+      journey.questionId != null || journey.stateVersion != null) {
     return parsed;
   }
-  return { ...parsed, journey: { disposition: 'NEW_REQUEST' } };
+  return {
+    ...parsed,
+    journey: { disposition: parsed.tasks.length > 0 ? 'NEW_REQUEST' : 'UNCLEAR' }
+  };
 }
 
 function validationOptions(context, overrides = {}) {
