@@ -101,5 +101,5 @@ test('Vault authentication binds ciphertext to the correct encryption key', asyn
     category: 'PROOF_OF_ADDRESS', bytes });
   const wrongKeyVault = createEncryptedVaultStore({ db: f.db, bucket: f.bucket,
     encryptionSecret: 'different-test-key-that-is-also-at-least-32' });
-  await assert.rejects(() => wrongKeyVault.get('actor-A', saved.item.itemId));
+  assert.equal(await wrongKeyVault.get('actor-A', saved.item.itemId), null);
 });
