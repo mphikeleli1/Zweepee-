@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCoreV2Runtime } from '../src/core/runtime.js';
+import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 
 test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
@@ -181,4 +182,40 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
   assert.equal(JSON.stringify(inventory).includes('candidate data'), false);
   assert.equal(JSON.stringify(inventory).includes('employer data'), false);
   assert.match(inventory.sourceHash, /^[a-f0-9]{64}$/);
+});
+
+
+test('Core 2.0 default runtime exposes only its four implemented capability adapter registrations', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+  });
+  const expectedRegistered = [
+    'commerce.food',
+    'commerce.retail',
+    'employment.candidate',
+    'employment.cv'
+  ];
+  const defaultDomains = DEFAULT_CAPABILITY_REGISTRY.list().map((item) => item.capabilityId).sort();
+  const runtimeDomains = runtime.capabilityRegistry.list();
+  const registered = runtimeDomains
+    .filter((item) => item.availability !== 'DISABLED')
+    .map((item) => item.capabilityId)
+    .sort();
+  const disabled = runtimeDomains
+    .filter((item) => item.availability === 'DISABLED')
+    .map((item) => item.capabilityId)
+    .sort();
+
+  assert.equal(defaultDomains.length, 23);
+  assert.equal(runtimeDomains.length, 23);
+  assert.deepEqual(registered, expectedRegistered);
+  assert.equal(disabled.length, 19);
+  for (const item of runtimeDomains) {
+    if (expectedRegistered.includes(item.capabilityId)) {
+      assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
+    } else {
+      assert.deepEqual(item.supportedIntents, [], item.capabilityId + ' must remain disabled without an adapter');
+    }
+  }
 });
