@@ -34,7 +34,7 @@ function fakeDb() {
                 const [provider, messageId, receivedAt, token, updatedAt, payloadJson] = args;
                 const key = provider + ':' + messageId;
                 if (events.has(key)) return { meta: { changes: 0 } };
-                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, processing_token: token, updatedAt, payloadJson: payloadJson ? JSON.parse(payloadJson) : null, processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0 });
+                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, processing_token: token, updatedAt, payloadJson, processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0 });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='PROCESSING'") && sql.includes("status='RETRYABLE'")) {
@@ -136,17 +136,18 @@ test('scheduled recovery token can reclaim only the exact event lease it owns', 
   const db = fakeDb();
   const first = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', {
     sender: '+27123456789', messageText: 'Show my Drive files', replayableText: true
-  });
+  }, null, TEST_ENCRYPTION_KEY);
   const row = db.events.get('GREEN_API:message-recovery');
   const recoveryToken = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   Object.assign(row, { processing_token: recoveryToken, token: recoveryToken, status: 'PROCESSING' });
-  const recovered = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', null, recoveryToken);
+  const recovered = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', null, recoveryToken, TEST_ENCRYPTION_KEY);
   assert.equal(recovered.claimed, true);
   assert.equal(recovered.recovered, true);
   assert.equal(recovered.token, recoveryToken);
   const wrong = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', null, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
   assert.equal(wrong.claimed, false);
-  assert.equal(row.payloadJson.replayableText, true);
+  const recoveredPayload = await decryptInboundPayload(row.payloadJson, TEST_ENCRYPTION_KEY);
+  assert.equal(recoveredPayload.replayableText, true);
   assert.ok(first.token);
 });
 
