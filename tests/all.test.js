@@ -181,11 +181,11 @@ test('4. Idempotency Key Replay Protection', async () => {
   assert.equal(thirdCheck.record.status, 'COMPLETED');
 });
 
-test('5. Intent Router Classification', () => {
-  assert.equal(classifyIntent('I want to sell my used laptop'), INTENT_MODES.A2A_SELL);
-  assert.equal(classifyIntent('Transport only: send package to Sandton'), INTENT_MODES.TRANSPORT_ONLY);
-  assert.equal(classifyIntent('Order 2 Streetwise Two from KFC'), INTENT_MODES.BUY_PLUS_DELIVER);
-  assert.equal(classifyIntent('Help me run my small business'), INTENT_MODES.BUSINESS_AGENCY_REQUEST);
+test('5. Legacy router does not discover natural-language intent', () => {
+  assert.equal(classifyIntent('I want to sell my used laptop'), null);
+  assert.equal(classifyIntent('Get KFC'), null);
+  assert.equal(classifyIntent('Find me a drone specialist pilot job'), null);
+  assert.equal(classifyIntent('unrelated wording', { explicitIntent: INTENT_MODES.A2A_SELL }), INTENT_MODES.A2A_SELL);
 });
 
 test('6. Transport Vehicle Selection & Capabilities', async () => {
@@ -1251,6 +1251,21 @@ test('42. Proactive Intelligent Sourcing Clarification Intercept', async () => {
   await sessionEngine.handleIncomingMessage('27842222222', 'Sandton');
   await sessionEngine.handleIncomingMessage('27842222222', 'John');
 
+  // Simulate the same validated Core 2.0 result that the production Worker
+  // supplies before the session engine can enter a shopping clarification.
+  sessionEngine._lastAiInterpretation = {
+    text: 'Get me Sony headphones',
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'RETAIL_SHOPPING',
+          confidence: 0.95,
+          evidence: 'Get me Sony headphones'
+        }]
+      }
+    }
+  };
   const clarificationScreen = await sessionEngine.handleIncomingMessage('27842222222', 'Get me Sony headphones');
   assert.equal(clarificationScreen.type, 'PROACTIVE_CLARIFICATION_SCREEN');
   assert.ok(clarificationScreen.text.includes('Intelligent Sourcing Clarification'));
