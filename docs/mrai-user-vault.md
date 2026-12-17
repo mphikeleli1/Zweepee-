@@ -10,7 +10,7 @@ A single, user-owned document vault reusable by employment, education and other 
 - File bytes are encrypted with AES-GCM before upload to private Cloudflare R2.
 - File metadata (name, category, content type, size, optional description and timestamps) is separately encrypted before D1 storage.
 - AES-GCM additional authenticated data binds ciphertext to the owner, item ID and purpose. Copying another user's ciphertext or swapping metadata/file ciphertext fails authentication.
-- D1 exposes only owner actor ID, opaque item ID, opaque R2 object key and timestamps for indexing.
+- D1 exposes only a keyed HMAC pseudonym for the owner, opaque item ID, opaque R2 object key and timestamps for indexing. The phone/actor ID itself is not stored in the Vault index.
 - Dedicated `VAULT_DATA_ENCRYPTION_KEY` is required. It must be a strong secret of at least 32 characters and must never be committed or pasted into chat.
 - No public object URLs are created. Reads and deletes require owner-scoped D1 lookups.
 - Deletion removes the private R2 object and then its D1 index row. Failed database deletion leaves an orphaned encrypted object rather than an accessible index entry; an orphan cleanup process is a later operational requirement.
