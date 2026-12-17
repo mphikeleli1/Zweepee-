@@ -48,10 +48,16 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const taskStore = createD1TaskStore(db);
   const eventStore = createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
-  const legacyStateReader = createLegacyStateReader(db);
+  const legacyStateReader = createLegacyStateReader(db, {
+    stateEncryptionSecret: env?.LEGACY_STATE_ENCRYPTION_KEY,
+    stateEncryptionRequired: env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true'
+  });
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
   // This preserves legacy checkout state without taking over order/payment execution.
-  const legacyFoodStateStore = createLegacyFoodStateStore(db);
+  const legacyFoodStateStore = createLegacyFoodStateStore(db, {
+    stateEncryptionSecret: env?.LEGACY_STATE_ENCRYPTION_KEY,
+    stateEncryptionRequired: env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true'
+  });
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
   const publicFoodDiscovery = createPublicClickCollectTaskAdapter({
     taskStore, journeyStore, env, capabilityId: 'commerce.food', supportedIntents: ['FOOD_GROCERY_ORDER']
