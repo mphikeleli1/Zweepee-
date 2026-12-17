@@ -10,6 +10,7 @@ import { createD1TaskStore } from './tasks/d1TaskStore.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
+import { interpretInboundMessage } from './interpretation/interpreter.js';
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
@@ -422,7 +423,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         });
       }
       return coordinateTypedInboundEvent({
-        envelope, eventStore, modalityAdapters, now
+        envelope, eventStore, modalityAdapters, env,
+        interpretInbound: interpretInbound || interpretInboundMessage,
+        now
       });
     }
   });
