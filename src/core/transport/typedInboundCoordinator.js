@@ -63,11 +63,52 @@ export async function coordinateTypedInboundEvent({
     return fail(prepared?.code || 'INBOUND_MODALITY_INTERPRETATION_INPUT_INVALID', { retrySafe: true });
   }
 
+  // Resolve the exact active Core journey before interpretation so a button,
+  // location, transcript or extracted document is understood as a continuation
+  // when appropriate—not as an unrelated fresh request.
+  let interpretationContext = prepared.context && typeof prepared.context === 'object'
+    ? { ...prepared.context } : {};
+  const journeyStore = adapterContext.journeyStore;
+  if (journeyStore && typeof journeyStore.listByActor === 'function') {
+    let journeys;
+    try {
+      journeys = await journeyStore.listByActor(envelope.actorId);
+    } catch (_) {
+      return fail('JOURNEY_PERSISTENCE_FAILED', { retrySafe: true });
+    }
+    const active = journeys.filter((journey) => journey.status === 'ACTIVE');
+    if (active.length > 1) return fail('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
+    if (active.length === 1) {
+      const journey = active[0];
+      const resolveAnswerSchema = adapterContext.resolveAnswerSchema;
+      if (typeof resolveAnswerSchema !== 'function') return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
+      let answerSchema;
+      try { answerSchema = resolveAnswerSchema(journey); }
+      catch (_) { return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE'); }
+      if (!answerSchema || typeof answerSchema.validate !== 'function') {
+        return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
+      }
+      if (!journey.currentQuestion?.questionId || !journey.currentQuestion?.text ||
+          !journey.currentQuestion?.answerContract) {
+        return fail('ACTIVE_JOURNEY_QUESTION_INVALID');
+      }
+      interpretationContext.activeJourney = {
+        journeyId: journey.journeyId,
+        questionId: journey.currentQuestion.questionId,
+        stateVersion: journey.version,
+        capability: journey.capability,
+        question: journey.currentQuestion.text,
+        answerContract: journey.currentQuestion.answerContract,
+        answerSchema
+      };
+    }
+  }
+
   // Every typed event goes through the same validated Core interpreter as
   // text. A failed or ambiguous interpretation never reaches handle().
   let interpretation;
   try {
-    interpretation = await interpretInbound(env, prepared.message, prepared.context || {});
+    interpretation = await interpretInbound(env, prepared.message, interpretationContext);
   } catch (_) {
     return fail('CORE_INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
   }
