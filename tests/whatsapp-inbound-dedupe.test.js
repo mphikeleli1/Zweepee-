@@ -195,11 +195,13 @@ test('inbound recovery payload is encrypted at rest and decrypts only with the c
   assert.match(saved, /^enc:v1:/);
   assert.equal(saved.includes('Please order food'), false);
   assert.equal(saved.includes('+27123456789'), false);
-  assert.deepEqual(await decryptInboundPayload(saved, secret), {
-    sender: '+27123456789', messageText: 'Please order food',
-    buttonPayload: null, location: null, receivedAt: assert.anything,
-    replayableText: true
-  });
+  const decrypted = await decryptInboundPayload(saved, secret);
+  assert.equal(decrypted.sender, '+27123456789');
+  assert.equal(decrypted.messageText, 'Please order food');
+  assert.equal(decrypted.buttonPayload, null);
+  assert.equal(decrypted.location, null);
+  assert.ok(Number.isFinite(decrypted.receivedAt));
+  assert.equal(decrypted.replayableText, true);
   assert.equal(await decryptInboundPayload(saved, 'wrong-secret-that-is-long-enough-32'), null);
 });
 
