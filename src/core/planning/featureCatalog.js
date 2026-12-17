@@ -23,7 +23,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/employment/cvPdf.js', 'src/employment/cvDocx.js'],
     ['tests/employment-cv-pdf.test.js', 'tests/employment-document-formats.test.js']),
   entry('employment.job_matching', 'Job discovery, matching and vacancy feeds', ['JOB_SEEKING'],
-    ['src/employment/jobAggregator.js', 'src/employment/vacancyFeeds.js', 'src/employment/activeJourneyIntent.js', 'src/employment/dpsaVacancyParser.js', 'src/employment/intelligence.js', 'src/employment/sourceHealth.js', 'src/employment/z83.js'],
+    ['src/employment/jobAggregator.js', 'src/employment/vacancyFeeds.js', 'src/employment/activeJourneyIntent.js', 'src/employment/dpsaVacancyParser.js', 'src/employment/intelligence.js', 'src/employment/sourceHealth.js', 'src/employment/sourceRegistry.js', 'src/employment/z83.js'],
     ['tests/employment-matching.test.js', 'tests/employment-vacancy-feed.test.js', 'tests/vacancy-feeds.test.js']),
   entry('employment.application_lodging', 'Candidate application packs and permitted application submission', ['JOB_SEEKING', 'APPLICATION_ANSWER_CORRECTION'],
     ['src/employment/professionalCareer.js', 'src/employment/readinessPack.js', 'src/employment/leverApplicationAdapter.js', 'src/employment/leverCredentials.js', 'src/commerce/saSubmissionChannels.js', 'src/commerce/submissionPartnerAdapter.js', 'src/core/adapters/applicationPackJourney.js'],
