@@ -59,7 +59,7 @@ function recoveryDb(seed) {
               Object.assign(row, { status: 'UNCERTAIN', processing_token: null, updated_at: updatedAt, last_error: 'RECOVERY_REPLAY_DID_NOT_COMPLETE' });
               return { meta: { changes: 1 } };
             }
-            if (query.includes("SET status='UNCERTAIN'") && query.includes('last_error=?')) {
+            if (query.includes("SET status='UNCERTAIN'") && query.includes('last_error=?') && !query.includes('recovery_notified_at=?')) {
               const [updatedAt, lastError, provider, messageId, token] = args;
               const row = events.get([provider,messageId].join(':'));
               if (!row || row.processing_token !== token || row.status !== 'PROCESSING') return { meta: { changes: 0 } };
