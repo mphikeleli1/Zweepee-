@@ -41,6 +41,7 @@ import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaD
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, getActiveEmploymentQuestion, EDUCATION_UPDATE_QUESTION, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
+import { encryptStoredJson } from './execution/d1Store.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
@@ -142,7 +143,7 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
   }
 }
 
-export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null, recoveryToken = null) {
+export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null, recoveryToken = null, encryptionSecret = null) {
   const source = String(provider || '');
   const id = String(messageId || '').trim();
   if (!id) return { claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID' };
@@ -160,7 +161,7 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
   }
   const token = crypto.randomUUID();
   const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
-    ? JSON.stringify({
+    ? await encryptStoredJson({
         sender: String(payload.sender || '').slice(0, 128),
         messageText: String(payload.messageText || '').slice(0, 12000),
         buttonPayload: payload.buttonPayload ? String(payload.buttonPayload).slice(0, 500) : null,
@@ -169,7 +170,7 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
           : null,
         receivedAt: now,
         replayableText: payload.replayableText === true
-      })
+      }, encryptionSecret)
     : null;
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
     (provider, message_id, received_at, status, processing_token, updated_at, payload_json)
@@ -1220,7 +1221,7 @@ const worker = {
           inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
             sender, messageText, buttonPayload, location: locationObj,
             replayableText: !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia && (!metaMessage || metaMessage.type === 'text')
-          }, request.headers.get('x-mrai-inbound-replay-token'));
+          }, request.headers.get('x-mrai-inbound-replay-token'), env?.EXECUTION_DATA_ENCRYPTION_KEY);
           if (!inboundEventClaim.claimed) {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
@@ -4331,6 +4332,7 @@ const worker = {
     const inboundRecoveryTask = await runScheduledTask({
       db: env?.DB, runId, taskName: 'whatsapp_inbound_recovery', scheduledAt,
       work: async () => reconcileStaleWhatsAppInboundEvents(env?.DB, {
+        encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY,
         acquireSenderLock: async ({ sender }) => {
           const namespace = env?.USER_PASSPORT_DO;
           if (!namespace) return null;
