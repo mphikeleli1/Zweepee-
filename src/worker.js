@@ -1387,6 +1387,12 @@ const worker = {
           }
         }
         const activeJourneyContexts = [];
+        if (s.pendingAccountErasure) activeJourneyContexts.push({
+          type: 'account-erasure-confirmation',
+          journeyLabel: 'mrAI personal account deletion',
+          currentQuestion: 'The user has requested deletion of their mrAI personal account and personal data. Ask whether they confirm deletion or want to cancel. Do not delete unless the exact confirmation is supplied.',
+          answerContract: { type: 'choice', values: ['CONFIRM DELETE MY ACCOUNT', 'CANCEL'] }
+        });
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
             type: 'employment', step: savedEmploymentState.step,
