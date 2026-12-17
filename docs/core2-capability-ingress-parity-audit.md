@@ -71,3 +71,342 @@ Required next work:
 6. Keep production deployment blocked until migration rehearsal, Worker dry-run, live ingress tests and explicit owner approval all pass.
 
 No adapter in this audit is a placeholder or a success-only shim. A capability is counted as covered only when a real deterministic adapter is registered.
+
+
+## Capability-to-feature migration crosswalk
+
+This crosswalk is generated from the canonical intent registry and the feature catalogue. It identifies the existing feature modules and regression suites that must be preserved when each capability is moved behind Core. A source-module listing is not proof that the module is currently invoked by Core.
+
+### `business.administration`
+- Intents: `BUSINESS_HELP`
+- Built-in runtime adapter: No
+
+  - `business.profiles_ledger` — Business profiles, customer records and ledgers (PHASE_1_OR_LATER)
+    - Legacy modules: `src/agents/businessAgent.js`, `src/whatsapp/sessionEngine.js`, `src/lib/bizProfile.js`, `src/lib/bizLedger.js`
+    - Regression tests: `tests/biz-profile-storage.test.js`, `tests/biz-ledger-storage.test.js`
+  - `business.quote_preparation` — General quotes and trades quotes (PHASE_1_OR_LATER)
+    - Legacy modules: `src/whatsapp/sessionEngine.js`, `src/whatsapp/regressionHandlers.js`, `src/agents/businessAgent.js`, `src/lib/quoteRuleBook.js`, `src/lib/tradesRuleBook.js`, `src/lib/tradesIntent.js`
+    - Regression tests: `tests/adaptive-trades.test.js`, `tests/trades-intent-routing.test.js`, `tests/trades-quote-prefill-regressions.test.js`
+  - `business.invoice_preparation` — Invoice preparation and business documents (PHASE_1_OR_LATER)
+    - Legacy modules: `src/whatsapp/sessionEngine.js`, `src/agents/businessAgent.js`, `src/lib/quoteRuleBook.js`, `src/lib/bizLedger.js`
+    - Regression tests: `tests/all.test.js`
+  - `agents.personal_business` — Personal and business AI agents and self-awareness (PHASE_1_OR_LATER)
+    - Legacy modules: `src/agents/personalAgent.js`, `src/agents/businessAgent.js`, `src/agents/factory.js`, `src/agents/selfAwareness.js`
+    - Regression tests: `tests/ai.test.js`, `tests/self-awareness.test.js`
+  - `property.rental_management` — Property rentals, rent collection and property management (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/whatsapp/round2Handlers.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `business.tenders` — Government tender discovery, preparation and submission-channel guidance (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saSubmissionChannels.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `business.agriculture` — Agriculture, farming and agricultural-business service navigation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `execution.audit_reconciliation` — Idempotency, action ledger, execution audit and reconciliation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/execution/d1Store.js`, `src/execution/index.js`, `src/execution/runtime.js`, `src/whatsapp/inboundActionLedger.js`, `src/lib/executionEngine.js`, `src/lib/idempotency.js`, `src/lib/ledger.js`
+    - Regression tests: `tests/execution-engine.test.js`, `tests/idempotency-owner.test.js`, `tests/whatsapp-inbound-action-ledger.test.js`
+
+### `business.registration`
+- Intents: `BUSINESS_REGISTRATION`
+- Built-in runtime adapter: No
+
+  - `business.cipc_compliance` — CIPC company registration, annual returns and beneficial ownership (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saApiStack.js`, `src/commerce/saSubmissionChannels.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/submission-channels.test.js`
+  - `business.regulatory` — Business permits, CIDB, PSIRA, NPO, SETA and regulatory registrations (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saSubmissionChannels.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/submission-channels.test.js`
+
+### `clarification`
+- Intents: `OTHER`
+- Built-in runtime adapter: No
+
+  - `communication.whatsapp` — WhatsApp inbound/outbound, onboarding, branding and interactive UI (PHASE_1_OR_LATER)
+    - Legacy modules: `src/worker.js`, `src/intentLayer.js`, `src/whatsapp/aiReply.js`, `src/whatsapp/transport.js`, `src/whatsapp/onboarding.js`, `src/whatsapp/branding.js`, `src/whatsapp/uiBuilder.js`, `src/whatsapp/inboundActionLedger.js`, `src/whatsapp/inboundQuarantine.js`, `src/whatsapp/inboundRecovery.js`, `src/whatsapp/inboundPayloadCrypto.js`, `src/whatsapp/journeyCheckpoint.js`, `src/whatsapp/regressionHandlers.js`, `src/whatsapp/round2Handlers.js`, `src/whatsapp/ruleBookRender.js`, `src/whatsapp/sessionEngine.js`, `src/whatsapp/sessionLock.js`
+    - Regression tests: `tests/greenapi.test.js`, `tests/greenapi-webhook-auth.test.js`, `tests/whatsapp-inbound-dedupe.test.js`, `tests/whatsapp-branding.test.js`
+  - `communication.voice` — Voice notes, transcription and outbound voice calling (PHASE_1_OR_LATER)
+    - Legacy modules: `src/voice.js`, `src/voiceCalling/krosai.js`
+    - Regression tests: `tests/voice.test.js`, `tests/krosaiVoiceCalling.test.js`
+  - `trust.security_privacy` — Anti-abuse, scam prevention, disputes, privacy, erasure and rate limits (PHASE_1_OR_LATER)
+    - Legacy modules: `src/trust/antiAbuse.js`, `src/trust/scamPrevention.js`, `src/trust/disputes.js`, `src/trust/p2pFeatures.js`, `src/privacy/accountErasure.js`, `src/security/apiRateLimit.js`, `src/sentinel/sentinel.js`, `src/lib/professionalAdvicePolicy.js`, `src/lib/sentinelGate.js`
+    - Regression tests: `tests/privacy-account-erasure.test.js`, `tests/api-rate-limit.test.js`, `tests/browser-run-ssrf-containment.test.js`
+
+### `commerce.delivery`
+- Intents: `GIFT_OR_DELIVERY_TO_OTHER`
+- Built-in runtime adapter: No
+
+  - `food.delivery_checkout` — Food cart, pricing, courier delivery, checkout and order fulfilment (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/foodPricing.js`, `src/commerce/foodOrderOperations.js`, `src/commerce/foodPreferences.js`, `src/commerce/changeHandler.js`, `src/commerce/aggregator.js`, `src/commerce/adapters/interface.js`, `src/commerce/adapters/onecart.js`, `src/commerce/adapters/universal.js`, `src/transport/aggregator.js`
+    - Regression tests: `tests/foodCheckout.test.js`, `tests/foodPricing.test.js`, `tests/paystack-courier-retry.test.js`
+
+### `commerce.food`
+- Intents: `FOOD_GROCERY_ORDER`
+- Built-in runtime adapter: Yes (limited; see findings)
+
+  - `food.restaurant_discovery` — Restaurant discovery and intent handling (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/publicRestaurantIntent.js`, `src/commerce/restaurantMenus.js`
+    - Regression tests: `tests/restaurantDiscovery.test.js`, `tests/publicRestaurantIntent.test.js`, `tests/restaurantMenus.test.js`
+  - `food.menu_catalog` — Restaurant menus, catalogues and menu media (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/restaurantMenus.js`, `src/agents/catalogExtractor.js`
+    - Regression tests: `tests/restaurantMenus.test.js`, `tests/restaurantMenuImage.test.js`
+  - `food.click_collect` — Public restaurant click-and-collect ordering (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/publicClickCollect.js`
+    - Regression tests: `tests/publicClickCollect.test.js`, `tests/portal-handoff-whatsapp.test.js`
+  - `food.delivery_checkout` — Food cart, pricing, courier delivery, checkout and order fulfilment (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/foodPricing.js`, `src/commerce/foodOrderOperations.js`, `src/commerce/foodPreferences.js`, `src/commerce/changeHandler.js`, `src/commerce/aggregator.js`, `src/commerce/adapters/interface.js`, `src/commerce/adapters/onecart.js`, `src/commerce/adapters/universal.js`, `src/transport/aggregator.js`
+    - Regression tests: `tests/foodCheckout.test.js`, `tests/foodPricing.test.js`, `tests/paystack-courier-retry.test.js`
+  - `food.payments_refunds` — Food payment settlement, refunds and reconciliation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/foodPaymentSettlement.js`, `src/commerce/foodRefunds.js`, `src/commerce/foodSettlementReconciliation.js`, `src/payments/paystack.js`
+    - Regression tests: `tests/foodPaymentSettlement.test.js`, `tests/foodRefunds.test.js`, `tests/foodSettlementReconciliation.test.js`
+  - `transport.courier` — Courier quote and booking adapters (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/adapters`, `src/commerce/aggregator.js`, `src/transport/aggregator.js`
+    - Regression tests: `tests/foodCheckout.test.js`, `tests/paystack-courier-retry.test.js`
+
+### `commerce.marketplace`
+- Intents: `BUY_USED_ITEM`, `SELL_ITEM`
+- Built-in runtime adapter: No
+
+  - `commerce.marketplace` — Buy/sell listings and retail shopping (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/aggregator.js`, `src/agents/catalogExtractor.js`
+    - Regression tests: `tests/ai.test.js`
+
+### `commerce.retail`
+- Intents: `RETAIL_SHOPPING`
+- Built-in runtime adapter: Yes (limited; see findings)
+
+  - `commerce.marketplace` — Buy/sell listings and retail shopping (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/aggregator.js`, `src/agents/catalogExtractor.js`
+    - Regression tests: `tests/ai.test.js`
+
+### `commerce.trades`
+- Intents: `TRADES_HIRE`
+- Built-in runtime adapter: No
+
+  - `business.quote_preparation` — General quotes and trades quotes (PHASE_1_OR_LATER)
+    - Legacy modules: `src/whatsapp/sessionEngine.js`, `src/whatsapp/regressionHandlers.js`, `src/agents/businessAgent.js`, `src/lib/quoteRuleBook.js`, `src/lib/tradesRuleBook.js`, `src/lib/tradesIntent.js`
+    - Regression tests: `tests/adaptive-trades.test.js`, `tests/trades-intent-routing.test.js`, `tests/trades-quote-prefill-regressions.test.js`
+
+### `conversation`
+- Intents: `RESUME_SAVED_TASK`, `SMALL_TALK_GREETING`
+- Built-in runtime adapter: No
+
+  - `platform.conversation_ux_and_state` — Language, text polish, AI optimisation, shared state and routing support (FOUNDATIONAL_PLATFORM_CAPABILITY)
+    - Legacy modules: `src/lib/aiOptimizer.js`, `src/lib/i18n.js`, `src/lib/money.js`, `src/lib/pricing.js`, `src/lib/router.js`, `src/lib/stateMachine.js`, `src/lib/textPolish.js`
+    - Regression tests: `tests/ai.test.js`, `tests/orchestration-truth.test.js`
+
+### `education.applications`
+- Intents: `EDUCATION_APPLICATION`
+- Built-in runtime adapter: No
+
+  - `education.profile_and_application_domain` — Separate guardian, learner and tertiary-student profiles with an application lifecycle contract (PHASE_1_OR_LATER)
+    - Legacy modules: `src/education/domain.js`, `src/education/d1EducationStore.js`
+    - Regression tests: `tests/education-domain.test.js`, `tests/education-d1-store.test.js`
+  - `services.nsfas` — NSFAS student funding, applications, allowances and appeals (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/nsfasRuleBook.js`, `src/lib/destinationRegistry.js`, `src/education/domain.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`, `tests/education-domain.test.js`
+  - `platform.user_vault` — Encrypted owner-scoped user document Vault foundation; not yet enabled for WhatsApp actions (FOUNDATIONAL_PLATFORM_CAPABILITY)
+    - Legacy modules: `src/vault/encryptedVaultStore.js`
+    - Regression tests: `tests/encrypted-vault-store.test.js`
+
+### `employment.candidate`
+- Intents: `APPLICATION_ANSWER_CORRECTION`, `APPLICATION_PACK_ANSWER`, `JOB_SEEKING`
+- Built-in runtime adapter: Yes (limited; see findings)
+
+  - `employment.cv_profile` — Candidate onboarding, CV profile and CV editing (PHASE_1_OR_LATER)
+    - Legacy modules: `src/employment/jobOnboarding.js`, `src/employment/commands.js`, `src/employment/journeyEngine.js`, `src/employment/candidateAccess.js`, `src/employment/cvBuilder.js`, `src/employment/cvProfileExtraction.js`, `src/employment/professionalCareer.js`, `src/employment/resumeStorage.js`
+    - Regression tests: `tests/employment-cv-profile-extraction.test.js`, `tests/employment-cv-academic.test.js`, `tests/resume-storage.test.js`
+  - `employment.job_matching` — Job discovery, matching and vacancy feeds (PHASE_1_OR_LATER)
+    - Legacy modules: `src/employment/jobAggregator.js`, `src/employment/vacancyFeeds.js`, `src/employment/activeJourneyIntent.js`, `src/employment/dpsaVacancyParser.js`, `src/employment/intelligence.js`, `src/employment/sourceHealth.js`, `src/employment/sourceRegistry.js`, `src/employment/z83.js`
+    - Regression tests: `tests/employment-matching.test.js`, `tests/employment-vacancy-feed.test.js`, `tests/vacancy-feeds.test.js`
+  - `employment.application_lodging` — Candidate application packs and permitted application submission (PHASE_1_OR_LATER)
+    - Legacy modules: `src/employment/professionalCareer.js`, `src/employment/readinessPack.js`, `src/employment/leverApplicationAdapter.js`, `src/employment/leverCredentials.js`, `src/commerce/saSubmissionChannels.js`, `src/commerce/submissionPartnerAdapter.js`, `src/core/adapters/applicationPackJourney.js`
+    - Regression tests: `tests/employment-professional-career.test.js`, `tests/core-v2-application-pack-journey.test.js`, `tests/lever-application-adapter.test.js`, `tests/submission-channels.test.js`, `tests/submission-partner-adapter.test.js`
+
+### `employment.cv`
+- Intents: `CV_REQUEST`
+- Built-in runtime adapter: Yes (limited; see findings)
+
+  - `employment.cv_profile` — Candidate onboarding, CV profile and CV editing (PHASE_1_OR_LATER)
+    - Legacy modules: `src/employment/jobOnboarding.js`, `src/employment/commands.js`, `src/employment/journeyEngine.js`, `src/employment/candidateAccess.js`, `src/employment/cvBuilder.js`, `src/employment/cvProfileExtraction.js`, `src/employment/professionalCareer.js`, `src/employment/resumeStorage.js`
+    - Regression tests: `tests/employment-cv-profile-extraction.test.js`, `tests/employment-cv-academic.test.js`, `tests/resume-storage.test.js`
+  - `employment.cv_documents` — ATS CV generation in PDF and DOCX (PHASE_1_OR_LATER)
+    - Legacy modules: `src/employment/cvPdf.js`, `src/employment/cvDocx.js`
+    - Regression tests: `tests/employment-cv-pdf.test.js`, `tests/employment-document-formats.test.js`
+  - `platform.user_vault` — Encrypted owner-scoped user document Vault foundation; not yet enabled for WhatsApp actions (FOUNDATIONAL_PLATFORM_CAPABILITY)
+    - Legacy modules: `src/vault/encryptedVaultStore.js`
+    - Regression tests: `tests/encrypted-vault-store.test.js`
+
+### `payments`
+- Intents: `MONEY_PAYMENTS`
+- Built-in runtime adapter: No
+
+  - `food.payments_refunds` — Food payment settlement, refunds and reconciliation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/foodPaymentSettlement.js`, `src/commerce/foodRefunds.js`, `src/commerce/foodSettlementReconciliation.js`, `src/payments/paystack.js`
+    - Regression tests: `tests/foodPaymentSettlement.test.js`, `tests/foodRefunds.test.js`, `tests/foodSettlementReconciliation.test.js`
+  - `payments.rails` — Paystack, PayFast and PayShap payment workflows (PHASE_1_OR_LATER)
+    - Legacy modules: `src/payments/paystack.js`, `src/payments/payfast.js`, `src/payments/payshap.js`
+    - Regression tests: `tests/payshap.test.js`, `tests/paystack-courier-retry.test.js`, `tests/execution.test.js`
+  - `payments.remittance` — Cross-border remittance and money-transfer navigation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/payments/paystack.js`, `src/payments/payfast.js`, `src/payments/payshap.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `payments.stokvel` — Stokvel administration, contribution records and payout preparation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/lib/bizLedger.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `execution.audit_reconciliation` — Idempotency, action ledger, execution audit and reconciliation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/execution/d1Store.js`, `src/execution/index.js`, `src/execution/runtime.js`, `src/whatsapp/inboundActionLedger.js`, `src/lib/executionEngine.js`, `src/lib/idempotency.js`, `src/lib/ledger.js`
+    - Regression tests: `tests/execution-engine.test.js`, `tests/idempotency-owner.test.js`, `tests/whatsapp-inbound-action-ledger.test.js`
+
+### `privacy.account_management`
+- Intents: `ACCOUNT_MANAGEMENT`
+- Built-in runtime adapter: No
+
+  - `privacy.account_management` — Personal account deletion and data erasure (PHASE_1_OR_LATER)
+    - Legacy modules: `src/privacy/accountErasure.js`, `src/whatsapp/sessionEngine.js`
+    - Regression tests: `tests/privacy-account-erasure.test.js`
+
+### `productivity.work_assistant`
+- Intents: `GOOGLE_ACCOUNT_CONNECT`, `GOOGLE_ACCOUNT_STATUS`, `GOOGLE_CALENDAR`, `GOOGLE_DOCS_CREATE`, `GOOGLE_DRIVE`, `GOOGLE_GMAIL_ARCHIVE`, `GOOGLE_GMAIL_READ`, `GOOGLE_GMAIL_REPLY`, `GOOGLE_GMAIL_TRASH`, `WORK_ASSISTANT`
+- Built-in runtime adapter: No
+
+  - `google.gmail` — Gmail read, draft and send workflows (PHASE_1_OR_LATER)
+    - Legacy modules: `src/integrations/gmail.js`
+    - Regression tests: `tests/gmail.test.js`
+  - `google.drive_docs` — Google Drive and Docs read/write workflows (PHASE_1_OR_LATER)
+    - Legacy modules: `src/integrations/googleWorkspace.js`
+    - Regression tests: `tests/google-workspace.test.js`, `tests/google-oauth-state.test.js`
+  - `google.calendar` — Google Calendar and scheduling workflows (PHASE_1_OR_LATER)
+    - Legacy modules: `src/integrations/googleWorkspace.js`, `src/commerce/tripManagement.js`, `src/lib/accommodationRuleBook.js`
+    - Regression tests: `tests/google-workspace.test.js`, `tests/scheduled-jobs.test.js`
+  - `agents.personal_business` — Personal and business AI agents and self-awareness (PHASE_1_OR_LATER)
+    - Legacy modules: `src/agents/personalAgent.js`, `src/agents/businessAgent.js`, `src/agents/factory.js`, `src/agents/selfAwareness.js`
+    - Regression tests: `tests/ai.test.js`, `tests/self-awareness.test.js`
+  - `agents.network_mcp_a2a` — Agent discovery, interoperability, MCP and A2A (PHASE_1_OR_LATER)
+    - Legacy modules: `src/network/discovery.js`, `src/network/interop.js`, `src/network/matching.js`, `src/network/mcpServer.js`, `src/trust/a2aCommerce.js`
+    - Regression tests: `tests/mcp-a2a-rate-limit.test.js`
+  - `productivity.work_automation` — External business-tool automation and connected-workflow preparation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/network/interop.js`, `src/network/mcpServer.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/mcp-a2a-rate-limit.test.js`
+  - `automation.scheduled` — Scheduled jobs, reminders and automated runs (PHASE_1_OR_LATER)
+    - Legacy modules: `src/execution/runtime.js`, `src/lib/scheduledJobs.js`
+    - Regression tests: `tests/scheduled-jobs.test.js`
+
+### `profile.personal_details`
+- Intents: `PROFILE_MANAGEMENT`
+- Built-in runtime adapter: No
+
+  - `profile.personal_details` — User-declared personal profile details (PHASE_1_OR_LATER)
+    - Legacy modules: `src/whatsapp/sessionEngine.js`
+    - Regression tests: `tests/core-v2-interpretation.test.js`
+
+### `services.health_navigation`
+- Intents: `HEALTH_REFERRAL`
+- Built-in runtime adapter: No
+
+  - `services.health_registers` — Health-service navigation and professional-register referrals (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/lib/professionalAdvicePolicy.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.sa_navigation` — South African government/service destination navigation and administrative guidance (PHASE_1_OR_LATER)
+    - Legacy modules: `src/whatsapp/ruleBookRender.js`, `src/whatsapp/regressionHandlers.js`, `src/whatsapp/round2Handlers.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/rulebook.test.js`, `tests/heavyweight-truth.test.js`
+
+### `services.insurance_navigation`
+- Intents: `INSURANCE`
+- Built-in runtime adapter: No
+
+  - `services.financial_referrals` — Insurance and regulated financial-service referrals (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/lib/professionalAdvicePolicy.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+
+### `services.legal_navigation`
+- Intents: `LEGAL_HELP`
+- Built-in runtime adapter: No
+
+  - `housing.rental_disputes` — Rental Housing Tribunal and tenant/landlord dispute preparation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/accommodationRuleBook.js`, `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.legal_directory` — Legal-service navigation and practitioner-directory referrals (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/lib/professionalAdvicePolicy.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.ccma` — CCMA and labour-dispute preparation and referral (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/lib/professionalAdvicePolicy.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.sa_navigation` — South African government/service destination navigation and administrative guidance (PHASE_1_OR_LATER)
+    - Legacy modules: `src/whatsapp/ruleBookRender.js`, `src/whatsapp/regressionHandlers.js`, `src/whatsapp/round2Handlers.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/rulebook.test.js`, `tests/heavyweight-truth.test.js`
+
+### `services.sa_administration`
+- Intents: `GOV_APPLICATION`, `NSFAS`, `SASSA`, `TAX_SARS`
+- Built-in runtime adapter: No
+
+  - `services.home_affairs` — Home Affairs / DHA identity, civil registration, passport, visa and record services (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/homeAffairsRuleBook.js`, `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saSubmissionChannels.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.sassa` — SASSA grants, status, reviews and appeal preparation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/whatsapp/round2Handlers.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.nsfas` — NSFAS student funding, applications, allowances and appeals (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/nsfasRuleBook.js`, `src/lib/destinationRegistry.js`, `src/education/domain.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`, `tests/education-domain.test.js`
+  - `services.sars` — SARS tax, eFiling, tax compliance, customs and declarations (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saApiStack.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.municipal` — Municipal accounts, rates, utilities, traffic fines and municipal applications (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saApiStack.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.vehicle_licensing` — Vehicle, driver and operator licensing preparation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saApiStack.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.sa_navigation` — South African government/service destination navigation and administrative guidance (PHASE_1_OR_LATER)
+    - Legacy modules: `src/whatsapp/ruleBookRender.js`, `src/whatsapp/regressionHandlers.js`, `src/whatsapp/round2Handlers.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/rulebook.test.js`, `tests/heavyweight-truth.test.js`
+  - `business.sa_submission` — South African portal and partner submission channels (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/saApiStack.js`, `src/commerce/saSubmissionChannels.js`, `src/commerce/submissionPartnerAdapter.js`, `src/lib/destinationRegistry.js`, `src/lib/heavyweightGuides.js`, `src/lib/homeAffairsRuleBook.js`, `src/lib/nsfasRuleBook.js`, `src/lib/ruleBookEngine.js`, `src/lib/ruleBookRegistry.js`
+    - Regression tests: `tests/submission-channels.test.js`, `tests/submission-partner-adapter.test.js`
+
+### `transport.ground`
+- Intents: `MOVING_TRANSPORT`
+- Built-in runtime adapter: No
+
+  - `transport.ground` — Transport discovery, multi-stop trips and provider aggregation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/transport/aggregator.js`, `src/transport/multistop.js`, `src/commerce/tripManagement.js`
+    - Regression tests: `tests/execution-engine.test.js`
+  - `transport.courier` — Courier quote and booking adapters (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/adapters`, `src/commerce/aggregator.js`, `src/transport/aggregator.js`
+    - Regression tests: `tests/foodCheckout.test.js`, `tests/paystack-courier-retry.test.js`
+
+### `travel.booking`
+- Intents: `TRAVEL_BOOKING`
+- Built-in runtime adapter: No
+
+  - `transport.ground` — Transport discovery, multi-stop trips and provider aggregation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/transport/aggregator.js`, `src/transport/multistop.js`, `src/commerce/tripManagement.js`
+    - Regression tests: `tests/execution-engine.test.js`
+  - `travel.flights` — Flight search, booking preparation, check-in and disruption handling (PHASE_1_OR_LATER)
+    - Legacy modules: `src/commerce/aeronologyAdapter.js`, `src/commerce/duffelFlight.js`, `src/commerce/consortiumFlight.js`, `src/commerce/checkinAdapter.js`, `src/commerce/checkinWorker.js`, `src/commerce/disruptionMonitor.js`, `src/commerce/flightIssue.js`, `src/commerce/changeHandler.js`
+    - Regression tests: `tests/execution.test.js`
+  - `travel.accommodation` — Hotels, guesthouses and short-stay accommodation discovery and booking preparation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/tripManagement.js`, `src/lib/accommodationRuleBook.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+
+### `trust.disputes`
+- Intents: `COMPLAINT_DISPUTE`
+- Built-in runtime adapter: No
+
+  - `housing.rental_disputes` — Rental Housing Tribunal and tenant/landlord dispute preparation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/accommodationRuleBook.js`, `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `housing.residential_accommodation` — Residential accommodation and housing dispute preparation (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/accommodationRuleBook.js`, `src/lib/destinationRegistry.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/rulebook.test.js`
+  - `consumer.subscriptions` — Subscription, cellphone, fibre and recurring-service cancellations (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/whatsapp/round2Handlers.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.municipal` — Municipal accounts, rates, utilities, traffic fines and municipal applications (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saApiStack.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `services.ccma` — CCMA and labour-dispute preparation and referral (PHASE_1_OR_LATER)
+    - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/lib/professionalAdvicePolicy.js`
+    - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+  - `trust.security_privacy` — Anti-abuse, scam prevention, disputes, privacy, erasure and rate limits (PHASE_1_OR_LATER)
+    - Legacy modules: `src/trust/antiAbuse.js`, `src/trust/scamPrevention.js`, `src/trust/disputes.js`, `src/trust/p2pFeatures.js`, `src/privacy/accountErasure.js`, `src/security/apiRateLimit.js`, `src/sentinel/sentinel.js`, `src/lib/professionalAdvicePolicy.js`, `src/lib/sentinelGate.js`
+    - Regression tests: `tests/privacy-account-erasure.test.js`, `tests/api-rate-limit.test.js`, `tests/browser-run-ssrf-containment.test.js`
