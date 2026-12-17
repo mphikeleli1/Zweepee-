@@ -22,6 +22,8 @@ export async function coordinateTypedInboundEvent({
   eventStore,
   modalityAdapters = {},
   adapterContext = {},
+  env,
+  interpretInbound,
   now = () => Date.now()
 } = {}) {
   if (!envelope || envelope.schemaVersion !== '2.0' ||
@@ -33,12 +35,44 @@ export async function coordinateTypedInboundEvent({
     return fail('INVALID_TYPED_INBOUND_ENVELOPE');
   }
   const adapter = modalityAdapters[envelope.content.type];
-  if (!adapter || typeof adapter.handle !== 'function' ||
+  if (!adapter || typeof adapter.interpret !== 'function' ||
+      typeof adapter.handle !== 'function' ||
       typeof adapter.reconcile !== 'function') {
     return fail('INBOUND_MODALITY_ADAPTER_UNAVAILABLE', {
       contentType: envelope.content.type,
       retrySafe: false
     });
+  }
+  if (typeof interpretInbound !== 'function' || !env?.AI || typeof env.AI.run !== 'function') {
+    return fail('CORE_INTERPRETER_UNAVAILABLE', { retrySafe: true });
+  }
+
+  // A modality adapter may transcribe audio, extract document/image text or
+  // resolve a button/location against its owning journey. It may only prepare
+  // interpretation input here; it must not execute or mutate anything.
+  let prepared;
+  try {
+    prepared = await adapter.interpret({
+      ...adapterContext, envelope, actorId: envelope.actorId,
+      provider: envelope.provider, eventId: envelope.eventId, now: now()
+    });
+  } catch (_) {
+    return fail('INBOUND_MODALITY_INTERPRETATION_PREPARATION_FAILED', { retrySafe: true });
+  }
+  if (!prepared?.ok || typeof prepared.message !== 'string' || !prepared.message.trim()) {
+    return fail(prepared?.code || 'INBOUND_MODALITY_INTERPRETATION_INPUT_INVALID', { retrySafe: true });
+  }
+
+  // Every typed event goes through the same validated Core interpreter as
+  // text. A failed or ambiguous interpretation never reaches handle().
+  let interpretation;
+  try {
+    interpretation = await interpretInbound(env, prepared.message, prepared.context || {});
+  } catch (_) {
+    return fail('CORE_INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
+  }
+  if (!interpretation?.ok || !interpretation.value) {
+    return fail(interpretation?.code || 'CORE_INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
   }
   if (!eventStore || typeof eventStore.claim !== 'function' ||
       typeof eventStore.complete !== 'function' ||
@@ -96,7 +130,8 @@ export async function coordinateTypedInboundEvent({
   let result;
   try {
     result = await adapter.handle({
-      ...adapterContext, envelope, actorId, provider, eventId, now: now()
+      ...adapterContext, envelope, interpretation: interpretation.value,
+      preparedInput: prepared, actorId, provider, eventId, now: now()
     });
   } catch (_) {
     result = fail('INBOUND_MODALITY_HANDLER_FAILED', { retrySafe: true });
