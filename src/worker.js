@@ -1308,18 +1308,20 @@ const worker = {
           }
         });
         const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
-        if (greenMessage?.media) {
+        let menuImageExtractionFailure = null;
+        if (greenMessage?.media && greenMessage.media.kind === 'image') {
           const ownerSession = await sessionEngine.getSession(sender);
-          if (ownerSession.restaurantMenuStep !== 'ITEMS') {
-            await transportAdapter.sendMessage(sender, { text: 'To add a restaurant menu photo, first send *add my restaurant* or *update my menu* and follow the WhatsApp steps. I only process menu photos during menu setup.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-outside-setup' }), { headers: { 'Content-Type': 'application/json' } });
+          if (ownerSession.restaurantMenuStep === 'ITEMS') {
+            const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
+            if (extracted.ok) {
+              // Preserve the user's caption: it may contain a separate request or constraint.
+              messageText = [String(messageText || '').trim(), extracted.text].filter(Boolean).join('\n');
+            } else {
+              menuImageExtractionFailure = extracted.reason || 'I could not read that menu image.';
+            }
           }
-          const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
-          if (!extracted.ok) {
-            await transportAdapter.sendMessage(sender, { text: extracted.reason });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          messageText = extracted.text;
+          // Outside menu setup, the image and its caption still pass through Core.
+          // A downstream capability may handle it; this branch must not choose a service.
         }
         // Every natural-language message is interpreted by the same AI front door.
         // No phrase recogniser may select, suppress, or authorise a destination.
@@ -1874,6 +1876,10 @@ const worker = {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (menuImageExtractionFailure) {
+          await transportAdapter.sendMessage(sender, { text: menuImageExtractionFailure });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
