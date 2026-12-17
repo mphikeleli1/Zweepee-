@@ -6,6 +6,7 @@
  * then tracks provider-confirmed outcomes. It never reports a queued item as sent.
  */
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
+import { encodeLegacyState, decodeLegacyState } from '../privacy/legacyStateCrypto.js';
 import { rankEmploymentVacanciesWithAI } from './intelligence.js';
 
 const now = () => Date.now();
@@ -89,6 +90,8 @@ export class EmploymentJourneyEngine {
     this.applicationAdapter = adapters.application || null;
     this.selfAwareness = adapters.selfAwareness || new AgentSelfAwareness(db);
     this.aiEnv = adapters.aiEnv || null;
+    this.stateEncryptionSecret = adapters.stateEncryptionSecret || null;
+    this.stateEncryptionRequired = adapters.stateEncryptionRequired === true;
   }
 
   /**
@@ -136,7 +139,7 @@ export class EmploymentJourneyEngine {
       VALUES (?, ?, ?)
       ON CONFLICT(phone_number) DO UPDATE SET
         state_json=excluded.state_json, updated_at=excluded.updated_at
-    `).bind(phoneNumber, JSON.stringify(durable), timestamp).run();
+    `).bind(phoneNumber, await encodeLegacyState(durable, { secret: this.stateEncryptionSecret, purpose: 'employment-journey-d1', actorId: phoneNumber, recordId: 'mrai_journey_state', required: this.stateEncryptionRequired }), timestamp).run();
     return { success: true, status: 'SAVED', updatedAt: timestamp };
   }
 
@@ -148,7 +151,8 @@ export class EmploymentJourneyEngine {
       'SELECT state_json, updated_at FROM mrai_journey_state WHERE phone_number = ?'
     ).bind(phoneNumber).first();
     if (!row) return { success: false, status: 'NOT_FOUND' };
-    const state = parseJson(row.state_json, {});
+    const decoded = await decodeLegacyState(row.state_json, { secret: this.stateEncryptionSecret, purpose: 'employment-journey-d1', actorId: phoneNumber, recordId: 'mrai_journey_state', required: this.stateEncryptionRequired });
+    const state = decoded.value;
     const operations = Array.isArray(state.blockedOperations) ? state.blockedOperations : [];
     const index = operations.findIndex(item => item?.id === operationId);
     if (index < 0) return { success: false, status: 'NOT_FOUND' };
@@ -186,7 +190,7 @@ export class EmploymentJourneyEngine {
     state.blockedOperations = operations;
     const result = await this.db.prepare(
       'UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ?'
-    ).bind(JSON.stringify(state), timestamp, phoneNumber, row.updated_at, row.state_json).run();
+    ).bind(await encodeLegacyState(state, { secret: this.stateEncryptionSecret, purpose: 'employment-journey-d1', actorId: phoneNumber, recordId: 'mrai_journey_state', required: this.stateEncryptionRequired }), timestamp, phoneNumber, row.updated_at, row.state_json).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CLAIM_CONFLICT' };
     return { success: true, status: 'CLAIMED', operation: claimed };
   }
@@ -199,7 +203,8 @@ export class EmploymentJourneyEngine {
       'SELECT state_json, updated_at FROM mrai_journey_state WHERE phone_number = ?'
     ).bind(phoneNumber).first();
     if (!row) return { success: false, status: 'NOT_FOUND' };
-    const state = parseJson(row.state_json, {});
+    const decoded = await decodeLegacyState(row.state_json, { secret: this.stateEncryptionSecret, purpose: 'employment-journey-d1', actorId: phoneNumber, recordId: 'mrai_journey_state', required: this.stateEncryptionRequired });
+    const state = decoded.value;
     const operations = Array.isArray(state.blockedOperations) ? state.blockedOperations : [];
     const index = operations.findIndex(item => item?.id === operationId);
     if (index < 0) return { success: false, status: 'NOT_FOUND' };
@@ -213,7 +218,7 @@ export class EmploymentJourneyEngine {
     state.blockedOperations = operations;
     const result = await this.db.prepare(
       'UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ?'
-    ).bind(JSON.stringify(state), timestamp, phoneNumber, row.updated_at, row.state_json).run();
+    ).bind(await encodeLegacyState(state, { secret: this.stateEncryptionSecret, purpose: 'employment-journey-d1', actorId: phoneNumber, recordId: 'mrai_journey_state', required: this.stateEncryptionRequired }), timestamp, phoneNumber, row.updated_at, row.state_json).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CLAIM_CONFLICT' };
     return { success: true, status: 'RENEWED', operation: renewed };
   }
@@ -228,7 +233,9 @@ export class EmploymentJourneyEngine {
     return {
       success: true,
       status: row ? 'RESTORED' : 'EMPTY',
-      state: parseJson(row?.state_json, {}),
+      state: row?.state_json
+        ? (await decodeLegacyState(row.state_json, { secret: this.stateEncryptionSecret, purpose: 'employment-journey-d1', actorId: phoneNumber, recordId: 'mrai_journey_state', required: this.stateEncryptionRequired })).value
+        : {},
       updatedAt: Number(row?.updated_at) || null
     };
   }

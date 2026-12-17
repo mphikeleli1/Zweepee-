@@ -1403,7 +1403,7 @@ const worker = {
         let pendingEmployerQuestionContext = null;
         if (env?.DB?.prepare && sender) {
           try {
-            const pendingEngine = new EmploymentJourneyEngine(env.DB);
+            const pendingEngine = new EmploymentJourneyEngine(env.DB, { stateEncryptionSecret: env?.LEGACY_STATE_ENCRYPTION_KEY, stateEncryptionRequired: env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true' });
             const pendingResult = await pendingEngine.getPendingLeverQuestions(sender);
             if (pendingResult.pending) {
               const question = pendingResult.pending.questions[pendingResult.pending.index];
@@ -1892,7 +1892,7 @@ const worker = {
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
           let employmentStage = 'create-employment-engine';
           try {
-          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
+          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env, stateEncryptionSecret: env?.LEGACY_STATE_ENCRYPTION_KEY, stateEncryptionRequired: env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true' });
           const deliverApplicationPack = async (application, currentProfile = {}) => {
             const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
             const ref = String(application.application_ref || '').toUpperCase();
@@ -3542,7 +3542,7 @@ const worker = {
       // Do not create generic ledger entries here: the old 70/30 split was
       // unrelated to actual order terms and could fabricate settlement records.
       if (txId.includes('concierge')) {
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const flightScreen = await sessionEngine.processConciergePaymentWebhook({
           reference: txId,
           amountCents,
@@ -4559,7 +4559,7 @@ const worker = {
     const employment_dispatchTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'employment_dispatch', scheduledAt, work: async () => {
       // Applications remain individually approved. No adapter means no false
           // submission claim; candidates still receive the original verified apply link.
-          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
+          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env), aiEnv: env, stateEncryptionSecret: env?.LEGACY_STATE_ENCRYPTION_KEY, stateEncryptionRequired: env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true' });
           dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
           console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
       
