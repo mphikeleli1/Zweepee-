@@ -140,7 +140,7 @@ export async function collectCore2ArchitectureAudit() {
     sessionRulebookResumeRequiresCoreAnswer:
       session.includes("activeJourneyAnswer('parked-rulebook-flow')") &&
       worker.includes("type: 'parked-rulebook-flow'") &&
-      session.includes("activeResponse?.journey_type === 'business-operation-clarification'");
+      session.includes("activeResponse?.journey_type === 'business-operation-clarification'"),
     workerSuppliesActiveJourneyAnswerContracts:
       worker.includes("type: 'submission-approval'") &&
       worker.includes("type: 'employer-registration'") &&
