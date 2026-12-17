@@ -1994,8 +1994,11 @@ test('numbered Drive selection uses stored results and never starts a new search
       },
       aiResults: [{
         language: 'en',
-        tasks: [task('SMALL_TALK_GREETING', '1', 'numbered selection')],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        tasks: [],
+        active_journey_response: {
+          is_answer: true, is_help_request: false, evidence: '1',
+          answer_value: '1', journey_type: 'google-drive-file-selection'
+        },
         clarifying_question: null
       }]
     });
