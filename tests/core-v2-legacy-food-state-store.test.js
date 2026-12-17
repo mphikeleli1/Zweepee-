@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLegacyFoodStateStore } from '../src/core/compatibility/legacyFoodStateStore.js';
+import { decodeLegacyState } from '../src/privacy/legacyStateCrypto.js';
 
 function makeDb(initialState, { forceConflict = false } = {}) {
   let row = {
@@ -35,7 +36,8 @@ function makeDb(initialState, { forceConflict = false } = {}) {
   return {
     db,
     getState() { return JSON.parse(row.state_json); },
-    getVersion() { return row.updated_at; }
+    getVersion() { return row.updated_at; },
+    getRawRow() { return row ? { ...row } : null; }
   };
 }
 
@@ -318,4 +320,51 @@ test('Core CAS conflicts do not overwrite newer session state', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.code, 'LEGACY_FOOD_SOURCE_VERSION_CONFLICT');
   assert.deepEqual(fixture.getState(), initial);
+});
+
+test('Core food checkpoint writes remain encrypted and readable after a patch', async () => {
+  const secret = 'legacy-state-test-key-at-least-32-characters';
+  const initial = { cart: [], step: 'STATE_IDLE', marker: 'private-marker' };
+  const fixture = makeDb(initial);
+  const store = createLegacyFoodStateStore(fixture.db, {
+    stateEncryptionSecret: secret,
+    stateEncryptionRequired: true
+  });
+  const before = await store.read('27821234567');
+  assert.equal(before.ok, true);
+  const saved = await store.patchFoodState({
+    actorPhone: '27821234567',
+    expectedSourceVersion: before.sourceVersion,
+    expectedSourceHash: before.sourceHash,
+    now: 2000,
+    set: { cart: [cartLine()], step: 'STATE_CART_REVIEW' }
+  });
+  assert.equal(saved.ok, true);
+  const raw = fixture.getRawRow();
+  assert.match(raw.state_json, /^enc:v1:/);
+  assert.equal(raw.state_json.includes('private-marker'), false);
+  const decoded = await decodeLegacyState(raw.state_json, {
+    secret, purpose: 'employment-journey-d1',
+    actorId: '27821234567', recordId: 'mrai_journey_state', required: true
+  });
+  assert.equal(decoded.value.marker, 'private-marker');
+  assert.equal(decoded.value.cart.length, 1);
+  const after = await store.read('27821234567');
+  assert.equal(after.ok, true);
+  assert.equal(after.foodState.cart.length, 1);
+});
+
+test('Core food checkpoint refuses wrong encryption key and strict plaintext downgrade', async () => {
+  const secret = 'legacy-state-test-key-at-least-32-characters';
+  const fixture = makeDb({ cart: [], step: 'STATE_IDLE' });
+  const wrongKeyStore = createLegacyFoodStateStore(fixture.db, {
+    stateEncryptionSecret: 'wrong-key-that-is-long-enough-for-testing',
+    stateEncryptionRequired: true
+  });
+  assert.equal((await wrongKeyStore.read('27821234567')).code, 'LEGACY_STATE_DECRYPTION_FAILED');
+  const strictStore = createLegacyFoodStateStore(fixture.db, {
+    stateEncryptionSecret: secret,
+    stateEncryptionRequired: true
+  });
+  assert.equal((await strictStore.read('27821234567')).code, 'LEGACY_STATE_PLAINTEXT_BLOCKED');
 });
