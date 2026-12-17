@@ -116,6 +116,22 @@ export async function collectCore2ArchitectureAudit() {
       session.includes("gateSession.pendingAccountErasure &&") &&
       session.includes("gateInterpretation.interpretation.active_journey_response?.is_answer === true") &&
       session.includes("journey_type === 'account-erasure-confirmation'"),
+    sessionBusinessAndCvRoutesRequireCore:
+      session.includes("hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_EMPLOYER')") &&
+      session.includes("hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_RESTAURANT')") &&
+      session.includes("hasCoreOperation('CV_REQUEST', 'DELETE_SAVED_CV')") &&
+      session.includes("hasCoreOperation('JOB_SEEKING', 'CHECK_APPLICATION_STATUS')") &&
+      session.includes("hasCoreTask('CV_REQUEST')") &&
+      session.includes("hasCoreOperation('BUSINESS_HELP', 'CLEAR_BUSINESS_PROFILE')"),
+    sessionSubmissionControlsRequireOwnedJourney:
+      session.includes("activeJourneyAnswer('submission-approval')") &&
+      session.includes("activeJourneyAnswer('employer-registration')") &&
+      session.includes("activeJourneyAnswer('restaurant-menu-setup')"),
+    workerSuppliesActiveJourneyAnswerContracts:
+      worker.includes("type: 'submission-approval'") &&
+      worker.includes("type: 'employer-registration'") &&
+      worker.includes("type: 'restaurant-menu-setup'") &&
+      worker.includes("answerContract: { type: 'free_text' }"),
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
     sessionDoesNotResolveRawDestination: !session.includes('resolveDestination(incoming)'),
