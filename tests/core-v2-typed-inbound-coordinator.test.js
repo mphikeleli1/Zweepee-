@@ -56,7 +56,7 @@ test('routes typed button events only to their explicit deterministic modality a
   } };
   const result = await coordinateTypedInboundEvent({
     envelope, eventStore: store, modalityAdapters: adapters,
-    env: { AI: {} },
+    env: { AI: { async run() { return {}; } } },
     interpretInbound: async (_env, message) => ({ ok: true, value: { message, tasks: [], journey: { disposition: 'ANSWER' } } })
   });
   assert.equal(result.ok, true);
@@ -66,7 +66,7 @@ test('routes typed button events only to their explicit deterministic modality a
   assert.equal(calls[0].interpretation.journey.disposition, 'ANSWER');
   const replay = await coordinateTypedInboundEvent({
     envelope, eventStore: store, modalityAdapters: adapters,
-    env: { AI: {} },
+    env: { AI: { async run() { return {}; } } },
     interpretInbound: async () => ({ ok: true, value: { tasks: [], journey: { disposition: 'ANSWER' } } })
   });
   assert.equal(replay.replayed, true);
@@ -93,7 +93,7 @@ test('never executes a typed event when Core interpretation fails or is unavaila
   assert.equal(unavailable.code, 'CORE_INTERPRETER_UNAVAILABLE');
   const rejected = await coordinateTypedInboundEvent({
     envelope, eventStore: eventStore(), modalityAdapters: adapters,
-    env: { AI: {} },
+    env: { AI: { async run() { return {}; } } },
     interpretInbound: async () => ({ ok: false, code: 'INTERPRETATION_FAILED_CLOSED' })
   });
   assert.equal(rejected.code, 'INTERPRETATION_FAILED_CLOSED');
@@ -103,7 +103,7 @@ test('never executes a typed event when Core interpretation fails or is unavaila
 test('preserves retryable modality outcomes in the durable recovery ledger', async () => {
   const store = eventStore();
   const result = await coordinateTypedInboundEvent({
-    envelope, eventStore: store, env: { AI: {} },
+    envelope, eventStore: store, env: { AI: { async run() { return {}; } } },
     interpretInbound: async () => ({ ok: true, value: { tasks: [], journey: { disposition: 'ANSWER' } } }),
     modalityAdapters: {
       BUTTON: {
