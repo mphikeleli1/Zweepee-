@@ -138,13 +138,13 @@ export class CloudflareBrowserRunBridge {
     }
   }
 
-  isConfigured() { return Boolean(this.browser && typeof this.browser.script === 'function'); }
+  isConfigured() { return Boolean(this.browser && typeof this.browser.acquire === 'function' && typeof this.browser.script === 'function'); }
 
   async run(script, values = {}, allowedDomains = []) {
     if (!this.isConfigured() || typeof this.browser.acquire !== 'function') {
       return { ok: false, code: 'CLOUDFLARE_BROWSER_RUN_NOT_CONFIGURED' };
     }
-    const code = script.replace(/__(QUERY|AREA|URL|HOST|HOSTS|BRAND)__/g, token => JSON.stringify(values[token.slice(2, -2).toLowerCase()] ?? ''));
+    const code = script.replace(/__(QUERY|AREA|URL|HOST|HOSTS|BRAND|BRANCH)__/g, token => JSON.stringify(values[token.slice(2, -2).toLowerCase()] ?? ''));
     let session;
     try {
       // Guardrails are enforced by Browser Run before DNS/network access. The
@@ -193,11 +193,180 @@ export class CloudflareBrowserRunBridge {
     });
   }
 
-  async catalog() {
-    // Hostname allowlists do not pin DNS answers or prove public-IP egress.
-    // Do not navigate to retailer-controlled pages until that network boundary
-    // is independently enforced and covered by integration tests.
-    return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
+  async catalog({ channelUrl, verifiedHost, allowedHosts = [], businessName = '', branch = '', area = '' } = {}) {
+    let url;
+    try { url = new URL(String(channelUrl || '')); } catch {
+      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    }
+    const host = String(verifiedHost || url.hostname).toLowerCase().replace(/\.$/, '');
+    if (!isPublicHttps(url.toString()) || !isRegistrablePublicHostname(host) ||
+        !(url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host)) ||
+        (allowedHosts.length && !allowedHosts.some(allowed => host === allowed || host.endsWith('.' + allowed)))) {
+      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    }
+    const identity = url.toString() + '|' + host + '|' + String(branch || '');
+    const cached = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
+    if (cached) return { ...cached, cacheHit: true };
+    return this.withSingleFlight('catalog:' + identity, async () => {
+      const secondLook = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
+      if (secondLook) return { ...secondLook, cacheHit: true };
+      const script = `async ({ page }) => {
+        const requestedUrl = __URL__;
+        const expectedHost = __HOST__;
+        const expectedName = __BRAND__.toLowerCase();
+        const expectedArea = __AREA__.toLowerCase();
+        await page.goto(requestedUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        const finalUrl = new URL(page.url());
+        if (finalUrl.protocol !== 'https:' ||
+            !(finalUrl.hostname === expectedHost || finalUrl.hostname.endsWith('.' + expectedHost))) {
+          return { ok: false, code: 'CUSTOMER_CHANNEL_REDIRECTED_OUTSIDE_VERIFIED_DOMAIN' };
+        }
+        const title = await page.title();
+        const bodyText = await page.locator('body').innerText({ timeout: 8000 }).catch(() => '');
+        const pageText = (title + ' ' + bodyText).toLowerCase();
+        if (expectedName && !pageText.includes(expectedName)) {
+          return { ok: false, code: 'BUSINESS_IDENTITY_NOT_VISIBLE_ON_ORDERING_PAGE' };
+        }
+        if (expectedArea && !pageText.includes(expectedArea)) {
+          return { ok: false, code: 'SELECTED_BRANCH_AREA_NOT_VISIBLE_ON_PAGE' };
+        }
+        if (!/(click\\s*(and|&)\\s*collect|collection|collect\\s*(in|at)|pick\\s*up)/i.test(bodyText)) {
+          return { ok: false, code: 'CLICK_AND_COLLECT_NOT_VISIBLE_ON_PAGE' };
+        }
+        const blocks = await page.locator('script[type="application/ld+json"]').allTextContents().catch(() => []);
+        const nodes = [];
+        const walk = value => {
+          if (!value || typeof value !== 'object') return;
+          if (Array.isArray(value)) { for (const item of value) walk(item); return; }
+          const type = Array.isArray(value['@type']) ? value['@type'] : [value['@type']];
+          if (type.some(item => ['Product', 'MenuItem'].includes(String(item)))) nodes.push(value);
+          if (value['@graph']) walk(value['@graph']);
+          if (value.itemListElement) walk(value.itemListElement);
+        };
+        for (const block of blocks.slice(0, 30)) {
+          try { walk(JSON.parse(block)); } catch {}
+        }
+        const items = [];
+        const seen = new Set();
+        for (const node of nodes) {
+          const offers = Array.isArray(node.offers) ? node.offers[0] : node.offers;
+          if (!offers || typeof offers !== 'object') continue;
+          const currency = String(offers.priceCurrency || '').toUpperCase();
+          const price = Number(offers.price);
+          const name = String(node.name || '').trim();
+          const availability = String(offers.availability || '').toLowerCase();
+          const id = String(node.sku || node.productID || node['@id'] || node.url || name).trim();
+          if (currency !== 'ZAR' || !Number.isFinite(price) || price <= 0 ||
+              !name || !id || seen.has(id) || !/(instock|limitedavailability)/.test(availability)) continue;
+          seen.add(id);
+          items.push({ id, name, priceCents: Math.round(price * 100), available: true,
+            category: String(node.category || 'General').slice(0, 80) });
+          if (items.length >= 500) break;
+        }
+        return { ok: true, currency: 'ZAR', checkedAt: Date.now(), items,
+          evidence: { finalUrl: page.url(), title: title.slice(0, 180), collectionVisible: true,
+            branch: __BRANCH__.slice(0, 120) } };
+      }`;
+      const result = await this.run(script, {
+        url: url.toString(), host, brand: String(businessName || ''), branch: String(branch || ''), area: String(area || '')
+      }, [host, '*.' + host]);
+      if (!result.ok) return result;
+      if (result.result?.ok !== true) return result.result || { ok: false, code: 'PUBLIC_CATALOGUE_NOT_VERIFIED' };
+      const response = { ...result.result, cacheHit: false };
+      await this.writeCache('catalog', identity, response, CACHE_TTLS.catalog);
+      return response;
+    });
+  }
+
+  /**
+   * Opens a verified public retailer page for a customer to complete sensitive
+   * steps (login, OTP, CAPTCHA, payment) in Cloudflare Live View. The caller
+   * MUST persist sessionId against the authenticated user's active journey and
+   * send liveViewUrl only to that same user. Both values are bearer-sensitive.
+   */
+  async startCustomerHandoff({ channelUrl, verifiedHost, allowedHosts = [] } = {}) {
+    let url;
+    try { url = new URL(String(channelUrl || '')); } catch {
+      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    }
+    const host = String(verifiedHost || url.hostname).toLowerCase().replace(/\.$/, '');
+    const hostAllowed = !allowedHosts.length ||
+      allowedHosts.some(allowed => host === allowed || host.endsWith('.' + allowed));
+    if (!isPublicHttps(url.toString()) || !isRegistrablePublicHostname(host) ||
+        !(url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host)) ||
+        !hostAllowed) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    if (!this.isConfigured() || typeof this.browser.acquire !== 'function' ||
+        typeof this.browser.getLiveView !== 'function' ||
+        typeof this.browser.devtools?.listTargets !== 'function') {
+      return { ok: false, code: 'BROWSER_LIVE_VIEW_NOT_CONFIGURED' };
+    }
+
+    let session;
+    try {
+      session = await this.browser.acquire({
+        keepAlive: 600000,
+        targets: true,
+        liveViewUrlExpiresInMs: 300000,
+        guardrails: { allowedDomains: [host, '*.' + host] }
+      });
+      if (!session?.sessionId) return { ok: false, code: 'BROWSER_SESSION_ACQUISITION_FAILED' };
+      const script = `async ({ page }) => {
+        await page.goto(__URL__, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        const finalUrl = new URL(page.url());
+        const expectedHost = __HOST__;
+        if (finalUrl.protocol !== 'https:' ||
+            !(finalUrl.hostname === expectedHost || finalUrl.hostname.endsWith('.' + expectedHost))) {
+          return { ok: false, code: 'CUSTOMER_CHANNEL_REDIRECTED_OUTSIDE_VERIFIED_DOMAIN' };
+        }
+        return { ok: true, finalUrl: finalUrl.toString(), title: (await page.title()).slice(0, 180) };
+      }`;
+      const response = await this.browser.script(script, {
+        sessionId: session.sessionId, library: 'playwright', timeout: 20000
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || body?.success !== true || body?.result?.ok !== true) {
+        await this.browser.closeSession?.(session.sessionId).catch(() => {});
+        return body?.result || { ok: false, code: 'CUSTOMER_HANDOFF_PAGE_NOT_VERIFIED' };
+      }
+      const targets = await this.browser.devtools.listTargets(session.sessionId, {
+        liveViewUrlExpiresInMs: 300000
+      });
+      const target = (Array.isArray(targets) ? targets : []).find(item =>
+        item?.type === 'page' && item?.url &&
+        (() => { try { const u = new URL(item.url); return u.protocol === 'https:' &&
+          (u.hostname === host || u.hostname.endsWith('.' + host)); } catch { return false; } })());
+      const targetId = target?.id || target?.targetId;
+      if (!targetId) {
+        await this.browser.closeSession?.(session.sessionId).catch(() => {});
+        return { ok: false, code: 'CUSTOMER_HANDOFF_TARGET_NOT_FOUND' };
+      }
+      const liveView = await this.browser.getLiveView(session.sessionId, {
+        targetId, mode: 'tab', expiresInMs: 300000
+      });
+      let liveViewUrl;
+      try {
+        const parsed = new URL(String(liveView?.devtoolsFrontendUrl || ''));
+        if (parsed.protocol !== 'https:' || parsed.hostname !== 'live.browser.run') throw new Error();
+        liveViewUrl = parsed.toString();
+      } catch {
+        await this.browser.closeSession?.(session.sessionId).catch(() => {});
+        return { ok: false, code: 'CUSTOMER_HANDOFF_LINK_NOT_VERIFIED' };
+      }
+      return {
+        ok: true, sessionId: session.sessionId, targetId: String(targetId),
+        liveViewUrl, finalUrl: body.result.finalUrl,
+        title: String(body.result.title || '').slice(0, 180),
+        expiresAt: Date.now() + 600000,
+        liveViewExpiresAt: Date.now() + 300000,
+        handoffRequired: true,
+        customerMustCompleteSensitiveSteps: true
+      };
+    } catch {
+      if (session?.sessionId) {
+        try { await this.browser.closeSession?.(session.sessionId); } catch {}
+      }
+      return { ok: false, code: 'CUSTOMER_HANDOFF_UNAVAILABLE' };
+    }
   }
 
   async placeOrder() {

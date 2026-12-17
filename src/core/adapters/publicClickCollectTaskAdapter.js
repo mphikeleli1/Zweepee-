@@ -1,0 +1,343 @@
+/**
+ * Core 2.0 public click-and-collect discovery adapter.
+ * Collects missing discovery inputs through durable Core journeys. It never
+ * submits orders, takes payment, or exposes browser credentials.
+ */
+import { AnyPublicBusinessAdapter } from '../../commerce/publicClickCollect.js';
+import { isPublicHttps, isRegistrablePublicHostname } from '../../commerce/cloudflareBrowserRun.js';
+import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
+import { getTask, transitionTask } from '../tasks/taskManager.js';
+
+const ADAPTER = 'core.public-click-collect.v1';
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+const value = (task, type, max = 160) => {
+  const item = Array.isArray(task?.entities) ? task.entities.find((entity) => entity?.type === type) : null;
+  return typeof item?.value === 'string' ? item.value.trim().slice(0, max) : '';
+};
+const questionFor = (field, candidates = []) => {
+  if (field === 'candidate') return {
+    questionId: 'merchant-channel-choice',
+    text: 'I found possible ordering pages. Which one should I verify? Reply with the number:\\n' +
+      candidates.map((item) => item.id + '. ' + item.title).join('\\n'),
+    answerContract: { type: 'choice', values: candidates.map((item) => item.id) }
+  };
+  return {
+    questionId: field === 'merchant' ? 'merchant-name' : 'collection-area',
+    text: field === 'merchant'
+      ? 'Which shop or merchant should I check for click-and-collect?'
+      : 'Which town, suburb or area should I check for collection?',
+    answerContract: { type: 'free_text', maxLength: 160 }
+  };
+};
+
+const MERCHANT_OPERATION_ALIASES = Object.freeze({
+  ORDER: 'DISCOVER_AND_PREPARE',
+  PURCHASE: 'DISCOVER_AND_PREPARE',
+  BUY: 'DISCOVER_AND_PREPARE',
+  SHOP: 'DISCOVER_AND_PREPARE',
+  FIND: 'DISCOVER_AND_PREPARE',
+  SEARCH: 'DISCOVER_AND_PREPARE',
+  DISCOVER: 'DISCOVER_AND_PREPARE',
+  CATALOG: 'DISCOVER_AND_PREPARE',
+  CATALOGUE: 'DISCOVER_AND_PREPARE',
+  MENU: 'DISCOVER_AND_PREPARE',
+  CLICK_AND_COLLECT: 'DISCOVER_AND_PREPARE',
+  COLLECT: 'DISCOVER_AND_PREPARE'
+});
+export function resolvePublicClickCollectOperation(task) {
+  const raw = value(task, 'operation', 64);
+  if (!raw) return { ok: true, operation: 'DISCOVER_AND_PREPARE' };
+  const key = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const operation = MERCHANT_OPERATION_ALIASES[key];
+  return operation
+    ? { ok: true, operation }
+    : { ok: false, code: 'MERCHANT_OPERATION_NOT_SUPPORTED', operation: key.slice(0, 64) };
+}
+
+export function resolvePublicClickCollectAnswerSchema(journey) {
+  if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
+      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'candidate'].includes(journey.data?.awaiting)) return null;
+  const max = journey.data.awaiting === 'merchant' ? 120 : 160;
+  return Object.freeze({
+    contract: journey.currentQuestion?.answerContract,
+    validate(answer) {
+      if (typeof answer !== 'string' || !answer.trim()) return false;
+      if (journey.data.awaiting === 'candidate') return Array.isArray(journey.data.candidates) && journey.data.candidates.some((candidate) => candidate.id === answer.trim());
+      return answer.trim().length <= max;
+    }
+  });
+}
+
+export function createPublicClickCollectTaskAdapter({
+  taskStore, journeyStore, env = {}, fetchImpl,
+  capabilityId = 'commerce.food', supportedIntents = ['FOOD_GROCERY_ORDER']
+} = {}) {
+  if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
+  const discovery = new AnyPublicBusinessAdapter({ env, ...(fetchImpl ? { fetchImpl } : {}) });
+
+  async function askForMissingInput({ actorId, task, merchant, area, now }) {
+    const awaiting = !merchant ? 'merchant' : 'area';
+    const journeyId = 'public-click-collect-' + task.taskId;
+    let journey = await createJourney(journeyStore, {
+      actorId, journeyId, taskId: task.taskId, capability: capabilityId,
+      currentQuestion: questionFor(awaiting),
+      data: { adapter: ADAPTER, merchant, area, awaiting }
+    }, now);
+    if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') {
+      journey = await getJourney(journeyStore, actorId, journeyId);
+      if (journey.ok && (journey.journey.taskId !== task.taskId ||
+          journey.journey.capability !== capabilityId || journey.journey.data?.adapter !== ADAPTER)) {
+        return fail('CLICK_COLLECT_JOURNEY_IDENTITY_CONFLICT');
+      }
+    }
+    if (!journey.ok) return journey;
+    const latest = await getTask(taskStore, actorId, task.taskId);
+    if (!latest.ok) return latest;
+    if (latest.task.status === 'WAITING_FOR_USER_INPUT') {
+      return { ok: true, task: latest.task, journey: journey.journey, replay: true };
+    }
+    const saved = await transitionTask(taskStore, {
+      actorId, taskId: task.taskId, expectedVersion: latest.task.version,
+      nextStatus: 'WAITING_FOR_USER_INPUT', patch: { pendingQuestion: questionFor(awaiting) }
+    }, now);
+    if (!saved.ok) return fail('CLICK_COLLECT_CLARIFICATION_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+    return { ok: true, task: saved.task, journey: journey.journey };
+  }
+
+  async function askForCandidateSelection({ actorId, task, merchant, area, candidates, now }) {
+    const safeCandidates = (Array.isArray(candidates) ? candidates : []).slice(0, 5).flatMap((candidate, index) => {
+      try {
+        const url = new URL(String(candidate?.url || ''));
+        if (!isPublicHttps(url.toString()) || !isRegistrablePublicHostname(url.hostname) ||
+            url.username || url.password) return [];
+        url.search = '';
+        url.hash = '';
+        return [{
+          id: String(index + 1),
+          title: String(candidate.title || candidate.name || ('Ordering page ' + (index + 1))).trim().slice(0, 120),
+          url: url.toString()
+        }];
+      } catch { return []; }
+    });
+    if (!safeCandidates.length) return fail('NO_SAFE_MERCHANT_CANDIDATES');
+    const journeyId = 'public-click-collect-' + task.taskId;
+    const question = questionFor('candidate', safeCandidates);
+    let journey = await createJourney(journeyStore, {
+      actorId, journeyId, taskId: task.taskId, capability: capabilityId,
+      currentQuestion: question,
+      data: { adapter: ADAPTER, merchant, area, awaiting: 'candidate', candidates: safeCandidates }
+    }, now);
+    if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') journey = await getJourney(journeyStore, actorId, journeyId);
+    if (!journey.ok) return journey;
+    const latest = await getTask(taskStore, actorId, task.taskId);
+    if (!latest.ok) return latest;
+    if (latest.task.status === 'WAITING_FOR_USER_INPUT') {
+      return { ok: true, task: latest.task, journey: journey.journey, replay: true };
+    }
+    const saved = await transitionTask(taskStore, {
+      actorId, taskId: task.taskId, expectedVersion: latest.task.version,
+      nextStatus: 'WAITING_FOR_USER_INPUT', patch: { pendingQuestion: question }
+    }, now);
+    if (!saved.ok) return fail('CLICK_COLLECT_CANDIDATE_SELECTION_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+    return { ok: true, task: saved.task, journey: journey.journey };
+  }
+
+  async function findVerifiedChannel(merchant, area) {
+    try {
+      const result = await discovery.discover({ query: merchant, area, fulfilment: 'CLICK_AND_COLLECT' });
+      if (!result?.available) return fail(result?.code || 'MERCHANT_DISCOVERY_UNAVAILABLE', {
+        retrySafe: ['PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE','PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'].includes(result?.code),
+        candidates: Array.isArray(result?.candidates) ? result.candidates.slice(0, 5) : []
+      });
+      const verified = {
+        businessVerified: true,
+        requestedOperation: 'DISCOVER_AND_PREPARE',
+        businessId: result.businessId,
+        businessName: result.businessName,
+        category: result.category,
+        branch: result.branch,
+        area: result.area,
+        channelUrl: result.channelUrl,
+        verifiedHost: result.verifiedHost,
+        channelType: result.channelType,
+        identityEvidenceId: result.identityEvidenceId,
+        fulfilment: 'CLICK_AND_COLLECT'
+      };
+      // Catalogue is read-only. Only normalised, currently available ZAR items
+      // with fresh prices are persisted; no merchant credentials or page data.
+      let catalogue = [];
+      try { catalogue = await discovery.fetchCatalog(verified); } catch (_) {}
+      return { ok: true, discovery: {
+        ...verified,
+        catalogue: catalogue.slice(0, 100),
+        catalogueStatus: catalogue.length ? 'VERIFIED_ITEMS_AVAILABLE' : 'LIVE_CATALOGUE_UNAVAILABLE'
+      } };
+    } catch (_) { return fail('MERCHANT_DISCOVERY_PENDING', { retrySafe: true }); }
+  }
+
+  return Object.freeze({
+    capabilityId,
+    supportedIntents: Object.freeze([...supportedIntents]),
+
+    async start({ actorId, task, now = Date.now() } = {}) {
+      if (!actorId || task?.actorId !== actorId || !task.taskId ||
+          !this.supportedIntents.includes(task.intent) || task.capabilityId !== this.capabilityId) {
+        return fail('INVALID_CLICK_COLLECT_TASK');
+      }
+      const operation = resolvePublicClickCollectOperation(task);
+      if (!operation.ok) return fail(operation.code, { operation: operation.operation });
+      const found = await getTask(taskStore, actorId, task.taskId);
+      if (!found.ok) return found;
+      if (found.task.status === 'PREPARED') return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: found.task, replay: true };
+      if (found.task.status === 'WAITING_FOR_USER_INPUT') {
+        const resumed = await getJourney(journeyStore, actorId, 'public-click-collect-' + task.taskId);
+        return resumed.ok
+          ? { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_RESUMED', task: found.task, journey: resumed.journey, replay: true }
+          : fail('CLICK_COLLECT_CLARIFICATION_RECOVERY_PENDING', { retrySafe: true });
+      }
+      if (found.task.status !== 'PLANNED') return fail('CLICK_COLLECT_TASK_NOT_STARTABLE');
+      const merchant = value(task, 'store');
+      const area = value(task, 'collection_location') || value(task, 'location') || value(task, 'delivery_location');
+      if (!merchant || !area) {
+        const asked = await askForMissingInput({ actorId, task, merchant, area, now });
+        return asked.ok ? { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', ...asked } : asked;
+      }
+      const checked = await findVerifiedChannel(merchant, area);
+      if (!checked.ok) {
+        if (checked.code === 'HUMAN_SELECTION_REQUIRED') {
+          const asked = await askForCandidateSelection({
+            actorId, task, merchant, area, candidates: checked.candidates, now
+          });
+          return asked.ok
+            ? { ok: true, outcome: 'CLICK_COLLECT_CANDIDATE_SELECTION_REQUIRED', ...asked }
+            : asked;
+        }
+        return checked;
+      }
+      const saved = await transitionTask(taskStore, {
+        actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
+        patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: checked.discovery } }
+      }, now);
+      if (!saved.ok) return fail('MERCHANT_DISCOVERY_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+      return { ok: true, outcome: 'VERIFIED_MERCHANT_CHANNEL_PREPARED', task: saved.task,
+        discovery: checked.discovery, customerMustCompleteSensitiveSteps: true, orderSubmissionEnabled: false };
+    },
+
+    async advance({ actorId, journey, answer, inboundEventId, now = Date.now() } = {}) {
+      if (!journey || journey.capability !== capabilityId || journey.data?.adapter !== ADAPTER ||
+          journey.taskId == null || journey.status !== 'ACTIVE') return fail('CLICK_COLLECT_JOURNEY_NOT_OWNED_BY_ADAPTER');
+      const taskResult = await getTask(taskStore, actorId, journey.taskId);
+      if (!taskResult.ok) return taskResult;
+      const task = taskResult.task;
+      const schema = resolvePublicClickCollectAnswerSchema(journey);
+      if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
+      const data = { ...journey.data, [journey.data.awaiting]: String(answer).trim() };
+      const nextAwaiting = !data.merchant ? 'merchant' : !data.area ? 'area' : null;
+      if (nextAwaiting) {
+        const nextQuestion = questionFor(nextAwaiting);
+        const advanced = await advanceJourney(journeyStore, {
+          actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
+          inboundEventId, validateAnswer: schema.validate, nextQuestion,
+          nextData: { ...data, awaiting: nextAwaiting }
+        }, now);
+        if (!advanced.ok) return advanced;
+        const latest = await getTask(taskStore, actorId, task.taskId);
+        if (!latest.ok) return latest;
+        const saved = await transitionTask(taskStore, {
+          actorId, taskId: task.taskId, expectedVersion: latest.task.version,
+          nextStatus: 'WAITING_FOR_USER_INPUT', patch: { pendingQuestion: nextQuestion }
+        }, now);
+        if (!saved.ok) return fail('CLICK_COLLECT_CLARIFICATION_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+        return { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', journey: advanced.journey, task: saved.task };
+      }
+
+      let checked;
+      if (journey.data.awaiting === 'candidate') {
+        const candidate = Array.isArray(journey.data.candidates)
+          ? journey.data.candidates.find((item) => item.id === String(answer).trim())
+          : null;
+        if (!candidate) return fail('MERCHANT_CANDIDATE_SELECTION_NOT_FOUND');
+        let verified;
+        try {
+          verified = await discovery.verifyCandidate({
+            query: data.merchant, area: data.area, candidate
+          });
+        } catch (_) {
+          return fail('MERCHANT_CANDIDATE_VERIFICATION_PENDING', { retrySafe: true });
+        }
+        if (!verified?.available) return fail(
+          verified?.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED',
+          { retrySafe: ['PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE','PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'].includes(verified?.code) }
+        );
+        let catalogue = Array.isArray(verified.catalogue) ? verified.catalogue.slice(0, 100) : [];
+        if (!catalogue.length) {
+          try { catalogue = (await discovery.fetchCatalog(verified)).slice(0, 100); } catch (_) {}
+        }
+        checked = { ok: true, discovery: {
+          businessVerified: true,
+          requestedOperation: 'DISCOVER_AND_PREPARE',
+          businessId: verified.businessId || null,
+          businessName: verified.businessName,
+          category: verified.category,
+          branch: verified.branch,
+          area: verified.area,
+          channelUrl: verified.channelUrl,
+          verifiedHost: verified.verifiedHost,
+          channelType: verified.channelType,
+          identityEvidenceId: verified.identityEvidenceId,
+          fulfilment: 'CLICK_AND_COLLECT',
+          catalogue,
+          catalogueStatus: catalogue.length ? 'VERIFIED_ITEMS_AVAILABLE' : 'LIVE_CATALOGUE_UNAVAILABLE'
+        } };
+      } else {
+        checked = await findVerifiedChannel(data.merchant, data.area);
+      }
+      if (!checked.ok) return checked;
+      const completed = await advanceJourney(journeyStore, {
+        actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+        questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
+        inboundEventId, validateAnswer: schema.validate, nextQuestion: null,
+        nextData: { ...data, awaiting: null, discovery: checked.discovery }
+      }, now);
+      if (!completed.ok) return completed;
+      const latest = await getTask(taskStore, actorId, task.taskId);
+      if (!latest.ok) return latest;
+      if (latest.task.status === 'PREPARED') return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: latest.task, replay: true };
+      const saved = await transitionTask(taskStore, {
+        actorId, taskId: task.taskId, expectedVersion: latest.task.version, nextStatus: 'PREPARED',
+        patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: checked.discovery } }
+      }, now);
+      if (!saved.ok) return fail('MERCHANT_DISCOVERY_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+      return { ok: true, outcome: 'VERIFIED_MERCHANT_CHANNEL_PREPARED', task: saved.task,
+        discovery: checked.discovery, customerMustCompleteSensitiveSteps: true, orderSubmissionEnabled: false };
+    },
+
+    async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
+      if (!actorId || !journeyId) return fail('CLICK_COLLECT_RECONCILIATION_IDENTITY_REQUIRED');
+      const found = await getJourney(journeyStore, actorId, journeyId);
+      if (!found.ok) return found;
+      const journey = found.journey;
+      if (journey.capability !== capabilityId || journey.data?.adapter !== ADAPTER ||
+          journey.status !== 'COMPLETED' || !journey.data?.discovery) {
+        return fail('CLICK_COLLECT_RECONCILIATION_EVIDENCE_UNAVAILABLE');
+      }
+      const taskResult = await getTask(taskStore, actorId, journey.taskId);
+      if (!taskResult.ok) return taskResult;
+      if (taskResult.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: taskResult.task, replay: true };
+      }
+      if (taskResult.task.status !== 'WAITING_FOR_USER_INPUT') {
+        return fail('CLICK_COLLECT_TASK_RECONCILIATION_STATE_CONFLICT');
+      }
+      const saved = await transitionTask(taskStore, {
+        actorId, taskId: journey.taskId, expectedVersion: taskResult.task.version,
+        nextStatus: 'PREPARED',
+        patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: journey.data.discovery } }
+      }, now);
+      return saved.ok
+        ? { ok: true, outcome: 'VERIFIED_MERCHANT_CHANNEL_PREPARED', task: saved.task, discovery: journey.data.discovery }
+        : fail('MERCHANT_DISCOVERY_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+    }
+  });
+}

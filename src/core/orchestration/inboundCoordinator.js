@@ -1,0 +1,591 @@
+/**
+ * Core 2.0 inbound coordinator.
+ *
+ * This is the first composition boundary for the new core. It does not call
+ * legacy phrase routers or execute provider actions. It interprets, validates,
+ * plans, persists idempotent tasks, and parks an interrupted journey.
+ *
+ * Cross-table task/journey changes are deliberately retryable rather than
+ * falsely described as one D1 transaction. Stable event-derived task IDs and
+ * exact-batch persistence make a retry safe after a partial orchestration step.
+ */
+import { interpretInboundMessage } from '../interpretation/interpreter.js';
+import { planValidatedTasks } from '../planning/planner.js';
+import { createTaskBatch } from '../tasks/taskManager.js';
+import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
+
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+
+/**
+ * Start queued actor tasks in FIFO order. A task that asks the user a question
+ * owns the conversation until it completes; immediately prepared tasks may be
+ * followed by the next planned task. The task store remains the source of truth.
+ */
+export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore = null, adapterContext = {}, now = () => Date.now() } = {}) {
+  if (!taskAdapters) return { ok: true, startedTasks: [], waitingForUser: false, queuedTaskIds: [] };
+  if (!taskStore || typeof taskStore.listByActor !== 'function') {
+    return fail('TASK_DISPATCH_STORE_UNAVAILABLE', { retrySafe: true });
+  }
+  let records;
+  try { records = await taskStore.listByActor(actorId); }
+  catch (_) { return fail('TASK_DISPATCH_LIST_FAILED', { retrySafe: true }); }
+  const planned = records.filter((task) => task.status === 'PLANNED')
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0) || Number(a.order || 0) - Number(b.order || 0));
+  const started = [];
+  for (const task of planned) {
+    const adapter = taskAdapters && taskAdapters[task.capabilityId];
+    if (!adapter || typeof adapter.start !== 'function') {
+      return fail('CAPABILITY_ADAPTER_UNAVAILABLE', {
+        capabilityId: task.capabilityId, intent: task.intent, taskId: task.taskId,
+        startedTasks: started
+      });
+    }
+    if (!Array.isArray(adapter.supportedIntents) || !adapter.supportedIntents.includes(task.intent)) {
+      return fail('CAPABILITY_INTENT_UNSUPPORTED', {
+        capabilityId: task.capabilityId, intent: task.intent, taskId: task.taskId,
+        startedTasks: started
+      });
+    }
+    let result;
+    try { result = await adapter.start({ ...adapterContext, actorId, task, now: now() }); }
+    catch (_) {
+      return fail('TASK_ADAPTER_START_PENDING', { retrySafe: true, taskId: task.taskId, startedTasks: started });
+    }
+    if (!result?.ok) return fail('TASK_ADAPTER_START_PENDING', {
+      retrySafe: result?.retrySafe === true, taskId: task.taskId,
+      reason: result?.code || 'ADAPTER_REJECTED', startedTasks: started
+    });
+    let latest;
+    try { latest = await taskStore.listByActor(actorId); }
+    catch (_) { return fail('TASK_DISPATCH_STATE_LOOKUP_PENDING', { retrySafe: true, taskId: task.taskId, startedTasks: started }); }
+    const saved = latest.find((item) => item.taskId === task.taskId);
+    if (!saved || saved.status === 'PLANNED') {
+      return fail('TASK_ADAPTER_DID_NOT_ADVANCE', { retrySafe: true, taskId: task.taskId, startedTasks: started });
+    }
+    started.push({ taskId: task.taskId, outcome: result.outcome || null, status: saved.status, result });
+    if (saved.status === 'WAITING_FOR_USER_INPUT') {
+      return { ok: true, startedTasks: started, waitingForUser: true, queuedTaskIds: latest.filter((item) => item.status === 'PLANNED').map((item) => item.taskId) };
+    }
+  }
+  let latest;
+  try { latest = await taskStore.listByActor(actorId); }
+  catch (_) { return fail('TASK_DISPATCH_STATE_LOOKUP_PENDING', { retrySafe: true, startedTasks: started }); }
+  let resumedJourney = null;
+  if (journeyStore && typeof journeyStore.listByActor === 'function') {
+    let journeys;
+    try { journeys = await journeyStore.listByActor(actorId); }
+    catch (_) { return fail('TASK_DISPATCH_JOURNEY_LOOKUP_PENDING', { retrySafe: true, startedTasks: started }); }
+    const activeJourney = journeys.find((journey) => journey.status === 'ACTIVE');
+    if (!activeJourney) {
+      const interruptedIds = [...new Set(latest.map((task) => task.interruptedJourneyId).filter(Boolean))];
+      for (const interruptedJourneyId of interruptedIds) {
+        const batch = latest.filter((task) => task.interruptedJourneyId === interruptedJourneyId)
+          .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0) || Number(a.order || 0) - Number(b.order || 0));
+        if (!batch.length || batch.some((task) => !['PREPARED','COMPLETED','FAILED','CANCELLED'].includes(task.status))) continue;
+        const parked = journeys.find((journey) => journey.journeyId === interruptedJourneyId && journey.status === 'PARKED');
+        if (!parked || parked.interruptedByTaskId !== batch[0].taskId) continue;
+        const resumed = await resumeJourney(journeyStore, {
+          actorId, journeyId: parked.journeyId, resumingTaskId: batch[0].taskId
+        }, now());
+        if (!resumed.ok) return fail('INTERRUPTED_JOURNEY_RESUME_PENDING', {
+          retrySafe: true, journeyId: parked.journeyId, reason: resumed.code, startedTasks: started
+        });
+        resumedJourney = resumed.journey;
+        break;
+      }
+    }
+  }
+  return { ok: true, startedTasks: started, waitingForUser: false,
+    queuedTaskIds: latest.filter((item) => item.status === 'PLANNED').map((item) => item.taskId),
+    resumedJourney };
+}
+
+async function digest(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function activeJourneyContext(journey, answerSchema) {
+  if (!journey) return null;
+  return {
+    journeyId: journey.journeyId,
+    questionId: journey.currentQuestion?.questionId,
+    stateVersion: journey.version,
+    capability: journey.capability,
+    question: journey.currentQuestion?.text,
+    answerContract: journey.currentQuestion?.answerContract,
+    answerSchema
+  };
+}
+
+async function coordinateClaimedInboundMessage({
+  env,
+  message,
+  actorId,
+  provider,
+  eventId,
+  eventTimestamp,
+  journeyStore,
+  taskStore,
+  capabilityRegistry,
+  taskAdapters = null,
+  journeyAdapters = null,
+  adapterContext = {},
+  resolveAnswerSchema = null,
+  interpretInbound = interpretInboundMessage,
+  eventStore = null,
+  eventClaimToken = null,
+  messageHash = null,
+  now = () => Date.now()
+}) {
+  if (typeof actorId !== 'string' || !actorId.trim() ||
+      !['GREEN_API', 'META_WEBHOOK'].includes(provider) ||
+      typeof eventId !== 'string' || !eventId.trim() || eventId.length > 256 ||
+      !Number.isSafeInteger(eventTimestamp) || eventTimestamp < 0) {
+    return fail('INVALID_INBOUND_EVENT_IDENTITY');
+  }
+  if (!journeyStore || typeof journeyStore.listByActor !== 'function' ||
+      !taskStore || typeof taskStore.createBatch !== 'function' ||
+      !capabilityRegistry) {
+    return fail('CORE_V2_DEPENDENCY_UNAVAILABLE');
+  }
+
+  let journeys;
+  try {
+    journeys = await journeyStore.listByActor(actorId);
+  } catch (_) {
+    return fail('JOURNEY_PERSISTENCE_FAILED', { retrySafe: true });
+  }
+  const active = journeys.filter((item) => item.status === 'ACTIVE');
+  if (active.length > 1) return fail('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
+  const currentJourney = active[0] || null;
+
+  let answerSchema = null;
+  if (currentJourney) {
+    if (typeof resolveAnswerSchema !== 'function') return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
+    try {
+      answerSchema = resolveAnswerSchema(currentJourney);
+    } catch (_) {
+      return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
+    }
+    if (!answerSchema || typeof answerSchema.validate !== 'function') {
+      return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
+    }
+    if (!currentJourney.currentQuestion?.questionId ||
+        !currentJourney.currentQuestion?.text ||
+        !currentJourney.currentQuestion?.answerContract) {
+      return fail('ACTIVE_JOURNEY_QUESTION_INVALID');
+    }
+  }
+
+  if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
+  const interpretation = await interpretInbound(env, message, {
+    activeJourney: activeJourneyContext(currentJourney, answerSchema)
+  });
+  if (!interpretation.ok) return fail(interpretation.code, {
+    attempts: interpretation.attempts || [],
+    // Keep the original inbound payload in RECOVERY_REQUIRED when model
+    // interpretation fails; a transient AI failure must not consume the answer.
+    retrySafe: true
+  });
+
+  const envelope = interpretation.value;
+  const disposition = envelope.journey.disposition;
+  // WhatsApp providers commonly send Unix seconds; internal journey clocks
+  // use milliseconds. Normalize once before persistence and stale-answer checks.
+  const eventTimeMs = eventTimestamp < 1e12 ? eventTimestamp * 1000 : eventTimestamp;
+  const questionIssuedAt = Number.isFinite(currentJourney?.questionIssuedAt)
+    ? currentJourney.questionIssuedAt
+    : currentJourney?.updatedAt;
+  if (disposition === 'ANSWER' && currentJourney &&
+      Number.isFinite(questionIssuedAt) && eventTimeMs < questionIssuedAt) {
+    return {
+      ok: true,
+      outcome: 'STALE_MESSAGE_CLARIFICATION_REQUIRED',
+      journeyId: currentJourney.journeyId,
+      question: currentJourney.currentQuestion,
+      message: 'That message may belong to an earlier question. Please answer the current question: ' + currentJourney.currentQuestion.text
+    };
+  }
+  if (disposition === 'UNCLEAR') {
+    return {
+      ok: true,
+      outcome: 'CLARIFICATION_REQUIRED',
+      interpretationId: envelope.interpretationId,
+      attempts: interpretation.attempts
+    };
+  }
+  if (disposition === 'HELP') {
+    return {
+      ok: true,
+      outcome: 'EXPLAIN_PENDING_QUESTION',
+      journeyId: currentJourney.journeyId,
+      question: currentJourney.currentQuestion,
+      journeyVersion: currentJourney.version
+    };
+  }
+  if (disposition === 'ANSWER') {
+    const adapter = journeyAdapters && journeyAdapters[currentJourney.capability];
+    if (adapter && typeof adapter.advance === 'function') {
+      if (!eventStore || typeof eventStore.recordPreparedResult !== 'function' ||
+          typeof eventClaimToken !== 'string' || !eventClaimToken || !messageHash) {
+        return fail('INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED', { retrySafe: true });
+      }
+      const preparedAnswer = {
+        code: 'VALIDATED_JOURNEY_ANSWER',
+        journeyId: currentJourney.journeyId,
+        questionId: currentJourney.currentQuestion.questionId,
+        expectedJourneyVersion: currentJourney.version,
+        answer: envelope.journey.answer.value,
+        evidence: envelope.journey.answer.evidence,
+        inboundEventId: provider + ':' + eventId
+      };
+      const prepared = await eventStore.recordPreparedResult({
+        provider, eventId, actorId, messageHash, token: eventClaimToken,
+        result: preparedAnswer, now: now()
+      });
+      if (!prepared?.ok) {
+        return fail('INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED', {
+          retrySafe: true, reason: prepared?.code || 'PREPARED_RESULT_WRITE_FAILED'
+        });
+      }
+      let handled;
+      try {
+        handled = await adapter.advance({
+          ...adapterContext,
+          actorId,
+          journey: currentJourney,
+          answer: envelope.journey.answer.value,
+          evidence: envelope.journey.answer.evidence,
+          expectedVersion: currentJourney.version,
+          inboundEventId: provider + ':' + eventId,
+          now: now()
+        });
+      } catch (_) {
+        return fail('JOURNEY_ANSWER_APPLY_PENDING', {
+          retrySafe: true,
+          journeyId: currentJourney.journeyId,
+          expectedJourneyVersion: currentJourney.version,
+          questionId: currentJourney.currentQuestion.questionId,
+          answer: envelope.journey.answer.value,
+          evidence: envelope.journey.answer.evidence,
+          inboundEventId: provider + ':' + eventId
+        });
+      }
+      if (!handled?.ok) {
+        if (['JOURNEY_QUESTION_VERSION_MISMATCH', 'JOURNEY_VERSION_CONFLICT', 'JOURNEY_NOT_ACTIVE'].includes(handled?.code)) {
+          let latest = null;
+          try {
+            latest = typeof journeyStore.get === 'function'
+              ? await journeyStore.get(actorId, currentJourney.journeyId)
+              : null;
+          } catch (_) {}
+          if (!latest) return fail('JOURNEY_ANSWER_CONFLICT_LOOKUP_PENDING', { retrySafe: true });
+          return {
+            ok: true,
+            outcome: 'ANSWER_ARRIVED_AFTER_QUESTION_CHANGED',
+            journeyId: latest.journeyId,
+            currentQuestion: latest.currentQuestion || null,
+            message: latest.currentQuestion?.text
+              ? 'I received that answer, but the question has moved on. Please answer this current question: ' + latest.currentQuestion.text
+              : 'I received that answer, but this journey has already moved on. Please tell me what you would like to do next.'
+          };
+        }
+        const retryable = handled?.retrySafe === true ||
+          ['JOURNEY_PERSISTENCE_FAILED', 'TASK_PERSISTENCE_FAILED'].includes(handled?.code);
+        return fail('JOURNEY_ANSWER_APPLY_PENDING', {
+          retrySafe: retryable,
+          cause: handled?.code || 'JOURNEY_ADAPTER_FAILED',
+          journeyId: currentJourney.journeyId,
+          expectedJourneyVersion: currentJourney.version,
+          questionId: currentJourney.currentQuestion.questionId,
+          answer: envelope.journey.answer.value,
+          evidence: envelope.journey.answer.evidence,
+          inboundEventId: provider + ':' + eventId,
+          details: handled
+        });
+      }
+      if (handled?.outcome === 'CANDIDATE_PROFILE_SAVED' || handled?.journey?.status === 'COMPLETED') {
+        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext, now });
+        if (!followOn.ok) return fail('FOLLOW_ON_TASK_DISPATCH_PENDING', {
+          retrySafe: true, reason: followOn.code, completedJourneyId: currentJourney.journeyId
+        });
+        return { ...handled, ok: true, followOnDispatch: followOn };
+      }
+      return { ...handled, ok: true };
+    }
+    return {
+      ok: true,
+      outcome: 'VALIDATED_JOURNEY_ANSWER',
+      journeyId: currentJourney.journeyId,
+      questionId: currentJourney.currentQuestion.questionId,
+      expectedJourneyVersion: currentJourney.version,
+      answer: envelope.journey.answer.value,
+      evidence: envelope.journey.answer.evidence
+    };
+  }
+
+  if (envelope.tasks.length === 0) {
+    return {
+      ok: true,
+      outcome: 'NO_TASKS',
+      interpretationId: envelope.interpretationId
+    };
+  }
+
+  const eventFingerprint = await digest(JSON.stringify({
+    actorId, provider, eventId
+  }));
+  const inboundMessageHash = messageHash || await digest(message);
+  const stableInterpretationId = 'event-' + eventFingerprint.slice(0, 48);
+  const plan = planValidatedTasks(envelope, capabilityRegistry, {
+    taskIdFactory: (index) => 'task-' + eventFingerprint.slice(0, 40) + '-' + index
+  });
+  if (!plan.ok) return fail(plan.code, { taskId: plan.taskId || null, intent: plan.intent || null });
+
+  if (taskAdapters) {
+    const unsupported = plan.tasks.find((task) => {
+      const adapter = taskAdapters[task.capabilityId];
+      return typeof adapter?.start !== 'function' ||
+        !Array.isArray(adapter.supportedIntents) ||
+        !adapter.supportedIntents.includes(task.intent);
+    });
+    if (unsupported) {
+      return fail(
+        typeof taskAdapters[unsupported.capabilityId]?.start === 'function'
+          ? 'CAPABILITY_INTENT_UNSUPPORTED'
+          : 'CAPABILITY_ADAPTER_UNAVAILABLE',
+        {
+          capabilityId: unsupported.capabilityId,
+          intent: unsupported.intent,
+          taskId: unsupported.taskId
+        }
+      );
+    }
+  }
+
+  const persisted = await createTaskBatch(
+    taskStore,
+    plan,
+    actorId,
+    now(),
+    { inboundEventId: provider + ':' + eventId, inboundMessageHash, interpretationId: stableInterpretationId, interruptedJourneyId: currentJourney?.journeyId || null, interruptedJourneyVersion: currentJourney?.version ?? null, journeyDisposition: disposition }
+  );
+  if (!persisted.ok) {
+    return fail(persisted.code, {
+      outcome: 'TASK_PERSISTENCE_NOT_CONFIRMED',
+      retrySafe: true
+    });
+  }
+
+  if (currentJourney) {
+    const interruptingTaskId = persisted.tasks[0].taskId;
+    const alreadyParked = journeys.find((item) =>
+      item.journeyId === currentJourney.journeyId &&
+      item.status === 'PARKED' &&
+      item.interruptedByTaskId === interruptingTaskId
+    );
+    if (!alreadyParked) {
+      const parked = await interruptJourney(journeyStore, {
+        actorId,
+        journeyId: currentJourney.journeyId,
+        interruptingTaskId,
+        expectedVersion: currentJourney.version
+      }, now());
+      if (!parked.ok) {
+        return fail('TASKS_PERSISTED_JOURNEY_PARK_PENDING', {
+          outcome: 'RECOVERY_REQUIRED',
+          retrySafe: true,
+          taskIds: persisted.tasks.map((task) => task.taskId),
+          journeyId: currentJourney.journeyId,
+          expectedJourneyVersion: currentJourney.version,
+          reason: parked.code
+        });
+      }
+    }
+  }
+
+  const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, now });
+  if (!dispatch.ok) return fail(dispatch.code, {
+    retrySafe: dispatch.retrySafe === true,
+    taskId: dispatch.taskId || null,
+    taskIds: persisted.tasks.map((task) => task.taskId),
+    reason: dispatch.reason || null,
+    interruptedJourneyId: currentJourney?.journeyId || null
+  });
+  const firstStarted = dispatch.startedTasks[0] || null;
+  const startedTask = firstStarted?.result || null;
+  return {
+    ok: true,
+    outcome: startedTask?.outcome || (currentJourney ? 'TASKS_CREATED_JOURNEY_PARKED' : 'TASKS_CREATED'),
+    interpretationId: stableInterpretationId,
+    tasks: persisted.tasks,
+    startedTask,
+    startedTasks: dispatch.startedTasks,
+    queuedTaskIds: dispatch.queuedTaskIds,
+    interruptedJourneyId: currentJourney?.journeyId || null
+  };
+}
+
+
+/**
+ * Claim every provider event before reading or changing journey state. Replays
+ * return the recorded result and are never interpreted against a newer question.
+ */
+export async function coordinateInboundMessage(input = {}) {
+  const {
+    eventStore,
+    actorId,
+    provider,
+    eventId,
+    message,
+    payload = null,
+    eventTimestamp,
+    now = () => Date.now()
+  } = input;
+  if (typeof actorId !== 'string' || !actorId.trim() ||
+      !['GREEN_API', 'META_WEBHOOK'].includes(provider) ||
+      typeof eventId !== 'string' || !eventId.trim() || eventId.length > 256 ||
+      !Number.isSafeInteger(eventTimestamp) || eventTimestamp < 0 ||
+      typeof message !== 'string') {
+    return fail('INVALID_INBOUND_EVENT_IDENTITY');
+  }
+  if (!eventStore || typeof eventStore.claim !== 'function' ||
+      typeof eventStore.complete !== 'function' ||
+      typeof eventStore.markRecoveryRequired !== 'function') {
+    return fail('INBOUND_EVENT_STORE_REQUIRED');
+  }
+
+  const messageHash = await digest(payload === null ? message : JSON.stringify({ message, payload }));
+  const claimed = await eventStore.claim({
+    provider, eventId, actorId, messageHash, message, payload,
+    eventTimestamp,
+    now: now()
+  });
+  if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
+  if (claimed.recovery === true) {
+    if (typeof input.recoverInboundEvent !== 'function') {
+      return fail('INBOUND_EVENT_RECOVERY_HANDLER_REQUIRED', { retrySafe: true });
+    }
+    let recovered;
+    const recoveryPayload = claimed.previousResult?.recoveryPayload ?? claimed.previousResult;
+    try {
+      recovered = await input.recoverInboundEvent({
+        actorId, provider, eventId, messageHash,
+        previousResult: recoveryPayload,
+        now: now()
+      });
+      // A hard isolate termination before any durable effect leaves no result
+      // to replay. Re-run the original message through the same universal gate.
+      if ((recoveryPayload == null ||
+           recoveryPayload?.code === 'INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED') &&
+          recovered?.outcome === 'INBOUND_EVENT_NO_DURABLE_EFFECT') {
+        if (typeof claimed.message !== 'string' ||
+            !Number.isSafeInteger(claimed.eventTimestamp)) {
+          recovered = fail('INBOUND_EVENT_PAYLOAD_UNAVAILABLE', { retrySafe: true });
+        } else {
+          recovered = await coordinateClaimedInboundMessage({
+            ...input,
+            message: claimed.message,
+            payload: claimed.payload,
+            eventTimestamp: claimed.eventTimestamp,
+            eventClaimToken: claimed.token,
+            messageHash
+          });
+        }
+      }
+    } catch (_) {
+      recovered = fail('INBOUND_EVENT_RECOVERY_FAILED', { retrySafe: true });
+    }
+    const stillPending = recovered?.retrySafe === true;
+    if (stillPending) recovered = { ...recovered, recoveryPayload };
+    const recorded = stillPending
+      ? await eventStore.markRecoveryRequired({
+          provider, eventId, actorId, messageHash, token: claimed.token,
+          result: recovered, now: now()
+        })
+      : await eventStore.complete({
+          provider, eventId, actorId, messageHash, token: claimed.token,
+          result: recovered, now: now()
+        });
+    if (!recorded?.ok) return fail('INBOUND_EVENT_RECOVERY_RESULT_PENDING', {
+      retrySafe: true, result: recovered
+    });
+    return { ...recovered, recovered: true };
+  }
+
+  if (claimed.replay) {
+    if (claimed.recoveryRequired === true &&
+        typeof input.recoverInboundEvent === 'function' &&
+        typeof eventStore.reclaimRecovery === 'function') {
+      const reclaimed = await eventStore.reclaimRecovery({
+        provider, eventId, actorId, messageHash,
+        previousResult: claimed.result,
+        now: now()
+      });
+      if (reclaimed?.ok && reclaimed.claimed === true) {
+        let recovered;
+        try {
+          const recoveryPayload = reclaimed.previousResult?.recoveryPayload ?? reclaimed.previousResult;
+          recovered = await input.recoverInboundEvent({
+            actorId, provider, eventId, messageHash,
+            previousResult: recoveryPayload,
+            now: now()
+          });
+        } catch (_) {
+          recovered = fail('INBOUND_EVENT_RECOVERY_FAILED', { retrySafe: true });
+        }
+        const stillPending = recovered?.retrySafe === true;
+        if (stillPending) {
+          const recoveryPayload = reclaimed.previousResult?.recoveryPayload ?? reclaimed.previousResult;
+          recovered = { ...recovered, recoveryPayload };
+        }
+        const recorded = stillPending
+          ? await eventStore.markRecoveryRequired({
+              provider, eventId, actorId, messageHash, token: reclaimed.token,
+              result: recovered, now: now()
+            })
+          : await eventStore.complete({
+              provider, eventId, actorId, messageHash, token: reclaimed.token,
+              result: recovered, now: now()
+            });
+        if (!recorded?.ok) return fail('INBOUND_EVENT_RECOVERY_RESULT_PENDING', {
+          retrySafe: true, result: recovered
+        });
+        return { ...recovered, recovered: true };
+      }
+    }
+    return { ...claimed.result, replayed: true, recoveryRequired: claimed.recoveryRequired === true };
+  }
+  if (claimed.claimed !== true || typeof claimed.token !== 'string') {
+    return fail('INBOUND_EVENT_CLAIM_INVALID');
+  }
+
+  let result;
+  try {
+    result = await coordinateClaimedInboundMessage({
+      ...input,
+      adapterContext: { ...(input.adapterContext || {}), inboundPayload: payload },
+      eventClaimToken: claimed.token,
+      messageHash
+    });
+  } catch (_) {
+    result = fail('INBOUND_EVENT_PROCESSING_FAILED', { retrySafe: true });
+  }
+  const recoveryRequired = result?.retrySafe === true;
+  const recorded = recoveryRequired
+    ? await eventStore.markRecoveryRequired({
+        provider, eventId, actorId, messageHash, token: claimed.token, result, now: now()
+      })
+    : await eventStore.complete({
+        provider, eventId, actorId, messageHash, token: claimed.token, result, now: now()
+      });
+  if (!recorded?.ok) {
+    return fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', {
+      retrySafe: true,
+      result
+    });
+  }
+  return result;
+}

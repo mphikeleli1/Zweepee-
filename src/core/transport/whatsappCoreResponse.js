@@ -1,0 +1,84 @@
+/**
+ * Convert deterministic Core 2.0 outcomes into a WhatsApp-safe user reply.
+ *
+ * This module never executes capabilities or retries work. It only renders
+ * already-recorded coordinator outcomes; provider delivery remains the
+ * authenticated Worker's responsibility.
+ */
+const text = (value, max = 1800) =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+const OUTCOME_MESSAGES = Object.freeze({
+  NO_TASKS: "I couldn't confidently identify a request. Could you tell me what you'd like me to do?",
+  CLARIFICATION_REQUIRED: "I may have misunderstood. Could you rephrase what you'd like me to do?",
+  EXPLAIN_PENDING_QUESTION: "You're in the middle of a saved task. Here's the current question:",
+  STALE_MESSAGE_CLARIFICATION_REQUIRED: "That message may relate to an earlier question. Please answer the current question:",
+  ANSWER_ARRIVED_AFTER_QUESTION_CHANGED: "That task has moved on. Please answer the current question:",
+  INBOUND_EVENT_TASK_QUEUED: "I've saved your new request. I'll continue it after the current task.",
+  TASKS_CREATED: "I've received your request and saved it.",
+  TASKS_CREATED_JOURNEY_PARKED: "I've saved your new request and safely paused the previous task.",
+  TASKS_CREATED_JOURNEY_PARK_PENDING: "I've saved your request, but the previous task needs a state check before I continue. Nothing has been discarded.",
+  INBOUND_EVENT_RECOVERED: "I've safely recovered your request and continued from its saved state."
+});
+
+const SAFE_FAILURE_MESSAGES = Object.freeze({
+  CAPABILITY_ADAPTER_UNAVAILABLE: "I understand what you're asking, but that service is not connected to the new assistant yet. Your request has not been actioned.",
+  CAPABILITY_INTENT_UNSUPPORTED: "I understand the request, but that operation is not enabled yet. Nothing has been actioned.",
+  CORE_V2_DEPENDENCY_UNAVAILABLE: "The assistant is temporarily unable to access its task service. Nothing has been actioned; please try again shortly.",
+  INTERPRETATION_FAILED_CLOSED: "I couldn't safely understand that request. Nothing has been actioned. Please rephrase it.",
+  INBOUND_EVENT_RECOVERY_REQUIRED: "Your request is saved, but its outcome needs checking before it can safely continue. It will not be submitted twice."
+});
+
+function questionText(result) {
+  return text(result?.message) ||
+    text(result?.question?.text) ||
+    text(result?.currentQuestion?.text) ||
+    text(result?.journey?.currentQuestion?.text) ||
+    text(result?.startedTask?.journey?.currentQuestion?.text) ||
+    text(result?.startedTask?.result?.message) ||
+    text(result?.result?.message);
+}
+
+/**
+ * @returns {{text:string, handled:boolean, outcome:string|null, retrySafe:boolean}}
+ */
+export function renderWhatsAppCoreOutcome(result) {
+  const outcome = text(result?.outcome, 100) || null;
+  if (!result || typeof result !== 'object') {
+    return {
+      text: "I couldn't confirm the status of that request. Please try again shortly.",
+      handled: true, outcome: null, retrySafe: true
+    };
+  }
+
+  const detail = questionText(result);
+  if (result.ok === true) {
+    if (outcome === 'EXPLAIN_PENDING_QUESTION' && detail) {
+      return { text: OUTCOME_MESSAGES[outcome] + "\n" + detail, handled: true, outcome, retrySafe: false };
+    }
+    if (detail && [
+      'EMPLOYMENT_ONBOARDING_STARTED', 'EMPLOYMENT_ONBOARDING_ALREADY_ACTIVE',
+      'PUBLIC_CLICK_COLLECT_JOURNEY_STARTED', 'PUBLIC_CLICK_COLLECT_JOURNEY_ADVANCED',
+      'ANSWER_ARRIVED_AFTER_QUESTION_CHANGED', 'STALE_MESSAGE_CLARIFICATION_REQUIRED'
+    ].includes(outcome)) {
+      return { text: detail, handled: true, outcome, retrySafe: false };
+    }
+    const message = OUTCOME_MESSAGES[outcome] || detail;
+    return {
+      text: message || "I've received your request, but I need one more detail before I can continue.",
+      handled: true, outcome, retrySafe: false
+    };
+  }
+
+  const code = text(result.code, 120);
+  const safeMessage = SAFE_FAILURE_MESSAGES[code] ||
+    (result.retrySafe === true
+      ? "Your request is safely held while I check its status. I won't repeat an action that may already have happened."
+      : "I couldn't complete that request safely. Nothing has been reported as completed.");
+  return {
+    text: safeMessage,
+    handled: true,
+    outcome: code || outcome,
+    retrySafe: result.retrySafe === true
+  };
+}

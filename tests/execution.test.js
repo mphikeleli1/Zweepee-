@@ -104,3 +104,120 @@ test('verification exceptions retain submission and a safe provider error code',
   });
   assert.equal(JSON.stringify(result).includes('sensitive provider response'), false);
 });
+
+
+test('unknown execution is reconciled as already completed without resubmission', async () => {
+  let executions = 0;
+  const adapter = {
+    supportsIdempotencyKey: true,
+    async prepare() { return { preview: { action: 'Send email' }, operation: { payload: 'email' } }; },
+    async execute() { executions++; throw new Error('connection lost after provider accepted request'); },
+    async lookupByIdempotencyKey(operation, context) {
+      assert.equal(context.idempotencyKey, context.executionId);
+      return { status: 'FOUND', submission: { providerMessageId: 'mail-123' } };
+    },
+    async verify(submission) {
+      return { verified: submission.providerMessageId === 'mail-123', evidence: { providerMessageId: submission.providerMessageId } };
+    }
+  };
+  const registry = new ConnectorRegistry().register({ provider: 'mail-provider', domains: ['email'], adapter });
+  const service = new ExecutionService({ registry, store: new MemoryExecutionStore(), idFactory: () => 'mail-exec-1' });
+  const item = await service.prepare({ userId: 'u1', provider: 'mail-provider', domain: 'email', action: 'send', input: {} });
+  const uncertain = await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
+  assert.equal(uncertain.state, EXECUTION_STATES.UNKNOWN);
+  const recovered = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(recovered.state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(executions, 1);
+});
+
+test('unknown execution is retried only after provider proves absence and deduplicates the same key', async () => {
+  const keys = [];
+  let lookups = 0;
+  const adapter = {
+    supportsIdempotencyKey: true,
+    async prepare() { return { preview: { action: 'Create event' }, operation: { payload: 'event' } }; },
+    async execute(operation, context) {
+      keys.push(context.idempotencyKey);
+      if (keys.length === 1) throw new Error('network dropped before provider acceptance');
+      return { eventId: 'event-1' };
+    },
+    async lookupByIdempotencyKey(operation, context) {
+      lookups++;
+      assert.equal(context.idempotencyKey, 'event-exec-1');
+      return { status: 'NOT_FOUND', definitive: true };
+    },
+    async verify(submission) { return { verified: submission.eventId === 'event-1' }; }
+  };
+  const registry = new ConnectorRegistry().register({ provider: 'calendar-provider', domains: ['calendar'], adapter });
+  const service = new ExecutionService({ registry, store: new MemoryExecutionStore(), idFactory: () => 'event-exec-1' });
+  const item = await service.prepare({ userId: 'u1', provider: 'calendar-provider', domain: 'calendar', action: 'create', input: {} });
+  assert.equal((await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion })).state, EXECUTION_STATES.UNKNOWN);
+  const recovered = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(recovered.state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(lookups, 1);
+  assert.deepEqual(keys, ['event-exec-1', 'event-exec-1']);
+});
+
+test('unknown execution remains blocked when provider cannot prove whether it acted', async () => {
+  let executions = 0;
+  const adapter = {
+    async prepare() { return { preview: { action: 'Book' }, operation: { payload: 'booking' } }; },
+    async execute() { executions++; throw new Error('timeout'); },
+    async verify() { return { verified: false }; }
+  };
+  const registry = new ConnectorRegistry().register({ provider: 'booking-provider', domains: ['bookings'], adapter });
+  const service = new ExecutionService({ registry, store: new MemoryExecutionStore(), idFactory: () => 'booking-exec-1' });
+  const item = await service.prepare({ userId: 'u1', provider: 'booking-provider', domain: 'bookings', action: 'book', input: {} });
+  await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
+  const recovered = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(recovered.state, EXECUTION_STATES.UNKNOWN);
+  assert.equal(executions, 1);
+});
+
+
+test('recovery lease prevents concurrent workers', async () => {
+  let lookups = 0, unblock;
+  const gate = new Promise(resolve => { unblock = resolve; });
+  const adapter = {
+    supportsIdempotencyKey: true,
+    async prepare() { return { preview: { action: 'Create event' }, operation: { eventId: 'event-1' } }; },
+    async execute() { throw new Error('lost response'); },
+    async lookupByIdempotencyKey() { lookups++; await gate; return { status: 'FOUND', submission: { eventId: 'event-1' } }; },
+    async verify() { return { verified: true }; }
+  };
+  const store = new MemoryExecutionStore();
+  const registry = new ConnectorRegistry().register({ provider: 'calendar', domains: ['calendar'], adapter });
+  const service = new ExecutionService({ registry, store, idFactory: (() => { let n = 0; return () => 'token-' + (++n); })() });
+  const item = await service.prepare({ userId: 'u1', provider: 'calendar', domain: 'calendar', action: 'create', input: {} });
+  await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
+  const first = service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  await new Promise(resolve => setImmediate(resolve));
+  const second = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(second.state, EXECUTION_STATES.UNKNOWN);
+  assert.equal(lookups, 1);
+  unblock();
+  assert.equal((await first).state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(lookups, 1);
+});
+
+test('expired recovery lease can be reclaimed after a crashed worker', async () => {
+  let now = '2026-12-16T10:00:00.000Z', lookups = 0;
+  const adapter = {
+    supportsIdempotencyKey: true,
+    async prepare() { return { preview: { action: 'Create event' }, operation: { eventId: 'event-2' } }; },
+    async execute() { throw new Error('lost response'); },
+    async lookupByIdempotencyKey() { lookups++; return { status: 'FOUND', submission: { eventId: 'event-2' } }; },
+    async verify() { return { verified: true }; }
+  };
+  const store = new MemoryExecutionStore();
+  const registry = new ConnectorRegistry().register({ provider: 'calendar', domains: ['calendar'], adapter });
+  const service = new ExecutionService({ registry, store, clock: () => now, idFactory: () => 'new-worker-token' });
+  const item = await service.prepare({ userId: 'u1', provider: 'calendar', domain: 'calendar', action: 'create', input: {} });
+  await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
+  assert.equal(await store.claimRecovery(item.id, 'crashed-worker-token', now, '2026-12-16T10:05:00.000Z'), true);
+  assert.equal((await service.recoverUnknown({ executionId: item.id, userId: 'u1' })).state, EXECUTION_STATES.UNKNOWN);
+  assert.equal(lookups, 0);
+  now = '2026-12-16T10:05:01.000Z';
+  assert.equal((await service.recoverUnknown({ executionId: item.id, userId: 'u1' })).state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(lookups, 1);
+});

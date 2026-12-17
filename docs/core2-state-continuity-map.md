@@ -1,0 +1,92 @@
+# Core 2.0 state continuity map
+
+Status: audit only. No state migration, cutover, or production write is authorized or performed by this document.
+
+## Existing authoritative state
+
+### WhatsApp conversational state
+- `WhatsAppSessionEngine.getSession()` reads `session:<WhatsApp ID>` from the session KV binding, then falls back to its in-memory cache.
+- `WhatsAppSessionEngine.saveSession()` writes the session KV cache with a 24-hour TTL.
+- Before that cache write, resumable state is checkpointed to D1 through `EmploymentJourneyEngine.saveUniversalJourneyState()` in table `mrai_journey_state`.
+- `mrai_journey_state` is keyed by `phone_number` and stores the session checkpoint as `state_json`, with `updated_at`. It is the durable source for the fields listed below; the KV copy is not the only copy.
+- The D1 checkpoint is written before the KV cache. A failed D1 checkpoint throws and must not be treated as a successful journey advance.
+
+### Fields currently restored from the D1 checkpoint
+The Worker session engine explicitly restores these fields from `mrai_journey_state.state_json`:
+
+| State fields | Feature ownership to preserve |
+|---|---|
+| `heavyweightJourney`, `pendingDestinationClarification` | Government/service guidance and destination clarification |
+| `pendingOrchestration`, `activeOrchestrationTaskId`, `lastCompletedHeavyweightJourney` | Multi-request orchestration and resumable task selection |
+| `pendingBusinessOperationClarification` | Business task clarification |
+| `blockedOperations` | Mixed-service blocked-operation records; each entry must be classified by its exact `kind` before any domain import. Never migrate the whole array as one service |
+| `flow`, `parkedFlow`, `parkedSessionJourneys` | Existing multi-step journeys and interruption/resume |
+| `jobOnboardingActive`, `parkedJobOnboarding`, `pendingLeverQuestions`, `pendingApplicationPack`, `cvAwaiting`, `employerRegistrationDraft` | Candidate onboarding, CV, application-pack review and answer continuity |
+| `universalEmailDraft`, `gmailInboxResults`, `selectedGmailMessage`, `workspaceDraft`, `pendingUniversalExecution`, `pendingAgentExecution` | Google Workspace and approved execution state |
+| `driveBrowseDraft`, `driveManagementDraft`, `driveFileResults`, `googleDocDraft` | Google Drive and Docs workflows |
+| `restaurantMenuStep`, `restaurantMenuDraft` | Restaurant-owner menu setup and publication |\n| `pendingPublicRestaurantBrand`, `pendingPublicBranchSelection` | Public restaurant click-and-collect discovery and branch selection (`commerce.food`) |
+| `foodRecommendationPending`, `foodRecommendationAwaitingFoodType`, `foodRecommendationBudgetCents` | Food recommendation and ordering continuation |
+| `cart`, `deliveryQuote`, `pricing`, `transactionId`, `restaurantOrderId`, `activeAddress`, `step` | Food basket, delivery quote, pricing, payment and order continuation |
+
+The session engine also creates ordinary KV session defaults such as `selectedStore` and `transaction`. The complete live session object may contain additional fields written by feature handlers; the list above is the explicit D1 restore/checkpoint list, not a claim that it is every field in every KV session.
+
+## Read-only checkpoint inventory now implemented
+
+`src/core/compatibility/legacyStateReader.js` reads the durable checkpoint without writing it. `src/core/compatibility/legacyStateInventory.js` classifies known checkpoint fields by feature owner, records the source version and SHA-256 fingerprint, and flags unknown fields for review. The inventory returns metadata only; it does not expose checkpoint values to the interpreter. A regression test covers food basket state, candidate/application-pack state, employer registration state, unknown future fields and absence of checkpoint values from the inventory output. This is an audit/continuity primitive, not a state import or cutover.
+
+## Typed read-only food continuity contract
+
+`src/core/compatibility/legacyFoodState.js` exposes `inspectLegacyFoodState(snapshot)`. It does not write either legacy or Core tables and always returns `migrationReady: false`.
+
+The contract:
+- Validates owner-confirmed basket lines, a single restaurant and pickup address, unique item IDs and the 20-line limit.
+- Validates the exact live courier quote and integer-cent pricing evidence. An approval-stage checkout is rejected if its basket subtotal, quote amount or all-in total do not reconcile.
+- Classifies only `PUBLIC_RESTAURANT_ORDER` entries from the mixed `blockedOperations` list as public restaurant recovery. Other operation types remain in the legacy source and are counted, not copied.
+- Binds a pending branch selection to the exact saved operation ID, brand, area and candidate list. Orphaned or changed branch selections fail closed.
+- Removes internal blocked-operation claim tokens from the returned continuity payload and reports only whether claim-token evidence was present.
+- Does not infer that a public branch URL is verified, that a menu is live, or that an order/payment/courier action succeeded.
+
+The regression tests cover KFC branch recovery, owner-confirmed checkout evidence, mixed-service blocked operations, branch conflicts, shared non-food address prompts, and claim-token redaction. This is a typed read-only import contract, not a state migration or a live Core food adapter.
+
+## Typed read-only food continuity contract
+
+`src/core/compatibility/legacyFoodState.js` exposes `inspectLegacyFoodState(snapshot)`. It does not write either legacy or Core tables and always returns `migrationReady: false`.
+
+The contract:
+- Validates owner-confirmed basket lines, one restaurant and pickup address, unique item IDs and the 20-line limit.
+- Validates the live courier quote and integer-cent pricing evidence. An approval-stage checkout is rejected if its basket subtotal, quote amount or all-in total do not reconcile.
+- Classifies only `PUBLIC_RESTAURANT_ORDER` entries from the mixed `blockedOperations` list as public restaurant recovery. Other operation types remain in the legacy source and are counted, not copied.
+- Binds a pending branch selection to the exact saved operation ID, brand, area and candidate list. Orphaned or changed branch selections fail closed.
+- Removes internal blocked-operation claim tokens from the returned continuity payload and reports only whether claim-token evidence was present.
+- Does not infer that a public branch URL is verified, that a menu is live, or that an order/payment/courier action succeeded.
+
+Regression coverage includes KFC branch recovery, owner-confirmed checkout evidence, mixed-service blocked operations, branch conflicts, shared non-food address prompts and claim-token redaction. This is a typed read-only import contract, not a state migration or a live Core food adapter.
+
+## Separate durable records that must remain authoritative
+- Candidate identity/profile, CV documents, vacancies, application attempts, approved snapshots, application packs, application events, recruitment audit and candidate notifications remain in their existing employment tables.
+- Restaurant menus, restaurant orders, order items, payment/settlement evidence, refunds and courier booking state remain in their existing commerce tables.
+- Payment execution records, idempotency owner tokens, WhatsApp inbound deduplication/action ledgers, recovery leases and audit records remain in their existing execution/security tables.
+- Google OAuth account records and encrypted credentials remain in their existing Google tables/secrets; Core must not copy bearer credentials into task/journey JSON.
+- Durable Object user passports, KV user/catalogue/cache records, queues and dead-letter/recovery state are independent state sources and are not migrated merely by creating Core task/journey tables.
+
+## New Core 2.0 state (separate and not yet a replacement)
+- `core_v2_journeys`: typed Core-owned journeys.
+- `core_v2_tasks`: typed, actor-owned task lifecycle.
+- `core_v2_approvals`: action-specific approval records.
+- `core_v2_inbound_events`: provider-event idempotency, claim/recovery and stored result.
+
+The current Core stores are deliberately isolated from the existing `mrai_journey_state` and legacy session cache. There is currently no complete state bridge or verified import of active legacy sessions into Core.
+
+## Non-negotiable cutover rules
+1. Do not delete, rename, clear, expire early, or overwrite `mrai_journey_state`, session KV keys, employment records, restaurant/order/payment records, OAuth records, Durable Object state, or queue messages as part of Core wiring.
+2. Do not run legacy orchestration in parallel as a fallback after Core has claimed an inbound event. A failed Core interpretation/adapter must fail safely and preserve the original state.
+3. Before cutover, build a read-only inventory and compatibility reader for every active legacy state shape. Identify which typed Core task/journey owns each state and which existing domain table remains authoritative.
+4. Migrate or reference state idempotently with actor ownership, source version/hash, event identity and explicit conflict handling. A partial import must be resumable without duplicating tasks, orders, approvals or provider actions.
+5. Keep external provider credentials, bearer links, payment secrets and sensitive authentication material out of model context and generic task/journey payloads.
+6. Do not create a second writer for the same business record. Establish one owner for each state family and a reviewed cutover point.
+7. Preserve paused/parked journeys, current pending questions, basket contents, exact quote expiry, order/payment status, pending approvals, provider receipts and uncertain outcomes.
+8. Verify pre/post row counts, hashes and referential integrity for every affected source. Test interrupted migration, duplicate webhook, retry, stale answer, customer re-application and rollback/recovery.
+9. Production remains untouched until the exact D1 schema/ledger is reconciled and the owner explicitly approves the migration and cutover.
+
+## Immediate implementation blocker
+The current Worker still restores and writes the legacy session model and calls the legacy intent/session orchestration. Core 2.0 is not imported by `src/worker.js`. The new Core task/journey tables do not by themselves preserve or resume the state above. Therefore Worker cutover is blocked until the state compatibility layer and all deterministic capability adapters are implemented and tested.

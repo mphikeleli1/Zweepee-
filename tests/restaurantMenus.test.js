@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getCustomerFoodOrderStatus, assessFoodPaymentReadiness } from '../src/commerce/foodOrderOperations.js';
 import { parseRestaurantMenu, RestaurantMenuService } from '../src/commerce/restaurantMenus.js';
 
 test('parses realistic South African restaurant menu prices', () => {
@@ -294,6 +295,26 @@ test('claims and persists the unique Paystack reference and exact split before p
   assert.ok(savedArgs.includes(13400));
 });
 
+test('Paystack payment reference is bound to its exact food order ID before initialization', async () => {
+  let databaseTouched = false;
+  const db = { prepare: () => { databaseTouched = true; throw new Error('database must not be touched'); } };
+  const service = new RestaurantMenuService(db);
+  const base = {
+    orderId: 'food-order-123', customerPhone: '+27821111111',
+    email: 'customer@example.com', reference: 'mrai-food-another-order',
+    restaurantSubaccount: 'ACCT_RESTAURANT123',
+    courierSubaccount: 'ACCT_COURIER123',
+    expectedRestaurantShareCents: 9000,
+    expectedCourierShareCents: 4000,
+    expectedPlatformShareCents: 400
+  };
+  assert.equal(await service.claimPaymentInitialization(base), false);
+  await assert.rejects(() => service.savePaymentInitialization({
+    ...base, authorizationUrl: 'https://checkout.paystack.com/abc123'
+  }), /valid Paystack subaccounts and exact integer split shares/i);
+  assert.equal(databaseTouched, false);
+});
+
 test('Paystack payment session stores the exact two-subaccount split for webhook verification', async () => {
   let savedSql = '';
   let savedArgs = [];
@@ -302,7 +323,7 @@ test('Paystack payment session stores the exact two-subaccount split for webhook
   }) }) };
   const result = await new RestaurantMenuService(db).savePaymentInitialization({
     orderId: 'food-order-123', customerPhone: '+27821111111',
-    email: 'customer@example.com', reference: 'mrai-food-12345678',
+    email: 'customer@example.com', reference: 'mrai-food-food-order-123',
     authorizationUrl: 'https://checkout.paystack.com/abc123',
     restaurantSubaccount: 'ACCT_RESTAURANT123',
     courierSubaccount: 'ACCT_COURIER123',
@@ -330,7 +351,7 @@ test('Paystack payment session refuses identical subaccounts and invalid split a
   const service = new RestaurantMenuService(db);
   const base = {
     orderId: 'food-order-123', customerPhone: '+27821111111',
-    email: 'customer@example.com', reference: 'mrai-food-12345678',
+    email: 'customer@example.com', reference: 'mrai-food-food-order-123',
     authorizationUrl: 'https://checkout.paystack.com/abc123',
     restaurantSubaccount: 'ACCT_RESTAURANT123',
     courierSubaccount: 'ACCT_COURIER123',
@@ -351,7 +372,7 @@ test('a paid charge with a mismatched split is recorded but courier fulfilment i
   let updateSql = '';
   let updateArgs = [];
   const order = {
-    order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
+    order_id: 'food-order-123', payment_reference: 'mrai-food-food-order-123',
     customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING'
   };
   const db = {
@@ -387,7 +408,7 @@ test('a payment is marked split-verified only after exact split validation succe
   let updateSql = '';
   let updateArgs = [];
   const order = {
-    order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
+    order_id: 'food-order-123', payment_reference: 'mrai-food-food-order-123',
     customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING',
     expected_restaurant_share_cents: 9000, expected_courier_share_cents: 4000,
     expected_platform_share_cents: 400
@@ -424,7 +445,7 @@ test('a payment is marked split-verified only after exact split validation succe
 test('refuses to mark a payment verified when persisted settlement shares differ', async () => {
   let writes = 0;
   const order = {
-    order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
+    order_id: 'food-order-123', payment_reference: 'mrai-food-food-order-123',
     customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING',
     expected_restaurant_share_cents: 9000, expected_courier_share_cents: 4000,
     expected_platform_share_cents: 400
@@ -448,7 +469,7 @@ test('refuses to mark a payment verified when persisted settlement shares differ
 test('keeps a verified payment recordable when Paystack transaction ID is unavailable, but marks settlement unknown', async () => {
   let savedArgs = [];
   const order = {
-    order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
+    order_id: 'food-order-123', payment_reference: 'mrai-food-food-order-123',
     customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING',
     expected_restaurant_share_cents: 9000, expected_courier_share_cents: 4000,
     expected_platform_share_cents: 400
@@ -475,7 +496,7 @@ test('keeps a verified payment recordable when Paystack transaction ID is unavai
 test('records missing Paystack fee evidence as unknown rather than zero', async () => {
   let savedArgs = [];
   const order = {
-    order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
+    order_id: 'food-order-123', payment_reference: 'mrai-food-food-order-123',
     customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING',
     expected_restaurant_share_cents: 9000, expected_courier_share_cents: 4000,
     expected_platform_share_cents: 400
@@ -872,4 +893,78 @@ test('restaurant decision after quote expiry queues durable notices for both cus
   assert.match(writes[0].sql, /status='EXPIRED'/);
   assert.match(writes[0].sql, /food_expiry_customer_notice_state='PENDING'/);
   assert.match(writes[0].sql, /food_expiry_owner_notice_state='PENDING'/);
+});
+
+
+
+test('food order status operation is read-only and formats persisted status facts', () => {
+  const result = getCustomerFoodOrderStatus({
+    status: 'COURIER_BOOKED',
+    payment_status: 'PAID',
+    courier_eta_minutes: 18,
+    courier_tracking_url: 'https://courier.example/track/123'
+  }, 1000);
+  assert.deepEqual(result, {
+    status: 'COURIER_BOOKED',
+    message: 'Courier booked. Your order is being prepared for collection.',
+    courierEtaMinutes: 18,
+    courierTrackingUrl: 'https://courier.example/track/123',
+    expiredUnpaidLink: false
+  });
+});
+
+test('food order status warns against paying an expired Paystack link', () => {
+  const result = getCustomerFoodOrderStatus({
+    status: 'PAYMENT_PENDING',
+    payment_status: 'PENDING',
+    quote_expires_at: 999
+  }, 1000);
+  assert.equal(result.expiredUnpaidLink, true);
+  assert.match(result.message, /Do not pay the old link/);
+});
+
+test('food order status rejects missing orders and invalid evaluation times', () => {
+  assert.throws(() => getCustomerFoodOrderStatus(null, 1000), /persisted food order/);
+  assert.throws(() => getCustomerFoodOrderStatus({ status: 'PAID' }, NaN), /evaluation time/);
+});
+
+
+test('food payment preflight is pure and returns persisted payment link without reinitializing', () => {
+  const result = assessFoodPaymentReadiness({
+    status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED',
+    payment_initialization_state: 'READY', payment_authorization_url: 'https://checkout.paystack.com/abc',
+    quote_expires_at: 5000
+  }, { now: 1000, courierSubaccount: 'ACCT_COURIER' });
+  assert.equal(result.code, 'EXISTING_LINK_READY');
+  assert.equal(result.authorizationUrl, 'https://checkout.paystack.com/abc');
+});
+
+test('food payment preflight refuses to repeat uncertain or expired payment initialization', () => {
+  const base = { status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED', quote_expires_at: 5000, paystack_subaccount_code: 'ACCT_RESTAURANT', item_price_cents: 9000, courier_amount_cents: 4000, customer_total_cents: 13400 };
+  assert.equal(assessFoodPaymentReadiness({ ...base, payment_initialization_state: 'UNCERTAIN' }, { now: 1000, courierSubaccount: 'ACCT_COURIER' }).code, 'INITIALIZATION_UNCERTAIN');
+  assert.equal(assessFoodPaymentReadiness({ ...base, payment_status: 'PENDING', quote_expires_at: 500 }, { now: 1000, courierSubaccount: 'ACCT_COURIER' }).code, 'EXPIRED_EXISTING_PAYMENT');
+});
+
+test('food payment preflight validates restaurant and courier payout configuration before claim', () => {
+  const base = { status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED', payment_initialization_state: 'NONE', quote_expires_at: 5000, paystack_subaccount_code: 'ACCT_RESTAURANT', item_price_cents: 9000, courier_amount_cents: 4000, customer_total_cents: 13400 };
+  assert.equal(assessFoodPaymentReadiness(base, { now: 1000 }).code, 'PAYOUT_ACCOUNTS_MISSING');
+  const ready = assessFoodPaymentReadiness(base, { now: 1000, courierSubaccount: 'ACCT_COURIER' });
+  assert.equal(ready.code, 'READY_TO_CLAIM');
+  assert.equal(ready.expectedPlatformShareCents, 400);
+});
+
+test('food payment preflight preserves an existing link even after quote expiry, with expiry explicitly flagged', () => {
+  const result = assessFoodPaymentReadiness({
+    status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED',
+    payment_initialization_state: 'READY', payment_authorization_url: 'https://checkout.paystack.com/old',
+    quote_expires_at: 500
+  }, { now: 1000, courierSubaccount: 'ACCT_COURIER' });
+  assert.equal(result.code, 'EXISTING_LINK_READY');
+  assert.equal(result.quoteExpired, true);
+});
+
+test('food payment preflight rejects malformed totals and non-Paystack links', () => {
+  const base = { status: 'ACCEPTED_BY_RESTAURANT', payment_status: 'NOT_STARTED', payment_initialization_state: 'NOT_STARTED', quote_expires_at: 5000, paystack_subaccount_code: 'ACCT_RESTAURANT', item_price_cents: 9000, courier_amount_cents: 4000, customer_total_cents: 13000 };
+  assert.equal(assessFoodPaymentReadiness({ ...base, customer_total_cents: Number.NaN }, { now: 1000, courierSubaccount: 'ACCT_COURIER' }).code, 'ORDER_AMOUNT_INVALID');
+  assert.equal(assessFoodPaymentReadiness({ ...base, payment_initialization_state: 'READY', payment_authorization_url: 'https://evil.example/pay' }, { now: 1000, courierSubaccount: 'ACCT_COURIER' }).code, 'EXISTING_PAYMENT_LINK_INVALID');
 });

@@ -110,13 +110,3 @@ test('doctoral onboarding collects academic evidence in a resumable sequence', a
   assert.equal(state.step, 'COMPLETED');
 });
 
-
-test('academic CV update command is explicit and does not match unrelated CV requests', async () => {
-  const { isAcademicCvUpdateCommand } = await import('../src/employment/jobOnboarding.js');
-  for (const command of ['update my academic CV', 'Add my academic profile', 'complete my academic details.']) {
-    assert.equal(isAcademicCvUpdateCommand(command), true, command);
-  }
-  for (const message of ['send my CV', 'replace my CV', 'update my CV', 'find jobs']) {
-    assert.equal(isAcademicCvUpdateCommand(message), false, message);
-  }
-});

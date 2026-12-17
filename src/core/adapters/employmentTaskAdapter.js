@@ -1,0 +1,281 @@
+/**
+ * Typed Core 2.0 task/journey adapter for candidate-facing employment.
+ * Only JOB_SEEKING and CV_REQUEST are accepted. Employer-side actions and
+ * direct application submission are not exposed here.
+ */
+import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
+import { prepareCandidateCv, searchCandidateVacancies } from './employmentAdapter.js';
+import {
+  advanceEmploymentOnboardingJourney,
+  reconcileEmploymentCandidateProfileSave,
+  startEmploymentOnboardingJourney
+} from './employmentOnboardingJourney.js';
+import { getTask, transitionTask } from '../tasks/taskManager.js';
+import { getJourney } from '../journeys/journeyManager.js';
+import { createApplicationPackJourneyAdapter } from './applicationPackJourney.js';
+
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+const text = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+function taskEntity(task, type) {
+  const item = Array.isArray(task?.entities) ? task.entities.find((entity) => entity?.type === type) : null;
+  return text(item?.value, 160);
+}
+
+async function setTaskWaiting(taskStore, actorId, taskId, question) {
+  const found = await getTask(taskStore, actorId, taskId);
+  if (!found.ok) return found;
+  const task = found.task;
+  if (task.status === 'WAITING_FOR_USER_INPUT' &&
+      task.pendingQuestion?.questionId === question.questionId &&
+      task.pendingQuestion?.text === question.text) {
+    return { ok: true, task, replay: true };
+  }
+  if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(task.status)) {
+    return fail('EMPLOYMENT_TASK_NOT_WAITING');
+  }
+  return transitionTask(taskStore, {
+    actorId,
+    taskId,
+    expectedVersion: task.version,
+    nextStatus: 'WAITING_FOR_USER_INPUT',
+    patch: { pendingQuestion: question }
+  });
+}
+
+async function setTaskPrepared(taskStore, actorId, taskId, preparedActionRef) {
+  const found = await getTask(taskStore, actorId, taskId);
+  if (!found.ok) return found;
+  const task = found.task;
+  if (task.status === 'PREPARED') return { ok: true, task, replay: true };
+  if (task.status !== 'PLANNED') return fail('EMPLOYMENT_TASK_NOT_PREPARABLE');
+  return transitionTask(taskStore, {
+    actorId,
+    taskId,
+    expectedVersion: task.version,
+    nextStatus: 'PREPARED',
+    patch: { preparedActionRef }
+  });
+}
+
+export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack } = {}) {
+  if (!db?.prepare || !journeyStore || !taskStore) {
+    throw new TypeError('D1, journey store and task store are required');
+  }
+  const resolveCandidateProfile = createWhatsAppCandidateProfileResolver({ db });
+  const applicationPacks = createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile,
+    resumesStore: env?.RESUMES_KV || env?.USERS_KV, deliverApplicationPack });
+
+  return Object.freeze({
+    capabilityId: 'employment.candidate',
+    supportedIntents: Object.freeze(['JOB_SEEKING', 'CV_REQUEST', 'APPLICATION_ANSWER_CORRECTION']),
+
+    async start({ actorId, task, now = Date.now() } = {}) {
+      if (task?.intent === 'APPLICATION_ANSWER_CORRECTION') {
+        return applicationPacks.start({ actorId, task, now });
+      }
+      if (task?.intent === 'JOB_SEEKING' && Array.isArray(task.entities) &&
+          task.entities.some((entity) => entity?.type === 'vacancy_reference')) {
+        return applicationPacks.start({ actorId, task, now });
+      }
+      const expectedCapability = task?.intent === 'CV_REQUEST' ? 'employment.cv' : 'employment.candidate';
+      if (typeof actorId !== 'string' || !actorId.trim() ||
+          !task || task.actorId !== actorId || !task.taskId ||
+          !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent) ||
+          task.capabilityId !== expectedCapability) {
+        return fail('INVALID_EMPLOYMENT_TASK');
+      }
+
+      const existingTask = await getTask(taskStore, actorId, task.taskId);
+      if (!existingTask.ok) return existingTask;
+      if (existingTask.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'EMPLOYMENT_TASK_ALREADY_PREPARED', task: existingTask.task, replay: true };
+      }
+      if (existingTask.task.status === 'WAITING_FOR_USER_INPUT') {
+        const active = await getJourney(journeyStore, actorId, 'employment-' + task.taskId);
+        if (active.ok && active.journey.status === 'ACTIVE') {
+          return {
+            ok: true, outcome: 'EMPLOYMENT_ONBOARDING_ALREADY_ACTIVE',
+            journey: active.journey, task: existingTask.task, replay: true
+          };
+        }
+        return fail('EMPLOYMENT_JOURNEY_STATE_REQUIRES_RECONCILIATION', { retrySafe: true });
+      }
+      if (existingTask.task.status !== 'PLANNED') return fail('EMPLOYMENT_TASK_NOT_STARTABLE');
+
+      // A previous isolate may have created the deterministic journey but died
+      // before linking the task. Reuse that exact actor/task-owned journey.
+      const deterministicJourneyId = 'employment-' + task.taskId;
+      const existingJourney = await getJourney(journeyStore, actorId, deterministicJourneyId);
+      if (existingJourney.ok && existingJourney.journey.status === 'ACTIVE' &&
+          existingJourney.journey.taskId === task.taskId) {
+        const waiting = await setTaskWaiting(taskStore, actorId, task.taskId, existingJourney.journey.currentQuestion);
+        if (!waiting.ok) return fail('EMPLOYMENT_JOURNEY_TASK_LINK_PENDING', {
+          journeyId: deterministicJourneyId, reason: waiting.code, retrySafe: true
+        });
+        return { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_ALREADY_ACTIVE',
+          journey: existingJourney.journey, task: waiting.task, replay: true };
+      }
+      if (existingJourney.ok) return fail('EMPLOYMENT_JOURNEY_STATE_REQUIRES_RECONCILIATION', { retrySafe: true });
+      if (existingJourney.code !== 'JOURNEY_NOT_FOUND') {
+        return fail('EMPLOYMENT_JOURNEY_LOOKUP_PENDING', { reason: existingJourney.code, retrySafe: true });
+      }
+
+      let profile = null;
+      try { profile = await resolveCandidateProfile(actorId); }
+      catch (_) {
+        return fail('CANDIDATE_IDENTITY_LOOKUP_FAILED', { retrySafe: true });
+      }
+
+      const role = taskEntity(task, 'role') || text(profile?.targetRole, 120);
+      const location = taskEntity(task, 'location') || text(profile?.location, 120);
+
+      if (profile && task.intent === 'CV_REQUEST') {
+        const prepared = prepareCandidateCv({ profile, version: 'master' });
+        if (!prepared.ok) return prepared;
+        const saved = await setTaskPrepared(taskStore, actorId, task.taskId, {
+          kind: 'CANDIDATE_CV_DRAFT',
+          candidateId: profile.candidateId,
+          identityId: profile.identityId,
+          quality: prepared.quality
+        });
+        if (!saved.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+        return { ok: true, outcome: 'CV_DRAFT_PREPARED', task: saved.task, result: prepared };
+      }
+
+      if (profile && task.intent === 'JOB_SEEKING' && role) {
+        const search = await searchCandidateVacancies({ db, profile, role, location });
+        if (!search.ok) return search;
+        const saved = await setTaskPrepared(taskStore, actorId, task.taskId, {
+          kind: 'CANDIDATE_VACANCY_SEARCH',
+          candidateId: profile.candidateId,
+          requestedRole: role,
+          vacancyIds: search.matches.map((match) => match.vacancy.vacancyId),
+          count: search.count
+        });
+        if (!saved.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+        return { ok: true, outcome: 'VACANCIES_PREPARED', task: saved.task, result: search };
+      }
+
+      const started = await startEmploymentOnboardingJourney({
+        journeyStore,
+        actorId,
+        taskId: task.taskId,
+        candidateName: profile?.fullName || profile?.name || '',
+        initialRole: role,
+        candidateProfile: profile
+      });
+      if (!started.ok) {
+        // A concurrent duplicate dispatcher may have won the unique journey
+        // insert. Re-read by the deterministic ID and adopt only the exact task.
+        const raced = await getJourney(journeyStore, actorId, deterministicJourneyId);
+        if (!raced.ok && raced.code !== 'JOURNEY_NOT_FOUND') {
+          return fail('EMPLOYMENT_JOURNEY_LOOKUP_PENDING', { reason: raced.code, retrySafe: true });
+        }
+        if (raced.ok && raced.journey.status === 'ACTIVE' && raced.journey.taskId === task.taskId) {
+          const waiting = await setTaskWaiting(taskStore, actorId, task.taskId, raced.journey.currentQuestion);
+          if (!waiting.ok) return fail('EMPLOYMENT_JOURNEY_TASK_LINK_PENDING', {
+            journeyId: deterministicJourneyId, reason: waiting.code, retrySafe: true
+          });
+          return { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_ALREADY_ACTIVE',
+            journey: raced.journey, task: waiting.task, replay: true };
+        }
+        return started;
+      }
+      const waiting = await setTaskWaiting(taskStore, actorId, task.taskId, started.journey.currentQuestion);
+      if (!waiting.ok) {
+        return fail('EMPLOYMENT_JOURNEY_TASK_LINK_PENDING', {
+          journeyId: started.journey.journeyId,
+          reason: waiting.code,
+          retrySafe: true
+        });
+      }
+      return {
+        ok: true,
+        outcome: 'EMPLOYMENT_ONBOARDING_STARTED',
+        journey: started.journey,
+        task: waiting.task,
+        replay: started.replay === true
+      };
+    },
+
+    async advance({ actorId, journey, answer, evidence = null, inboundEventId = null, now = Date.now() } = {}) {
+      if (['employment.application_pack', 'employment.application_pack_correction'].includes(journey?.data?.adapter)) {
+        return applicationPacks.advance({ actorId, journey, answer, inboundEventId, now });
+      }
+      if (!journey || journey.capability !== 'employment.candidate' ||
+          journey.data?.adapter !== 'employment.job_seeker_onboarding') {
+        return fail('EMPLOYMENT_JOURNEY_NOT_OWNED_BY_ADAPTER');
+      }
+      const advanced = await advanceEmploymentOnboardingJourney({
+        journeyStore,
+        journey,
+        actorId,
+        answer,
+        evidence,
+        inboundEventId,
+        db,
+        now
+      });
+      if (!advanced.ok) return advanced;
+
+      const task = await getTask(taskStore, actorId, journey.taskId);
+      if (!task.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
+      if (advanced.outcome === 'EMPLOYMENT_ANSWER_NOT_ACCEPTED') {
+        return { ...advanced, task: task.task };
+      }
+
+      const completed = advanced.outcome === 'CANDIDATE_PROFILE_SAVED';
+      if (completed && task.task.status === 'PREPARED') {
+        return { ...advanced, task: task.task, replay: true };
+      }
+      if (!completed && task.task.status === 'WAITING_FOR_USER_INPUT' &&
+          task.task.pendingQuestion?.questionId === advanced.journey.currentQuestion?.questionId) {
+        return { ...advanced, task: task.task, replay: true };
+      }
+      const nextStatus = completed ? 'PREPARED' : 'WAITING_FOR_USER_INPUT';
+      const patch = completed
+        ? { pendingQuestion: null, preparedActionRef: { kind: 'CANDIDATE_PROFILE_SAVED', candidateId: advanced.candidateId } }
+        : { pendingQuestion: advanced.journey.currentQuestion };
+      const updated = await transitionTask(taskStore, {
+        actorId,
+        taskId: journey.taskId,
+        expectedVersion: task.task.version,
+        nextStatus,
+        patch
+      }, now);
+      if (!updated.ok) {
+        return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', {
+          journey: advanced.journey,
+          reason: updated.code,
+          retrySafe: true
+        });
+      }
+      return { ...advanced, task: updated.task };
+    },
+
+    async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
+      const reconciled = await reconcileEmploymentCandidateProfileSave({
+        journeyStore, actorId, journeyId, db, now
+      });
+      if (!reconciled.ok) return reconciled;
+      const task = await getTask(taskStore, actorId, reconciled.journey.taskId);
+      if (!task.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
+      if (task.task.status === 'PREPARED') return { ...reconciled, task: task.task, replay: true };
+      const updated = await transitionTask(taskStore, {
+        actorId,
+        taskId: reconciled.journey.taskId,
+        expectedVersion: task.task.version,
+        nextStatus: 'PREPARED',
+        patch: {
+          pendingQuestion: null,
+          preparedActionRef: { kind: 'CANDIDATE_PROFILE_SAVED', candidateId: reconciled.candidateId }
+        }
+      }, now);
+      if (!updated.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', {
+        reason: updated.code, retrySafe: true
+      });
+      return { ...reconciled, task: updated.task };
+    }
+  });
+}

@@ -2,22 +2,27 @@ name: Deploy mrAI to Cloudflare
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
+    inputs:
+      rotate_keys:
+        description: "Explicitly replace existing Google/execution encryption keys"
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - main
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: mrai-cloudflare-production
   cancel-in-progress: false
 
 jobs:
-  test-and-deploy:
+  validate:
+    name: Test and build validation
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -35,22 +40,108 @@ jobs:
       - name: Run automated tests
         run: npm test
 
-      - name: Apply D1 migrations
-        if: github.event_name != 'pull_request'
-        run: npx --yes wrangler@4.171.1 d1 migrations apply myai-v25-db --remote --config wrangler.json
+      - name: Build Worker without deploying
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.json
+
+  production-deploy:
+    name: Back up, migrate and deploy production
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Verify production environment requires reviewers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/environments/production" |
+            jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and ((.reviewers // []) | length > 0))' >/dev/null
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+
+      - name: Export and encrypt D1 backup before migrations
+        shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          backup_sql="$RUNNER_TEMP/mrai-d1-backup.sql"
+          backup_encrypted="$RUNNER_TEMP/mrai-d1-backup.sql.enc"
+          npx --yes wrangler@4.171.1 d1 export myai-v25-db --remote --output "$backup_sql" --config wrangler.json
+          test -s "$backup_sql"
+          node --input-type=module <<'NODE'
+          import crypto from 'node:crypto';
+          import fs from 'node:fs';
+          const keyText = process.env.D1_BACKUP_ENCRYPTION_KEY || '';
+          const key = Buffer.from(keyText, 'base64');
+          if (key.length !== 32) throw new Error('D1_BACKUP_ENCRYPTION_KEY must be base64 for exactly 32 bytes');
+          const input = fs.readFileSync(process.env.RUNNER_TEMP + '/mrai-d1-backup.sql');
+          const iv = crypto.randomBytes(12);
+          const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+          const encrypted = Buffer.concat([cipher.update(input), cipher.final()]);
+          const tag = cipher.getAuthTag();
+          fs.writeFileSync(process.env.RUNNER_TEMP + '/mrai-d1-backup.sql.enc',
+            Buffer.concat([Buffer.from('MRAID-D1-BACKUP-V1\\0'), iv, tag, encrypted]));
+          NODE
+          test -s "$backup_encrypted"
+          shred -u "$backup_sql"
+
+      - name: Store encrypted D1 backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrai-d1-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mrai-d1-backup.sql.enc
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@4.171.1 d1 migrations apply myai-v25-db --remote --config wrangler.json
 
       - name: Deploy Worker
-        if: github.event_name != 'pull_request'
-        run: npx --yes wrangler@4.171.1 deploy --config wrangler.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@4.171.1 deploy --config wrangler.json
 
-      - name: Sync Google connector secrets to Cloudflare
-        # Only sync secrets on an explicit manual workflow dispatch.
-        # Routine code deployments must never rewrite working OAuth/encryption keys.
-        if: github.event_name == 'workflow_dispatch'
+  secret-sync:
+    name: Sync Google connector secrets
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Verify production environment requires reviewers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/environments/production" |
+            jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and ((.reviewers // []) | length > 0))' >/dev/null
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+
+      - name: Read live secret names
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@4.171.1 secret list --format json --config wrangler.json > "$RUNNER_TEMP/live-worker-secrets.json"
+
+      - name: Sync connector secrets without accidental key rotation
+        shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -58,18 +149,33 @@ jobs:
           GOOGLE_OAUTH_REDIRECT_URI: ${{ secrets.GOOGLE_OAUTH_REDIRECT_URI }}
           GOOGLE_TOKEN_ENCRYPTION_KEY: ${{ secrets.GOOGLE_TOKEN_ENCRYPTION_KEY }}
           EXECUTION_DATA_ENCRYPTION_KEY: ${{ secrets.EXECUTION_DATA_ENCRYPTION_KEY }}
-        shell: bash
+          ROTATE_KEYS: ${{ inputs.rotate_keys }}
         run: |
           set -euo pipefail
-          required=(GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_OAUTH_REDIRECT_URI GOOGLE_TOKEN_ENCRYPTION_KEY EXECUTION_DATA_ENCRYPTION_KEY)
-          missing=()
-          for name in "${required[@]}"; do
-            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
+          live="$RUNNER_TEMP/live-worker-secrets.json"
+          for name in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_OAUTH_REDIRECT_URI; do
+            value="${!name:-}"
+            if [[ -n "$value" ]]; then
+              printf '%s' "$value" | npx --yes wrangler@4.171.1 secret put "$name" --config wrangler.json
+            else
+              echo "::warning::Skipping $name because its GitHub Actions secret is not configured."
+            fi
           done
-          if (( ${#missing[@]} )); then
-            echo "::warning::Google secrets not synced. Add these GitHub Actions secrets: ${missing[*]}"
-            exit 0
-          fi
-          for name in "${required[@]}"; do
-            printf '%s' "${!name}" | npx --yes wrangler@4.171.1 secret put "$name" --config wrangler.json
+
+          for name in GOOGLE_TOKEN_ENCRYPTION_KEY EXECUTION_DATA_ENCRYPTION_KEY; do
+            value="${!name:-}"
+            if [[ "$ROTATE_KEYS" == "true" ]]; then
+              if [[ -z "$value" ]]; then
+                echo "::error::rotate_keys=true requires the GitHub Actions secret $name."
+                exit 1
+              fi
+              printf '%s' "$value" | npx --yes wrangler@4.171.1 secret put "$name" --config wrangler.json
+            elif jq -e --arg name "$name" '.[] | select(.name == $name)' "$live" >/dev/null; then
+              echo "Preserving existing live secret $name; rotate_keys was not approved."
+            elif [[ -n "$value" ]]; then
+              printf '%s' "$value" | npx --yes wrangler@4.171.1 secret put "$name" --config wrangler.json
+            else
+              echo "::error::Live secret $name is absent and no GitHub Actions value is configured."
+              exit 1
+            fi
           done

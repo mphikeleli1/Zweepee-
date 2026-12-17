@@ -1,0 +1,47 @@
+# Core 2.0 integration progress
+
+Integration branch: `integration/core2-preserve-features-20261216`
+
+Latest verified implementation commit: `9c7d9eea0c3aa80799716235f027986aa965f2c0`
+
+Latest documentation commit includes the state-continuity audit; the current branch also includes the read-only legacy-state inventory and employer-registration checkpoint coverage.
+
+Draft comparison PRs: #254 (Core source against integration branch) and #255 (integration branch against main). Neither is approved for merge or release.
+
+## Verified complete
+- Preserved the #252 baseline, including #247 blocked-operation recovery, #250 execution recovery, and #251 customer checkout handoff.
+- Reconciled the migration directory, removed eight duplicate migration files, and retained the existing canonical 0055–0062 sequence.
+- Corrected migration 0060 so approved application snapshot JSON/hash are copied through the employment application table rebuild.
+- CI replays all 63 SQL migrations in filename order against disposable SQLite, seeds linked candidate/employer/vacancy/application/event/audit/notification records before 0060, verifies those records and approved snapshot evidence survive, verifies a second application to the same vacancy is allowed, verifies all five rebuilt named indexes are present, verifies the 0061 application-pack snapshot columns remain and the 0062 typed inbound payload column is applied, verifies notification deduplication is still enforced, and runs `PRAGMA foreign_key_check`.
+- The feature catalogue now matches the preserved source tree rather than referring to nonexistent modules or omitting preserved modules.
+- Core runtime accepts explicit deterministic capability adapters by exact capability ID. It rejects unknown or incomplete adapters; every adapter must implement `start()`, `advance()` and `reconcile()`.
+- Each adapter must declare a unique `supportedIntents` allowlist limited to intents assigned to that capability. Runtime availability is derived from the adapter's actual allowlist, not from a broad capability-family label. The planner rejects an unsupported intent before task persistence, and dispatch independently checks the allowlist immediately before invoking `start()`.
+- Employment adapter allowlist is explicit: `JOB_SEEKING`, `CV_REQUEST`, and `APPLICATION_ANSWER_CORRECTION`. This declares supported intent entry points; it does not claim every employment sub-feature is production-live.
+- Added a state-continuity audit at `docs/core2-state-continuity-map.md`. It records the existing `mrai_journey_state` source, restored legacy session fields, separate business records and the missing Core bridge. This is an audit only; no state migration or cutover has occurred.\n- Added `createLegacyFoodStateStore()` as a fenced Core-side food-state writer primitive. Food patches use the exact D1 source version and SHA-256 hash, preserve unrelated session fields, and cannot directly replace mixed-service `blockedOperations`. Public restaurant retry claims are scoped to the exact `PUBLIC_RESTAURANT_ORDER` operation, use expiring leases/cooldowns, redact claim tokens from returned operation data, and reject uncertain/expired/non-food operations. Tests cover stale-write conflicts, preservation of unrelated Google operations, invalid checkout patches, exact KFC operation claims, lease renewal, branch-selection updates, and CAS conflicts. This writer is not imported by the Worker and is not a live Core food adapter or cutover.
+- Added `inspectLegacyFoodState()` as a typed, read-only continuity contract for food checkout and public restaurant retry state. It validates basket/quote/pricing invariants, binds KFC branch selection to its exact saved operation, classifies mixed `blockedOperations` entries by kind, and redacts internal claim tokens. It is not a writer, importer or live food adapter; `migrationReady` remains false.\n- Added `inspectLegacyFoodState()` as a typed, read-only continuity contract for the food checkout and public restaurant retry state. It validates basket/quote/pricing invariants, binds KFC branch selection to its exact saved operation, classifies mixed `blockedOperations` entries by kind, and redacts internal claim tokens. It is not a writer, importer or live food adapter; `migrationReady` remains false.
+
+## Latest CI evidence
+GitHub Actions run `49823676140` completed successfully for exact implementation commit `9c7d9eea0c3aa80799716235f027986aa965f2c0`: 1,254 tests passed, all 63 SQL migrations replayed successfully, and `PRAGMA foreign_key_check` was clean. The run includes real webhook regressions proving a blocked KFC request restores its saved Sandton operation and Retry proceeds through branch selection to a verified menu. This is automated test evidence, not a live WhatsApp production test. Earlier full-suite evidence remains historical; the current run supersedes it.
+
+
+- Added a provider-neutral typed WhatsApp inbound envelope at `src/core/transport/inboundEnvelope.js`. It preserves the original provider/event/actor identity and timestamp and distinguishes text, button, location, audio, document and image events. Media is represented only by opaque references; raw bytes and credentials are not accepted as content. Invalid identity, timestamps, coordinates, lengths and media references fail closed. Unit coverage is in `tests/core-v2-inbound-envelope.test.js`. This is a tested contract layer, not yet wired into the Worker or the Core coordinator; current production ingress remains legacy.
+
+## Not complete — release blockers
+- `src/worker.js` does not import or call `createCoreV2Runtime`. The authenticated webhook still parses Green-API/Meta messages, performs voice transcription and document/menu-photo special handling, constructs `WhatsAppSessionEngine`, runs the legacy front-door interpretation, and then calls `sessionEngine.handleIncomingMessage()`. The same legacy session engine is also instantiated in other webhook paths. This confirms the new Core is not yet on production ingress.
+- The Worker’s existing inbound side-effect ledger, sender-lock/fencing, document intake, voice transcription, button/location handling and menu-photo extraction are production responsibilities that must be explicitly preserved or moved behind Core-owned deterministic adapters before replacing the handler. The new Core inbound event store is separate; it is not yet a drop-in replacement for those controls.
+- No non-employment capability adapters have been implemented. Food ordering/delivery, Google, transport, payments, commerce, business services, travel and other preserved service families are not yet executable through Core 2.0.
+- The current Core task/journey model has not yet been reconciled with all legacy KV, D1, Durable Object, queue, basket, order, approval, payment and provider-recovery state. The new compatibility reader only reads the durable `mrai_journey_state` checkpoint; the inventory is metadata-only and explicitly marks migration as not ready.
+- Production Cloudflare D1 applied-migration ledger and live schema have not been independently reconciled.
+- No full Worker dry-run or live WhatsApp Core 2.0 ingress test has been performed.
+- No merge, production migration, secret change or deployment has occurred.
+
+## Next engineering sequence
+1. Reconcile the actual Cloudflare D1 applied-migration ledger/schema and indexes against the repository; prepare rollback/recovery evidence before any production migration proposal.
+2. Complete a handler-by-handler ingress inventory, then define typed Core inbound events for text, voice transcription, buttons, locations, documents/media and provider callbacks, preserving original event identity, sender fencing and idempotency.
+3. Extend the read-only compatibility layer from metadata inventory to a typed, conflict-detecting continuity contract for the exact legacy state shapes documented in `docs/core2-state-continuity-map.md`; retain each existing business table as authoritative until a reviewed ownership change.
+4. Port service families into explicit deterministic capability adapters, preserving their existing state and provider safeguards. No legacy phrase router/session engine fallback.
+5. Add adapter parity and real-world interruption/retry/replay tests for each service family.
+6. Replace the Worker inbound route with a thin authenticated/deduplicated transport boundary that calls Core 2.0 only. Do not cut over while any preserved feature lacks a working Core adapter.
+7. Add architecture tests forbidding production ingress from importing/calling legacy phrase routing and session orchestration.
+8. Run full tests, migration rehearsal, Worker dry-run and independent review against one exact commit.
+9. Keep production untouched until every release gate passes and explicit owner approval is given.

@@ -1,0 +1,429 @@
+/**
+ * Core 2.0 runtime composition root.
+ *
+ * This creates isolated D1 stores and registers the first candidate-facing
+ * employment task/journey adapter. It is not imported by the production Worker;
+ * deployment and webhook cutover remain separate, owner-approved steps.
+ */
+import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
+import { createD1TaskStore } from './tasks/d1TaskStore.js';
+import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
+import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
+import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
+import { interruptJourney, getJourney } from './journeys/journeyManager.js';
+import { getTask } from './tasks/taskManager.js';
+import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
+import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
+import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
+import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
+import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
+import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
+import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
+import { createLegacyFoodStateStore } from './compatibility/legacyFoodStateStore.js';
+import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
+import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
+import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
+
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null } = {}) {
+  const rawDb = env?.DB;
+  if (!rawDb || typeof rawDb.prepare !== 'function' || typeof rawDb.batch !== 'function') {
+    throw new TypeError('Core 2.0 requires the isolated D1 database binding');
+  }
+  if (!env?.AI || typeof env.AI.run !== 'function') {
+    throw new TypeError('Core 2.0 requires the configured Workers AI binding');
+  }
+  if (interpretInbound !== null && typeof interpretInbound !== 'function') {
+    throw new TypeError('Core 2.0 interpretInbound must be a validated interpreter function');
+  }
+  if (assertWriteOwnership !== null && typeof assertWriteOwnership !== 'function') {
+    throw new TypeError('Core 2.0 assertWriteOwnership must be a function');
+  }
+  // Fence each D1 operation, not only the bridge entrypoint. A sender lease
+  // can be lost while Core is awaiting interpretation or adapter work.
+  const db = assertWriteOwnership
+    ? createOwnershipGuardedD1(rawDb, assertWriteOwnership)
+    : rawDb;
+
+  const journeyStore = createD1JourneyStore(db);
+  const taskStore = createD1TaskStore(db);
+  const eventStore = createD1InboundEventStore(db);
+  const approvalStore = createD1ApprovalStore(db);
+  const legacyStateReader = createLegacyStateReader(db);
+  // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
+  // This preserves legacy checkout state without taking over order/payment execution.
+  const legacyFoodStateStore = createLegacyFoodStateStore(db);
+  const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
+  const publicFoodDiscovery = createPublicClickCollectTaskAdapter({
+    taskStore, journeyStore, env, capabilityId: 'commerce.food', supportedIntents: ['FOOD_GROCERY_ORDER']
+  });
+  const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
+    taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
+  });
+
+  if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
+    throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
+  }
+  for (const [contentType, adapter] of Object.entries(modalityAdapters)) {
+    if (!['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE'].includes(contentType) ||
+        !adapter || typeof adapter.handle !== 'function' || typeof adapter.reconcile !== 'function') {
+      throw new TypeError('Core 2.0 modality adapter requires a supported content type plus deterministic handle() and reconcile()');
+    }
+  }
+  if (!capabilityAdapters || typeof capabilityAdapters !== 'object' || Array.isArray(capabilityAdapters)) {
+    throw new TypeError('Core 2.0 capabilityAdapters must be a capability-ID map');
+  }
+  const taskAdapterMap = {
+    'employment.candidate': employment,
+    'employment.cv': employment,
+    'commerce.food': publicFoodDiscovery,
+    'commerce.retail': publicRetailDiscovery
+  };
+  const journeyAdapterMap = {
+    [employment.capabilityId]: employment,
+    'commerce.food': publicFoodDiscovery,
+    'commerce.retail': publicRetailDiscovery
+  };
+  for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
+    if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
+      throw new TypeError('Unknown Core 2.0 capability adapter: ' + capabilityId);
+    }
+    const descriptor = DEFAULT_CAPABILITY_REGISTRY.list().find((item) => item.capabilityId === capabilityId);
+    if (!adapter || adapter.capabilityId !== capabilityId ||
+        typeof adapter.start !== 'function' || typeof adapter.advance !== 'function' ||
+        typeof adapter.reconcile !== 'function' ||
+        !Array.isArray(adapter.supportedIntents) || adapter.supportedIntents.length === 0 ||
+        adapter.supportedIntents.some((intent) => !descriptor.intents.includes(intent)) ||
+        new Set(adapter.supportedIntents).size !== adapter.supportedIntents.length) {
+      throw new TypeError('Core 2.0 capability adapter requires matching capabilityId, an exact supportedIntents allowlist, and deterministic start(), advance() and reconcile()');
+    }
+    journeyAdapterMap[capabilityId] = adapter;
+    taskAdapterMap[capabilityId] = adapter;
+  }
+  const taskAdapters = Object.freeze(taskAdapterMap);
+  const journeyAdapters = Object.freeze(journeyAdapterMap);
+  // A catalogue entry is not an executable capability. Disable every domain
+  // without a registered deterministic adapter before the planner can persist it.
+  const capabilityRegistry = createCapabilityRegistry(Object.fromEntries(
+    DEFAULT_CAPABILITY_REGISTRY.list().map((item) => [
+      item.capabilityId,
+      (() => {
+        const adapter = taskAdapters[item.capabilityId];
+        const supportedIntents = Array.isArray(adapter?.supportedIntents)
+          ? adapter.supportedIntents.filter((intent) => item.intents.includes(intent))
+          : [];
+        return {
+          availability: supportedIntents.length > 0 ? 'PREPARATION_ONLY' : 'DISABLED',
+          supportedIntents
+        };
+      })()
+    ])
+  ));
+
+  async function recoverInboundEvent({
+    actorId, provider, eventId, messageHash, previousResult, now = Date.now()
+  } = {}) {
+    if (previousResult == null) {
+      const inboundEventKey = provider + ':' + eventId;
+      if (typeof taskStore.listByInboundEvent === 'function') {
+        const tasks = await taskStore.listByInboundEvent(actorId, inboundEventKey);
+        if (tasks.length > 0) {
+          const firstTask = tasks[0];
+          if (firstTask.inboundMessageHash !== messageHash) {
+            return { ok: false, code: 'INBOUND_EVENT_TASK_CONTENT_CONFLICT' };
+          }
+          if (firstTask.interruptedJourneyId) {
+            const interrupted = await getJourney(journeyStore, actorId, firstTask.interruptedJourneyId);
+            if (!interrupted.ok) return { ok: false, code: 'INBOUND_EVENT_INTERRUPTION_RECOVERY_PENDING', retrySafe: true };
+            const target = interrupted.journey;
+            if (target.status === 'ACTIVE' && target.version === firstTask.interruptedJourneyVersion) {
+              const parked = await interruptJourney(journeyStore, {
+                actorId,
+                journeyId: target.journeyId,
+                interruptingTaskId: firstTask.taskId,
+                expectedVersion: firstTask.interruptedJourneyVersion
+              }, now);
+              if (!parked.ok) return { ok: false, code: 'INBOUND_EVENT_INTERRUPTION_RECOVERY_PENDING', retrySafe: true };
+            } else if (target.status !== 'PARKED' || target.interruptedByTaskId !== firstTask.taskId) {
+              return { ok: false, code: 'INBOUND_EVENT_INTERRUPTION_RECOVERY_CONFLICT' };
+            }
+          }
+          const actorJourneys = await journeyStore.listByActor(actorId);
+          const activeJourney = actorJourneys.find((journey) => journey.status === 'ACTIVE');
+          if (activeJourney) {
+            return {
+              ok: true,
+              outcome: 'INBOUND_EVENT_TASK_QUEUED',
+              taskIds: tasks.map((task) => task.taskId),
+              activeJourneyId: activeJourney.journeyId
+            };
+          }
+          const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+          if (!dispatch.ok) return {
+            ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
+            reason: dispatch.code, retrySafe: dispatch.retrySafe === true
+          };
+          return {
+            ok: true, outcome: 'INBOUND_EVENT_RECOVERED_FROM_DURABLE_TASKS',
+            taskIds: tasks.map((task) => task.taskId), startedTasks: dispatch.startedTasks,
+            queuedTaskIds: dispatch.queuedTaskIds
+          };
+        }
+      }
+
+      const actorJourneys = await journeyStore.listByActor(actorId);
+      const answered = actorJourneys.find((journey) =>
+        Array.isArray(journey.confirmedAnswers) &&
+        journey.confirmedAnswers.some((answer) => answer?.inboundEventId === inboundEventKey)
+      );
+      if (answered) {
+        const applied = answered.confirmedAnswers.find((answer) =>
+          answer?.inboundEventId === inboundEventKey
+        );
+        const adapter = journeyAdapters[answered.capability];
+        if (!adapter) return {
+          ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE', retrySafe: true
+        };
+        let reconciled;
+        if (answered.status === 'COMPLETED' &&
+            answered.data?.candidateProfileSaved !== true &&
+            typeof adapter.reconcile === 'function') {
+          reconciled = await adapter.reconcile({
+            actorId, journeyId: answered.journeyId, now
+          });
+        } else if (typeof adapter.advance === 'function') {
+          reconciled = await adapter.advance({
+            actorId,
+            journey: answered,
+            answer: applied?.value,
+            evidence: applied?.evidence || null,
+            inboundEventId: inboundEventKey,
+            now
+          });
+        } else {
+          return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE', retrySafe: true };
+        }
+        if (!reconciled?.ok) return {
+          ok: false,
+          code: 'INBOUND_EVENT_ANSWER_RECONCILIATION_PENDING',
+          reason: reconciled?.code || 'ADAPTER_FAILED',
+          retrySafe: reconciled?.retrySafe === true
+        };
+        let followOnDispatch = null;
+        if (reconciled.outcome === 'CANDIDATE_PROFILE_SAVED' || answered.status === 'COMPLETED') {
+          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+          if (!followOnDispatch.ok) return {
+            ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
+            reason: followOnDispatch.code, retrySafe: true
+          };
+        }
+        return {
+          ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECONCILED',
+          journeyId: answered.journeyId, result: reconciled, followOnDispatch
+        };
+      }
+      return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
+    }
+    if (typeof previousResult !== 'object') {
+      return { ok: false, code: 'INBOUND_EVENT_RECOVERY_RESULT_INVALID', retrySafe: true };
+    }
+    if (previousResult.code === 'INBOUND_EVENT_ANSWER_INTENT_NOT_RECORDED') {
+      return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
+    }
+
+    if (previousResult.code === 'FOLLOW_ON_TASK_DISPATCH_PENDING') {
+      const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+      if (!dispatch.ok) return {
+        ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
+        reason: dispatch.code, retrySafe: true
+      };
+      return {
+        ok: true, outcome: 'INBOUND_EVENT_FOLLOW_ON_TASKS_DISPATCHED',
+        startedTasks: dispatch.startedTasks, queuedTaskIds: dispatch.queuedTaskIds
+      };
+    }
+
+    let taskId = previousResult.taskId ||
+      (Array.isArray(previousResult.taskIds) ? previousResult.taskIds[0] : null);
+
+    if (previousResult.code === 'TASKS_PERSISTED_JOURNEY_PARK_PENDING') {
+      if (!taskId || !previousResult.journeyId ||
+          !Number.isSafeInteger(previousResult.expectedJourneyVersion)) {
+        return { ok: false, code: 'INBOUND_EVENT_PARK_RECOVERY_DATA_MISSING' };
+      }
+      const found = await getJourney(journeyStore, actorId, previousResult.journeyId);
+      if (!found.ok) return { ok: false, code: 'INBOUND_EVENT_JOURNEY_RECOVERY_FAILED', retrySafe: true };
+      const journey = found.journey;
+      if (journey.status === 'ACTIVE') {
+        if (journey.version !== previousResult.expectedJourneyVersion) {
+          return { ok: false, code: 'INBOUND_EVENT_JOURNEY_VERSION_CONFLICT' };
+        }
+        const parked = await interruptJourney(journeyStore, {
+          actorId,
+          journeyId: journey.journeyId,
+          interruptingTaskId: taskId,
+          expectedVersion: previousResult.expectedJourneyVersion
+        }, now);
+        if (!parked.ok) return { ok: false, code: 'INBOUND_EVENT_JOURNEY_PARK_RECOVERY_PENDING', retrySafe: true };
+      } else if (journey.status !== 'PARKED' || journey.interruptedByTaskId !== taskId) {
+        return { ok: false, code: 'INBOUND_EVENT_JOURNEY_RECOVERY_CONFLICT' };
+      }
+    } else if (['JOURNEY_ANSWER_APPLY_PENDING', 'VALIDATED_JOURNEY_ANSWER'].includes(previousResult.code)) {
+      if (!previousResult.journeyId || !previousResult.questionId ||
+          !Number.isSafeInteger(previousResult.expectedJourneyVersion) ||
+          typeof previousResult.inboundEventId !== 'string') {
+        return { ok: false, code: 'INBOUND_EVENT_ANSWER_RECOVERY_DATA_MISSING' };
+      }
+      const foundJourney = await getJourney(journeyStore, actorId, previousResult.journeyId);
+      if (!foundJourney.ok) return { ok: false, code: 'INBOUND_EVENT_ANSWER_RECOVERY_PENDING', retrySafe: true };
+      const journey = foundJourney.journey;
+      const alreadyApplied = Array.isArray(journey.confirmedAnswers) &&
+        journey.confirmedAnswers.some((item) => item?.inboundEventId === previousResult.inboundEventId);
+      if (!alreadyApplied &&
+          (journey.version !== previousResult.expectedJourneyVersion ||
+           journey.currentQuestion?.questionId !== previousResult.questionId ||
+           journey.status !== 'ACTIVE')) {
+        return {
+          ok: true,
+          outcome: 'ANSWER_ARRIVED_AFTER_QUESTION_CHANGED',
+          journeyId: journey.journeyId,
+          currentQuestion: journey.currentQuestion || null,
+          message: journey.currentQuestion?.text
+            ? 'I received that answer, but the question has moved on. Please answer this current question: ' + journey.currentQuestion.text
+            : 'I received that answer, but this journey has already moved on. Please tell me what you would like to do next.'
+        };
+      }
+      const adapter = journeyAdapters[journey.capability];
+      if (!adapter) return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE' };
+      let advanced;
+      if (journey.status === 'COMPLETED' && journey.data?.candidateProfileSaved !== true &&
+          typeof adapter.reconcile === 'function') {
+        advanced = await adapter.reconcile({ actorId, journeyId: journey.journeyId, now });
+      } else if (typeof adapter.advance === 'function') {
+        advanced = await adapter.advance({
+          actorId,
+          journey,
+          answer: previousResult.answer,
+          evidence: previousResult.evidence,
+          inboundEventId: previousResult.inboundEventId,
+          now
+        });
+      } else {
+        return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE' };
+      }
+      if (!advanced?.ok) return {
+        ok: false,
+        code: 'INBOUND_EVENT_ANSWER_RECOVERY_PENDING',
+        reason: advanced?.code || 'ADAPTER_FAILED',
+        retrySafe: advanced?.retrySafe === true
+      };
+      let followOnDispatch = null;
+      if (advanced.outcome === 'CANDIDATE_PROFILE_SAVED') {
+        followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+        if (!followOnDispatch.ok) return {
+          ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
+          reason: followOnDispatch.code, retrySafe: true
+        };
+      }
+      return { ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECOVERED', result: advanced, followOnDispatch };
+    } else if (previousResult.code !== 'TASK_ADAPTER_START_PENDING') {
+      return { ok: false, code: 'INBOUND_EVENT_RECOVERY_NOT_SUPPORTED', retrySafe: true };
+    }
+
+    if (!taskId) return { ok: false, code: 'INBOUND_EVENT_TASK_ID_MISSING' };
+    const foundTask = await getTask(taskStore, actorId, taskId);
+    if (!foundTask.ok) return { ok: false, code: 'INBOUND_EVENT_TASK_RECOVERY_PENDING', retrySafe: true };
+    const actorJourneys = await journeyStore.listByActor(actorId);
+    const activeJourney = actorJourneys.find((journey) => journey.status === 'ACTIVE');
+    if (activeJourney) return {
+      ok: true, outcome: 'INBOUND_EVENT_TASK_QUEUED', taskId,
+      activeJourneyId: activeJourney.journeyId
+    };
+    const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+    if (!dispatch.ok) return {
+      ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
+      reason: dispatch.code, retrySafe: dispatch.retrySafe === true
+    };
+    return {
+      ok: true, outcome: 'INBOUND_EVENT_RECOVERED', taskId,
+      startedTasks: dispatch.startedTasks, queuedTaskIds: dispatch.queuedTaskIds,
+      interruptedJourneyId: previousResult.journeyId || previousResult.interruptedJourneyId || null
+    };
+  }
+
+  return Object.freeze({
+    journeyStore,
+    taskStore,
+    eventStore,
+    approvalStore,
+    prepareAction(input = {}) {
+      return prepareCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
+    },
+    executeAction(input = {}) {
+      return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
+    },
+    legacyStateReader,
+    legacyFoodStateStore,
+    inspectLegacyFoodState(actorId) {
+      return legacyFoodStateStore.read(actorId);
+    },
+    inspectLegacyState(actorId) {
+      return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
+    },
+    capabilityRegistry,
+
+    coordinateInbound({
+      message,
+      payload = null,
+      actorId,
+      provider,
+      eventId,
+      eventTimestamp,
+      now
+    } = {}) {
+      return coordinateInboundMessage({
+        env,
+        message,
+        payload,
+        actorId,
+        provider,
+        eventId,
+        eventTimestamp,
+        now,
+        interpretInbound: interpretInbound || undefined,
+        eventStore,
+        recoverInboundEvent,
+        journeyStore,
+        taskStore,
+        capabilityRegistry,
+        taskAdapters,
+        journeyAdapters,
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey)
+      });
+    },
+    coordinateInboundEnvelope({ envelope, now } = {}) {
+      if (!envelope || envelope.schemaVersion !== '2.0' ||
+          typeof envelope.provider !== 'string' || typeof envelope.eventId !== 'string' ||
+          typeof envelope.actorId !== 'string' || !Number.isSafeInteger(envelope.receivedAt) ||
+          !envelope.content || typeof envelope.content.type !== 'string') {
+        return Promise.resolve({ ok: false, code: 'INVALID_TYPED_INBOUND_ENVELOPE' });
+      }
+      if (envelope.content.type === 'TEXT') {
+        if (typeof envelope.content.text !== 'string') {
+          return Promise.resolve({ ok: false, code: 'INBOUND_TEXT_INVALID' });
+        }
+        return coordinateInbound({
+          message: envelope.content.text,
+          payload: { schemaVersion: envelope.schemaVersion, content: envelope.content, correlationId: envelope.correlationId || null },
+          actorId: envelope.actorId,
+          provider: envelope.provider,
+          eventId: envelope.eventId,
+          eventTimestamp: envelope.receivedAt,
+          now
+        });
+      }
+      return coordinateTypedInboundEvent({
+        envelope, eventStore, modalityAdapters, now
+      });
+    }
+  });
+}

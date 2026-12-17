@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent
+  claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent, markWhatsAppInboundEventPhase
 } from '../src/worker.js';
 
 function fakeDb() {
@@ -13,6 +13,11 @@ function fakeDb() {
         bind(...args) {
           return {
             async first() {
+              if (sql.includes('SELECT status, processing_token FROM whatsapp_inbound_events')) {
+                const [provider, messageId] = args;
+                const row = events.get(provider + ':' + messageId);
+                return row ? { status: row.status, processing_token: row.processing_token } : null;
+              }
               if (sql.includes('SELECT status FROM whatsapp_inbound_events')) {
                 const [provider, messageId] = args;
                 const row = events.get(provider + ':' + messageId);
@@ -25,35 +30,43 @@ function fakeDb() {
                 const [provider, messageId, receivedAt, token, updatedAt, payloadJson] = args;
                 const key = provider + ':' + messageId;
                 if (events.has(key)) return { meta: { changes: 0 } };
-                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, updatedAt, payloadJson: payloadJson ? JSON.parse(payloadJson) : null });
+                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, processing_token: token, updatedAt, payloadJson: payloadJson ? JSON.parse(payloadJson) : null, processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0 });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='PROCESSING'") && sql.includes("status='RETRYABLE'")) {
                 const [token, updatedAt, provider, messageId] = args;
                 const row = events.get(provider + ':' + messageId);
                 if (!row || row.status !== 'RETRYABLE') return { meta: { changes: 0 } };
-                Object.assign(row, { status: 'PROCESSING', token, updatedAt, last_error: null });
+                Object.assign(row, { status: 'PROCESSING', token, processing_token: token, updatedAt, last_error: null, processing_phase: 'SAFE_PREPARATION' });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='UNCERTAIN'")) {
                 const [updatedAt, provider, messageId, cutoff] = args;
                 const row = events.get(provider + ':' + messageId);
                 if (!row || row.status !== 'PROCESSING' || row.updatedAt >= cutoff) return { meta: { changes: 0 } };
-                Object.assign(row, { status: 'UNCERTAIN', token: null, updatedAt, last_error: 'PROCESSING_LEASE_EXPIRED' });
+                Object.assign(row, { status: 'UNCERTAIN', token: null, processing_token: null, updatedAt, last_error: 'PROCESSING_LEASE_EXPIRED' });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='COMPLETED'")) {
                 const [completedAt, updatedAt, provider, messageId, token] = args;
                 const row = events.get(provider + ':' + messageId);
                 if (!row || row.status !== 'PROCESSING' || row.token !== token) return { meta: { changes: 0 } };
-                Object.assign(row, { status: 'COMPLETED', token: null, completedAt, updatedAt });
+                Object.assign(row, { status: 'COMPLETED', token: null, processing_token: null, completedAt, updatedAt });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes('SET status=?')) {
                 const [status, updatedAt, last_error, provider, messageId, token] = args;
                 const row = events.get(provider + ':' + messageId);
                 if (!row || row.status !== 'PROCESSING' || row.token !== token) return { meta: { changes: 0 } };
-                Object.assign(row, { status, token: null, updatedAt, last_error });
+                Object.assign(row, { status, token: null, processing_token: null, updatedAt, last_error });
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('SET processing_phase=CASE')) {
+                const [phase, updatedAt, provider, messageId, token] = args;
+                const row = events.get(provider + ':' + messageId);
+                if (!row || row.status !== 'PROCESSING' || row.processing_token !== token) return { meta: { changes: 0 } };
+                if (row.processing_phase !== 'SIDE_EFFECT') row.processing_phase = phase;
+                row.updatedAt = updatedAt;
                 return { meta: { changes: 1 } };
               }
               throw new Error('Unexpected SQL in fake D1: ' + sql);
@@ -112,6 +125,37 @@ test('stale processing leases become uncertain rather than replaying blindly', a
   const retry = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-1');
   assert.equal(retry.claimed, false);
   assert.equal(row.status, 'UNCERTAIN');
+});
+
+
+test('scheduled recovery token can reclaim only the exact event lease it owns', async () => {
+  const db = fakeDb();
+  const first = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', {
+    sender: '+27123456789', messageText: 'Show my Drive files', replayableText: true
+  });
+  const row = db.events.get('GREEN_API:message-recovery');
+  const recoveryToken = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  Object.assign(row, { processing_token: recoveryToken, token: recoveryToken, status: 'PROCESSING' });
+  const recovered = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', null, recoveryToken);
+  assert.equal(recovered.claimed, true);
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.token, recoveryToken);
+  const wrong = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', null, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+  assert.equal(wrong.claimed, false);
+  assert.equal(row.payloadJson.replayableText, true);
+  assert.ok(first.token);
+});
+
+test('inbound recovery phase becomes non-replayable after session mutation or side effect', async () => {
+  const db = fakeDb();
+  const claim = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-phase');
+  await markWhatsAppInboundEventPhase(db, 'GREEN_API', 'message-phase', claim.token, 'SESSION_MUTATION');
+  const row = db.events.get('GREEN_API:message-phase');
+  assert.equal(row.processing_phase, 'SESSION_MUTATION');
+  await markWhatsAppInboundEventPhase(db, 'GREEN_API', 'message-phase', claim.token, 'SIDE_EFFECT');
+  assert.equal(row.processing_phase, 'SIDE_EFFECT');
+  await markWhatsAppInboundEventPhase(db, 'GREEN_API', 'message-phase', claim.token, 'SESSION_MUTATION');
+  assert.equal(row.processing_phase, 'SIDE_EFFECT', 'later checkpoints must not downgrade a side effect');
 });
 
 test('provider namespaces are independent', async () => {

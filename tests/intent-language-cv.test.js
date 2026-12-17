@@ -12,7 +12,7 @@ test('AI interpretation receives active journey context without changing the use
   assert.ok(INTENT_WHITELIST.includes('CV_REQUEST'));
 });
 
-test('CV intent output retains grounded operation and missing information for deterministic handling', () => {
+test('CV intent accepts only constrained operation and section enums', () => {
   const message = 'Please change my CV and add my new job at Shoprite';
   const result = normalizeInterpretation({
     language: 'en',
@@ -20,15 +20,56 @@ test('CV intent output retains grounded operation and missing information for de
       intent: 'CV_REQUEST',
       summary: 'update CV with a new job',
       evidence: 'change my CV and add my new job at Shoprite',
-      entities: { operation: 'change and add work history', section: 'work experience', change: 'new job at Shoprite' },
+      entities: { operation: 'UPDATE_SECTION', section: 'WORK_EXPERIENCE', change: 'new job at Shoprite' },
       missing: ['job title', 'dates', 'main duties'],
       confidence: 0.98
     }]
   }, message);
   assert.equal(result.tasks.length, 1);
   assert.equal(result.tasks[0].intent, 'CV_REQUEST');
+  assert.equal(result.tasks[0].entities.operation, 'UPDATE_SECTION');
+  assert.equal(result.tasks[0].entities.section, 'WORK_EXPERIENCE');
   assert.equal(result.tasks[0].entities.change, 'new job at Shoprite');
   assert.deepEqual(result.tasks[0].missing, ['job title', 'dates', 'main duties']);
+
+  const invalid = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'CV_REQUEST',
+      summary: 'change CV',
+      evidence: 'change my CV and update work experience',
+      entities: { operation: 'change and improve', section: 'work experience' },
+      missing: [],
+      confidence: 0.95
+    }]
+  }, 'change my CV and update work experience');
+  assert.equal(invalid.tasks[0].entities.operation, undefined);
+  assert.equal(invalid.tasks[0].entities.section, undefined);
+});
+
+test('concurrent journey answer must identify one exact active journey type', () => {
+  const contexts = [
+    { type: 'employment', currentQuestion: 'What did you do?' },
+    { type: 'application-pack-screening-questions', journeyLabel: 'application pack', currentQuestion: 'Why this role?' },
+    { type: 'employer-screening-questions', currentQuestion: 'Describe your experience.' }
+  ];
+  const ambiguous = normalizeInterpretation({
+    language: 'en', tasks: [],
+    active_journey_response: { is_answer: true, is_help_request: false, evidence: 'I led a team', journey_type: '' }
+  }, 'I led a team', { activeJourneys: contexts });
+  assert.equal(ambiguous.active_journey_response.is_answer, false);
+  assert.equal(ambiguous.active_journey_response.journey_type, '');
+  assert.match(ambiguous.clarifying_question, /more than one unfinished task/);
+
+  const owned = normalizeInterpretation({
+    language: 'en', tasks: [],
+    active_journey_response: {
+      is_answer: true, is_help_request: false, evidence: 'For the application pack: I led a team',
+      journey_type: 'application-pack-screening-questions'
+    }
+  }, 'For the application pack: I led a team', { activeJourneys: contexts });
+  assert.equal(owned.active_journey_response.is_answer, true);
+  assert.equal(owned.active_journey_response.journey_type, 'application-pack-screening-questions');
 });
 
 

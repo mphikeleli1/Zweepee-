@@ -145,6 +145,74 @@ export class ExecutionService {
     return this.#public(await this.store.get(executionId));
   }
 
+  /**
+   * Recover an UNKNOWN execution without ever blindly replaying it.
+   * A provider must prove the idempotency key was not accepted before the
+   * original operation can be resubmitted. Otherwise the record stays UNKNOWN.
+   */
+  async recoverUnknown({ executionId, userId }) {
+    executionId = requiredString(executionId, 'executionId');
+    userId = requiredString(userId, 'userId');
+    const item = await this.store.get(executionId);
+    if (!item || item.userId !== userId) throw new Error('EXECUTION_NOT_FOUND');
+    if (item.state !== EXECUTION_STATES.UNKNOWN) return this.#public(item);
+
+    const connector = this.registry.resolve(item.provider, item.domain);
+    const adapter = connector.adapter;
+    if (typeof adapter.lookupByIdempotencyKey !== 'function' ||
+        adapter.supportsIdempotencyKey !== true ||
+        typeof this.store.claimRecovery !== 'function' ||
+        typeof this.store.finishRecovery !== 'function' ||
+        typeof this.store.releaseRecovery !== 'function') {
+      return this.#public(item);
+    }
+
+    // A lease is owned by a random token. It expires after five minutes so a
+    // dead worker cannot strand recovery; all writes require the same token.
+    const token = this.idFactory();
+    const claimedAt = this.clock();
+    const leaseUntil = new Date(Date.parse(claimedAt) + 5 * 60 * 1000).toISOString();
+    const claimed = await this.store.claimRecovery(executionId, token, claimedAt, leaseUntil);
+    if (!claimed) return this.#public(await this.store.get(executionId));
+
+    const context = {
+      userId, provider: item.provider, domain: item.domain, action: item.action,
+      accountId: item.accountId, executionId, idempotencyKey: executionId
+    };
+    try {
+      const lookup = record(await adapter.lookupByIdempotencyKey(item.operation, context));
+      let submission;
+      if (lookup.status === 'FOUND' && lookup.submission && typeof lookup.submission === 'object') {
+        submission = lookup.submission;
+      } else if (lookup.status === 'NOT_FOUND' && lookup.definitive === true) {
+        // Reuse the original key; provider-side idempotency remains mandatory.
+        submission = record(await adapter.execute(item.operation, context));
+      } else {
+        await this.store.finishRecovery(executionId, token, {
+          state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_OUTCOME_STILL_UNKNOWN',
+          updatedAt: this.clock()
+        });
+        return this.#public(await this.store.get(executionId));
+      }
+
+      const verification = record(await adapter.verify(submission, context));
+      const finished = await this.store.finishRecovery(executionId, token, {
+        state: verification.verified === true ? EXECUTION_STATES.SUCCEEDED : EXECUTION_STATES.UNKNOWN,
+        submission, evidence: verification.evidence || null,
+        errorCode: verification.verified === true ? null : 'PROVIDER_CONFIRMATION_NOT_VERIFIED',
+        submittedAt: this.clock(),
+        verifiedAt: verification.verified === true ? this.clock() : null,
+        updatedAt: this.clock()
+      });
+      if (!finished) return this.#public(await this.store.get(executionId));
+    } catch (error) {
+      // Release only our own lease. Do not write after releasing it: another
+      // worker may acquire the lease immediately and must retain exclusive ownership.
+      await this.store.releaseRecovery(executionId, token, this.clock());
+    }
+    return this.#public(await this.store.get(executionId));
+  }
+
   async get({ executionId, userId }) {
     const item = await this.store.get(requiredString(executionId, 'executionId'));
     if (!item || item.userId !== requiredString(userId, 'userId')) throw new Error('EXECUTION_NOT_FOUND');
@@ -168,6 +236,26 @@ export class MemoryExecutionStore {
   async create(item) {
     if (this.#records.has(item.id)) throw new Error('EXECUTION_ALREADY_EXISTS');
     this.#records.set(item.id, structuredClone(item));
+  }
+  async claimRecovery(id, token, now, leaseUntil) {
+    const current = this.#records.get(id);
+    if (!current || current.state !== EXECUTION_STATES.UNKNOWN) return false;
+    if (current.recoveryToken && current.recoveryLeaseUntil && current.recoveryLeaseUntil > now) return false;
+    this.#records.set(id, { ...current, recoveryToken: token, recoveryLeaseUntil: leaseUntil });
+    return true;
+  }
+  async finishRecovery(id, token, patch) {
+    const current = this.#records.get(id);
+    if (!current || current.state !== EXECUTION_STATES.UNKNOWN || current.recoveryToken !== token) return false;
+    const next = { ...current, ...structuredClone(patch), recoveryToken: null, recoveryLeaseUntil: null };
+    this.#records.set(id, next);
+    return true;
+  }
+  async releaseRecovery(id, token, now) {
+    const current = this.#records.get(id);
+    if (!current || current.state !== EXECUTION_STATES.UNKNOWN || current.recoveryToken !== token) return false;
+    this.#records.set(id, { ...current, recoveryToken: null, recoveryLeaseUntil: null, updatedAt: now });
+    return true;
   }
   async compareAndSet(id, expectedState, patch) {
     const current = this.#records.get(id);

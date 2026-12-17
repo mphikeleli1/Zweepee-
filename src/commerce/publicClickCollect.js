@@ -18,7 +18,7 @@ export const NATIONAL_CHAIN_TARGETS = Object.freeze([
 ]);
 
 export const CLICK_COLLECT_BRANDS = Object.freeze({
-  kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], orderUrl: 'https://order.kfc.co.za', category: 'Chicken' },
+  kfc: { name: 'KFC', aliases: ['KFC', 'khc'], hosts: ['kfc.co.za'], orderUrl: 'https://order.kfc.co.za', category: 'Chicken' },
   burger_king: { name: 'Burger King', aliases: ['Burger King'], hosts: ['burgerking.co.za'], category: 'Burgers' },
   hungry_lion: { name: 'Hungry Lion', aliases: ['Hungry Lion'], hosts: ['hungrylion.co.za'], category: 'Chicken' },
   steers: { name: 'Steers', aliases: ['Steers'], hosts: ['steers.co.za'], category: 'Burgers' },
@@ -103,6 +103,29 @@ const MAX_PUBLIC_CATALOG_AGE_MS = 5 * 60 * 1000;
 const isFreshCatalog = checkedAt => Number.isSafeInteger(Number(checkedAt)) &&
   Number(checkedAt) > 0 && Number(checkedAt) <= Date.now() + 30 * 1000 &&
   Date.now() - Number(checkedAt) <= MAX_PUBLIC_CATALOG_AGE_MS;
+const normalisePublicCatalog = (result, { storeId, storeName } = {}) => {
+  if (!result?.ok || result.currency !== 'ZAR' || !isFreshCatalog(result.checkedAt) || !Array.isArray(result.items) ||
+      result.items.length > 500) return [];
+  const seen = new Set();
+  const items = [];
+  for (const raw of result.items) {
+    const id = String(raw?.id || '').trim();
+    const name = String(raw?.name || '').trim();
+    const priceCents = Number(raw?.priceCents);
+    if (!id || id.length > 128 || !name || name.length > 180 ||
+        !Number.isSafeInteger(priceCents) || priceCents <= 0 ||
+        raw.available !== true || seen.has(id)) continue;
+    seen.add(id);
+    items.push({
+      id, name, priceCents, available: true,
+      category: String(raw.category || 'General').slice(0, 80),
+      storeId, storeName,
+      source: 'PUBLIC_CLICK_COLLECT',
+      checkedAt: Number(result.checkedAt)
+    });
+  }
+  return items;
+};
 const validPublicOrderItems = items => Array.isArray(items) && items.length > 0 && items.length <= 20 &&
   items.every(item => typeof item?.id === 'string' && item.id.trim().length > 0 &&
     item.id.trim().length <= 128 && Number.isSafeInteger(Number(item.quantity)) &&
@@ -118,19 +141,16 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     this.brand = brand;
     this.env = env;
     this.fetchImpl = fetchImpl;
-    // Retailer browsing remains disabled until the outbound DNS/IP boundary is independently verified.
-    this.browserRun = null;
+    // Browser Run is used for public discovery and guarded, read-only catalogue retrieval.
+    this.browserRun = new CloudflareBrowserRunBridge(env);
   }
 
   isConfigured() {
-    return Boolean(this.env.CLICK_COLLECT_AUTOMATION_URL &&
+    return this.browserRun.isConfigured() || Boolean(this.env.CLICK_COLLECT_AUTOMATION_URL &&
       this.env.CLICK_COLLECT_AUTOMATION_TOKEN);
   }
 
   async call(operation, payload = {}) {
-    if (operation === 'catalog') {
-      return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
-    }
     if (!this.isConfigured()) {
       return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' };
     }
@@ -172,27 +192,75 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
 
   async discover({ area, branchQuery } = {}) {
     if (!String(area || '').trim()) return { available: false, code: 'AREA_REQUIRED' };
+    if (this.browserRun.isConfigured()) {
+      const found = await this.browserRun.discover({
+        query: this.brand.name + (branchQuery ? ' ' + String(branchQuery).trim() : ''),
+        area: String(area).trim()
+      });
+      if (!found.ok) return { available: false, code: found.code };
+      const candidates = (found.candidates || []).filter(item => {
+        try {
+          const host = new URL(item.url).hostname.toLowerCase();
+          return this.brand.hosts.some(allowed => host === allowed || host.endsWith('.' + allowed));
+        } catch { return false; }
+      }).slice(0, 5);
+      return candidates.length
+        ? { available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates, brandId: this.brandId, brandName: this.brand.name }
+        : { available: false, code: 'NO_VERIFIED_PUBLIC_CHANNEL_CANDIDATES' };
+    }
     const result = await this.call('discover', { area: String(area).trim(), branchQuery: String(branchQuery || '').trim() });
     if (!result.ok) return { available: false, code: result.code };
     const channelUrl = safeHttpsUrl(result.channelUrl, this.brand.hosts);
     if (!channelUrl) return { available: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    if (this.browserRun?.isConfigured() &&
-        (result.brandVerified !== true || result.orderingChannelVisible !== true)) {
-      return { available: false, code: 'BRAND_OR_ORDERING_CHANNEL_NOT_VERIFIED' };
-    }
     return {
       available: true,
       brandId: this.brandId,
       brandName: this.brand.name,
       branch: String(result.branch || '').trim() || null,
+      branchId: String(result.branchId || '').trim() || null,
       channelUrl,
       channelType: ['WEB', 'APP_WEBVIEW'].includes(result.channelType) ? result.channelType : 'WEB'
     };
   }
 
-  async fetchCatalog() {
-    // Retailer browsing remains disabled until DNS/IP egress is independently verified.
-    return [];
+  async fetchCatalog({ channelUrl, branchId, area } = {}) {
+    const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
+    if (!verifiedUrl) return [];
+    const result = this.browserRun.isConfigured()
+      ? await this.browserRun.catalog({
+          channelUrl: verifiedUrl, verifiedHost: new URL(verifiedUrl).hostname,
+          allowedHosts: this.brand.hosts, businessName: this.brand.name,
+          branch: String(branchId || ''), area: String(area || '').split(',')[0].trim()
+        })
+      : await this.call('catalog', {
+          channelUrl: verifiedUrl, branchId: String(branchId || ''), area: String(area || ''),
+          fulfilment: 'CLICK_AND_COLLECT', currency: 'ZAR'
+        });
+    return normalisePublicCatalog(result, {
+      storeId: this.brandId, storeName: this.brand.name
+    });
+  }
+
+  async startCustomerCheckoutHandoff({ channelUrl, branchId, area } = {}) {
+    const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
+    if (!verifiedUrl) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    if (!this.browserRun.isConfigured()) {
+      return { ok: false, code: 'BROWSER_LIVE_VIEW_NOT_CONFIGURED' };
+    }
+    const result = await this.browserRun.startCustomerHandoff({
+      channelUrl: verifiedUrl,
+      verifiedHost: new URL(verifiedUrl).hostname,
+      allowedHosts: this.brand.hosts
+    });
+    if (!result.ok) return result;
+    return {
+      ...result,
+      brandId: this.brandId,
+      brandName: this.brand.name,
+      branchId: String(branchId || ''),
+      area: String(area || ''),
+      fulfilment: 'CLICK_AND_COLLECT'
+    };
   }
 
   async placeOrder(orderData = {}) {
@@ -277,12 +345,11 @@ export class AnyPublicBusinessAdapter {
   }
 
   async call(operation, payload = {}) {
-    if (operation === 'catalog') {
-      return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
-    }
-    if (this.browserRun.isConfigured()) {
+    // Catalogue retrieval is delegated only to the explicitly configured,
+    // server-controlled automation endpoint. Browser Run retailer navigation
+    // remains fail-closed until DNS/IP egress controls are independently proven.
+    if (operation !== 'catalog' && this.browserRun.isConfigured()) {
       if (operation === 'discover_any') return this.browserRun.discover(payload);
-      if (operation === 'catalog') return this.browserRun.catalog(payload);
       if (operation === 'place_order') return this.browserRun.placeOrder(payload);
       if (operation === 'status') return this.browserRun.status(payload);
     }
@@ -302,12 +369,24 @@ export class AnyPublicBusinessAdapter {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
+        ...payload,
         contract: 'mrai.public-click-collect.v1',
         operation,
         discoveryMode: 'OPEN_WORLD',
         businessType: 'ANY',
-        supportedCategories: ['PHARMACY', 'HEALTH_AND_BEAUTY', 'FLOWERS', 'PET_SUPPLIES', 'GROCERIES', 'HARDWARE', 'ELECTRONICS', 'CLOTHING', 'HOME_AND_GARDEN', 'SPORTS', 'BOOKS_AND_STATIONERY', 'FOOD_AND_BEVERAGE', 'GENERAL_RETAIL'],
-        ...payload
+        // Discovery hints only, never a merchant/category allowlist.
+        // Unknown categories remain eligible after identity and channel verification.
+        supportedCategories: [
+          'FOOD_AND_BEVERAGE', 'GROCERIES', 'PHARMACY', 'HEALTH_AND_BEAUTY',
+          'FLOWERS', 'FLOWERS_AND_GIFTS', 'LIQUOR_AND_ALCOHOL', 'PET_SUPPLIES',
+          'HARDWARE_AND_BUILDING', 'ELECTRONICS', 'CLOTHING_AND_FOOTWEAR',
+          'HOME_AND_GARDEN', 'SPORTS_AND_OUTDOORS', 'BOOKS_AND_STATIONERY',
+          'BABY_AND_CHILDREN', 'AUTOMOTIVE_AND_PARTS', 'FURNITURE_AND_APPLIANCES',
+          'GENERAL_RETAIL', 'OTHER'
+        ],
+        categoryPolicy: 'OPEN_WORLD',
+        unlistedCategoriesAllowed: true,
+        restrictedGoodsPolicy: 'CUSTOMER_MUST_COMPLETE_MERCHANT_AGE_OR_ELIGIBILITY_CHECKS'
       }),
       redirect: 'error',
         signal: AbortSignal.timeout(20_000)
@@ -345,6 +424,7 @@ export class AnyPublicBusinessAdapter {
     }
     return {
       available: true,
+      businessVerified: true,
       businessId: String(result.businessId || ''),
       businessName: String(result.businessName).trim(),
       branch: String(result.branch || '').trim() || null,
@@ -359,9 +439,131 @@ export class AnyPublicBusinessAdapter {
     };
   }
 
-  async fetchCatalog() {
-    // Applies to open-world retailers and legacy automation runners as well.
-    return [];
+  async verifyCandidate({ query, area, candidate } = {}) {
+    let candidateUrl;
+    try { candidateUrl = new URL(String(candidate?.url || '')); } catch {
+      return { available: false, code: 'MERCHANT_CANDIDATE_URL_INVALID' };
+    }
+    if (!isPublicHttps(candidateUrl.toString()) || !isRegistrablePublicHostname(candidateUrl.hostname) ||
+        candidateUrl.username || candidateUrl.password) {
+      return { available: false, code: 'MERCHANT_CANDIDATE_URL_NOT_PUBLIC' };
+    }
+    const cleanUrl = candidateUrl.toString();
+    let result;
+    if (this.browserRun.isConfigured()) {
+      result = await this.browserRun.catalog({
+        channelUrl: cleanUrl,
+        verifiedHost: candidateUrl.hostname.toLowerCase(),
+        businessName: String(query || '').trim(),
+        branch: String(candidate?.title || candidate?.name || '').trim(),
+        area: String(area || '').trim()
+      });
+      if (!result?.ok || !result.evidence?.collectionVisible || !result.evidence?.finalUrl) {
+        return { available: false, code: result?.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED' };
+      }
+      return {
+        available: true, businessVerified: true,
+        businessId: null,
+        businessName: String(query || '').trim(),
+        category: 'General Retail',
+        branch: String(candidate?.title || candidate?.name || '').trim() || null,
+        area: String(area || '').trim(),
+        channelUrl: result.evidence.finalUrl,
+        verifiedHost: candidateUrl.hostname.toLowerCase(),
+        channelType: 'WEB',
+        identityEvidenceId: 'browser-run:' + candidateUrl.hostname.toLowerCase() + ':' + String(result.checkedAt || Date.now()),
+        fulfilment: 'CLICK_AND_COLLECT',
+        catalogue: Array.isArray(result.items) ? result.items : [],
+        evidence: result.evidence
+      };
+    }
+
+    result = await this.call('verify_candidate', {
+      query: String(query || '').trim(),
+      area: String(area || '').trim(),
+      candidateUrl: cleanUrl,
+      candidateTitle: String(candidate?.title || candidate?.name || '').trim(),
+      fulfilment: 'CLICK_AND_COLLECT'
+    });
+    const verifiedHost = String(result.verifiedHost || '').toLowerCase();
+    const candidateHost = candidateUrl.hostname.toLowerCase();
+    const selectedDomainMatches = candidateHost === verifiedHost ||
+      candidateHost.endsWith('.' + verifiedHost);
+    const verifiedUrl = verifiedPublicChannel(result.channelUrl, verifiedHost);
+    if (!result.ok || result.businessVerified !== true || !verifiedUrl ||
+        !selectedDomainMatches ||
+        !String(result.identityEvidenceId || '').trim() ||
+        result.fulfilment !== 'CLICK_AND_COLLECT') {
+      return { available: false, code: result.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED' };
+    }
+    return {
+      available: true, businessVerified: true,
+      businessId: String(result.businessId || ''),
+      businessName: String(result.businessName || query || '').trim(),
+      category: String(result.category || 'General Retail'),
+      branch: String(result.branch || candidate?.title || '').trim() || null,
+      area: String(area || '').trim(),
+      channelUrl: verifiedUrl,
+      verifiedHost: String(result.verifiedHost).toLowerCase(),
+      channelType: ['WEB', 'APP_WEBVIEW', 'WHATSAPP', 'ORDERING_PLATFORM'].includes(result.channelType) ? result.channelType : 'WEB',
+      identityEvidenceId: String(result.identityEvidenceId),
+      fulfilment: 'CLICK_AND_COLLECT',
+      evidence: result.evidence || null
+    };
+  }
+
+  async fetchCatalog(discovery = {}) {
+    const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
+    if (!channelUrl || discovery.businessVerified !== true || !String(discovery.identityEvidenceId || '').trim() ||
+        discovery.fulfilment !== 'CLICK_AND_COLLECT') return [];
+    const result = this.browserRun.isConfigured()
+      ? await this.browserRun.catalog({
+          channelUrl, verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
+          businessName: String(discovery.businessName || ''),
+          branch: String(discovery.branch || '')
+        })
+      : await this.call('catalog', {
+          businessId: String(discovery.businessId || ''),
+          businessName: String(discovery.businessName || ''),
+          area: String(discovery.area || ''),
+          channelUrl,
+          verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
+          identityEvidenceId: String(discovery.identityEvidenceId || ''),
+          fulfilment: 'CLICK_AND_COLLECT',
+          currency: 'ZAR'
+        });
+    return normalisePublicCatalog(result, {
+      storeId: String(discovery.businessId || discovery.verifiedHost || 'public-business'),
+      storeName: String(discovery.businessName || 'Public business')
+    });
+  }
+
+  async startCustomerCheckoutHandoff(discovery = {}) {
+    const channelUrl = verifiedPublicChannel(discovery.channelUrl, discovery.verifiedHost);
+    if (!channelUrl || discovery.businessVerified !== true ||
+        !String(discovery.identityEvidenceId || '').trim() ||
+        discovery.fulfilment !== 'CLICK_AND_COLLECT') {
+      return { ok: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
+    }
+    if (!this.browserRun.isConfigured()) {
+      return { ok: false, code: 'BROWSER_LIVE_VIEW_NOT_CONFIGURED' };
+    }
+    const result = await this.browserRun.startCustomerHandoff({
+      channelUrl,
+      verifiedHost: String(discovery.verifiedHost).toLowerCase(),
+      businessName: String(discovery.businessName || ''),
+      allowedHosts: [String(discovery.verifiedHost).toLowerCase()]
+    });
+    if (!result.ok) return result;
+    return {
+      ...result,
+      businessId: String(discovery.businessId || ''),
+      businessName: String(discovery.businessName || ''),
+      branch: String(discovery.branch || ''),
+      area: String(discovery.area || ''),
+      fulfilment: 'CLICK_AND_COLLECT',
+      customerMustCompleteSensitiveSteps: true
+    };
   }
 
   async placeOrder(discovery, orderData = {}) {

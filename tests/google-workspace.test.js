@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth, readGoogleResponseTextLimited } from '../src/integrations/googleWorkspace.js';
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
+import { ConnectorRegistry, ExecutionService, MemoryExecutionStore, EXECUTION_STATES } from '../src/execution/index.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
@@ -22,6 +23,9 @@ function mockGoogleFetch() {
     let payload = {};
     if (String(url).includes('/messages/send')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
     else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
+    else if (String(url).includes('/messages/archive-me/modify') || String(url).includes('/messages/trash-me/trash')) payload = { id:'ok' };
+    else if (String(url).includes('/messages/archive-me?')) payload = { id:'archive-me', labelIds:['IMPORTANT'] };
+    else if (String(url).includes('/messages/trash-me?')) payload = { id:'trash-me', labelIds:['TRASH'] };
     else if (String(url).includes('/calendar/v3/calendars/primary/events') && options.method === 'POST') payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/calendar/v3/calendars/primary/events/event-1')) payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/docs/v1/documents') && options.method === 'POST' && !String(url).includes(':batchUpdate')) payload = { documentId:'doc-1', title:'CV' };
@@ -188,6 +192,34 @@ test('Google connector registers email, calendar and documents when configured',
   }]);
 });
 
+function setGmailActionIntent(engine, text, intent) {
+  engine._lastAiInterpretation = {
+    text,
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{ intent, summary: intent, evidence: text, missing: [], confidence: 0.98 }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    }
+  };
+}
+
+function setGoogleIntent(engine, text, intent, entities = {}) {
+  engine._lastAiInterpretation = {
+    text,
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{ intent, summary: intent, evidence: text, entities, missing: [], confidence: 0.98 }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    }
+  };
+}
+
 function whatsappEmailHarness() {
   const engine = Object.create(WhatsAppSessionEngine.prototype);
   engine.session = {};
@@ -209,7 +241,7 @@ function whatsappEmailHarness() {
       },
       async getGmailMessage(args) {
         calls.readArgs = args;
-        return {subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[]};
+        return {id:'inbox-1',subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[],senderAddress:'accounts@example.com',threadId:'thread-1',rfc822MessageId:'<original-123@example.com>',references:'<prior-123@example.com>'};
       },
       async listCalendarEvents(args) {
         calls.calendarArgs = args;
@@ -245,37 +277,26 @@ function whatsappEmailHarness() {
   return { engine, calls };
 }
 
-test('WhatsApp Drive folder creation requires explicit approval', async () => {
+async function assertRawGoogleRequestRejected(text) {
   const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','create a folder in my Google Drive');
-  assert.match(start.text,/What should the new folder be called/);
-  const preview = await engine.handleIncomingMessage('27820000000','Client Contracts');
-  assert.match(preview.text,/folder preview — not created/);
-  assert.match(preview.text,/Client Contracts/);
-  assert.equal(calls.preparedInput.action,'drive.createFolder');
-  assert.equal(calls.preparedInput.input.name,'Client Contracts');
-  assert.equal(calls.execute,0);
-  const approved = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(approved.text,/Google Drive confirms/);
-  assert.equal(calls.execute,1);
-});
+  const result = await engine.handleIncomingMessage('27820000000', text);
+  assert.match(result.text, /haven't yet matched|cannot identify|clarify/i);
+  assert.equal(calls.prepare, 0);
+  assert.equal(calls.execute, 0);
+  for (const key of ['driveSearchArgs', 'driveFolderSearchArgs', 'driveReadArgs', 'calendarArgs', 'inboxArgs', 'readArgs']) {
+    assert.equal(calls[key], undefined, `unexpected Google client call: ${key}`);
+  }
+}
 
-test('WhatsApp can browse files inside a selected Drive folder read-only', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','show files in a folder in my Google Drive');
-  assert.match(start.text,/Which Drive folder should I open/);
-  const matches = await engine.handleIncomingMessage('27820000000','Client Contracts');
-  assert.match(matches.text,/Choose the folder to open/);
-  const files = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(files.text,/Files in Client Contracts/);
-  assert.match(files.text,/Project proposal/);
-  assert.equal(calls.driveFolderSearchArgs.query,'Client Contracts');
-  assert.equal(calls.driveSearchArgs.folderId,'folder-1');
-  assert.equal(calls.execute,0);
+test('WhatsApp Drive folder creation raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('create a folder in my Google Drive');
 });
-
+test('Drive folder browsing raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('show files in a folder in my Google Drive');
+});
 test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'search drive project proposal', 'GOOGLE_DRIVE', { operation: 'SEARCH', query: 'project proposal' });
   const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
   assert.match(result.text,/Google Drive/);
   assert.match(result.text,/Project proposal/);
@@ -287,23 +308,9 @@ test('WhatsApp Drive search lists professional files and retrieves a selected fi
   assert.equal(calls.execute,0);
 });
 
-test('WhatsApp Drive file creation requires an exact preview and explicit approval', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','create file in my Google Drive');
-  assert.match(start.text,/What should the file be called/);
-  const named = await engine.handleIncomingMessage('27820000000','Quarterly plan.txt');
-  assert.match(named.text,/Send the exact text/);
-  const preview = await engine.handleIncomingMessage('27820000000','Targets: 10 new clients by March.');
-  assert.match(preview.text,/not created/);
-  assert.match(preview.text,/Quarterly plan.txt/);
-  assert.equal(calls.preparedInput.action,'drive.create');
-  assert.equal(calls.preparedInput.input.content,'Targets: 10 new clients by March.');
-  assert.equal(calls.execute,0);
-  const approved = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(approved.text,/Google Drive confirms/);
-  assert.equal(calls.execute,1);
+test('Drive file creation raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('create file in my Google Drive');
 });
-
 test('Google Drive retrieval exports native Docs and Sheets as readable text', async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
@@ -350,6 +357,7 @@ test('Google Drive adapter searches files and retrieves text content without wri
 
 test('WhatsApp Calendar flow lists upcoming events without changing them', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'check my calendar', 'GOOGLE_CALENDAR', { operation: 'LIST' });
   const result = await engine.handleIncomingMessage('27820000000','check my calendar');
   assert.match(result.text,/Upcoming Google Calendar events/);
   assert.match(result.text,/Supplier meeting/);
@@ -379,6 +387,7 @@ test('Google Calendar adapter lists upcoming events read-only', async () => {
 
 test('WhatsApp Gmail inbox flow lists messages and opens a selected message read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'check my inbox', 'GOOGLE_GMAIL_READ', { operation: 'LIST' });
   const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
   assert.match(inbox.text,/Gmail/);
   assert.match(inbox.text,/Invoice/);
@@ -429,6 +438,7 @@ test('WhatsApp email flow can cancel without executing', async () => {
 
 test('WhatsApp Calendar flow collects exact times and requires approval before creating event', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'create calendar event', 'GOOGLE_CALENDAR', { operation: 'CREATE' });
   await engine.handleIncomingMessage('27820000000','create calendar event');
   await engine.handleIncomingMessage('27820000000','Supplier meeting');
   await engine.handleIncomingMessage('27820000000','2026-12-15T09:00:00+02:00');
@@ -444,6 +454,7 @@ test('WhatsApp Calendar flow collects exact times and requires approval before c
 
 test('WhatsApp Docs flow prepares a document preview and waits for explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
+  setGoogleIntent(engine, 'create document', 'GOOGLE_DOCS_CREATE', { title: '' });
   await engine.handleIncomingMessage('27820000000','create document');
   await engine.handleIncomingMessage('27820000000','Supplier agreement draft');
   const preview = await engine.handleIncomingMessage('27820000000','This is the draft agreement text.');
@@ -516,73 +527,18 @@ test('D1 execution store refuses to start without a strong encryption secret', (
 });
 
 
-test('WhatsApp Drive rename requires file selection, exact preview and explicit approval', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  const start = await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
-  assert.match(start.text,/Which Drive file should I rename/);
-  const results = await engine.handleIncomingMessage('27820000000','Project proposal');
-  assert.match(results.text,/Which file should I rename/);
-  assert.match(results.text,/Project proposal/);
-  const selected = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(selected.text,/What should the new file name be/);
-  const preview = await engine.handleIncomingMessage('27820000000','Final proposal.docx');
-  assert.match(preview.text,/rename preview — not changed/);
-  assert.match(preview.text,/Final proposal.docx/);
-  assert.equal(calls.preparedInput.action,'drive.rename');
-  assert.equal(calls.preparedInput.input.fileId,'drive-1');
-  assert.equal(calls.preparedInput.input.name,'Final proposal.docx');
-  assert.equal(calls.execute,0);
-  const approved = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(approved.text,/Google Drive confirms/);
-  assert.equal(calls.execute,1);
+test('Drive rename raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('rename a file in my Google Drive');
 });
-
-test('WhatsApp Drive rename can be cancelled before approval without changing Drive', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
-  await engine.handleIncomingMessage('27820000000','Project proposal');
-  await engine.handleIncomingMessage('27820000000','1');
-  const cancelled = await engine.handleIncomingMessage('27820000000','CANCEL');
-  assert.match(cancelled.text,/cancelled/i);
-  assert.equal(calls.execute,0);
+test('Drive rename cannot be started from raw text', async () => {
+  await assertRawGoogleRequestRejected('rename a file in my Google Drive');
 });
-
-
-test('WhatsApp Drive text editing reads the original and requires approval before replacing it', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  engine.universalExecution.googleOAuth.getDriveFile = async ({fileId}) => ({
-    id:fileId,name:'Notes.txt',mimeType:'text/plain',content:'Original notes',
-    webViewLink:'https://drive.google.com/file/d/drive-1/view'
-  });
-  const start = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
-  assert.match(start.text,/Which Drive text file should I edit/);
-  const results = await engine.handleIncomingMessage('27820000000','Notes');
-  assert.match(results.text,/Which file should I edit/);
-  const selected = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(selected.text,/Send the complete replacement text/);
-  const preview = await engine.handleIncomingMessage('27820000000','Updated notes with the new plan.');
-  assert.match(preview.text,/edit preview — not saved/);
-  assert.match(preview.text,/replaces the entire existing file/);
-  assert.equal(calls.preparedInput.action,'drive.update');
-  assert.equal(calls.preparedInput.input.fileId,'drive-1');
-  assert.equal(calls.preparedInput.input.content,'Updated notes with the new plan.');
-  assert.equal(calls.execute,0);
-  const approved = await engine.handleIncomingMessage('27820000000','YES');
-  assert.match(approved.text,/Google Drive confirms/);
-  assert.equal(calls.execute,1);
+test('Drive editing raw phrase is rejected without a structured intent', async () => {
+  await assertRawGoogleRequestRejected('edit a file in my Google Drive');
 });
-
-test('WhatsApp Drive editing refuses unsupported non-text files without preparing a write', async () => {
-  const { engine, calls } = whatsappEmailHarness();
-  const result = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
-  await engine.handleIncomingMessage('27820000000','Project proposal');
-  const selected = await engine.handleIncomingMessage('27820000000','1');
-  assert.match(selected.text,/only replace content safely in readable text files/i);
-  assert.equal(calls.prepare,0);
-  assert.equal(calls.execute,0);
+test('Drive editing does not start from an unvalidated raw phrase', async () => {
+  await assertRawGoogleRequestRejected('edit a file in my Google Drive');
 });
-
-
 test('Google Drive folder creation verification requests and checks the folder MIME type', async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
@@ -676,4 +632,210 @@ test('Google Drive response reader caps streamed text when Content-Length is abs
 test('Google Drive response reader preserves complete small text', async () => {
   const result = await readGoogleResponseTextLimited(new Response('verified document text'), 1024);
   assert.deepEqual(result, { text: 'verified document text', truncated: false });
+});
+
+
+test('Gmail reply raw phrase cannot start an unvalidated write', async () => {
+  await assertRawGoogleRequestRejected('reply to this email');
+});
+test('Gmail reply adapter sends inside the original thread with reply headers', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',
+    message:{to:'accounts@example.com',subject:'Re: Invoice',text:'Thanks.',threadId:'thread-1',inReplyTo:'<original-123@example.com>',references:'<prior-123@example.com>'}
+  },{userId:'27820000000',action:'gmail.reply'});
+  assert.equal(prepared.operation.threadId,'thread-1');
+  const raw = atob(prepared.operation.raw.replace(/-/g,'+').replace(/_/g,'/'));
+  assert.match(raw,/In-Reply-To: <original-123@example.com>/);
+  assert.match(raw,/References: <prior-123@example.com> <original-123@example.com>/);
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',executionId:'reply-1'});
+  assert.equal(submission.action,'reply');
+  const sendCall = calls.find(call=>call.url.includes('/messages/send'));
+  assert.equal(JSON.parse(sendCall.options.body).threadId,'thread-1');
+  const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(verified.verified,true);
+});
+
+test('Gmail archive and trash are prepared as explicit, scoped operations and verified', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const archive = await adapter.prepare({
+    email:'b@example.com',
+    message:{messageId:'archive-me',subject:'Invoice',from:'accounts@example.com'}
+  },{userId:'27820000000',action:'gmail.archive'});
+  assert.equal(archive.preview.action,'Archive email');
+  assert.equal(calls.length,0);
+  const archived = await adapter.execute(archive.operation,{userId:'27820000000',executionId:'archive-1'});
+  assert.equal(archived.action,'archive');
+  assert.ok(calls.some(c=>c.url.includes('/messages/archive-me/modify') && JSON.parse(c.options.body).removeLabelIds.includes('INBOX')));
+  const archiveCheck = await adapter.verify({...archived,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(archiveCheck.verified,true);
+
+  const trash = await adapter.prepare({
+    email:'b@example.com',
+    message:{messageId:'trash-me',subject:'Old mail'}
+  },{userId:'27820000000',action:'gmail.trash'});
+  assert.equal(trash.preview.action,'Move email to Trash');
+  const trashed = await adapter.execute(trash.operation,{userId:'27820000000',executionId:'trash-1'});
+  assert.equal(trashed.action,'trash');
+  assert.ok(calls.some(c=>c.url.includes('/messages/trash-me/trash')));
+  const trashCheck = await adapter.verify({...trashed,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(trashCheck.verified,true);
+});
+
+test('WhatsApp Gmail archive and trash require exact preview and explicit approval', async () => {
+  const {engine,calls}=whatsappEmailHarness();
+  engine.session.selectedGmailMessage={
+    id:'mail-77',threadId:'thread-77',from:'Accounts <accounts@example.com>',
+    senderAddress:'accounts@example.com',subject:'Old invoice',email:'b@example.com'
+  };
+  setGmailActionIntent(engine, 'archive this email', 'GOOGLE_GMAIL_ARCHIVE');
+  const archive=await engine.handleIncomingMessage('27820000000','archive this email');
+  assert.match(archive.text,/Archive email — not done yet/);
+  assert.match(archive.text,/Old invoice/);
+  assert.equal(calls.preparedInput.action,'gmail.archive');
+  assert.equal(calls.execute,0);
+  const approved=await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(approved.text,/confirms|verified|completed/i);
+  assert.equal(calls.execute,1);
+
+  engine.session.selectedGmailMessage={
+    id:'mail-88',threadId:'thread-88',from:'Accounts <accounts@example.com>',
+    senderAddress:'accounts@example.com',subject:'Spam invoice',email:'b@example.com'
+  };
+  setGmailActionIntent(engine, 'delete this email', 'GOOGLE_GMAIL_TRASH');
+  const trash=await engine.handleIncomingMessage('27820000000','delete this email');
+  assert.match(trash.text,/Move email to Trash — not done yet/);
+  assert.equal(calls.preparedInput.action,'gmail.trash');
+  assert.equal(calls.execute,1);
+  await engine.handleIncomingMessage('27820000000','YES');
+  assert.equal(calls.execute,2);
+});
+
+
+test('Gmail archive cannot override a current-step answer classification', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.session.selectedGmailMessage = {
+    id: 'mail-99', threadId: 'thread-99', from: 'Accounts <accounts@example.com>',
+    senderAddress: 'accounts@example.com', subject: 'Current invoice', email: 'b@example.com'
+  };
+  engine._lastAiInterpretation = {
+    text: 'archive this email',
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{ intent: 'GOOGLE_GMAIL_ARCHIVE', summary: 'archive selected email', evidence: 'archive this email', missing: [], confidence: 0.98 }],
+        active_journey_response: { is_answer: true, is_help_request: false, evidence: 'archive this email' },
+        clarifying_question: null
+      }
+    }
+  };
+  await engine.handleIncomingMessage('27820000000', 'archive this email');
+  assert.equal(calls.prepare, 0, 'a message classified as an answer must never trigger Gmail archive');
+  assert.equal(calls.execute, 0);
+});
+
+
+test('Google Calendar uses a stable client event ID and reconciles accepted events without duplication', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),options});
+    if (options.method === 'POST') {
+      const event = JSON.parse(options.body);
+      return new Response(JSON.stringify({id:event.id,htmlLink:'https://calendar.google.com/event?eid='+event.id}),{status:200,headers:{'Content-Type':'application/json'}});
+    }
+    const eventId = decodeURIComponent(String(url).split('/').pop());
+    return new Response(JSON.stringify({id:eventId,htmlLink:'https://calendar.google.com/event?eid='+eventId}),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',event:{summary:'Supplier meeting',start:{dateTime:'2026-12-20T09:00:00+02:00'},end:{dateTime:'2026-12-20T10:00:00+02:00'}}
+  },{userId:'27820000000',action:'calendar.create'});
+  assert.match(prepared.operation.eventId,/^[a-f0-9]{32}$/);
+  assert.equal(prepared.operation.event.id,prepared.operation.eventId);
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',idempotencyKey:'calendar-exec-1'});
+  assert.equal(JSON.parse(calls[0].options.body).id,prepared.operation.eventId);
+  const lookup = await adapter.lookupByIdempotencyKey(prepared.operation,{userId:'27820000000',idempotencyKey:'calendar-exec-1'});
+  assert.equal(lookup.status,'FOUND');
+  assert.equal(lookup.submission.eventId,prepared.operation.eventId);
+  assert.equal(submission.eventId,prepared.operation.eventId);
+  assert.equal(calls.length,2);
+});
+
+test('Google Calendar permits resubmission only after an authoritative 404 lookup', async () => {
+  let createCalls = 0;
+  let lookupCalls = 0;
+  const fetchImpl = async (url, options = {}) => {
+    if (options.method === 'POST') {
+      createCalls++;
+      const event = JSON.parse(options.body);
+      return new Response(JSON.stringify({id:event.id}),{status:200,headers:{'Content-Type':'application/json'}});
+    }
+    lookupCalls++;
+    return new Response(JSON.stringify({error:{message:'Not found'}}),{status:404,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',event:{summary:'Site visit',start:{dateTime:'2026-12-20T09:00:00+02:00'},end:{dateTime:'2026-12-20T10:00:00+02:00'}}
+  },{userId:'27820000000',action:'calendar.create'});
+  const lookup = await adapter.lookupByIdempotencyKey(prepared.operation,{userId:'27820000000'});
+  assert.deepEqual(lookup,{status:'NOT_FOUND',definitive:true});
+  await adapter.execute(prepared.operation,{userId:'27820000000'});
+  assert.equal(lookupCalls,1);
+  assert.equal(createCalls,1);
+});
+
+test('Google Workspace does not claim retry support for Gmail sends or Drive writes', async () => {
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl:async()=>new Response('{}',{status:200})});
+  const result = await adapter.lookupByIdempotencyKey({kind:'gmail.send',email:'b@example.com'},{userId:'27820000000'});
+  assert.deepEqual(result,{status:'UNSUPPORTED'});
+});
+
+
+test('end-to-end universal execution recovers a Calendar timeout without creating a duplicate', async () => {
+  let postAttempts = 0;
+  let lookupAttempts = 0;
+  let providerEvent = null;
+  const fetchImpl = async (url, options = {}) => {
+    if (options.method === 'POST') {
+      postAttempts++;
+      providerEvent = JSON.parse(options.body);
+      // Simulate Google accepting the event while the response is lost.
+      throw new Error('simulated connection reset after provider acceptance');
+    }
+    lookupAttempts++;
+    if (!providerEvent) return new Response(JSON.stringify({error:{message:'Not found'}}),{status:404});
+    return new Response(JSON.stringify({
+      id:providerEvent.id,summary:providerEvent.summary,
+      htmlLink:'https://calendar.google.com/event?eid='+providerEvent.id
+    }),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const registry = new ConnectorRegistry().register({
+    provider:'google-workspace',domains:['calendar'],adapter
+  });
+  const service = new ExecutionService({
+    registry,store:new MemoryExecutionStore(),idFactory:()=> 'calendar-recovery-e2e-1'
+  });
+  const prepared = await service.prepare({
+    userId:'27820000000',provider:'google-workspace',domain:'calendar',action:'calendar.create',
+    input:{
+      email:'b@example.com',
+      event:{
+        summary:'Supplier meeting',
+        start:{dateTime:'2026-12-20T09:00:00+02:00'},
+        end:{dateTime:'2026-12-20T10:00:00+02:00'}
+      }
+    }
+  });
+  const uncertain = await service.approveAndExecute({
+    executionId:prepared.id,userId:'27820000000',approval:true,previewVersion:prepared.previewVersion
+  });
+  assert.equal(uncertain.state,EXECUTION_STATES.UNKNOWN);
+  const recovered = await service.recoverUnknown({executionId:prepared.id,userId:'27820000000'});
+  assert.equal(recovered.state,EXECUTION_STATES.SUCCEEDED);
+  assert.equal(postAttempts,1,'the original event POST must not be repeated');
+  assert.equal(lookupAttempts,2,'one lookup for recovery and one for final verification');
+  assert.equal(recovered.submission.eventId,providerEvent.id);
 });

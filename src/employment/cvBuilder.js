@@ -323,25 +323,21 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     if (typeof jp.hasPdp === 'boolean') driving.push('Professional Driving Permit: ' + (jp.hasPdp ? 'Yes' : 'No'));
     lines.push('DRIVING DETAILS', ...driving, '');
   }
+  const nonFormalExperience = isFact(jp.nonFormalExperience) ? clean(jp.nonFormalExperience) : '';
+  const nonFormalExample = isFact(jp.nonFormalExperienceExample) ? clean(jp.nonFormalExperienceExample) : '';
+  const hasDescriptiveNonFormalExperience = nonFormalExperience && !/^(?:yes|y|no|n|true|false)$/i.test(nonFormalExperience);
+  if (nonFormalExample || hasDescriptiveNonFormalExperience) {
+    lines.push('PRACTICAL, VOLUNTEER & PROJECT EXPERIENCE');
+    if (hasDescriptiveNonFormalExperience) lines.push(polishPhrase(nonFormalExperience));
+    if (nonFormalExample && nonFormalExample !== nonFormalExperience) lines.push(polishPhrase(nonFormalExample));
+    lines.push('');
+  }
   if (isFact(jp.interests)) lines.push('INTERESTS & ACTIVITIES', polishPhrase(clean(jp.interests)), '');
   const professionalReferences = academicValue(jp.professionalReferences || jp.references);
   if (professionalReferences) lines.push('PROFESSIONAL REFERENCES', professionalReferences, '');
   else if (!academic) lines.push('PROFESSIONAL REFERENCES', 'Available on request', '');
   else if (!academicValue(academicCv.references || academicCv.referencesAndCredentials)) lines.push('ACADEMIC REFERENCES', 'Available on request', '');
   return lines.join('\n').trim();
-}
-
-/** Recognise explicit candidate requests to receive their generated CV. */
-export function isCvDeliveryCommand(value) {
-  const text = String(value || '').trim().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
-  return /^(?:(?:please )?(?:send|resend|show|download)(?: me)? (?:my )?cv(?: again)?(?: please)?|(?:can you )?(?:send|resend)(?: me)? (?:a copy of )?(?:my )?cv(?: again)?(?: please)?|(?:i need|i want) (?:another|a new) copy of (?:my )?cv|(?:my cv|cv))$/i.test(text);
-}
-
-
-/** Explicitly request a fresh review draft from the saved job-seeker profile. */
-export function isCvRegenerationCommand(value) {
-  const text = String(value || '').trim().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
-  return /^(?:(?:please )?(?:regenerate|rebuild|redo|rewrite|refresh|improve|fix|change|update) (?:my )?cv|(?:please )?(?:make|create) (?:me )?(?:a )?(?:new|better|professional) cv|make (?:my )?cv better|generate (?:my )?cv|generate (?:me )?(?:a )?cv|update my cv draft)$/i.test(text);
 }
 
 /** Recognise candidate rejection, including a short reply to the review prompt. */

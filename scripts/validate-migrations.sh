@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MIGRATIONS_DIR="$ROOT/migrations"
+DB_FILE="$(mktemp "${TMPDIR:-/tmp}/mrai-migrations-XXXXXX.sqlite")"
+trap 'rm -f "$DB_FILE"' EXIT
+
+if ! command -v sqlite3 >/dev/null 2>&1; then
+  echo "sqlite3 is required for migration validation" >&2
+  exit 2
+fi
+
+mapfile -t migrations < <(find "$MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | LC_ALL=C sort)
+if (("${#migrations[@]}" == 0)); then
+  echo "No SQL migrations found" >&2
+  exit 2
+fi
+
+echo "Replaying ${#migrations[@]} migrations in filename order against a disposable SQLite database"
+for name in "${migrations[@]}"; do
+  file="$MIGRATIONS_DIR/$name"
+  echo "  APPLY $name"
+  {
+    printf 'PRAGMA foreign_keys=ON;\n'
+    cat "$file"
+  } | sqlite3 -batch -bail "$DB_FILE"
+
+  # Seed linked legacy employment records immediately before migration 0060
+  # rebuilds the application and dependent tables.
+  if [[ "$name" == "0059_core_v2_inbound_event_payload.sql" ]]; then
+    sqlite3 -batch -bail "$DB_FILE" <<'SQL'
+PRAGMA foreign_keys=ON;
+INSERT INTO employment_candidates
+  (candidate_id, phone_number, full_name, target_role, location, profile_json, created_at, updated_at)
+VALUES ('candidate-1', '27820000000', 'Migration Test Candidate', 'Store Manager', 'Sandton', '{}', 1, 1);
+INSERT INTO employment_employers
+  (employer_id, company_name, source_name, created_at, updated_at)
+VALUES ('employer-1', 'Migration Test Employer', 'TEST', 1, 1);
+INSERT INTO employment_vacancies
+  (vacancy_id, employer_id, title, company_name, location, source_name, created_at, updated_at)
+VALUES ('vacancy-1', 'employer-1', 'Store Manager', 'Migration Test Employer', 'Sandton', 'TEST', 1, 1);
+INSERT INTO employment_applications
+  (application_id, candidate_id, vacancy_id, application_ref, approved_snapshot_json, approved_snapshot_hash, created_at, updated_at)
+VALUES ('application-1', 'candidate-1', 'vacancy-1', 'MR-TEST-1', '{"approved":true}', 'snapshot-hash-1', 1, 1);
+INSERT INTO employment_application_events
+  (event_id, application_id, event_type, event_detail, occurred_at)
+VALUES ('event-1', 'application-1', 'APPROVED', 'Candidate approved pack', 2);
+INSERT INTO employment_recruitment_audit
+  (audit_id, employer_id, application_id, action, actor, occurred_at)
+VALUES ('audit-1', 'employer-1', 'application-1', 'REVIEWED', 'TEST', 3);
+INSERT INTO employment_candidate_notifications
+  (notification_id, application_id, candidate_id, notification_type, message_text, created_at, updated_at)
+VALUES ('notification-1', 'application-1', 'candidate-1', 'APPLICATION_UPDATE', 'Test notification', 4, 4);
+SQL
+  fi
+done
+
+# Confirm migration 0060 preserved the linked application history and its
+# approved evidence, then prove the uniqueness restriction was removed.
+assert_equal() {
+  local actual="$1" expected="$2" label="$3"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "FAIL: $label (expected '$expected', got '$actual')" >&2
+    exit 1
+  fi
+}
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_applications WHERE application_id='application-1';")" "1" "application row preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_application_events WHERE event_id='event-1';")" "1" "application event preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_recruitment_audit WHERE audit_id='audit-1';")" "1" "recruitment audit preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_candidate_notifications WHERE notification_id='notification-1';")" "1" "candidate notification preserved"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT approved_snapshot_json || ':' || approved_snapshot_hash FROM employment_applications WHERE application_id='application-1';")" '{"approved":true}:snapshot-hash-1' "approved application evidence preserved"
+sqlite3 -batch -bail "$DB_FILE" <<'SQL'
+PRAGMA foreign_keys=ON;
+INSERT INTO employment_applications
+  (application_id, candidate_id, vacancy_id, application_ref, created_at, updated_at)
+VALUES ('application-2', 'candidate-1', 'vacancy-1', 'MR-TEST-2', 5, 5);
+SQL
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM employment_applications WHERE candidate_id='candidate-1' AND vacancy_id='vacancy-1';")" "2" "candidate can reapply to same vacancy"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_employment_applications_queue','idx_employment_applications_ref','idx_employment_applications_candidate_vacancy','idx_recruitment_audit_application','idx_employment_notifications_queue');")" "5" "rebuilt employment indexes restored"
+assert_equal "$(sqlite3 "$DB_FILE" "SELECT COUNT(*) FROM pragma_table_info('employment_applications') WHERE name IN ('application_pack_json','application_pack_version','application_pack_reviewed_at','application_pack_sha256');")" "4" "application-pack snapshot columns retained"
+
+# Existing notification deduplication remains enforced after its table rebuild.
+if sqlite3 -batch -bail "$DB_FILE" 2>/dev/null <<'SQL'
+PRAGMA foreign_keys=ON;
+INSERT INTO employment_candidate_notifications
+  (notification_id, application_id, candidate_id, notification_type, message_text, created_at, updated_at)
+VALUES ('notification-duplicate', 'application-1', 'candidate-1', 'APPLICATION_UPDATE', 'Test notification', 5, 5);
+SQL
+then
+  echo "FAIL: notification uniqueness constraint was lost" >&2
+  exit 1
+fi
+
+violations="$(sqlite3 -batch "$DB_FILE" 'PRAGMA foreign_key_check;')"
+if [[ -n "$violations" ]]; then
+  echo "Foreign-key violations detected after migration replay:" >&2
+  printf '%s\n' "$violations" >&2
+  exit 1
+fi
+
+echo "PASS: all ${#migrations[@]} migrations applied; foreign_key_check is clean."
