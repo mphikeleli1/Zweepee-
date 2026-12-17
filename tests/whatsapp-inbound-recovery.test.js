@@ -59,7 +59,7 @@ function recoveryDb(seed) {
               Object.assign(row, { status: 'UNCERTAIN', processing_token: null, updated_at: updatedAt, last_error: 'RECOVERY_REPLAY_DID_NOT_COMPLETE' });
               return { meta: { changes: 1 } };
             }
-            if (query.includes("SET status='UNCERTAIN'") && query.includes('last_error=?')) {
+            if (query.includes("SET status='UNCERTAIN'") && query.includes('last_error=?') && !query.includes('recovery_notified_at=?')) {
               const [updatedAt, lastError, provider, messageId, token] = args;
               const row = events.get([provider,messageId].join(':'));
               if (!row || row.processing_token !== token || row.status !== 'PROCESSING') return { meta: { changes: 0 } };
@@ -211,6 +211,50 @@ test('events that exceed the replay attempt cap are quarantined and ask the send
   assert.equal(result.notified, 1);
   assert.equal(replays, 0);
   assert.deepEqual(messages, [WHATSAPP_INBOUND_RESEND_MESSAGE]);
+});
+
+
+
+test('a recovery batch sends at most one resend notice per sender', async () => {
+  const db = recoveryDb([
+    staleEvent({ message_id: 'message-1', processing_phase: 'SIDE_EFFECT' }),
+    staleEvent({ message_id: 'message-2', processing_phase: 'SIDE_EFFECT', updated_at: 2 }),
+    staleEvent({ message_id: 'message-3', processing_phase: 'SIDE_EFFECT', updated_at: 3 })
+  ]);
+  const messages = [];
+  const result = await reconcileStaleWhatsAppInboundEvents(db, {
+    now: 10 * 60 * 1000,
+    async replay() { assert.fail('unsafe events must not replay'); },
+    async notify(input) { messages.push(input.text); return true; }
+  });
+  assert.equal(result.notified, 1);
+  assert.equal(messages.length, 1);
+  assert.equal([...db.events.values()].filter(row => row.recovery_notified_at != null).length, 3);
+  const next = await reconcileStaleWhatsAppInboundEvents(db, {
+    now: 11 * 60 * 1000,
+    async replay() { assert.fail('unsafe events must not replay'); },
+    async notify(input) { messages.push(input.text); return true; }
+  });
+  assert.equal(next.examined, 0);
+  assert.equal(messages.length, 1);
+});
+
+
+
+test('an uncertain resend outcome is not retried for duplicate sender events in the same batch', async () => {
+  const db = recoveryDb([
+    staleEvent({ message_id: 'message-a', processing_phase: 'SIDE_EFFECT' }),
+    staleEvent({ message_id: 'message-b', processing_phase: 'SIDE_EFFECT', updated_at: 2 })
+  ]);
+  let noticeAttempts = 0;
+  const result = await reconcileStaleWhatsAppInboundEvents(db, {
+    now: 10 * 60 * 1000,
+    async replay() { assert.fail('unsafe events must not replay'); },
+    async notify() { noticeAttempts++; throw new Error('provider outcome uncertain'); }
+  });
+  assert.equal(noticeAttempts, 1);
+  assert.equal(result.skipped, 2);
+  assert.equal([...db.events.values()].filter(row => row.recovery_notified_at != null).length, 2);
 });
 
 
