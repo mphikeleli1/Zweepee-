@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent } from '../src/worker.js';
 
+const ENCRYPTION_SECRET = 'test-execution-encryption-secret-32-chars';
+
 function statefulD1() {
   const rows = new Map();
   return {
@@ -62,12 +64,14 @@ function statefulD1() {
 test('D1 duplicate insert is atomic and a duplicate in-flight event is not reclaimed', async () => {
   const db = statefulD1();
   const [first, second] = await Promise.all([
-    claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-1', { sender: '27820000000', messageText: 'first' }),
+    claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-1', { sender: '27820000000', messageText: 'first' }, null, ENCRYPTION_SECRET),
     claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-1', { sender: '27820000000', messageText: 'first' })
   ]);
   assert.equal([first, second].filter(x => x.claimed).length, 1);
   assert.equal([first, second].filter(x => x.duplicate).length, 1);
   assert.equal(db.rows.get('GREEN_API:event-1').status, 'PROCESSING');
+  assert.match(db.rows.get('GREEN_API:event-1').payload_json, /^enc:v1:/);
+  assert.equal(db.rows.get('GREEN_API:event-1').payload_json.includes('first'), false);
 });
 
 test('D1 retryable event can be reclaimed once and completed; completed duplicates stay completed', async () => {
