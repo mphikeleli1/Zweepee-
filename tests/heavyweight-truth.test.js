@@ -317,6 +317,13 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
     put: async (_key, value) => { saved = JSON.parse(value); }
   };
   const engine = new WhatsAppSessionEngine(kvSessions, null, null, db, {});
+  engine._lastAiInterpretation = {
+    text: 'SUBMIT',
+    result: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, is_help_request: false, journey_type: 'submission-approval', evidence: 'SUBMIT' }
+    } }
+  };
   const result = await engine.handleIncomingMessage('27820000000', 'SUBMIT');
   assert.match(result.text, /no verified submission connection yet/i);
   assert.match(result.text, /Nothing has been submitted or lodged/i);
