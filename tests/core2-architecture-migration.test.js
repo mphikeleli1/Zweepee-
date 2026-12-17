@@ -15,7 +15,7 @@ test('Core 2.0 migration guard detects the currently reachable legacy architectu
   assert.ok(report.workerLegacyDispatchMarkers.includes('sessionEngine.handleIncomingMessage('));
   assert.ok(report.workerLegacyDispatchMarkers.includes('new EmploymentJourneyEngine('));
   assert.ok(report.workerLegacyDispatchMarkers.includes('classifyMessage(env,'));
-  assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("if (greenMessage?.media?.kind === 'document')"));
+  assert.ok(report.workerPostCoreDomainDispatchMarkers.includes("if (greenMessage?.media?.kind === 'document')"));
   assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("sessionEngine.universalExecution?.googleOAuth"));
   assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("fulfillVerifiedFoodOrder({ env, restaurantOrders"));
   assert.ok(report.legacySessionCalls.length > 0);
@@ -32,6 +32,8 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
   assert.equal(report.intentGateStatus, 'KNOWN_INTENT_GATE_BOUNDARIES_PASS', JSON.stringify(report.intentGateChecks, null, 2));
   assert.equal(report.intentGateChecks.workerClassifiesEveryInboundInteractionBeforeDispatch, true);
   assert.equal(report.intentGateChecks.workerFailsClosedOnCoreFailure, true);
+  assert.equal(report.intentGateChecks.workerDocumentIntakeAfterCoreGate, true);
+  assert.equal(report.intentGateChecks.workerUnsupportedMediaFallbackAfterCoreGate, true);
   for (const [name, passed] of Object.entries(report.intentGateChecks)) {
     assert.equal(passed, true, name + ' must remain protected');
   }
