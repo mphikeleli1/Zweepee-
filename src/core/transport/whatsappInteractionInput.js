@@ -8,6 +8,7 @@ export function buildCoreInterpretationInput({
   messageText = '',
   buttonPayload = null,
   location = null,
+  media = null,
   storedSelection = null
 } = {}) {
   const text = typeof messageText === 'string' ? messageText.trim() : '';
@@ -22,11 +23,22 @@ export function buildCoreInterpretationInput({
 
   // Keep normal text and numbered choices exact; selection context is supplied
   // separately to the interpreter so evidence remains grounded in the user's "1".
-  if (!button && !hasLocation && !hasSelection) return text;
+  const mediaKind = typeof media?.kind === 'string' ? media.kind.slice(0, 40) : '';
+  const mediaName = typeof media?.fileName === 'string' ? media.fileName.slice(0, 120) : '';
+  const mediaType = typeof media?.mimeType === 'string' ? media.mimeType.slice(0, 120) : '';
+  const hasMedia = !!(mediaKind || mediaName || mediaType);
+
+  if (!button && !hasLocation && !hasSelection && !hasMedia) return text;
   if (hasSelection && !button && !hasLocation) return text;
 
   const parts = [];
   if (text) parts.push('User message: ' + text);
+  if (hasMedia) {
+    parts.push('The user attached a WhatsApp ' + (mediaKind || 'media') +
+      (mediaName ? ' named "' + mediaName.replace(/["\\]/g, '') + '"' : '') +
+      (mediaType ? ' with media type "' + mediaType.replace(/["\\]/g, '') + '"' : '') +
+      '. Interpret the attachment and any accompanying user message in the active journey context. The attachment is not approval for an action.');
+  }
   if (button) {
     parts.push('The user selected the interactive WhatsApp option "' + button +
       '" in response to the current mrAI question. Interpret it using the active journey context; do not treat it as permission for any unrelated action.');
