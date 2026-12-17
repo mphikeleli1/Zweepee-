@@ -159,6 +159,7 @@ test('explicitly retryable stale events are reclaimed through the same normal pa
   let replayed = 0;
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 10 * 60 * 1000,
+    encryptionSecret: TEST_ENCRYPTION_SECRET,
     async replay() {
       replayed++;
       Object.assign(db.events.get('GREEN_API:message-1'), { status: 'COMPLETED', processing_token: null });
@@ -175,6 +176,7 @@ test('an event with a prior side effect is not replayed and receives the exact r
   const messages = [];
   const dependencies = {
     now: 10 * 60 * 1000,
+    encryptionSecret: TEST_ENCRYPTION_SECRET,
     async replay() { replays++; return { status: 200 }; },
     async notify(input) { messages.push(input.text); return true; }
   };
@@ -188,10 +190,11 @@ test('an event with a prior side effect is not replayed and receives the exact r
 
 
 test('a live sender lock prevents the reconciler from claiming or replaying a stale event', async () => {
-  const db = recoveryDb([staleEvent()]);
+  const db = recoveryDb([await staleEvent()]);
   let replayCalls = 0;
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 10 * 60 * 1000,
+    encryptionSecret: TEST_ENCRYPTION_SECRET,
     async acquireSenderLock() { return null; },
     async replay() { replayCalls++; },
     async notify() { return true; }
@@ -209,6 +212,7 @@ test('events that exceed the replay attempt cap are quarantined and ask the send
   const messages = [];
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 10 * 60 * 1000,
+    encryptionSecret: TEST_ENCRYPTION_SECRET,
     async replay() { replays++; },
     async notify(input) { messages.push(input.text); return true; }
   });
@@ -229,6 +233,7 @@ test('a recovery batch sends at most one resend notice per sender', async () => 
   const messages = [];
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 10 * 60 * 1000,
+    encryptionSecret: TEST_ENCRYPTION_SECRET,
     async replay() { assert.fail('unsafe events must not replay'); },
     async notify(input) { messages.push(input.text); return true; }
   });
@@ -237,6 +242,7 @@ test('a recovery batch sends at most one resend notice per sender', async () => 
   assert.equal([...db.events.values()].filter(row => row.recovery_notified_at != null).length, 3);
   const next = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 11 * 60 * 1000,
+    encryptionSecret: TEST_ENCRYPTION_SECRET,
     async replay() { assert.fail('unsafe events must not replay'); },
     async notify(input) { messages.push(input.text); return true; }
   });
@@ -254,6 +260,7 @@ test('an uncertain resend outcome is not retried for duplicate sender events in 
   let noticeAttempts = 0;
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 10 * 60 * 1000,
+    encryptionSecret: TEST_ENCRYPTION_SECRET,
     async replay() { assert.fail('unsafe events must not replay'); },
     async notify() { noticeAttempts++; throw new Error('provider outcome uncertain'); }
   });
