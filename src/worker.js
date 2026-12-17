@@ -1673,7 +1673,10 @@ const worker = {
           journeyLabel: isStoredDriveSelection ? 'saved Google Drive results' : 'saved Gmail inbox results',
           currentQuestion: 'The user has already been shown these saved results: ' + savedSelectionLabels +
             '. Interpret the incoming number as a selection from this exact list. Do not start a new search or perform a write.',
-          answerContract: { type: 'choice' }
+          answerContract: {
+            type: 'choice',
+            values: savedSelectionItems.map((_item, index) => String(index + 1))
+          }
         } : null;
         const existingSelectionContextIndex = isStoredDriveSelection
           ? activeJourneyContexts.findIndex(item => item.type === 'google-drive-file-selection')
