@@ -37,12 +37,12 @@ test('D1 approval store inserts only into the isolated Core 2.0 ledger', async (
 test('D1 approval store rejects corrupt or inconsistent records', async () => {
   const encrypted = await encryptCoreRecord(approval, KEY, 'core_v2_approvals', 'wa:1', 'a-1');
   const validRow = { actor_id: 'wa:1', approval_id: 'a-1', status: 'PENDING', version: 1, record_json: encrypted };
-  assert.deepEqual(await createD1ApprovalStore(fakeDb({ row: validRow })).get('wa:1', 'a-1'), approval);
-  const badVersion = createD1ApprovalStore(fakeDb({ row: { ...validRow, version: 2 } }));
+  assert.deepEqual(await createD1ApprovalStore(fakeDb({ row: validRow }), KEY).get('wa:1', 'a-1'), approval);
+  const badVersion = createD1ApprovalStore(fakeDb({ row: { ...validRow, version: 2 } }), KEY);
   assert.equal(await badVersion.get('wa:1', 'a-1'), null);
-  const badStatus = createD1ApprovalStore(fakeDb({ row: { ...validRow, status: 'CONSUMED' } }));
+  const badStatus = createD1ApprovalStore(fakeDb({ row: { ...validRow, status: 'CONSUMED' } }), KEY);
   assert.equal(await badStatus.get('wa:1', 'a-1'), null);
-  const wrongOwner = createD1ApprovalStore(fakeDb({ row: { ...validRow, actor_id: 'wa:other' } }));
+  const wrongOwner = createD1ApprovalStore(fakeDb({ row: { ...validRow, actor_id: 'wa:other' } }), KEY);
   assert.equal(await wrongOwner.get('wa:1', 'a-1'), null);
 });
 
