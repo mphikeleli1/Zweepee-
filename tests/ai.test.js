@@ -41,7 +41,9 @@ test('AI: debug command and formatter', () => {
   assert.equal(isAiDebugCommand('What did you understand?'), true);
   assert.equal(isAiDebugCommand('kfc'), false);
   const out = formatInterpretations([{ text: 'kfc', ok: true, interpretation: { language: 'en', tasks: good.tasks } }]);
-  assert.ok(out.includes('FOOD_GROCERY_ORDER') && out.includes('which hospital'));
+  assert.ok(out.includes('FOOD_GROCERY_ORDER'));
+  assert.ok(out.includes('Message details withheld for privacy'));
+  assert.equal(out.includes('which hospital'), false);
 });
 
 test('AI: falls back to the next model when one is retired, and reads OpenAI-style replies', async () => {

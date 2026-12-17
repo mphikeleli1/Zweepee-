@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent, markWhatsAppInboundEventPhase
 } from '../src/worker.js';
+import { decryptInboundPayload } from '../src/whatsapp/inboundPayloadCrypto.js';
+
+const TEST_ENCRYPTION_SECRET = 'test-only-inbound-recovery-encryption-secret';
 
 function fakeDb() {
   const events = new Map();
@@ -30,7 +33,7 @@ function fakeDb() {
                 const [provider, messageId, receivedAt, token, updatedAt, payloadJson] = args;
                 const key = provider + ':' + messageId;
                 if (events.has(key)) return { meta: { changes: 0 } };
-                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, processing_token: token, updatedAt, payloadJson: payloadJson ? JSON.parse(payloadJson) : null, processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0 });
+                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, processing_token: token, updatedAt, payloadJson: payloadJson || null, processing_phase: 'SAFE_PREPARATION', recovery_attempts: 0 });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='PROCESSING'") && sql.includes("status='RETRYABLE'")) {
@@ -132,7 +135,7 @@ test('scheduled recovery token can reclaim only the exact event lease it owns', 
   const db = fakeDb();
   const first = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', {
     sender: '+27123456789', messageText: 'Show my Drive files', replayableText: true
-  });
+  }, null, TEST_ENCRYPTION_SECRET);
   const row = db.events.get('GREEN_API:message-recovery');
   const recoveryToken = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   Object.assign(row, { processing_token: recoveryToken, token: recoveryToken, status: 'PROCESSING' });
@@ -142,7 +145,8 @@ test('scheduled recovery token can reclaim only the exact event lease it owns', 
   assert.equal(recovered.token, recoveryToken);
   const wrong = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-recovery', null, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
   assert.equal(wrong.claimed, false);
-  assert.equal(row.payloadJson.replayableText, true);
+  assert.ok(row.payloadJson.startsWith('enc:v1:'));
+  assert.equal((await decryptInboundPayload(row.payloadJson, TEST_ENCRYPTION_SECRET)).replayableText, true);
   assert.ok(first.token);
 });
 
@@ -179,17 +183,32 @@ test('invalid providers and overlong IDs fail closed', async () => {
 test('durable deduplication fails closed when D1 is unavailable', async () => {
   await assert.rejects(() => claimWhatsAppInboundEvent(null, 'GREEN_API', 'message-1'), /DURABLE_INBOUND_DEDUPLICATION_UNAVAILABLE/);
 });
-test('normalized inbound payload is durably retained for later reconciliation', async () => {
+test('inbound recovery payload is encrypted at rest and decrypts only with the configured key', async () => {
   const db = fakeDb();
+  const secret = TEST_ENCRYPTION_SECRET;
   const result = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-payload', {
-    sender: '+27123456789', messageText: 'Please order food', buttonPayload: 'CONFIRM',
-    location: { latitude: -26.2, longitude: 28.0 }
-  });
+    sender: '+27123456789', messageText: 'Please order food', buttonPayload: null,
+    location: null, replayableText: true
+  }, null, secret);
   assert.equal(result.claimed, true);
   const saved = db.events.get('GREEN_API:message-payload').payloadJson;
-  assert.equal(saved.sender, '+27123456789');
-  assert.equal(saved.messageText, 'Please order food');
-  assert.equal(saved.buttonPayload, 'CONFIRM');
-  assert.equal(saved.location.latitude, -26.2);
-  assert.equal(saved.location.longitude, 28.0);
+  assert.match(saved, /^enc:v1:/);
+  assert.equal(saved.includes('Please order food'), false);
+  assert.equal(saved.includes('+27123456789'), false);
+  const decrypted = await decryptInboundPayload(saved, secret);
+  assert.equal(decrypted.sender, '+27123456789');
+  assert.equal(decrypted.messageText, 'Please order food');
+  assert.equal(decrypted.buttonPayload, null);
+  assert.equal(decrypted.location, null);
+  assert.ok(Number.isFinite(decrypted.receivedAt));
+  assert.equal(decrypted.replayableText, true);
+  assert.equal(await decryptInboundPayload(saved, 'wrong-secret-that-is-long-enough-32'), null);
+});
+
+test('missing encryption key stores no inbound recovery payload', async () => {
+  const db = fakeDb();
+  await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-no-key', {
+    sender: '+27123456789', messageText: 'private message', replayableText: true
+  });
+  assert.equal(db.events.get('GREEN_API:message-no-key').payloadJson, null);
 });

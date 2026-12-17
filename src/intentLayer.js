@@ -520,31 +520,64 @@ export async function interpretMessage(env, userText, context = null) {
 
 const LOG_KEY = (waId) => `ailog:${waId}`;
 
-export async function logInterpretation(kv, waId, text, result) {
+function privacySafeInterpretation(result) {
+  if (!result?.ok || !result?.interpretation) {
+    return { ok: false, reason: 'INTERPRETATION_UNAVAILABLE' };
+  }
+  const interpretation = result.interpretation;
+  return {
+    ok: true,
+    interpretation: {
+      language: str(interpretation.language, 24) || 'unknown',
+      tasks: (Array.isArray(interpretation.tasks) ? interpretation.tasks : [])
+        .slice(0, 6)
+        .map(task => ({
+          intent: str(task?.intent, 64) || 'OTHER',
+          confidence: Number.isFinite(Number(task?.confidence))
+            ? Math.max(0, Math.min(1, Number(task.confidence))) : 0
+        })),
+      droppedUnsupported: Math.max(0, Math.min(20, Number(interpretation.droppedUnsupported) || 0))
+    }
+  };
+}
+
+export async function logInterpretation(kv, waId, _text, result) {
   if (!kv) return;
-  let log = [];
-  try { const raw = await kv.get(LOG_KEY(waId)); if (raw) log = JSON.parse(raw); } catch (_) {}
-  log.unshift({ at: new Date().toISOString(), text: String(text).slice(0, 300), ...result });
-  await kv.put(LOG_KEY(waId), JSON.stringify(log.slice(0, 10)), { expirationTtl: 86400 * 7 });
+  // Previous diagnostic records contained raw messages and extracted entities.
+  // Delete the old record instead of carrying that sensitive history forward.
+  try { await kv.delete?.(LOG_KEY(waId)); } catch (_) {}
+  const safe = privacySafeInterpretation(result);
+  await kv.put(LOG_KEY(waId), JSON.stringify([{
+    at: new Date().toISOString(),
+    ...safe
+  }]), { expirationTtl: 86400 });
 }
 
 export async function readInterpretations(kv, waId, n = 3) {
   if (!kv) return [];
-  try { const raw = await kv.get(LOG_KEY(waId)); return raw ? JSON.parse(raw).slice(0, n) : []; } catch (_) { return []; }
+  try {
+    const raw = await kv.get(LOG_KEY(waId));
+    if (!raw) return [];
+    const entries = JSON.parse(raw);
+    return (Array.isArray(entries) ? entries : []).slice(0, n).map(entry => ({
+      at: entry?.at || null,
+      ...privacySafeInterpretation(entry)
+    }));
+  } catch (_) { return []; }
 }
 
 export function formatInterpretations(entries) {
-  if (!entries.length) return 'I have not read any of your messages with the AI yet. Send me a normal message first, then ask again.';
-  return '🧠 *What I understood (AI, watch-only)*\n\n' + entries.map((e, i) => {
-    const head = `${i + 1}. "${e.text}"`;
-    if (!e.ok) return `${head}\n   ⚠️ ${e.reason}`;
-    const tasks = e.interpretation.tasks.map((t) => {
-      const ents = Object.entries(t.entities).map(([k, v]) => `${k}: ${v}`).join(', ');
-      return `   • ${t.intent} (${Math.round(t.confidence * 100)}%) ${t.summary}${ents ? ` [${ents}]` : ''}${t.missing.length ? `\n     still need: ${t.missing.join('; ')}` : ''}`;
-    }).join('\n');
-    const dropNote = e.interpretation.droppedUnsupported ? `\n   🛡️ ${e.interpretation.droppedUnsupported} unsupported guess(es) discarded` : '';
-    return `${head}\n   language: ${e.interpretation.language}\n${tasks}${dropNote}`;
-  }).join('\n\n');
+  if (!entries.length) return 'I have not read any recent messages with the AI yet. Send me a normal message first, then ask again.';
+  return '🧠 *What I understood (AI, watch-only)*\\n\\n' + entries.map((entry, index) => {
+    const head = `${index + 1}. Message details withheld for privacy`;
+    if (!entry.ok) return `${head}\\n   ⚠️ Interpretation unavailable`;
+    const tasks = (entry.interpretation?.tasks || []).map(task =>
+      `   • ${task.intent} (${Math.round(task.confidence * 100)}%)`
+    ).join('\\n');
+    const dropNote = entry.interpretation?.droppedUnsupported
+      ? `\\n   🛡️ ${entry.interpretation.droppedUnsupported} unsupported guess(es) discarded` : '';
+    return `${head}\\n   language: ${entry.interpretation?.language || 'unknown'}\\n${tasks || '   No actionable task identified'}${dropNote}`;
+  }).join('\\n\\n');
 }
 
 export function isAiDebugCommand(text) {
