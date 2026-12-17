@@ -63,6 +63,34 @@ test('employment source health reports provider configuration without exposing s
     }
   });
   assert.equal(result.status, 200);
+  const lanes = result.body.sourceNetwork;
+  assert.deepEqual(lanes.map((lane) => lane.lane), [
+    'GOVERNMENT_AND_PUBLIC_SERVICE', 'DIRECT_EMPLOYERS', 'RECRUITMENT_PLATFORMS',
+    'JOB_BOARDS_AND_AGENCIES', 'EDUCATION_FUNDING_AND_FREE_TRAINING',
+    'SCHOOL_ADMISSIONS_AND_PLACEMENT', 'SCHOOL_LEAVER_TRANSITIONS',
+    'TERTIARY_ADMISSIONS_AND_STUDENT_LIFECYCLE', 'EARLY_CAREER_AND_SPECIALIST'
+  ]);
+  const allSources = lanes.flatMap((lane) => lane.sources);
+  assert.equal(allSources.find((source) => source.id === 'ADZUNA').state, 'PERMISSION_GATED');
+  assert.equal(allSources.find((source) => source.id === 'DPSA_CIRCULARS').state, 'INTEGRATED');
+  assert.equal(allSources.find((source) => source.id === 'WORKDAY').state, 'PLANNED');
+  for (const id of [
+    'BURSARIES_AND_SCHOLARSHIPS', 'STUDY_GRANTS_AND_FINANCIAL_AID',
+    'FREE_ONLINE_COURSES', 'FREE_VOCATIONAL_TRAINING', 'TVET_SETA_AND_PUBLIC_TRAINING'
+  ]) assert.equal(allSources.find((source) => source.id === id).state, 'PLANNED');
+  for (const id of [
+    'PROVINCIAL_SCHOOL_ADMISSIONS', 'PUBLIC_HIGH_SCHOOL_ADMISSIONS',
+    'INDEPENDENT_SCHOOL_ADMISSIONS', 'SCHOOL_ADMISSIONS_APPEALS',
+    'SCHOOL_FEES_AND_ASSISTANCE', 'SCHOOL_ADMISSIONS_DOCUMENTS',
+    'SCHOOL_TRANSFERS_AND_RELOCATIONS', 'SCHOOL_WAITLIST_AND_APPEALS',
+    'SCHOOL_SUPPORT_SERVICES', 'GRADE_12_POSTSCHOOL_APPLICATIONS',
+    'SCHOOL_LEAVER_BURSARIES', 'SCHOOL_LEAVER_TRAINING', 'SCHOOL_LEAVER_GAP_YEAR',
+    'MATRIC_EXAM_AND_RESULTS', 'MATRIC_CERTIFICATE_SERVICES',
+    'POSTSCHOOL_APPLICATION_TRACKING', 'UNIVERSITY_ADMISSIONS',
+    'TVET_COLLEGE_ADMISSIONS', 'PRIVATE_COLLEGE_ADMISSIONS',
+    'STUDENT_RESIDENCE_APPLICATIONS', 'STUDENT_REGISTRATION',
+    'STUDENT_FINANCIAL_AID', 'STUDENT_APPLICATION_TRACKING'
+  ]) assert.equal(allSources.find((source) => source.id === id).state, 'PLANNED');
   const bySource = Object.fromEntries(result.body.sources.map((item) => [item.source, item]));
   assert.equal(bySource.DPSA.state, 'NOT_RUN');
   assert.equal(bySource.GOVPOSTS.state, 'BLOCKED_PERMISSION');
