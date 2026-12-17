@@ -201,7 +201,7 @@ export function buildCoreInterpretationMessages(message, context = {}) {
     'Choose intents only from this allowlist: ' + CORE_INTENTS.join(', ') + '.',
     'Classify natural requests from South African users across English, isiZulu, isiXhosa, Afrikaans, Sesotho, Setswana, slang, code-switching, misspellings and voice transcription. A message may contain several independent requests; emit one task per request in the order expressed. Never force a short request into an active interview answer merely because it is short.',
     'For FOOD_GROCERY_ORDER, recognise food, grocery, restaurant and menu requests, including local items such as kota, bunny chow, pap, boerewors, vetkoek, amagwinya, slap chips and gatsby. "Streetwise 2" is a KFC menu item even when no restaurant is named. Words such as lekker, tasty, spicy, quick or fancy are preferences, not store names. Preserve only exact user-stated item, store, preference, child age, quantity, budget and delivery/collection details. Do not invent ingredients, prices, availability or suitability.',
-    'An unfamiliar or misspelled object in a short imperative remains a request when the sentence structure shows the user wants something. In the mrAI South African food context, "Get khc" is a FOOD_GROCERY_ORDER request: preserve "khc" exactly as the store entity and let deterministic catalogue resolution decide whether it matches KFC. Do not rewrite it to KFC in the interpreter or claim a catalogue match before verification. If the domain itself is unclear, return UNCLEAR.',
+    'A short imperative that asks to get, order, buy, or find something may still be a clear request when the object or merchant name is unfamiliar or misspelled. Classify from the complete request and surrounding domain evidence; preserve any stated merchant or item text exactly and let deterministic catalogue resolution decide whether it matches. Never require a merchant name to appear in a memorized alias list, and never normalize or invent a merchant name in the interpreter. If the domain itself is unclear, return UNCLEAR.',
     'For RETAIL_SHOPPING distinguish buying goods from ordering prepared food. For GIFT_OR_DELIVERY_TO_OTHER preserve the item, recipient and exact delivery location/date the user stated. In isiZulu, suffixes such as "-ni", "esi-" or "e-" can indicate a place (for example esibhedlela means at the hospital), not a person.',
     'For JOB_SEEKING, preserve the exact occupation or role the user requests in the role entity. Do not infer a role from a saved profile or previous conversation when the current message does not state one. A new role request during an active job interview is a NEW_REQUEST, never an interview answer. When the user explicitly asks to continue, resume or carry on a paused work-history interview, classify JOB_SEEKING and extract the exact operation phrase as operation; deterministic Worker code will resume only that saved interview. Do not treat a continuation command as an answer to the pending interview question.',
     'For CV_REQUEST distinguish creating a draft, regenerating a draft, sending an already-approved CV, replacing a document, and editing a section. Extract operation and section as exact source text spans; do not emit invented enum values. "Send/resend my CV" means deliver the existing approved CV; "fix/change/improve my CV" means edit; "make/rebuild/regenerate a new CV" means prepare a fresh review draft. Never imply approval or permission to share.',
@@ -281,6 +281,23 @@ function independentAgreement(primary, verifier) {
   return true;
 }
 
+function normalizeActiveJourneyDisposition(parsed, context = {}) {
+  if (!context.activeJourney || !parsed || typeof parsed !== 'object' ||
+      !parsed.journey || typeof parsed.journey !== 'object') return parsed;
+
+  // NONE is reserved for messages with no active journey. If the model has
+  // independently identified one or more grounded new tasks but omitted the
+  // required journey disposition, deterministically label the tasks NEW_REQUEST.
+  // This never creates an answer, advances a journey, or supplies task content.
+  const journey = parsed.journey;
+  if (journey.disposition !== 'NONE' || !Array.isArray(parsed.tasks) ||
+      parsed.tasks.length === 0 || journey.answer != null ||
+      journey.journeyId != null || journey.questionId != null || journey.stateVersion != null) {
+    return parsed;
+  }
+  return { ...parsed, journey: { disposition: 'NEW_REQUEST' } };
+}
+
 function validationOptions(context, overrides = {}) {
   return {
     activeJourney: context.activeJourney ? {
@@ -337,7 +354,8 @@ export async function interpretInboundMessage(env, message, context = {}, option
       return result;
     }
     const grounded = alignExactEvidenceSpans(parsed, message);
-    const checked = validateInterpretationEnvelope(grounded, message, validation);
+    const normalized = normalizeActiveJourneyDisposition(grounded, context);
+    const checked = validateInterpretationEnvelope(normalized, message, validation);
     if (!checked.ok) errors.push({
       model,
       reason: checked.code,
