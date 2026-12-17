@@ -102,7 +102,13 @@ export async function collectCore2ArchitectureAudit() {
     sessionShoppingClarificationRequiresCoreShoppingIntent: session.includes('if (coreShoppingRequest && isVagueProductQuery(text))'),
     legacyRouterIsExplicitOnly:
       /return metadata\.explicitIntent \|\| null;/.test(routerClassifier) &&
-      !/\.includes\(|\.startsWith\(/.test(routerClassifier)
+      !/\.includes\(|\.startsWith\(/.test(routerClassifier),
+    workerSavedTaskResumeRequiresCoreIntent:
+      worker.includes("task.intent === 'RESUME_SAVED_TASK' && task.evidence === incomingForIntent") &&
+      !worker.includes("if (!buttonPayload && /^(?:resume|continue)"),
+    sessionSavedTaskResumeRequiresCoreIntent:
+      session.includes("task.intent === 'RESUME_SAVED_TASK' && task.evidence === gateText") &&
+      !session.includes("if (!buttonPayload && /^(?:resume|continue)")
   };
   const intentGateStatus = Object.values(intentGateChecks).every(Boolean)
     ? 'KNOWN_INTENT_GATE_BOUNDARIES_PASS'

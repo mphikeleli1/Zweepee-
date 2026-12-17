@@ -198,7 +198,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -264,7 +264,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     const deps = useCoreInterpreter ? {} : {
       interpretMessage: async (...args) => {
         if (captureClassifierContext) classifierContexts.push(args[2]);
-        const result = await interpretMessage(...args);
+        const result = classifierResult || await interpretMessage(...args);
         if (captureClassifierContext) classifierResults.push(result);
         return result;
       }
@@ -1340,28 +1340,56 @@ test('low-confidence OTHER cannot hijack an active employment interview', async 
   assert.doesNotMatch(reply, /drone specialist pilot|job seeker profile/i);
 });
 
-test('CV work-history follow-up is parked during a new food request and restored with its prompt', async () => {
+test('an active CV follow-up is parked during a new food request and restored with its prompt', async () => {
   const original = completedState();
+  const foodRequest = 'Order from Mzansi Grill';
   const first = await sendWhatsAppMessage({
-    text: 'Get me KFC',
+    text: foodRequest,
     initialState: original,
     initialSession: { cvAwaiting: true },
+    useCoreInterpreter: true,
     aiResults: [{
+      schemaVersion: '2.0',
+      interpretationId: 'test-food-request',
       language: 'en',
-      tasks: [task('FOOD_GROCERY_ORDER', 'Get me KFC', 'order KFC')],
-      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-      clarifying_question: null
+      tasks: [{
+        taskId: 'food-task',
+        intent: 'FOOD_GROCERY_ORDER',
+        evidence: [{ start: 0, end: foodRequest.length, text: foodRequest }],
+        entities: [{
+          type: 'store', value: 'Mzansi Grill',
+          evidence: { start: foodRequest.indexOf('Mzansi Grill'), end: foodRequest.indexOf('Mzansi Grill') + 'Mzansi Grill'.length, text: 'Mzansi Grill' }
+        }],
+        missing: [],
+        confidence: 0.96
+      }],
+      journey: { disposition: 'NEW_REQUEST' }
     }]
   });
   const parked = JSON.parse(await first.sessionsKv.get(`session:${sender}`));
   assert.equal(parked.cvAwaiting ?? undefined, undefined, 'the CV follow-up must be parked while the food request is handled');
   assert.ok(parked.parkedSessionJourneys?.some(item => item.fields?.cvAwaiting === true));
 
+  const resumeText = 'resume';
   const resumed = await sendWhatsAppMessage({
-    text: 'resume',
+    text: resumeText,
     usersKv: first.usersKv,
     sessionsKv: first.sessionsKv,
-    aiResults: [noTask]
+    useCoreInterpreter: true,
+    aiResults: [{
+      schemaVersion: '2.0',
+      interpretationId: 'test-resume-saved-task',
+      language: 'en',
+      tasks: [{
+        taskId: 'resume-task',
+        intent: 'RESUME_SAVED_TASK',
+        evidence: [{ start: 0, end: resumeText.length, text: resumeText }],
+        entities: [],
+        missing: [],
+        confidence: 0.96
+      }],
+      journey: { disposition: 'NONE' }
+    }]
   });
   const reply = resumed.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.equal(JSON.parse(await resumed.sessionsKv.get(`session:${sender}`)).cvAwaiting, true);
@@ -1798,7 +1826,15 @@ test('real WhatsApp webhook parks and restores commerce and Google Workspace jou
     text: 'continue',
     initialState: original,
     initialSession: parkedSession,
-    aiResults: [noTask]
+    classifierResult: {
+      ok: true,
+      interpretation: {
+        language: 'en',
+        tasks: [task('RESUME_SAVED_TASK', 'continue', 'resume saved task')],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }
+    }
   });
   assert.equal(resumed.response.status, 200);
   const restored = JSON.parse(resumed.sessionKvValues[`session:${sender}`]);

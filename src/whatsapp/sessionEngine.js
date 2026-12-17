@@ -2649,7 +2649,11 @@ export class WhatsAppSessionEngine {
       task.intent === 'JOB_SEEKING' &&
       typeof task.evidence === 'string' && task.evidence.trim()
     );
-    if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(gateText) &&
+    const isCoreAuthorizedSavedTaskResume = gateTasks.some(task =>
+      task.intent === 'RESUME_SAVED_TASK' && task.evidence === gateText
+    ) && gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true &&
+      gateInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
+    if (!buttonPayload && isCoreAuthorizedSavedTaskResume &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
       const parked = gateSession.parkedSessionJourneys.pop();
       // If another journey is currently active, checkpoint it before restoring
