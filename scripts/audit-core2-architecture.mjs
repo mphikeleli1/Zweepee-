@@ -127,10 +127,15 @@ export async function collectCore2ArchitectureAudit() {
       session.includes("activeJourneyAnswer('submission-approval')") &&
       session.includes("activeJourneyAnswer('employer-registration')") &&
       session.includes("activeJourneyAnswer('restaurant-menu-setup')"),
+    sessionDocumentClassificationRequiresOwnedJourney:
+      session.includes("activeJourneyAnswer('document-intake-classification')") &&
+      session.includes("if (intakeSession.pendingDocumentIntake &&") &&
+      !session.includes("intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED'"),
     workerSuppliesActiveJourneyAnswerContracts:
       worker.includes("type: 'submission-approval'") &&
       worker.includes("type: 'employer-registration'") &&
       worker.includes("type: 'restaurant-menu-setup'") &&
+      worker.includes("type: 'document-intake-classification'") &&
       worker.includes("answerContract: { type: 'free_text' }"),
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
