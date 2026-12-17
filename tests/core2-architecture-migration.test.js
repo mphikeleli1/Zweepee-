@@ -38,6 +38,7 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
   assert.equal(report.intentGateChecks.sessionAccountErasureRequiresCoreIntent, true);
   assert.equal(report.intentGateChecks.sessionAccountErasureConfirmationRequiresOwnedJourney, true);
   assert.equal(report.intentGateChecks.sessionBusinessAndCvRoutesRequireCore, true);
+  assert.equal(report.intentGateChecks.sessionNameChangesRequireCore, true);
   assert.equal(report.intentGateChecks.sessionSubmissionControlsRequireOwnedJourney, true);
   assert.equal(report.intentGateChecks.sessionDocumentClassificationRequiresOwnedJourney, true);
   assert.equal(report.intentGateChecks.sessionTaskPlanControlsRequireOwnedJourney, true);
