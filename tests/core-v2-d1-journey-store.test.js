@@ -76,7 +76,7 @@ test('D1 compare-and-swap is bound to actor, journey and expected version', asyn
 });
 
 test('D1 compare-and-swap reports conflicts instead of claiming a transition', async () => {
-  const store = createD1JourneyStore(fakeDb({ changes: 0 }));
+  const store = createD1JourneyStore(fakeDb({ changes: 0 }), KEY);
   assert.equal(await store.compareAndSwap('wa:1', 'j-1', 1, record({ version: 2 })), false);
 });
 
