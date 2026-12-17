@@ -1,11 +1,76 @@
-import { CORE_INTENTS, INTERPRETATION_SCHEMA_VERSION } from './schema.js';
+import { CORE_INTENTS, INTERPRETATION_SCHEMA_VERSION, JOURNEY_DISPOSITIONS } from './schema.js';
 import { validateInterpretationEnvelope } from './validator.js';
 import { ENTITY_SCHEMAS, CONFIDENCE_THRESHOLDS } from './entitySchemas.js';
 
 const STRUCTURED_OUTPUT_MODELS = Object.freeze([
-  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  '@cf/meta/llama-3.1-8b-instruct'
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 ]);
+
+const EVIDENCE_SPAN_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    start: { type: 'integer' },
+    end: { type: 'integer' },
+    text: { type: 'string' }
+  },
+  required: ['start', 'end', 'text']
+};
+
+// Constrain the version and envelope shape at generation time. The runtime
+// validator remains authoritative and independently checks every source span.
+const CORE_INTERPRETATION_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    schemaVersion: { type: 'string', enum: [INTERPRETATION_SCHEMA_VERSION] },
+    interpretationId: { type: 'string' },
+    language: { type: 'string' },
+    tasks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string' },
+          intent: { type: 'string', enum: CORE_INTENTS },
+          evidence: { type: 'array', items: EVIDENCE_SPAN_JSON_SCHEMA },
+          entities: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string' },
+                value: { type: 'string' },
+                evidence: EVIDENCE_SPAN_JSON_SCHEMA
+              },
+              required: ['type', 'value', 'evidence']
+            }
+          },
+          missing: { type: 'array', items: { type: 'string' } },
+          confidence: { type: 'number' }
+        },
+        required: ['taskId', 'intent', 'evidence', 'entities', 'missing', 'confidence']
+      }
+    },
+    journey: {
+      type: 'object',
+      properties: {
+        disposition: { type: 'string', enum: JOURNEY_DISPOSITIONS },
+        journeyId: { type: 'string' },
+        questionId: { type: 'string' },
+        stateVersion: { type: ['string', 'number'] },
+        answer: {
+          type: 'object',
+          properties: {
+            value: { type: ['string', 'number', 'boolean'] },
+            evidence: EVIDENCE_SPAN_JSON_SCHEMA
+          },
+          required: ['value', 'evidence']
+        }
+      },
+      required: ['disposition']
+    }
+  },
+  required: ['schemaVersion', 'interpretationId', 'language', 'tasks', 'journey']
+};
 
 const DEFAULT_MODELS = Object.freeze([
   ...STRUCTURED_OUTPUT_MODELS,
@@ -218,7 +283,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
         max_tokens: 1400,
         temperature: 0,
         ...(STRUCTURED_OUTPUT_MODELS.includes(model)
-          ? { response_format: { type: 'json_object' } }
+          ? { response_format: { type: 'json_schema', json_schema: CORE_INTERPRETATION_JSON_SCHEMA } }
           : {})
       });
     } catch (error) {
