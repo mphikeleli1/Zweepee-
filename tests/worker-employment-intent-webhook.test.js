@@ -198,7 +198,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -234,25 +234,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       run: async (_model, input) => {
         if (beforeAI) await beforeAI();
         aiInputs.push(input);
-        const legacyResult = classifierResult?.interpretation;
-        const result = legacyResult ? {
-          schemaVersion: '2.0',
-          interpretationId: 'test-core-interpretation',
-          language: legacyResult.language || 'en',
-          tasks: (legacyResult.tasks || []).map((item, index) => {
-            const evidenceText = String(item.evidence || '');
-            const start = String(text).indexOf(evidenceText);
-            return {
-              taskId: `test-task-${index + 1}`,
-              intent: item.intent,
-              evidence: [{ start, end: start + evidenceText.length, text: evidenceText }],
-              entities: [],
-              missing: item.missing || [],
-              confidence: item.confidence ?? 0.96
-            };
-          }),
-          journey: { disposition: legacyResult.active_journey_response?.is_answer ? 'ANSWER' : 'NEW_REQUEST' }
-        } : aiResults[Math.min(aiCalls, aiResults.length - 1)];
+        const result = aiResults[Math.min(aiCalls, aiResults.length - 1)];
         aiCalls += 1;
         return { response: JSON.stringify(result || { language: 'en', tasks: [], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: 'Please clarify.' }) };
       }
@@ -282,7 +264,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     const deps = useCoreInterpreter ? {} : {
       interpretMessage: async (...args) => {
         if (captureClassifierContext) classifierContexts.push(args[2]);
-        const result = classifierResult || await interpretMessage(...args);
+        const result = await interpretMessage(...args);
         if (captureClassifierContext) classifierResults.push(result);
         return result;
       }
