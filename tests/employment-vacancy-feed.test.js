@@ -29,6 +29,25 @@ test('Adzuna feed is closed unless commercial permission and credentials are con
   assert.equal(calls, 0);
 });
 
+test('Adzuna search terms are fetched concurrently while vacancy writes remain safe', async () => {
+  const requested = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const feed = new AdzunaSouthAfricaFeed(async (url) => {
+    requested.push(new URL(url).searchParams.get('what'));
+    if (requested.length === 2) release();
+    await gate;
+    return { ok: true, json: async () => ({ results: [] }) };
+  });
+  const result = await feed.collect({ prepare() {} }, {
+    appId: 'id', appKey: 'key', commercialPermission: true,
+    searchTerms: ['drone specialist pilot', 'aviation pilot']
+  });
+  assert.deepEqual(requested.sort(), ['aviation pilot', 'drone specialist pilot']);
+  assert.equal(result.success, true);
+  assert.equal(result.errors.length, 0);
+});
+
 test('Adzuna feed stores source-returned South African vacancies as verified and expiring', async () => {
   const saved = [];
   const db = {

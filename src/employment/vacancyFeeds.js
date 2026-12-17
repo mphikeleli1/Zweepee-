@@ -209,7 +209,10 @@ export class AdzunaSouthAfricaFeed {
     const summary = { success: true, provider: 'ADZUNA_ZA', fetched: 0, stored: 0, skipped: 0, errors: [] };
     const seenVacancies = new Set();
 
-    for (const term of terms) {
+    // Fetch independent search terms concurrently so five slow provider
+    // requests do not add five sequential 12-second waits. Keep D1 writes
+    // below sequential to avoid unnecessary write contention.
+    const providerResults = await Promise.all(terms.map(async (term) => {
       try {
         const url = new URL('https://api.adzuna.com/v1/api/jobs/za/search/1');
         url.searchParams.set('app_id', appId);
@@ -230,6 +233,15 @@ export class AdzunaSouthAfricaFeed {
         if (!payload || !Array.isArray(payload.results)) {
           throw new Error('Adzuna response did not contain a results array');
         }
+        return { term, payload };
+      } catch (error) {
+        return { term, error };
+      }
+    }));
+
+    for (const { term, payload, error } of providerResults) {
+      try {
+        if (error) throw error;
         const ads = payload.results;
         for (const ad of ads) {
           const title = String(ad?.title || '').trim();
