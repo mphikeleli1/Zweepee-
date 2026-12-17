@@ -55,7 +55,7 @@ test('D1 approval compare-and-swap only consumes a pending expected version', as
 });
 
 test('D1 approval compare-and-swap reports concurrent reuse as false', async () => {
-  assert.equal(await createD1ApprovalStore(fakeDb({ changes: 0 })).compareAndSwap(
+  assert.equal(await createD1ApprovalStore(fakeDb({ changes: 0 }), KEY).compareAndSwap(
     'wa:1', 'a-1', 1, { ...approval, status: 'CONSUMED', version: 2 }
   ), false);
 });
