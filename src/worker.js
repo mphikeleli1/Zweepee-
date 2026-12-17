@@ -1535,6 +1535,14 @@ const worker = {
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
+        if (Array.isArray(s.parkedSessionJourneys) && s.parkedSessionJourneys.length) {
+          activeJourneyContexts.push({
+            type: 'parked-session-journeys',
+            currentQuestion: 'A previously paused task is saved. The user may explicitly resume or continue that saved task.',
+            step: s.parkedSessionJourneys.length,
+            answerContract: { type: 'choice', values: ['resume', 'continue'] }
+          });
+        }
         const savedBlockedOperations = Array.isArray(s.blockedOperations)
           ? s.blockedOperations.filter(operation =>
               operation?.status === 'BLOCKED' ||
@@ -1672,6 +1680,8 @@ const worker = {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        const isResumeParkedTask = frontDoorTasks.some(task => task.intent === 'WORK_ASSISTANT' && task.entities?.operation === 'RESUME_PARKED_TASK');
+        const isCoreTaskControl = frontDoorTasks.some(task => task.intent === 'WORK_ASSISTANT' && ['RESUME_PARKED_TASK', 'CANCEL_HEAVYWEIGHT_GUIDE'].includes(task.entities?.operation));
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
         // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
@@ -1789,7 +1799,7 @@ const worker = {
         );
         const isSelectedGmailAction = !!savedWhatsAppSession?.selectedGmailMessage && frontDoorTasks.length === 1 &&
           ['GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'].includes(frontDoorTasks[0].intent);
-        if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask && !isSelectedGmailAction &&
+        if (!buttonPayload && !locationObj && !isApprovalControlText && !isCoreTaskControl && hasClassifiedNewTask && !isSelectedGmailAction &&
             hasSessionJourney && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           const fields = {};
           for (const field of interruptibleFields) {
@@ -1862,7 +1872,7 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
-        if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(incomingForIntent) &&
+        if (!buttonPayload && isResumeParkedTask &&
             Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
           if (frontDoorInterpretation?.ok) {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
@@ -1876,6 +1886,8 @@ const worker = {
         // Deterministic phrase shortcuts remain available only when no journey is active;
         // they must never override an ANSWER, UNCLEAR, or failed classification.
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
+        const jobSeekingTasks = frontDoorTasks.filter(task => task.intent === 'JOB_SEEKING');
+        const hasJobOperation = operation => jobSeekingTasks.some(task => task.entities?.operation === operation);
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
@@ -2041,7 +2053,7 @@ const worker = {
           const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP' && !!activeJourneyAnswerOwner;
           const isEmploymentJourneyHelp = activeJourneyHelpRequested && activeJourneyAnswerOwner === 'employment';
           const isCvReviewJourneyHelp = activeJourneyHelpRequested && /^cv-review-/.test(activeJourneyAnswerOwner);
-          const startJobSearch = isJobSearchRequest;
+          const startJobSearch = isJobSearchRequest && !jobSeekingTasks.some(task => typeof task.entities?.operation === 'string' && task.entities.operation.length > 0);
           // Park the legacy work-history interview as one atomic journey transition.
           // Keep its exact question bank, index and answers; clear the session flag so
           // the next unrelated message cannot fall back into the old interview handler.
@@ -2082,12 +2094,24 @@ const worker = {
             Number(savedCvReviewQueue.index || 0) < savedCvReviewQueue.items.length;
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
-          const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
-          const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
+          const resumeJobSearch = hasSavedJobState && hasJobOperation('RESUME_JOB_SEARCH');
+          const cancelJobSearch = hasJobOperation('PAUSE_JOB_SEARCH');
+          const revokeJobApplications = hasJobOperation('REVOKE_APPLICATION_MANDATE');
+          const enableJobApplications = hasJobOperation('ENABLE_APPLICATION_MANDATE');
+          const reviewApplicationPack = hasJobOperation('REVIEW_APPLICATION_PACK');
+          const approveApplicationCv = hasJobOperation('APPROVE_APPLICATION_CV');
+          const approveApplication = hasJobOperation('APPROVE_APPLICATION');
+          const declineApplication = hasJobOperation('DECLINE_APPLICATION');
+          const reportExternalApplication = hasJobOperation('REPORT_EXTERNAL_APPLICATION');
+          const reportApplicationOutcome = hasJobOperation('REPORT_APPLICATION_OUTCOME');
+          const reapplyApplication = hasJobOperation('REAPPLY_APPLICATION');
+          const viewApplicationDisclosure = hasJobOperation('VIEW_APPLICATION_DISCLOSURE');
+          const listApplications = hasJobOperation('LIST_APPLICATIONS');
+          const viewSavedJobTitle = hasJobOperation('VIEW_SAVED_JOB_TITLE');
           const YES_JOB_CONSENT = /^(yes|y|yeah|yep|i do|i have)$/i;
           let employmentReply = null;
 
-          const savedJobTitleQuery = /\b(?:what|wat|which)\b.*\b(?:job title|job titles|role|position)\b.*\b(?:saved|stored|profile|have you got)\b|\b(?:what|wat|which)\b.*\b(?:saved|stored)\b.*\b(?:job title|role|position)\b|\b(?:job title|role|position)\b.*\b(?:in|on) my profile\b/i.test(incoming);
+          const savedJobTitleQuery = viewSavedJobTitle;
           // Repair profile-lookup / RESUME commands that earlier versions accidentally
           // saved as answers. Inspect every stored answer field, not only education.
           const contaminatedAnswer = value =>
@@ -2113,10 +2137,10 @@ const worker = {
           const cvJourneyAnswer = String(isEmploymentJourneyAnswer
             ? frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming
             : incoming).trim();
-          const isCvDocumentConfirmation = /^(?:cv|resume|yes(?:,? this is my cv)?|yes it is my cv)$/i.test(cvJourneyAnswer);
-          const isNotCvDocument = /^(?:other|no(?:,? this is not my cv)?|not my cv)$/i.test(cvJourneyAnswer);
-          const isCvDetailsApproval = /^(?:yes|y|yeah|yep|correct|looks right|add (?:them|these details)|confirm)$/i.test(cvJourneyAnswer);
-          const isCvDetailsDecline = /^(?:no|n|nope|cv only|attach (?:the )?cv only|do not add|don't add|leave them out)$/i.test(cvJourneyAnswer);
+          const isCvDocumentConfirmation = isEmploymentJourneyAnswer && /^(?:cv|resume|yes(?:,? this is my cv)?|yes it is my cv)$/i.test(cvJourneyAnswer);
+          const isNotCvDocument = isEmploymentJourneyAnswer && /^(?:other|no(?:,? this is not my cv)?|not my cv)$/i.test(cvJourneyAnswer);
+          const isCvDetailsApproval = isEmploymentJourneyAnswer && /^(?:yes|y|yeah|yep|correct|looks right|add (?:them|these details)|confirm)$/i.test(cvJourneyAnswer);
+          const isCvDetailsDecline = isEmploymentJourneyAnswer && /^(?:no|n|nope|cv only|attach (?:the )?cv only|do not add|don't add|leave them out)$/i.test(cvJourneyAnswer);
           if (isEmploymentJourneyHelp && onboardingActive) {
             // Help is not an answer. Preserve the exact saved step and repeat
             // its current deterministic guidance; never advance or save the request.
@@ -2549,7 +2573,9 @@ const worker = {
           } else if (
             hasSavedJobState &&
             onboardingState.step === 'COMPLETED' &&
-            YES_JOB_CONSENT.test(incoming) &&
+            isEmploymentJourneyAnswer &&
+            activeJourneyAnswerOwner === 'employment' &&
+            YES_JOB_CONSENT.test(cvJourneyAnswer) &&
             onboardingState.data?.applicationMandate === true
           ) {
             // A repeated YES after consent was saved is an idempotent confirmation,
@@ -2860,7 +2886,7 @@ const worker = {
             } else {
               employmentReply = 'I could not find a saved job profile. Nothing has been changed.';
             }
-          } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
+          } else if (revokeJobApplications) {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
               if (hasSavedJobState) {
@@ -2876,7 +2902,7 @@ const worker = {
                 ? 'I could not find a registered job profile to revoke.'
                 : 'I could not confirm the permission change. Nothing has been reported as revoked; please try again or contact support.';
             }
-          } else if (/^enable job applications$/i.test(incoming)) {
+          } else if (enableJobApplications) {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'First send *find jobs* and complete your job-seeker profile. Then you can enable application preparation.';
             } else {
@@ -2890,7 +2916,7 @@ const worker = {
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
             const appliedMatch = incoming.match(/^(?:applied|i applied|done)\s+(MR-[A-Z0-9-]+)$/i);
             const outcomeMatch = incoming.match(/^(INTERVIEW|REJECTED|OFFER|WITHDRAWN)\s+(MR-[A-Z0-9-]+)$/i);
-            if (/^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
+            if (reviewApplicationPack && /^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
               const ref = incoming.match(/^pack reviewed\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
@@ -2923,7 +2949,7 @@ const worker = {
                     : `Your complete application pack for *${ref}* is marked as reviewed.${z83Note} Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
                 }
               }
-              } else if (/^cv approved MR-[A-Z0-9-]+$/i.test(incoming)) {
+              } else if (approveApplicationCv && /^cv approved MR-[A-Z0-9-]+$/i.test(incoming)) {
               const ref = incoming.match(/^cv approved (MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
@@ -2962,7 +2988,7 @@ const worker = {
                   }
                 }
               }
-                          } else if (approveMatch) {
+                          } else if (approveApplication && approveMatch) {
               const ref = approveMatch[2].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
@@ -2996,7 +3022,7 @@ const worker = {
                       : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
                 }
               }
-            } else if (outcomeMatch) {
+            } else if (reportApplicationOutcome && outcomeMatch) {
               const result = await employment.recordCandidateReportedOutcome(sender, outcomeMatch[2], outcomeMatch[1]);
               const outcomeLabels = { INTERVIEW_INVITATION: 'an interview invitation', REJECTION: 'a rejection', OFFER_RECEIVED: 'a job offer', CANDIDATE_WITHDRAWAL: 'your withdrawal' };
               employmentReply = result.success
@@ -3004,15 +3030,15 @@ const worker = {
                 : result.status === 'APPLICATION_NOT_SUBMITTED'
                   ? 'I can only record an interview, rejection, offer or withdrawal after the application has been recorded as submitted.'
                   : 'I could not find a submitted application with that reference. Please check the reference and try again.';
-            } else if (appliedMatch) {
+            } else if (reportExternalApplication && appliedMatch) {
               const result = await employment.recordCandidateReportedApplication(sender, appliedMatch[1]);
               employmentReply = result.success
                 ? `Thanks. I have recorded that you reported completing the external application for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
                 : result.status === 'NOT_REPORTABLE'
                   ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your external submission.'
                   : 'I could not find an approved application awaiting your external submission. Check the reference and try again.';
-                          } else if (/^reapply\\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
-              const previousRef = incoming.match(/^reapply\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+                          } else if (reapplyApplication && /^reapply\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
+              const previousRef = incoming.match(/^reapply\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const result = await employment.reapplyToVacancy(sender, previousRef);
               if (result.success) {
                 const pending = await employment.getPendingApplications(sender, { limit: 20 });
@@ -3034,10 +3060,10 @@ const worker = {
                       ? 'Please enable job-application permission first. No application has been created.'
                       : 'I could not find that previous application under your WhatsApp number.';
               }
-                          } else if (declineMatch) {
+                          } else if (declineApplication && declineMatch) {
               const result = await employment.declineApplication(sender, declineMatch[2]);
               employmentReply = result.success ? `Understood. That application has been declined and will not be submitted. If you change your mind later, send *REAPPLY ${declineMatch[2].toUpperCase()}* to start a completely fresh application.` : 'I could not find an application awaiting your decision with that reference.';
-            } else if (/^what information did you send(?:\s+(MR-[A-Z0-9-]+))?$/i.test(incoming)) {
+            } else if (viewApplicationDisclosure && /^what information did you send(?:\s+(MR-[A-Z0-9-]+))?$/i.test(incoming)) {
               const disclosureRef = incoming.match(/^what information did you send(?:\s+(MR-[A-Z0-9-]+))?$/i)?.[1] || null;
               const result = await employment.getApplicationDisclosure(sender, disclosureRef);
               employmentReply = result.success && result.disclosures.length
@@ -3070,7 +3096,7 @@ const worker = {
                 : result.success
                   ? 'You have no recorded job applications yet.'
                   : 'I could not retrieve your application disclosure history. No information has been changed.';
-            } else if (/^my job applications$/i.test(incoming)) {
+            } else if (listApplications && /^my job applications$/i.test(incoming)) {
               const journey = await employment.getCandidateJourney(sender);
               const statusLabels = {
                 AWAITING_APPROVAL: 'Waiting for your decision',
