@@ -28,7 +28,7 @@ const approval = {
 
 test('D1 approval store inserts only into the isolated Core 2.0 ledger', async () => {
   const db = fakeDb({ changes: 1 });
-  assert.equal(await createD1ApprovalStore(db).insert(approval), true);
+  assert.equal(await createD1ApprovalStore(db, 'test-core-state-encryption-key-32chars-minimum').insert(approval), true);
   assert.match(db.calls[0].sql, /INSERT INTO core_v2_approvals/);
 });
 
@@ -46,7 +46,7 @@ test('D1 approval store rejects corrupt or inconsistent records', async () => {
 test('D1 approval compare-and-swap only consumes a pending expected version', async () => {
   const db = fakeDb({ changes: 1 });
   const next = { ...approval, status: 'CONSUMED', version: 2, consumedAt: 50, updatedAt: 50 };
-  assert.equal(await createD1ApprovalStore(db).compareAndSwap('wa:1', 'a-1', 1, next), true);
+  assert.equal(await createD1ApprovalStore(db, 'test-core-state-encryption-key-32chars-minimum').compareAndSwap('wa:1', 'a-1', 1, next), true);
   assert.match(db.calls[0].sql, /version = \? AND status = 'PENDING'/);
   assert.deepEqual(db.calls[0].values.slice(-3), ['wa:1', 'a-1', 1]);
 });
