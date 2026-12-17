@@ -31,7 +31,24 @@ export async function encryptInboundPayload(payload, secret) {
 
 /** Legacy plaintext rows are deliberately not decoded; they are quarantined for resend. */
 export async function decryptInboundPayload(value, secret) {
-  if (typeof value !== 'string' || !value.startsWith(PREFIX)) return null;
+  if (typeof value !== 'string') return null;
+  // Temporary compatibility for rows written before encryption was introduced.
+  // New writes are always encrypted; legacy values are accepted only for recovery
+  // during the migration window and must be removed by normal event retention.
+  if (!value.startsWith(PREFIX)) {
+    try {
+      const legacy = JSON.parse(value);
+      if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) return null;
+      return {
+        sender: typeof legacy.sender === 'string' ? legacy.sender.slice(0, 128) : '',
+        messageText: typeof legacy.messageText === 'string' ? legacy.messageText.slice(0, 12000) : '',
+        buttonPayload: typeof legacy.buttonPayload === 'string' ? legacy.buttonPayload.slice(0, 500) : null,
+        location: legacy.location && typeof legacy.location === 'object' ? legacy.location : null,
+        receivedAt: Number(legacy.receivedAt) || null,
+        replayableText: legacy.replayableText === true
+      };
+    } catch (_) { return null; }
+  }
   const key = await deriveKey(secret);
   if (!key) return null;
   try {
