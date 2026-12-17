@@ -20,13 +20,24 @@ function responseFor(message, overrides = {}) {
   };
 }
 
-test('routes every free-form message through the AI binding', async () => {
+test('routes every free-form message through JSON-mode models and parses Workers AI object responses', async () => {
   let calls = 0;
+  const models = [];
   const message = 'Find me a job';
-  const env = { AI: { run: async () => { calls += 1; return responseFor(message); } } };
+  const env = { AI: { run: async (model, options) => {
+    calls += 1;
+    models.push({ model, responseFormat: options.response_format });
+    return { response: responseFor(message) };
+  } } };
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, true);
   assert.equal(calls, 2);
+  assert.equal(models[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
+  assert.equal(models[1].model, '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b');
+  assert.deepEqual(models.map((item) => item.responseFormat), [
+    { type: 'json_object' },
+    { type: 'json_object' }
+  ]);
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
 });
 
@@ -80,20 +91,16 @@ test('recognises the exact drone specialist pilot request as a new request durin
 
 test('fails closed when independent models disagree on the requested capability', async () => {
   const message = 'Please help me with this';
-  const byModel = {
-    '@cf/zai-org/glm-4.7-flash': 'JOB_SEEKING',
-    '@cf/openai/gpt-oss-120b': 'LEGAL_HELP',
-    '@cf/google/gemma-4-26b-a4b-it': 'TAX_SARS'
-  };
+  const byCall = ['JOB_SEEKING', 'LEGAL_HELP', 'TAX_SARS', 'FOOD_GROCERY_ORDER', 'NSFAS'];
   let calls = 0;
   const env = {
     AI: {
-      run: async (model) => {
-        calls += 1;
+      run: async () => {
+        const intent = byCall[calls++];
         return responseFor(message, {
           tasks: [{
             taskId: 'task',
-            intent: byModel[model],
+            intent,
             evidence: [{ start: 0, end: message.length, text: message }],
             entities: [],
             missing: [],
@@ -106,7 +113,7 @@ test('fails closed when independent models disagree on the requested capability'
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
-  assert.equal(calls, 3);
+  assert.equal(calls, 5);
 });
 
 test('fails closed when the AI binding is unavailable', async () => {
