@@ -1486,8 +1486,21 @@ const worker = {
           step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
         });
         if (s.flow?.rb) activeJourneyContexts.push({
-          type: 'rulebook-flow', ruleBook: s.flow.rb, step: s.flow.step || 0,
-          problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {})
+          type: 'rulebook-flow',
+          ruleBook: s.flow.rb,
+          step: s.flow.step || 0,
+          problem: s.flow.problem || null,
+          knownFields: Object.keys(s.flow.answers || {}),
+          currentQuestion: 'The user is answering an active ' + String(s.flow.rb) + ' preparation flow at step ' + String(s.flow.step || 0) + '. Determine whether this message answers the current flow question or is a separate new request. Never treat a new request as an answer.',
+          answerContract: { type: 'free_text' }
+        });
+        if (s.parkedFlow?.rb) activeJourneyContexts.push({
+          type: 'parked-rulebook-flow',
+          ruleBook: s.parkedFlow.rb,
+          step: s.parkedFlow.step || 0,
+          problem: s.parkedFlow.problem || null,
+          currentQuestion: 'The user has a paused ' + String(s.parkedFlow.rb) + ' preparation flow. Resume it only if the user explicitly says continue, resume, carry on, go on or go back. Otherwise leave it paused.',
+          answerContract: { type: 'choice', values: ['continue', 'resume', 'carry on', 'go on', 'go back'] }
         });
         if (s.pendingLeverQuestions?.applicationId && !pendingEmployerQuestionContext) {
           const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
