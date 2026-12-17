@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS education_applications (
   subject_profile_id TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('DRAFT','READY_FOR_REVIEW','APPROVED','SUBMISSION_PENDING','SUBMISSION_UNKNOWN','PROVIDER_CONFIRMED','REJECTED','WAITLISTED','WITHDRAWN')),
   record_ciphertext TEXT NOT NULL CHECK (record_ciphertext LIKE 'enc:v1:%'),
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (owner_actor_id, application_id),
