@@ -480,7 +480,7 @@ export class WhatsAppSessionEngine {
     const explicitJourneyControl = hasMatchingClassification && cached?.ok === true &&
       (cached.interpretation?.tasks || []).some(task =>
         task.intent === 'WORK_ASSISTANT' &&
-        ['RESUME_PARKED_TASK', 'CANCEL_ACTIVE_TASK'].includes(task.entities?.operation) &&
+        ['RESUME_PARKED_TASK', 'CANCEL_HEAVYWEIGHT_GUIDE'].includes(task.entities?.operation) &&
         Number(task.confidence) >= 0.6
       );
     // Natural-language heavyweight scenarios are never available without the
@@ -539,7 +539,7 @@ export class WhatsAppSessionEngine {
       task.intent === 'WORK_ASSISTANT' && Number(task.confidence) >= 0.6
     )?.entities?.operation || null;
     const isResumeParkedTask = taskControlOperation === 'RESUME_PARKED_TASK';
-    const isCancelActiveTask = taskControlOperation === 'CANCEL_ACTIVE_TASK';
+    const isCancelHeavyweightGuide = taskControlOperation === 'CANCEL_HEAVYWEIGHT_GUIDE';
     const classifiedNewTasks = (cachedJourneyIntent?.tasks || []).filter(task =>
       !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6 &&
       typeof task.evidence === 'string' && task.evidence.trim()
@@ -569,7 +569,7 @@ export class WhatsAppSessionEngine {
       return { type: 'HEAVYWEIGHT_GUIDE', text: 'I could not reliably interpret that message. Your saved preparation is unchanged. Please try again shortly.' };
     }
     if (activeJourney?.destinationId) {
-      if (isCancelActiveTask) {
+      if (isCancelHeavyweightGuide) {
         const taskId = activeJourney.orchestrationTaskId;
         const plan = session.pendingOrchestration;
         const task = plan?.tasks?.find((item) => item.id === taskId);
@@ -2660,6 +2660,7 @@ export class WhatsAppSessionEngine {
       typeof task.evidence === 'string' && task.evidence.trim()
     );
     const isResumeParkedSessionTask = gateTasks.some(task => task.intent === 'WORK_ASSISTANT' && task.entities?.operation === 'RESUME_PARKED_TASK');
+    const isCoreTaskControl = gateTasks.some(task => task.intent === 'WORK_ASSISTANT' && ['RESUME_PARKED_TASK', 'CANCEL_HEAVYWEIGHT_GUIDE'].includes(task.entities?.operation));
     if (!buttonPayload && isResumeParkedSessionTask &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
       const parked = gateSession.parkedSessionJourneys.pop();
@@ -2689,7 +2690,7 @@ export class WhatsAppSessionEngine {
     const isApprovalControl = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
     const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
     const isSelectedGmailAction = !!gateSession.selectedGmailMessage && gateTasks.some(task => ['GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'].includes(task.intent));
-    if (!buttonPayload && !isApprovalControl && isGroundedNewTask && !isSelectedGmailAction && hasInterruptibleSessionJourney(gateSession) &&
+    if (!buttonPayload && !isApprovalControl && !isCoreTaskControl && isGroundedNewTask && !isSelectedGmailAction && hasInterruptibleSessionJourney(gateSession) &&
         gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
       const fields = {};
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
@@ -2709,7 +2710,7 @@ export class WhatsAppSessionEngine {
     const hasHelpRequest = activeJourneyResponse.is_help_request === true;
     const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
       (gateInterpretation?.interpretation?.tasks || []).length === 0;
-    if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
+    if (!buttonPayload && !isApprovalControl && !isCoreTaskControl && hasAnyActiveJourney && gateInterpretation?.ok &&
         !isGroundedNewTask && !isAnswerToCurrentStep) {
       const clarification = String(gateInterpretation.interpretation.clarifying_question || '').trim();
       return { text: hasHelpRequest
