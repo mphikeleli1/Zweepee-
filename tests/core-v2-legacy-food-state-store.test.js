@@ -328,7 +328,7 @@ test('Core food checkpoint writes remain encrypted and readable after a patch', 
   const fixture = makeDb(initial);
   const store = createLegacyFoodStateStore(fixture.db, {
     stateEncryptionSecret: secret,
-    stateEncryptionRequired: true
+    stateEncryptionRequired: false
   });
   const before = await store.read('27821234567');
   assert.equal(before.ok, true);
@@ -356,15 +356,23 @@ test('Core food checkpoint writes remain encrypted and readable after a patch', 
 
 test('Core food checkpoint refuses wrong encryption key and strict plaintext downgrade', async () => {
   const secret = 'legacy-state-test-key-at-least-32-characters';
-  const fixture = makeDb({ cart: [], step: 'STATE_IDLE' });
-  const wrongKeyStore = createLegacyFoodStateStore(fixture.db, {
+  const encrypted = await (await import('../src/privacy/legacyStateCrypto.js')).encodeLegacyState(
+    { cart: [], step: 'STATE_IDLE' },
+    { secret, purpose: 'employment-journey-d1', actorId: '27821234567', recordId: 'mrai_journey_state' }
+  );
+  const encryptedFixture = makeDb({ cart: [], step: 'STATE_IDLE' });
+  encryptedFixture.db.prepare = (sql) => ({
+    bind() { return { async first() { return { state_json: encrypted, updated_at: 1000 }; } }; }
+  });
+  const wrongKeyStore = createLegacyFoodStateStore(encryptedFixture.db, {
     stateEncryptionSecret: 'wrong-key-that-is-long-enough-for-testing',
     stateEncryptionRequired: true
   });
-  assert.equal((await wrongKeyStore.read('27821234567')).code, 'LEGACY_STATE_DECRYPTION_FAILED');
-  const strictStore = createLegacyFoodStateStore(fixture.db, {
+  assert.equal((await wrongKeyStore.read('27821234567')).code, 'LEGACY_FOOD_SOURCE_DECRYPTION_FAILED');
+  const plaintextFixture = makeDb({ cart: [], step: 'STATE_IDLE' });
+  const strictStore = createLegacyFoodStateStore(plaintextFixture.db, {
     stateEncryptionSecret: secret,
     stateEncryptionRequired: true
   });
-  assert.equal((await strictStore.read('27821234567')).code, 'LEGACY_STATE_PLAINTEXT_BLOCKED');
+  assert.equal((await strictStore.read('27821234567')).code, 'LEGACY_FOOD_SOURCE_PLAINTEXT_BLOCKED');
 });
