@@ -97,6 +97,8 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes('buildCoreInterpretationInput') &&
       worker.includes('if (coreInterpretationInput.length > 0)') &&
       worker.includes('classifyMessage(env, coreInterpretationInput') &&
+      worker.includes('media: greenMessage?.media') &&
+      worker.includes('greenMessage?.unsupportedMedia') &&
       !worker.includes('if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection'),
     workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && coreInterpretationInput.length > 0)'),
     workerDocumentIntakeAfterCoreGate: documentDispatchIndex > coreFailureGateIndex &&
@@ -157,7 +159,7 @@ export async function collectCore2ArchitectureAudit() {
 
   const hasLegacy = Object.values(legacyPhraseCounts).some(Boolean) ||
     workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 ||
-    workerPreCoreDomainDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
+    workerPreCoreDomainDispatchMarkers.length > 0 || workerPostCoreDomainDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
     executionAuthorities.length > 1 || !report.core2RuntimeEntrypointPresent;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
