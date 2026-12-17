@@ -8,7 +8,7 @@ import { validateEducationProfile, createEducationApplication } from './domain.j
 const encode = (bytes) => {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 };
 const decode = (value) => Uint8Array.from(
   atob(value.replace(/-/g, '+').replace(/_/g, '/')), (char) => char.charCodeAt(0)
