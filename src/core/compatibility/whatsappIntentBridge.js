@@ -92,6 +92,7 @@ function canonicalOperation(intent, field, rawValue) {
   }
   if (intent === 'JOB_SEEKING' && exact(['continue', 'resume', 'carry on', 'continue interview', 'resume interview', 'continue work history', 'resume work history'])) return 'RESUME_WORK_HISTORY';
   if (intent === 'JOB_SEEKING' && exact(['my applications', 'my job applications', 'job status', 'application status', 'check application status'])) return 'CHECK_APPLICATION_STATUS';
+  if (intent === 'PROFILE_MANAGEMENT' && exact(['my name is', 'call me', 'change my name to', 'rename me to', 'i am called', 'update my name'])) return 'UPDATE_NAME';
   if (intent === 'BUSINESS_HELP' && exact(['clear business profile', 'clear saved business details', 'forget my business details', 'delete my business profile'])) return 'CLEAR_BUSINESS_PROFILE';
   if (intent === 'BUSINESS_REGISTRATION' && exact(['register as an employer', 'register my company', 'employer registration', 'register_employer', 'connect_job_agent'])) return 'REGISTER_EMPLOYER';
   if (intent === 'BUSINESS_REGISTRATION' && exact(['add my restaurant', 'register my restaurant', 'onboard my restaurant', 'add restaurant menu'])) return 'REGISTER_RESTAURANT';
