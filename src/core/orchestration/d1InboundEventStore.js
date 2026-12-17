@@ -143,6 +143,7 @@ export function createD1InboundEventStore(db, encryptionSecret) {
       let encoded;
       try { encoded = JSON.stringify(result); } catch (_) { return fail('INBOUND_EVENT_RESULT_NOT_SERIALIZABLE'); }
       if (!encoded || encoded.length > 120000) return fail('INBOUND_EVENT_RESULT_TOO_LARGE');
+      encoded = await encryptField(result, encryptionSecret, actorId, eventId, 'result');
       const updated = await db.prepare(`
         UPDATE ${TABLE}
         SET status = 'COMPLETED', result_json = ?, message_text = NULL, payload_json = NULL, claim_token = NULL, lease_expires_at = NULL, updated_at = ?
