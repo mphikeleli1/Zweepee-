@@ -118,6 +118,18 @@ export function canonicalOperation(intent, field, rawValue) {
     ]);
     return controls.get(value) || rawValue;
   }
+  if (intent === 'WORK_ASSISTANT') {
+    const controls = new Map([
+      ['resume my task', 'RESUME_PARKED_TASK'], ['continue my task', 'RESUME_PARKED_TASK'],
+      ['resume previous task', 'RESUME_PARKED_TASK'], ['continue previous task', 'RESUME_PARKED_TASK'],
+      ['resume my previous task', 'RESUME_PARKED_TASK'], ['continue my previous task', 'RESUME_PARKED_TASK'],
+      ['resume my journey', 'RESUME_PARKED_TASK'], ['continue my journey', 'RESUME_PARKED_TASK'],
+      ['cancel my task', 'CANCEL_ACTIVE_TASK'], ['stop my task', 'CANCEL_ACTIVE_TASK'],
+      ['cancel task', 'CANCEL_ACTIVE_TASK'], ['stop task', 'CANCEL_ACTIVE_TASK'],
+      ['cancel my journey', 'CANCEL_ACTIVE_TASK'], ['stop my journey', 'CANCEL_ACTIVE_TASK']
+    ]);
+    return controls.get(value) || rawValue;
+  }
   if (intent === 'CV_REQUEST') {
     if (exact(['create', 'make', 'draft', 'create draft', 'make a draft'])) return 'CREATE_DRAFT';
     if (exact(['regenerate', 'rebuild', 'new draft', 'regenerate draft'])) return 'REGENERATE_DRAFT';
