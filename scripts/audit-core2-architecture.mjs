@@ -149,6 +149,22 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes("type: 'rulebook-flow'") &&
       worker.includes("type: 'parked-rulebook-flow'") &&
       worker.includes("answerContract: { type: 'free_text' }"),
+    workerSessionDispatchesRequireCoreInterpretation: (() => {
+      const dispatchMarker = 'sessionEngine.handleIncomingMessage(';
+      const dispatches = [];
+      let cursor = -1;
+      while ((cursor = worker.indexOf(dispatchMarker, cursor + 1)) >= 0) dispatches.push(cursor);
+      const gateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
+      const inputIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
+      const resumeGuardIndex = worker.indexOf('if (!buttonPayload && !locationObj && isCoreAuthorizedSavedTaskResume');
+      const normalGuardIndex = worker.indexOf('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }');
+      return dispatches.length === 2 &&
+        gateIndex >= 0 && inputIndex >= 0 &&
+        dispatches.every(index => index > gateIndex && index > inputIndex) &&
+        resumeGuardIndex >= 0 && resumeGuardIndex < dispatches[0] &&
+        normalGuardIndex >= 0 && normalGuardIndex < dispatches[1] &&
+        worker.includes("return { ok: false, reason: 'CORE_FRONT_DOOR_CONTEXT_MISMATCH' }");
+    })(),
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
     sessionDoesNotResolveRawDestination: !session.includes('resolveDestination(incoming)'),
