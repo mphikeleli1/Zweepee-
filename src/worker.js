@@ -16,6 +16,7 @@ import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
+import { buildCoreInterpretationInput } from './core/transport/whatsappInteractionInput.js';
 import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
@@ -1649,16 +1650,25 @@ const worker = {
           storedSelectionIndex < savedWhatsAppSession.gmailInboxResults.messages.length;
         const isStoredGoogleSelection = !buttonPayload && !locationObj &&
           (isStoredDriveSelection || isStoredGmailSelection);
+        const coreInterpretationInput = buildCoreInterpretationInput({
+          messageText,
+          buttonPayload,
+          location: locationObj,
+          storedSelection: isStoredGoogleSelection ? {
+            index: storedSelectionIndex + 1,
+            source: isStoredDriveSelection ? 'DRIVE' : 'GMAIL'
+          } : null
+        });
 
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
+        if (coreInterpretationInput.length > 0) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
-              frontDoorInterpretation = await classifyMessage(env, incomingForIntent, {
+              frontDoorInterpretation = await classifyMessage(env, coreInterpretationInput, {
                 activeJourney: activeJourneyContext,
                 activeJourneys: activeJourneyContexts
               });
-              try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
+              try { await logInterpretation(env?.SESSIONS_KV, sender, coreInterpretationInput, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
             } catch (error) {
               frontDoorAiFailure = error?.message || 'AI intent classification failed';
@@ -1880,7 +1890,7 @@ const worker = {
         // Deterministic phrase shortcuts remain available only when no journey is active;
         // they must never override an ANSWER, UNCLEAR, or failed classification.
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        if (frontDoorAiFailure && coreInterpretationInput.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
