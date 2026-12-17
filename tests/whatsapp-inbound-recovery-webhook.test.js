@@ -276,6 +276,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     return Response.json({ idMessage: 'mock-outbound-message' });
   };
   const env = {
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-inbound-recovery-encryption-secret',
     DB: db,
     USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: usersKv,
@@ -334,7 +335,7 @@ function setup() {
   const db = makeRecoveryD1(); const ai = { n: 0 }; const sent = [];
   const sessions = makeKv(); const get = sessions.get; let failNext = true;
   sessions.get = async k => { if (failNext) { failNext = false; throw new Error('SIMULATED_KV_OUTAGE'); } return get(k); };
-  const env = { DB: db, USER_PASSPORT_DO: makeSenderNamespace(), USERS_KV: makeKv(), SESSIONS_KV: sessions, CATALOG_CACHE_KV: makeKv(),
+  const env = { EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-inbound-recovery-encryption-secret', DB: db, USER_PASSPORT_DO: makeSenderNamespace(), USERS_KV: makeKv(), SESSIONS_KV: sessions, CATALOG_CACHE_KV: makeKv(),
     GREEN_API_INSTANCE_ID: 'i', GREEN_API_TOKEN: 't', GREEN_API_URL: 'https://g.example', AI: aiOk(ai) };
   return { db, ai, sent, env };
 }
@@ -405,6 +406,7 @@ test('real webhook renews the sender lease during long processing so a second re
   };
   globalThis.clearInterval = () => {};
   const env = {
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-inbound-recovery-encryption-secret',
     DB: db,
     USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: usersKv,
@@ -482,6 +484,7 @@ test('REAL Meta signed webhook recovery re-enters the authenticated webhook and 
     return { success: true, to, type: payload?.type || 'INTERACTIVE', payload };
   };
   const env = {
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-inbound-recovery-encryption-secret',
     DB: db,
     USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: makeKv(),
@@ -561,6 +564,7 @@ test('REAL: an inbound request whose sender lease was taken over cannot send a s
     return Response.json({ idMessage: 'stale-lease-outbound-' + outbound.length });
   };
   const env = {
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-inbound-recovery-encryption-secret',
     DB: db,
     USER_PASSPORT_DO: makeSenderNamespace(),
     USERS_KV: makeKv(),
