@@ -1659,14 +1659,37 @@ const worker = {
             source: isStoredDriveSelection ? 'DRIVE' : 'GMAIL'
           } : null
         });
+        const savedSelectionItems = isStoredDriveSelection
+          ? savedWhatsAppSession.driveFileResults.files
+          : isStoredGmailSelection
+            ? savedWhatsAppSession.gmailInboxResults.messages
+            : [];
+        const savedSelectionLabels = savedSelectionItems.map((item, index) =>
+          (index + 1) + '. ' + String(item?.name || item?.subject || item?.fileName || 'Saved result').slice(0, 160)
+        ).join('; ').slice(0, 2400);
+        const savedSelectionJourneyContext = isStoredGoogleSelection ? {
+          type: isStoredDriveSelection ? 'google-drive-result-selection' : 'google-gmail-result-selection',
+          journeyLabel: isStoredDriveSelection ? 'saved Google Drive results' : 'saved Gmail inbox results',
+          currentQuestion: 'The user has already been shown these saved results: ' + savedSelectionLabels +
+            '. Interpret the incoming number as a selection from this exact list. Do not start a new search or perform a write.',
+          answerContract: { type: 'choice' }
+        } : null;
+        const coreActiveJourneyContexts = savedSelectionJourneyContext
+          ? [...activeJourneyContexts, savedSelectionJourneyContext]
+          : activeJourneyContexts;
+        const coreActiveJourneyContext = coreActiveJourneyContexts.length === 1
+          ? coreActiveJourneyContexts[0]
+          : coreActiveJourneyContexts.length > 1
+            ? { type: 'multiple-active-journeys', currentQuestion: 'There are multiple unfinished tasks. Do not guess which task the user is answering; ask which one they mean.' }
+            : null;
 
         if (coreInterpretationInput.length > 0) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
               frontDoorInterpretation = await classifyMessage(env, coreInterpretationInput, {
-                activeJourney: activeJourneyContext,
-                activeJourneys: activeJourneyContexts
+                activeJourney: coreActiveJourneyContext,
+                activeJourneys: coreActiveJourneyContexts
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, coreInterpretationInput, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
