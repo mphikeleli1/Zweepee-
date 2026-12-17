@@ -1798,7 +1798,12 @@ test('real WhatsApp webhook parks and restores commerce and Google Workspace jou
     text: 'continue',
     initialState: original,
     initialSession: parkedSession,
-    aiResults: [noTask]
+    aiResults: [{
+      language: 'en',
+      tasks: [task('RESUME_SAVED_TASK', 'continue', 'resume saved task')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
   });
   assert.equal(resumed.response.status, 200);
   const restored = JSON.parse(resumed.sessionKvValues[`session:${sender}`]);
