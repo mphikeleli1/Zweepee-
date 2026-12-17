@@ -1,4 +1,5 @@
 import { INTENT_MODES, CompilerEngine } from '../lib/router.js';
+import { encodeLegacyState, decodeLegacyState } from '../privacy/legacyStateCrypto.js';
 import { RuleBookDataLoader } from '../agents/factory.js';
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
@@ -148,7 +149,11 @@ export class WhatsAppSessionEngine {
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
-    this.employmentJourney = new EmploymentJourneyEngine(db, { application: new LeverApplicationAdapter(env) });
+    this.employmentJourney = new EmploymentJourneyEngine(db, {
+      application: new LeverApplicationAdapter(env),
+      stateEncryptionSecret: env?.LEGACY_STATE_ENCRYPTION_KEY,
+      stateEncryptionRequired: env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true'
+    });
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
     this.checkinAdapter = new CheckinAdapter();
@@ -168,7 +173,14 @@ export class WhatsAppSessionEngine {
     let session = null;
     if (this.kvSessions) {
       const data = await this.kvSessions.get(key);
-      if (data) session = JSON.parse(data);
+      if (data) {
+        const decoded = await decodeLegacyState(data, {
+          secret: this.env?.LEGACY_STATE_ENCRYPTION_KEY,
+          purpose: 'whatsapp-session-kv', actorId: String(waId), recordId: key,
+          required: this.env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || this.env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true'
+        });
+        session = decoded.value;
+      }
     }
     if (!session && this.inMemorySessions.has(key)) session = this.inMemorySessions.get(key);
     if (!session) session = {
@@ -282,7 +294,12 @@ export class WhatsAppSessionEngine {
     }
     if (this.kvSessions) {
       if (typeof this.assertWriteOwnership === 'function') await this.assertWriteOwnership();
-      await this.kvSessions.put(key, JSON.stringify(session), { expirationTtl: 86400 });
+      const serialized = await encodeLegacyState(session, {
+        secret: this.env?.LEGACY_STATE_ENCRYPTION_KEY,
+        purpose: 'whatsapp-session-kv', actorId: String(waId), recordId: key,
+        required: this.env?.LEGACY_STATE_ENCRYPTION_REQUIRED === true || this.env?.LEGACY_STATE_ENCRYPTION_REQUIRED === 'true'
+      });
+      await this.kvSessions.put(key, serialized, { expirationTtl: 86400 });
     } else {
       this.inMemorySessions.set(key, session);
     }
