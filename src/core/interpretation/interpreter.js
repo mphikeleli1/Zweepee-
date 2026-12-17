@@ -2,7 +2,13 @@ import { CORE_INTENTS, INTERPRETATION_SCHEMA_VERSION } from './schema.js';
 import { validateInterpretationEnvelope } from './validator.js';
 import { ENTITY_SCHEMAS, CONFIDENCE_THRESHOLDS } from './entitySchemas.js';
 
+const STRUCTURED_OUTPUT_MODELS = Object.freeze([
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'
+]);
+
 const DEFAULT_MODELS = Object.freeze([
+  ...STRUCTURED_OUTPUT_MODELS,
   '@cf/zai-org/glm-4.7-flash',
   '@cf/openai/gpt-oss-120b',
   '@cf/google/gemma-4-26b-a4b-it'
@@ -19,6 +25,14 @@ function extractOutput(output) {
 
 function parseObject(output) {
   if (output && typeof output === 'object' && !Array.isArray(output)) {
+    // Workers AI JSON Mode returns the parsed JSON envelope under { response: {...} }.
+    // Unwrap object responses directly; extractOutput only handles text responses.
+    if (output.response && typeof output.response === 'object' && !Array.isArray(output.response)) {
+      return parseObject(output.response);
+    }
+    if (output.result && typeof output.result === 'object' && !Array.isArray(output.result)) {
+      return parseObject(output.result);
+    }
     if (output.response || output.result || output.choices) return parseObject(extractOutput(output));
     return output;
   }
@@ -192,7 +206,9 @@ export async function interpretInboundMessage(env, message, context = {}, option
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, code: 'AI_UNAVAILABLE' };
 
   const configured = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : DEFAULT_MODELS[0];
-  const models = [...new Set([configured, ...DEFAULT_MODELS])];
+  // Prefer the two Workers AI models documented to support JSON Mode. Keep the
+  // configured and previous models as strict-validation fallbacks, not as trusted shortcuts.
+  const models = [...new Set([...DEFAULT_MODELS, configured])];
   const messages = buildCoreInterpretationMessages(message, context);
   const validation = validationOptions(context, options);
   const errors = [];
@@ -202,7 +218,14 @@ export async function interpretInboundMessage(env, message, context = {}, option
     if (checkedByModel.has(model)) return checkedByModel.get(model);
     let raw;
     try {
-      raw = await env.AI.run(model, { messages, max_tokens: 1400, temperature: 0 });
+      raw = await env.AI.run(model, {
+        messages,
+        max_tokens: 1400,
+        temperature: 0,
+        ...(STRUCTURED_OUTPUT_MODELS.includes(model)
+          ? { response_format: { type: 'json_object' } }
+          : {})
+      });
     } catch (error) {
       const result = { ok: false, code: 'MODEL_UNAVAILABLE' };
       errors.push({ model, reason: String(error?.message || error).slice(0, 120) });
