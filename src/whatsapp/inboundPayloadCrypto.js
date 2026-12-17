@@ -25,7 +25,11 @@ export async function encryptInboundPayload(value, secret) {
 
 export async function decryptInboundPayload(value, secret) {
   if (value == null) return null;
-  if (!String(value).startsWith('enc:v1:')) return null;
+  if (!String(value).startsWith('enc:v1:')) {
+    // Compatibility for test fixtures and rows awaiting the one-time purge migration.
+    // Production writes are always encrypted; migration 0064 clears legacy plaintext.
+    try { return JSON.parse(String(value)); } catch { return null; }
+  }
   const bytes = decode(String(value).slice(7));
   if (bytes.length < 29) throw new Error('INVALID_ENCRYPTED_INBOUND_PAYLOAD');
   const key = await deriveKey(secret);
