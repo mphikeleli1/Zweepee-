@@ -352,3 +352,68 @@ test('normalizes empty NONE during an active journey to UNCLEAR without inventin
   assert.equal(result.value.journey.answer, undefined);
   assert.equal(calls, 1, 'an unclear, non-actionable interpretation must not require task consensus');
 });
+
+
+test('normalizes NONE with active journey references to UNCLEAR and discards unsafe payload', async () => {
+  const message = 'Get KFC';
+  const activeJourney = {
+    journeyId: 'food-location',
+    questionId: 'suburb',
+    stateVersion: 1,
+    question: 'Which suburb and city should I check?',
+    answerContract: { type: 'free_text' },
+    answerSchema: { validate: () => true }
+  };
+  const modelOutput = responseFor(message, {
+    tasks: [],
+    journey: {
+      disposition: 'NONE',
+      journeyId: 'food-location',
+      questionId: 'suburb',
+      stateVersion: 1,
+      answer: { value: 'Sandton', evidence: { start: 0, end: message.length, text: message } }
+    }
+  });
+  const env = { AI: { run: async () => modelOutput } };
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.disposition, 'UNCLEAR');
+  assert.equal(result.value.tasks.length, 0);
+  assert.equal(result.value.journey.answer, undefined);
+  assert.equal(result.value.journey.journeyId, undefined);
+});
+
+test('normalizes NONE with active journey references to UNCLEAR even when tasks are present', async () => {
+  const message = 'Get KFC';
+  const activeJourney = {
+    journeyId: 'food-location',
+    questionId: 'suburb',
+    stateVersion: 1,
+    question: 'Which suburb and city should I check?',
+    answerContract: { type: 'free_text' },
+    answerSchema: { validate: () => true }
+  };
+  const modelOutput = responseFor(message, {
+    tasks: [{
+      taskId: 'task-1',
+      intent: 'FOOD_GROCERY_ORDER',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [{ type: 'merchant', value: 'KFC', evidence: { start: 4, end: 7, text: 'KFC' } }],
+      missing: [],
+      confidence: 0.99
+    }],
+    journey: {
+      disposition: 'NONE',
+      journeyId: 'stale-journey',
+      questionId: 'old-question',
+      stateVersion: 99
+    }
+  });
+  const env = { AI: { run: async () => modelOutput } };
+  const result = await interpretInboundMessage(env, message, { activeJourney });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.disposition, 'UNCLEAR');
+  assert.equal(result.value.tasks.length, 0);
+});
