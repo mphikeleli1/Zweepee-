@@ -1517,7 +1517,12 @@ const worker = {
           currentQuestion: 'The employer registration draft is waiting for the next field at step ' + String(s.employerRegistrationDraft.step || 'unknown') + '. Treat the message as an answer only if it supplies that field; a separate request must not advance the draft.',
           answerContract: { type: 'free_text' }
         });
-        if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
+        if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({
+          type: 'multi-task-orchestration',
+          step: s.pendingOrchestration.step || null,
+          currentQuestion: 'The user has a saved multi-task plan. Interpret task-list, pause, cancel, completion, next-task and task-number commands only as controls for this exact saved plan. A separate request must not change the plan.',
+          answerContract: { type: 'free_text' }
+        });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
         const savedBlockedOperations = Array.isArray(s.blockedOperations)
           ? s.blockedOperations.filter(operation =>
