@@ -16,6 +16,7 @@ The encrypted Vault store and private R2 binding are repository foundations. The
 - The Core runtime currently derives executable capability availability from registered adapters. A catalogue entry is not evidence that a capability is live.
 - The private R2 bucket is provisioned by a separate manual workflow. Its declaration in `wrangler.json` is not proof that the bucket exists.
 - Existing `RESUMES_KV` CV storage is a separate legacy path and is not made encrypted by the new Vault.
+- **Scope warning:** this Core encryption work does not encrypt the existing employment journey table (`mrai_journey_state.state_json`), WhatsApp session KV records, or the personal-agent Durable Object passport. Those are separate legacy persistence paths and need their own audit and remediation before claiming mrAI user data is encrypted end-to-end.
 
 ## Required architecture
 
@@ -55,7 +56,7 @@ The encrypted Vault store and private R2 binding are repository foundations. The
 
 ## Release gates — all required
 
-1. **Core persistence confidentiality:** journey, task, and approval record payloads now use authenticated encryption with `CORE_STATE_ENCRYPTION_KEY`. Still outstanding: define key versioning/rotation; migrate or safely retire pre-existing plaintext journey/task/approval/inbound-event rows; review residual indexed metadata (including message hashes); prove all protected fields are absent from D1 plaintext.
+1. **Core persistence confidentiality:** journey, task, approval, and inbound-event payloads now use authenticated encryption with `CORE_STATE_ENCRYPTION_KEY`. Still outstanding: define key versioning/rotation; migrate or safely retire pre-existing plaintext Core rows; review residual indexed metadata (including message hashes); prove all protected fields are absent from D1 plaintext. This does not cover legacy employment journey, WhatsApp session KV, or Durable Object passport storage.
 2. **Production Core integration:** wire Core 2.0 into the authenticated production Worker inbound path, with one universal intent gate and no legacy phrase-routing fallback for Vault operations. Prove this with integration tests and production-path audit.
 3. **Actor binding:** tests prove sender A cannot list, retrieve, or delete sender B's item, including forged model entities and replayed events.
 4. **Infrastructure:** manually provision and verify the private R2 bucket; securely provision `VAULT_DATA_ENCRYPTION_KEY` and any separate Core-state key. Never commit secrets or print them in workflow logs.
