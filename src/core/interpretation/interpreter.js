@@ -123,6 +123,26 @@ function extractOutput(output) {
   return '';
 }
 
+function responseShape(output) {
+  const describe = (value) => ({
+    type: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value,
+    ...(value && typeof value === 'object' && !Array.isArray(value)
+      ? { keys: Object.keys(value).sort().slice(0, 20) } : {}),
+    ...(Array.isArray(value) ? { length: value.length } : {})
+  });
+  const shape = describe(output);
+  if (output && typeof output === 'object' && !Array.isArray(output)) {
+    for (const key of ['response', 'result', 'choices']) {
+      if (output[key] !== undefined) shape[key] = describe(output[key]);
+    }
+    if (Array.isArray(output.choices) && output.choices[0]) {
+      shape.firstChoice = describe(output.choices[0]);
+      if (output.choices[0].message !== undefined) shape.firstChoiceMessage = describe(output.choices[0].message);
+    }
+  }
+  return shape;
+}
+
 function parseObject(output) {
   if (output && typeof output === 'object' && !Array.isArray(output)) {
     // Workers AI JSON Mode returns the parsed JSON envelope under { response: {...} }.
@@ -263,22 +283,34 @@ function taskAgreementSignature(envelope) {
   }));
 }
 
-function independentAgreement(primary, verifier) {
-  if (primary.journey.disposition !== verifier.journey.disposition) return false;
-  if (primary.tasks.length !== verifier.tasks.length) return false;
-  if (JSON.stringify(taskAgreementSignature(primary)) !== JSON.stringify(taskAgreementSignature(verifier))) return false;
+function independentAgreementDifferences(primary, verifier) {
+  const differences = [];
+  if (primary.journey.disposition !== verifier.journey.disposition) differences.push('journey.disposition');
+  if (primary.tasks.length !== verifier.tasks.length) differences.push('tasks.length');
+
+  const count = Math.min(primary.tasks.length, verifier.tasks.length);
+  for (let index = 0; index < count; index += 1) {
+    if (primary.tasks[index].intent !== verifier.tasks[index].intent) differences.push(`tasks[${index}].intent`);
+    const primaryEntities = taskAgreementSignature({ tasks: [primary.tasks[index]] })[0].entities;
+    const verifierEntities = taskAgreementSignature({ tasks: [verifier.tasks[index]] })[0].entities;
+    if (JSON.stringify(primaryEntities) !== JSON.stringify(verifierEntities)) {
+      differences.push(`tasks[${index}].entities(type,value)`);
+    }
+  }
 
   const disposition = primary.journey.disposition;
   if (['ANSWER', 'HELP', 'MIXED'].includes(disposition)) {
-    if (primary.journey.journeyId !== verifier.journey.journeyId ||
-        primary.journey.questionId !== verifier.journey.questionId ||
-        primary.journey.stateVersion !== verifier.journey.stateVersion) return false;
+    for (const field of ['journeyId', 'questionId', 'stateVersion']) {
+      if (primary.journey[field] !== verifier.journey[field]) differences.push(`journey.${field}`);
+    }
   }
   if (disposition === 'ANSWER') {
-    return primary.journey.answer?.value === verifier.journey.answer?.value &&
-      JSON.stringify(primary.journey.answer?.evidence) === JSON.stringify(verifier.journey.answer?.evidence);
+    if (primary.journey.answer?.value !== verifier.journey.answer?.value) differences.push('journey.answer.value');
+    if (JSON.stringify(primary.journey.answer?.evidence) !== JSON.stringify(verifier.journey.answer?.evidence)) {
+      differences.push('journey.answer.evidence');
+    }
   }
-  return true;
+  return differences;
 }
 
 function normalizeActiveJourneyDisposition(parsed, context = {}) {
@@ -357,8 +389,8 @@ export async function interpretInboundMessage(env, message, context = {}, option
 
     const parsed = parseObject(raw);
     if (!parsed) {
-      errors.push({ model, reason: 'INTERPRETATION_NOT_OBJECT' });
-      const result = { ok: false, code: 'INTERPRETATION_NOT_OBJECT' };
+      errors.push({ model, reason: 'INTERPRETATION_NOT_OBJECT', details: { responseShape: responseShape(raw) } });
+      const result = { ok: false, code: 'INTERPRETATION_NOT_OBJECT', details: { responseShape: responseShape(raw) } };
       checkedByModel.set(model, result);
       return result;
     }
@@ -372,7 +404,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
     });
     const result = checked.ok
       ? { ok: true, value: checked.value }
-      : { ok: false, code: checked.code };
+      : { ok: false, code: checked.code, ...(checked.details ? { details: checked.details } : {}) };
     checkedByModel.set(model, result);
     return result;
   }
@@ -390,13 +422,21 @@ export async function interpretInboundMessage(env, message, context = {}, option
       let agreed = false;
       for (const verifierModel of models.filter((candidate) => candidate !== model)) {
         const verify = await getCheckedModel(verifierModel);
-        if (verify.ok && independentAgreement(checked.value, verify.value)) {
-          agreed = true;
-          break;
+        if (verify.ok) {
+          const differences = independentAgreementDifferences(checked.value, verify.value);
+          if (differences.length === 0) {
+            agreed = true;
+            break;
+          }
+          errors.push({
+            model: verifierModel,
+            reason: 'INDEPENDENT_AGREEMENT_MISMATCH',
+            details: { comparedWith: model, differingFields: differences }
+          });
         }
       }
       if (!agreed) {
-        errors.push({ model, reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED' });
+        errors.push({ model, reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED', details: { verifierModelsChecked: models.filter((candidate) => candidate !== model && checkedByModel.has(candidate)) } });
         continue;
       }
     }
