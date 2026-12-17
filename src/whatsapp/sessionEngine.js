@@ -5431,7 +5431,7 @@ export class WhatsAppSessionEngine {
       const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
       return { text: jres.text };
     }
-    const nameChange = !buttonPayload && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
+    const nameChange = !buttonPayload && hasCoreOperation('PROFILE_MANAGEMENT', 'UPDATE_NAME') && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
     if (nameChange) {
       const newName = cleanName(nameChange[2]);
       if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
