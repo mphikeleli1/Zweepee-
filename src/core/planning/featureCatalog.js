@@ -16,6 +16,9 @@ const entry = (id, name, intent, sourceModules, regressionTests, approval = 'ACT
 });
 
 export const CORE_V2_FEATURE_CATALOG = Object.freeze([
+  entry('privacy.account_management', 'Personal account deletion and data erasure', ['ACCOUNT_MANAGEMENT'],
+    ['src/privacy/accountErasure.js', 'src/whatsapp/sessionEngine.js'],
+    ['tests/privacy-account-erasure.test.js']),
   entry('employment.cv_profile', 'Candidate onboarding, CV profile and CV editing', ['JOB_SEEKING', 'CV_REQUEST'],
     ['src/employment/jobOnboarding.js', 'src/employment/commands.js', 'src/employment/journeyEngine.js', 'src/employment/candidateAccess.js', 'src/employment/cvBuilder.js', 'src/employment/cvProfileExtraction.js', 'src/employment/professionalCareer.js', 'src/employment/resumeStorage.js'],
     ['tests/employment-cv-profile-extraction.test.js', 'tests/employment-cv-academic.test.js', 'tests/resume-storage.test.js']),
