@@ -417,3 +417,55 @@ test('normalizes NONE with active journey references to UNCLEAR even when tasks 
   assert.equal(result.value.journey.disposition, 'UNCLEAR');
   assert.equal(result.value.tasks.length, 0);
 });
+
+
+test('records model response shape without logging response content', async () => {
+  const message = 'Get KFC';
+  let calls = 0;
+  const valid = responseFor(message, {
+    tasks: [{
+      taskId: 'food',
+      intent: 'FOOD_GROCERY_ORDER',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [{ type: 'store', value: 'KFC', evidence: { start: 4, end: 7, text: 'KFC' } }],
+      missing: [],
+      confidence: 0.99
+    }]
+  });
+  const env = { AI: { run: async () => {
+    calls += 1;
+    return calls === 1 ? { response: 'PRIVATE RESPONSE CONTENT' } : valid;
+  } } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, true);
+  const failure = result.attempts.find((attempt) => attempt.reason === 'INTERPRETATION_NOT_OBJECT');
+  assert.deepEqual(failure.details.responseShape, {
+    type: 'object',
+    keys: ['response'],
+    response: { type: 'string' }
+  });
+  assert.equal(JSON.stringify(result.attempts).includes('PRIVATE RESPONSE CONTENT'), false);
+});
+
+test('reports exact semantic fields that differ between valid independent models', async () => {
+  const message = 'Get KFC';
+  const job = responseFor(message);
+  const food = responseFor(message, {
+    tasks: [{
+      taskId: 'food',
+      intent: 'FOOD_GROCERY_ORDER',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [{ type: 'store', value: 'KFC', evidence: { start: 4, end: 7, text: 'KFC' } }],
+      missing: [],
+      confidence: 0.99
+    }]
+  });
+  let calls = 0;
+  const env = { AI: { run: async () => calls++ === 0 ? job : food } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, true);
+  const mismatch = result.attempts.find((attempt) => attempt.reason === 'INDEPENDENT_AGREEMENT_MISMATCH');
+  assert.ok(mismatch);
+  assert.ok(mismatch.details.differingFields.includes('tasks[0].intent'));
+  assert.ok(mismatch.details.differingFields.includes('tasks[0].entities(type,value)'));
+});
