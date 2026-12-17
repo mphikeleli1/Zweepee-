@@ -1673,6 +1673,7 @@ const worker = {
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
         const isResumeParkedTask = frontDoorTasks.some(task => task.intent === 'WORK_ASSISTANT' && task.entities?.operation === 'RESUME_PARKED_TASK');
+        const isCoreTaskControl = frontDoorTasks.some(task => task.intent === 'WORK_ASSISTANT' && ['RESUME_PARKED_TASK', 'CANCEL_HEAVYWEIGHT_GUIDE'].includes(task.entities?.operation));
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
         // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
@@ -1790,7 +1791,7 @@ const worker = {
         );
         const isSelectedGmailAction = !!savedWhatsAppSession?.selectedGmailMessage && frontDoorTasks.length === 1 &&
           ['GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH'].includes(frontDoorTasks[0].intent);
-        if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask && !isSelectedGmailAction &&
+        if (!buttonPayload && !locationObj && !isApprovalControlText && !isCoreTaskControl && hasClassifiedNewTask && !isSelectedGmailAction &&
             hasSessionJourney && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           const fields = {};
           for (const field of interruptibleFields) {
