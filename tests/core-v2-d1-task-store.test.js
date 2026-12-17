@@ -170,7 +170,7 @@ test('D1 task store can recover every actor-owned task from one provider-scoped 
       };
     }
   };
-  const records = await createD1TaskStore(db, 'test-core-state-encryption-key-32chars-minimum').listByInboundEvent('wa:1', 'GREEN_API:event-1');
+  const records = await createD1TaskStore(db, KEY).listByInboundEvent('wa:1', 'GREEN_API:event-1');
   assert.deepEqual(records, [record]);
   assert.match(sql, /ORDER BY task_order ASC/);
 });
