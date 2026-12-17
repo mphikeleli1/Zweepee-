@@ -86,7 +86,7 @@ export async function collectCore2ArchitectureAudit() {
     "fulfillVerifiedFoodOrder({ env, restaurantOrders"
   ].filter(marker => worker.includes(marker));
 
-  const routerClassifier = legacyRouter.match(/export function classifyIntent[\\s\\S]*?^}/m)?.[0] || '';
+  const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
   const intentGateChecks = {
     workerDefaultsToCoreInterpreter: worker.includes(': interpretWhatsAppWithCore'),
     workerClassifiesFreeTextBeforeDispatch: worker.includes('incomingForIntent.length > 0 && !isStoredGoogleSelection'),
@@ -101,8 +101,8 @@ export async function collectCore2ArchitectureAudit() {
     sessionFlightRouteRequiresCoreTravelIntent: session.includes('if (coreTravelRequest && (lowerText.includes(\'flight\')'),
     sessionShoppingClarificationRequiresCoreShoppingIntent: session.includes('if (coreShoppingRequest && isVagueProductQuery(text))'),
     legacyRouterIsExplicitOnly:
-      /return metadata\\.explicitIntent \\|\\| null;/.test(routerClassifier) &&
-      !/\\.includes\\(|\\.startsWith\\(/.test(routerClassifier)
+      /return metadata\.explicitIntent \|\| null;/.test(routerClassifier) &&
+      !/\.includes\(|\.startsWith\(/.test(routerClassifier)
   };
   const intentGateStatus = Object.values(intentGateChecks).every(Boolean)
     ? 'KNOWN_INTENT_GATE_BOUNDARIES_PASS'
