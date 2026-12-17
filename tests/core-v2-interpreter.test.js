@@ -24,21 +24,24 @@ test('routes every free-form message through JSON-mode models and parses Workers
   let calls = 0;
   const models = [];
   const message = 'Find me a job';
-  const env = { AI: { run: async (model, options) => {
-    calls += 1;
-    models.push({ model, responseFormat: options.response_format });
-    return { response: responseFor(message) };
-  } } };
+  const env = {
+    AI_MODEL: '@cf/meta/llama-3.1-8b-instruct',
+    AI: { run: async (model, options) => {
+      calls += 1;
+      models.push({ model, responseFormat: options.response_format });
+      return { response: responseFor(message) };
+    } }
+  };
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, true);
   assert.equal(calls, 2);
   assert.equal(models[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
-  assert.equal(models[1].model, '@cf/meta/llama-3.1-8b-instruct');
+  assert.equal(models[1].model, '@cf/zai-org/glm-4.7-flash');
+  assert.equal(models.some(({ model }) => model === '@cf/meta/llama-3.1-8b-instruct'), false);
   assert.equal(models.some(({ model }) => model.includes('deepseek-r1-distill-qwen-32b')), false);
-  assert.deepEqual(models.map((item) => item.responseFormat), [
-    { type: 'json_object' },
-    { type: 'json_object' }
-  ]);
+  assert.equal(models[0].responseFormat.type, 'json_schema');
+  assert.equal(models[0].responseFormat.json_schema.properties.schemaVersion.enum[0], '2.0');
+  assert.equal(models[1].responseFormat, undefined);
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
 });
 
@@ -117,7 +120,8 @@ test('independent agreement accepts different valid evidence spans for the same 
         value: 'drone specialist pilot',
         evidence: { start: 19, end: 41, text: 'drone specialist pilot' }
       }],
-      missing: [],
+      // Free-text missing descriptions are intentionally not agreement fields.
+      missing: ['The employer and experience level are not stated.'],
       confidence: 0.95
     }]
   });
@@ -179,7 +183,7 @@ test('fails closed when independent models disagree on the requested capability'
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
-  assert.equal(calls, 5);
+  assert.equal(calls, 4, 'the default rotation contains four non-retired models');
 });
 
 test('fails closed when the AI binding is unavailable', async () => {
