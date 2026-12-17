@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { decryptInboundPayload } from '../src/whatsapp/inboundPayloadCrypto.js';
+
+const TEST_ENCRYPTION_KEY = 'test-inbound-encryption-key-32-characters';
+
 import {
   claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent, markWhatsAppInboundEventPhase
 } from '../src/worker.js';
@@ -184,12 +188,15 @@ test('normalized inbound payload is durably retained for later reconciliation', 
   const result = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-payload', {
     sender: '+27123456789', messageText: 'Please order food', buttonPayload: 'CONFIRM',
     location: { latitude: -26.2, longitude: 28.0 }
-  });
+  }, null, TEST_ENCRYPTION_KEY);
   assert.equal(result.claimed, true);
   const saved = db.events.get('GREEN_API:message-payload').payloadJson;
-  assert.equal(saved.sender, '+27123456789');
-  assert.equal(saved.messageText, 'Please order food');
-  assert.equal(saved.buttonPayload, 'CONFIRM');
-  assert.equal(saved.location.latitude, -26.2);
-  assert.equal(saved.location.longitude, 28.0);
+  assert.match(saved, /^enc:v1:/);
+  assert.doesNotMatch(saved, /Please order food|27123456789|CONFIRM/);
+  const decoded = await decryptInboundPayload(saved, TEST_ENCRYPTION_KEY);
+  assert.equal(decoded.sender, '+27123456789');
+  assert.equal(decoded.messageText, 'Please order food');
+  assert.equal(decoded.buttonPayload, 'CONFIRM');
+  assert.equal(decoded.location.latitude, -26.2);
+  assert.equal(decoded.location.longitude, 28.0);
 });
