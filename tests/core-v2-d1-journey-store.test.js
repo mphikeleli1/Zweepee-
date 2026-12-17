@@ -59,9 +59,9 @@ test('D1 journey store decodes only records with matching schema and version', a
 
   const corrupt = createD1JourneyStore(fakeDb({
     row: { actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 2, record_json: encrypted }
-  }));
+  }), KEY);
   assert.equal(await corrupt.get('wa:1', 'j-1'), null);
-  const wrongOwner = createD1JourneyStore(fakeDb({ row: { actor_id: 'wa:other', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1, record_json: JSON.stringify(saved) } }));
+  const wrongOwner = createD1JourneyStore(fakeDb({ row: { actor_id: 'wa:other', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1, record_json: encrypted } }), KEY);
   assert.equal(await wrongOwner.get('wa:1', 'j-1'), null);
 });
 
