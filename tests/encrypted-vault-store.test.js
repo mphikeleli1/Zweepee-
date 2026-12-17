@@ -26,7 +26,7 @@ function fixture() {
         async first() {
           const row = rows.get(args[0] + ':' + args[1]);
           if (!row) return null;
-          return sql.includes('object_key') ? { object_key: row.object_key } : row;
+          return sql.startsWith('SELECT object_key FROM') ? { object_key: row.object_key } : row;
         },
         async all() {
           const owner = args[0], limit = args[1];
