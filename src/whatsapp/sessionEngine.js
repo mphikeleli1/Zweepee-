@@ -555,6 +555,9 @@ export class WhatsAppSessionEngine {
         };
       }
     }
+    if (activeJourney?.destinationId && (!hasMatchingClassification || !cachedJourneyIntent)) {
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I could not reliably interpret that message. Your saved preparation is unchanged. Please try again shortly.' };
+    }
     if (activeJourney?.destinationId) {
       if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
         const taskId = activeJourney.orchestrationTaskId;
@@ -580,15 +583,13 @@ export class WhatsAppSessionEngine {
         return { type: 'HEAVYWEIGHT_GUIDE', text: cachedJourneyIntent.clarifying_question ||
           'I have kept your preparation unchanged. Are you answering the current question, or asking me to start something different?' };
       }
-      const newlyDetected = hasMatchingClassification ? null : resolveDestination(incoming);
-      if ((classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) &&
-          activeJourney.orchestrationTaskId) {
+      if (classifiedNewTasks.length && activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
           text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
         };
       }
-      if (classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) {
+      if (classifiedNewTasks.length) {
         // A standalone Rule Book journey has no orchestration task ID to own
         // its checkpoint. Park the complete state before routing the new request.
         // Never discard answers or silently reinterpret the new request as an answer.
@@ -5871,8 +5872,14 @@ export class WhatsAppSessionEngine {
       return { text: cvReport.summary };
     }
 
-    // Direct Flight Search Request Handler with multi-airline support & regional route parsing
-    if (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink')) {
+    // Flight-specific handling is allowed only after Core 2.0 classifies a travel request.
+    const coreTravelRequest = this._lastAiInterpretation?.text === String(text) &&
+      this._lastAiInterpretation.result?.ok === true &&
+      (this._lastAiInterpretation.result.interpretation?.tasks || []).some(task =>
+        task.intent === 'TRAVEL_BOOKING' && Number(task.confidence) >= 0.6 &&
+        typeof task.evidence === 'string' && task.evidence.trim()
+      );
+    if (coreTravelRequest && (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink'))) {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
       let destinationCode = 'CPT';
       if (lowerText.includes('durban') || lowerText.includes('dur')) destinationCode = 'DUR';
@@ -5921,7 +5928,14 @@ export class WhatsAppSessionEngine {
       return hasVagueMatch && !hasSpecificDetails;
     };
 
-    if (isVagueProductQuery(text)) {
+    const coreShoppingRequest = this._lastAiInterpretation?.text === String(text) &&
+      this._lastAiInterpretation.result?.ok === true &&
+      (this._lastAiInterpretation.result.interpretation?.tasks || []).some(task =>
+        ['RETAIL_SHOPPING', 'FOOD_GROCERY_ORDER'].includes(task.intent) &&
+        Number(task.confidence) >= 0.6 &&
+        typeof task.evidence === 'string' && task.evidence.trim()
+      );
+    if (coreShoppingRequest && isVagueProductQuery(text)) {
       session.step = 'AWAITING_PROACTIVE_CLARIFICATION';
       session.vagueQuery = text;
       await this.saveSession(waId, session);
