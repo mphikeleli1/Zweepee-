@@ -77,8 +77,6 @@ export async function collectCore2ArchitectureAudit() {
   // a future migration must move each path behind Core, not merely hide the
   // legacy session-engine markers.
   const workerPreCoreDomainDispatchMarkers = [
-    "if (greenMessage?.media?.kind === 'document')",
-    "if (greenMessage?.media)",
     "sessionEngine.universalExecution?.googleOAuth",
     "new EmploymentJourneyEngine(env.DB)",
     "new JobSeekerOnboardingEngine(env.USERS_KV)",
@@ -86,6 +84,12 @@ export async function collectCore2ArchitectureAudit() {
     "fulfillVerifiedFoodOrder({ env, restaurantOrders"
   ].filter(marker => worker.includes(marker));
 
+  const workerPostCoreDomainDispatchMarkers = [
+    "if (greenMessage?.media?.kind === 'document')",
+    "if (greenMessage?.unsupportedMedia && !String(messageText || '').trim())"
+  ].filter(marker => worker.includes(marker));
+  const coreFailureGateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
+  const documentDispatchIndex = worker.indexOf("if (greenMessage?.media?.kind === 'document')");
   const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
   const intentGateChecks = {
     workerDefaultsToCoreInterpreter: worker.includes(': interpretWhatsAppWithCore'),
@@ -95,6 +99,11 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes('classifyMessage(env, coreInterpretationInput') &&
       !worker.includes('if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection'),
     workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && coreInterpretationInput.length > 0)'),
+    workerDocumentIntakeAfterCoreGate: documentDispatchIndex > coreFailureGateIndex &&
+      worker.includes('media: greenMessage?.media') &&
+      !worker.includes("sessionEngine.handleIncomingMessage(sender, 'hello')"),
+    workerUnsupportedMediaFallbackAfterCoreGate:
+      worker.indexOf("if (greenMessage?.unsupportedMedia && !String(messageText || '').trim())") > coreFailureGateIndex,
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
     sessionDoesNotResolveRawDestination: !session.includes('resolveDestination(incoming)'),
@@ -135,6 +144,7 @@ export async function collectCore2ArchitectureAudit() {
     workerBypassMarkers,
     workerLegacyDispatchMarkers,
     workerPreCoreDomainDispatchMarkers,
+    workerPostCoreDomainDispatchMarkers,
     legacySessionCalls,
     independentExecutionAuthorities: executionAuthorities,
     status: 'LEGACY_ORCHESTRATION_REMAINS',
