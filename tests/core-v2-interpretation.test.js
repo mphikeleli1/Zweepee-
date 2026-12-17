@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
+import { ENTITY_SCHEMAS } from '../src/core/interpretation/entitySchemas.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 
 const message = 'Please find me a job as a drone pilot';
@@ -208,4 +209,30 @@ test('education applications are a first-class Core intent with a separate prepa
   assert.equal(capability.capabilityId, 'education.applications');
   assert.equal(capability.availability, 'PREPARATION_ONLY');
   assert.ok(capability.featureIds.includes('education.profile_and_application_domain'));
+});
+
+test('account deletion is a Core intent with a deterministic privacy capability', () => {
+  const request = 'Please delete my mrAI account';
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'account-erasure-1',
+    language: 'en',
+    tasks: [{
+      taskId: 'account-erasure-task',
+      intent: 'ACCOUNT_MANAGEMENT',
+      evidence: [{ start: 0, end: request.length, text: request }],
+      entities: [{
+        type: 'operation',
+        value: 'delete my mrAI account',
+        evidence: { start: 7, end: request.length, text: 'delete my mrAI account' }
+      }],
+      missing: [],
+      confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, request, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, true);
+  const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent('ACCOUNT_MANAGEMENT');
+  assert.equal(capability.capabilityId, 'privacy.account_management');
+  assert.ok(capability.featureIds.includes('privacy.account_management'));
 });
