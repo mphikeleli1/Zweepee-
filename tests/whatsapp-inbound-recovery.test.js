@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService, WHATSAPP_INBOUND_RESEND_MESSAGE } from '../src/whatsapp/inboundRecovery.js';
 import { verifyGreenApiWebhookAuthorization } from '../src/worker.js';
+import { encryptInboundPayload } from '../src/whatsapp/inboundPayloadCrypto.js';
+
+const TEST_ENCRYPTION_SECRET = 'test-only-inbound-recovery-encryption-secret';
 
 function recoveryDb(seed) {
   const events = new Map(seed.map(row => [[row.provider, row.message_id].join(':'), { ...row }]));
@@ -82,13 +85,14 @@ function recoveryDb(seed) {
   };
 }
 
-function staleEvent(overrides = {}) {
+async function staleEvent(overrides = {}) {
+  const payload_json = await encryptInboundPayload({ sender: '+27123456789', messageText: 'Show my Drive files',
+    replayableText: true, buttonPayload: null, location: null }, TEST_ENCRYPTION_SECRET);
   return {
     provider: 'GREEN_API', message_id: 'message-1', status: 'UNCERTAIN',
     updated_at: 1, processing_token: null, processing_phase: 'SAFE_PREPARATION',
     recovery_attempts: 0, recovery_notified_at: null,
-    payload_json: JSON.stringify({ sender: '+27123456789', messageText: 'Show my Drive files',
-      replayableText: true, buttonPayload: null, location: null }),
+    payload_json,
     ...overrides
   };
 }
@@ -117,13 +121,14 @@ test('approved external execution is checkpointed before the provider side effec
 });
 
 test('a crashed safe text event replays through one normal-path effect and a second reconciler pass does not repeat it', async () => {
-  const db = recoveryDb([staleEvent()]);
+  const db = recoveryDb([await staleEvent()]);
   let effects = 0;
   let replays = 0;
   let notices = 0;
   let releases = 0;
   const dependencies = {
     now: 10 * 60 * 1000,
+    encryptionSecret: TEST_ENCRYPTION_SECRET,
     staleAfterMs: 5 * 60 * 1000,
     async acquireSenderLock({ sender }) { assert.equal(sender, '+27123456789'); return { token: 'sender-lock' }; },
     async releaseSenderLock(lock) { assert.equal(lock.token, 'sender-lock'); releases++; },
@@ -150,7 +155,7 @@ test('a crashed safe text event replays through one normal-path effect and a sec
 
 
 test('explicitly retryable stale events are reclaimed through the same normal path', async () => {
-  const db = recoveryDb([staleEvent({ status: 'RETRYABLE' })]);
+  const db = recoveryDb([await staleEvent({ status: 'RETRYABLE' })]);
   let replayed = 0;
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 10 * 60 * 1000,
@@ -165,7 +170,7 @@ test('explicitly retryable stale events are reclaimed through the same normal pa
 });
 
 test('an event with a prior side effect is not replayed and receives the exact resend message once', async () => {
-  const db = recoveryDb([staleEvent({ processing_phase: 'SIDE_EFFECT' })]);
+  const db = recoveryDb([await staleEvent({ processing_phase: 'SIDE_EFFECT' })]);
   let replays = 0;
   const messages = [];
   const dependencies = {
@@ -199,7 +204,7 @@ test('a live sender lock prevents the reconciler from claiming or replaying a st
 });
 
 test('events that exceed the replay attempt cap are quarantined and ask the sender to resend', async () => {
-  const db = recoveryDb([staleEvent({ recovery_attempts: 3 })]);
+  const db = recoveryDb([await staleEvent({ recovery_attempts: 3 })]);
   let replays = 0;
   const messages = [];
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
@@ -216,11 +221,11 @@ test('events that exceed the replay attempt cap are quarantined and ask the send
 
 
 test('a recovery batch sends at most one resend notice per sender', async () => {
-  const db = recoveryDb([
+  const db = recoveryDb(await Promise.all([
     staleEvent({ message_id: 'message-1', processing_phase: 'SIDE_EFFECT' }),
     staleEvent({ message_id: 'message-2', processing_phase: 'SIDE_EFFECT', updated_at: 2 }),
     staleEvent({ message_id: 'message-3', processing_phase: 'SIDE_EFFECT', updated_at: 3 })
-  ]);
+  ]));
   const messages = [];
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 10 * 60 * 1000,
@@ -242,10 +247,10 @@ test('a recovery batch sends at most one resend notice per sender', async () => 
 
 
 test('an uncertain resend outcome is not retried for duplicate sender events in the same batch', async () => {
-  const db = recoveryDb([
+  const db = recoveryDb(await Promise.all([
     staleEvent({ message_id: 'message-a', processing_phase: 'SIDE_EFFECT' }),
     staleEvent({ message_id: 'message-b', processing_phase: 'SIDE_EFFECT', updated_at: 2 })
-  ]);
+  ]));
   let noticeAttempts = 0;
   const result = await reconcileStaleWhatsAppInboundEvents(db, {
     now: 10 * 60 * 1000,
