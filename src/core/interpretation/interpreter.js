@@ -137,18 +137,13 @@ export function buildCoreInterpretationMessages(message, context = {}) {
 }
 
 function taskAgreementSignature(envelope) {
+  // Each model has already passed exact source-span validation independently.
+  // Agreement compares the meaning-bearing classification, not offsets: two
+  // valid models may cite different exact portions of the same user message.
   return envelope.tasks.map((task) => ({
     intent: task.intent,
-    evidence: task.evidence.map(({ start, end, text }) => ({ start, end, text })),
-    entities: task.entities.map((entity) => ({
-      type: entity.type,
-      value: entity.value,
-      evidence: {
-        start: entity.evidence.start,
-        end: entity.evidence.end,
-        text: entity.evidence.text
-      }
-    })),
+    entities: task.entities.map(({ type, value }) => ({ type, value }))
+      .sort((a, b) => a.type.localeCompare(b.type) || a.value.localeCompare(b.value)),
     missing: [...task.missing].sort()
   }));
 }
@@ -211,10 +206,22 @@ export async function interpretInboundMessage(env, message, context = {}, option
     }
 
     const parsed = parseObject(raw);
+    if (!parsed) {
+      errors.push({ model, reason: 'INTERPRETATION_NOT_OBJECT' });
+      const result = { ok: false, code: 'INTERPRETATION_NOT_OBJECT' };
+      checkedByModel.set(model, result);
+      return result;
+    }
     const grounded = alignExactEvidenceSpans(parsed, message);
     const checked = validateInterpretationEnvelope(grounded, message, validation);
-    if (!checked.ok) errors.push({ model, reason: checked.code });
-    const result = checked.ok ? { ok: true, value: checked.value } : { ok: false, code: checked.code };
+    if (!checked.ok) errors.push({
+      model,
+      reason: checked.code,
+      ...(checked.details ? { details: checked.details } : {})
+    });
+    const result = checked.ok
+      ? { ok: true, value: checked.value }
+      : { ok: false, code: checked.code };
     checkedByModel.set(model, result);
     return result;
   }
