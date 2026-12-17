@@ -1374,7 +1374,7 @@ test('an active CV follow-up is parked during a new food request and restored wi
         intent: 'FOOD_GROCERY_ORDER',
         evidence: [{ start: 0, end: foodRequest.length, text: foodRequest }],
         entities: [{
-          type: 'merchant', value: 'Mzansi Grill',
+          type: 'store', value: 'Mzansi Grill',
           evidence: { start: foodRequest.indexOf('Mzansi Grill'), end: foodRequest.length, text: 'Mzansi Grill' }
         }],
         missing: [],
