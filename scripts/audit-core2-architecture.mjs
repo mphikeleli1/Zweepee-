@@ -160,8 +160,10 @@ export async function collectCore2ArchitectureAudit() {
       const normalGuardIndex = worker.lastIndexOf('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }');
       return dispatches.length === 2 &&
         gateIndex >= 0 && inputIndex >= 0 &&
-        dispatches.every(index => index > gateIndex && index > inputIndex) &&
+        dispatches.every(index => index > inputIndex) &&
+        dispatches[1] > gateIndex &&
         resumeGuardIndex >= 0 && resumeGuardIndex < dispatches[0] &&
+        worker.includes("task.intent === 'RESUME_SAVED_TASK' && task.evidence === incomingForIntent") &&
         normalGuardIndex >= 0 && normalGuardIndex < dispatches[1] &&
         worker.includes("return { ok: false, reason: 'CORE_FRONT_DOOR_CONTEXT_MISMATCH' }");
     })(),
