@@ -24,3 +24,24 @@ test('keeps saved Google result selection evidence exact for Core and determinis
   assert.equal(buildCoreInterpretationInput({ messageText: '2', storedSelection: { index: 2, source: 'GMAIL' } }), '2');
   assert.equal(buildCoreInterpretationInput({ storedSelection: { index: 0, source: 'GMAIL' } }), '');
 });
+
+test('routes document metadata and its caption through Core interpretation input', () => {
+  const value = buildCoreInterpretationInput({
+    messageText: 'Please add this to my CV',
+    media: { kind: 'document', fileName: 'resume.pdf', mimeType: 'application/pdf' }
+  });
+  assert.match(value, /Please add this to my CV/);
+  assert.match(value, /WhatsApp document/);
+  assert.match(value, /resume\.pdf/);
+  assert.match(value, /application\/pdf/);
+  assert.match(value, /not approval/i);
+});
+
+test('routes image metadata and caption through Core without losing the user request', () => {
+  const value = buildCoreInterpretationInput({
+    messageText: 'What is in this picture?',
+    media: { kind: 'image', mimeType: 'image/jpeg' }
+  });
+  assert.match(value, /What is in this picture\?/);
+  assert.match(value, /WhatsApp image/);
+});
