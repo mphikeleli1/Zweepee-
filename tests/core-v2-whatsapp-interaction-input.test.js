@@ -45,3 +45,13 @@ test('routes image metadata and caption through Core without losing the user req
   assert.match(value, /What is in this picture\?/);
   assert.match(value, /WhatsApp image/);
 });
+
+test('preserves audio captions and tells Core when voice transcription failed', () => {
+  const value = buildCoreInterpretationInput({
+    messageText: 'Please call me tomorrow',
+    media: { kind: 'audio', transcriptionFailed: true }
+  });
+  assert.match(value, /Please call me tomorrow/);
+  assert.match(value, /Voice transcription was unavailable/);
+  assert.match(value, /do not invent what the audio contained/);
+});
