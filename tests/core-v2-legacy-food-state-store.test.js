@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLegacyFoodStateStore } from '../src/core/compatibility/legacyFoodStateStore.js';
-import { decodeLegacyState } from '../src/privacy/legacyStateCrypto.js';
+import { decodeLegacyState, encodeLegacyState } from '../src/privacy/legacyStateCrypto.js';
 
 function makeDb(initialState, { forceConflict = false } = {}) {
   let row = {
@@ -356,7 +356,7 @@ test('Core food checkpoint writes remain encrypted and readable after a patch', 
 
 test('Core food checkpoint refuses wrong encryption key and strict plaintext downgrade', async () => {
   const secret = 'legacy-state-test-key-at-least-32-characters';
-  const encrypted = await (await import('../src/privacy/legacyStateCrypto.js')).encodeLegacyState(
+  const encrypted = await encodeLegacyState(
     { cart: [], step: 'STATE_IDLE' },
     { secret, purpose: 'employment-journey-d1', actorId: '27821234567', recordId: 'mrai_journey_state' }
   );
