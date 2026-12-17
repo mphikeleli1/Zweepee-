@@ -112,6 +112,7 @@ test('completed inbound events replay the recorded result without reprocessing',
   const result = { ok: true, outcome: 'EMPLOYMENT_ONBOARDING_STARTED', journeyId: 'journey-1' };
   assert.equal((await store.complete({ ...identity, token: claim.token, result })).ok, true);
   assert.equal([...storeDb.rows.values()][0].message_text, null);
+  assert.equal(isEncryptedCoreRecord([...storeDb.rows.values()][0].result_json), true);
   const replay = await store.claim(identity);
   assert.equal(replay.ok, true);
   assert.equal(replay.replay, true);
@@ -131,6 +132,7 @@ test('recovery-required events replay the recovery result and never re-enter int
   const claim = await store.claim(identity);
   const result = { ok: false, code: 'TASKS_PERSISTED_JOURNEY_PARK_PENDING', retrySafe: true };
   await store.markRecoveryRequired({ ...identity, token: claim.token, result });
+  assert.equal(isEncryptedCoreRecord([...storeDb.rows.values()][0].result_json), true);
   const replay = await store.claim(identity);
   assert.equal(replay.replay, true);
   assert.equal(replay.recoveryRequired, true);
