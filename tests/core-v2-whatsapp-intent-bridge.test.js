@@ -150,3 +150,16 @@ test('WhatsApp Core bridge normalizes repeated whitespace in exact operation evi
   assert.equal(result.ok, true);
   assert.equal(result.interpretation.tasks[0].entities.operation, 'LIST');
 });
+
+
+test('WhatsApp Core bridge exposes safe failure diagnostics without model response content', async () => {
+  const secret = 'PRIVATE MODEL OUTPUT MUST NOT APPEAR';
+  const result = await interpretWhatsAppWithCore({
+    AI: { run: async () => ({ response: secret }) }
+  }, 'Get KFC');
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /INTERPRETATION_NOT_OBJECT/);
+  assert.match(result.reason, /responseShape/);
+  assert.match(result.reason, /response/);
+  assert.equal(result.reason.includes(secret), false);
+});
