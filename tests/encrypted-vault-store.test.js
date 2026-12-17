@@ -14,7 +14,7 @@ function fixture() {
             const [owner, itemId, objectKey, metadata, createdAt, updatedAt] = args;
             const key = owner + ':' + itemId;
             if (rows.has(key)) throw new Error('duplicate');
-            rows.set(key, { owner_actor_id: owner, item_id: itemId, object_key: objectKey,
+            rows.set(key, { owner_key: owner, item_id: itemId, object_key: objectKey,
               metadata_ciphertext: metadata, created_at: createdAt, updated_at: updatedAt });
             return { meta: { changes: 1 } };
           }
@@ -30,7 +30,7 @@ function fixture() {
         },
         async all() {
           const owner = args[0], limit = args[1];
-          return { results: [...rows.values()].filter(row => row.owner_actor_id === owner)
+          return { results: [...rows.values()].filter(row => row.owner_key === owner)
             .sort((a,b) => b.updated_at-a.updated_at).slice(0, limit)
             .map(row => ({ item_id: row.item_id, metadata_ciphertext: row.metadata_ciphertext })) };
         }
