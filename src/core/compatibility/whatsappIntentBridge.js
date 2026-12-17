@@ -132,7 +132,26 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
       if (!details || typeof details !== 'object' || Array.isArray(details)) return undefined;
       const safe = {};
       if (details.responseShape && typeof details.responseShape === 'object') {
-        safe.responseShape = details.responseShape;
+        const shape = details.responseShape;
+        const cleanKeys = value => Array.isArray(value)
+          ? value.filter(key => typeof key === 'string' && /^[A-Za-z0-9_.-]{1,60}$/.test(key)).slice(0, 20)
+          : undefined;
+        safe.responseShape = {
+          ...(typeof shape.type === 'string' ? { type: shape.type.slice(0, 20) } : {}),
+          ...(typeof shape.length === 'number' ? { length: shape.length } : {}),
+          ...(cleanKeys(shape.keys) ? { keys: cleanKeys(shape.keys) } : {}),
+          ...(['response', 'result', 'choices', 'firstChoice', 'firstChoiceMessage'].filter(key =>
+            shape[key] && typeof shape[key] === 'object'
+          ).reduce((acc, key) => {
+            const nested = shape[key];
+            acc[key] = {
+              ...(typeof nested.type === 'string' ? { type: nested.type.slice(0, 20) } : {}),
+              ...(typeof nested.length === 'number' ? { length: nested.length } : {}),
+              ...(cleanKeys(nested.keys) ? { keys: cleanKeys(nested.keys) } : {})
+            };
+            return acc;
+          }, {}) )
+        };
       }
       if (Array.isArray(details.differingFields)) {
         safe.differingFields = details.differingFields.filter(value =>
