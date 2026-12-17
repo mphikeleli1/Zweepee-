@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
 
+const secret = 'passport-encryption-test-key-at-least-32-characters';
+
 function makeState(initial = null) {
   let saved = initial;
   return {
+    id: { toString: () => 'test-passport-actor' },
     storage: {
       async get() { return saved; },
       async put(_key, value) { saved = value; }
@@ -27,6 +30,34 @@ test('passport Durable Object rejects oversized streamed writes without storing 
   }));
   assert.equal(response.status, 413);
   assert.deepEqual(state.read(), { name: 'Existing' });
+});
+
+test('passport writes encrypted storage and reads it back for the same Durable Object identity', async () => {
+  const state = makeState();
+  const env = { LEGACY_STATE_ENCRYPTION_KEY: secret };
+  const durable = new UserPassportDO(state, env);
+  const write = await durable.fetch(new Request('https://mrai.test/passport', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Private Candidate' })
+  }));
+  assert.equal(write.status, 200);
+  assert.equal(typeof state.read(), 'string');
+  assert.match(state.read(), /^enc:v1:/);
+  assert.equal(state.read().includes('Private Candidate'), false);
+  const read = await durable.fetch(new Request('https://mrai.test/passport'));
+  assert.deepEqual(await read.json(), { name: 'Private Candidate', updatedAt: (await read.clone().json()).updatedAt });
+});
+
+test('passport strict mode refuses legacy plaintext records and keyless writes', async () => {
+  const state = makeState({ name: 'Legacy' });
+  const durable = new UserPassportDO(state, { LEGACY_STATE_ENCRYPTION_REQUIRED: 'true' });
+  const read = await durable.fetch(new Request('https://mrai.test/passport'));
+  assert.equal(read.status, 503);
+  const write = await durable.fetch(new Request('https://mrai.test/passport', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'New' })
+  }));
+  assert.equal(write.status, 503);
+  assert.deepEqual(state.read(), { name: 'Legacy' });
 });
 
 test('passport Durable Object rejects unsupported methods', async () => {
