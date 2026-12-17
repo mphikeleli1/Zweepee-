@@ -1677,11 +1677,11 @@ const worker = {
         const coreActiveJourneyContexts = savedSelectionJourneyContext
           ? [...activeJourneyContexts, savedSelectionJourneyContext]
           : activeJourneyContexts;
-        const coreActiveJourneyContext = coreActiveJourneyContexts.length === 1
-          ? coreActiveJourneyContexts[0]
-          : coreActiveJourneyContexts.length > 1
-            ? { type: 'multiple-active-journeys', currentQuestion: 'There are multiple unfinished tasks. Do not guess which task the user is answering; ask which one they mean.' }
-            : null;
+        const coreActiveJourneyContext = savedSelectionJourneyContext
+          ? (coreActiveJourneyContexts.length === 1
+              ? savedSelectionJourneyContext
+              : { type: 'multiple-active-journeys', currentQuestion: 'There are multiple unfinished tasks. Do not treat the message as an answer to any one task; identify a new request or ask which task the user wants to continue.' })
+          : activeJourneyContext;
 
         if (coreInterpretationInput.length > 0) {
           const intentStartedAt = Date.now();
