@@ -1876,6 +1876,8 @@ const worker = {
         // Deterministic phrase shortcuts remain available only when no journey is active;
         // they must never override an ANSWER, UNCLEAR, or failed classification.
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
+        const jobSeekingTasks = frontDoorTasks.filter(task => task.intent === 'JOB_SEEKING');
+        const hasJobOperation = operation => jobSeekingTasks.some(task => task.entities?.operation === operation);
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
@@ -2082,8 +2084,6 @@ const worker = {
             Number(savedCvReviewQueue.index || 0) < savedCvReviewQueue.items.length;
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
-          const jobSeekingTasks = frontDoorTasks.filter(task => task.intent === 'JOB_SEEKING');
-          const hasJobOperation = operation => jobSeekingTasks.some(task => task.entities?.operation === operation);
           const resumeJobSearch = hasSavedJobState && hasJobOperation('RESUME_JOB_SEARCH');
           const cancelJobSearch = hasJobOperation('PAUSE_JOB_SEARCH');
           const revokeJobApplications = hasJobOperation('REVOKE_APPLICATION_MANDATE');
