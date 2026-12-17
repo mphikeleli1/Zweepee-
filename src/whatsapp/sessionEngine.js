@@ -2599,7 +2599,6 @@ export class WhatsAppSessionEngine {
     // and a later confirmation must belong to this exact active journey.
     const accountErasureTask = gateTasks.find(task =>
       task.intent === 'ACCOUNT_MANAGEMENT' &&
-      task.entities?.operation === 'DELETE_PERSONAL_DATA' &&
       task.evidence === gateText
     );
     if (!buttonPayload && accountErasureTask) {
