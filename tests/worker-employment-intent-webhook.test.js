@@ -1358,39 +1358,51 @@ test('low-confidence OTHER cannot hijack an active employment interview', async 
   assert.doesNotMatch(reply, /drone specialist pilot|job seeker profile/i);
 });
 
-test('CV work-history follow-up is parked during a new food request and restored with its prompt', async () => {
+test('an active CV follow-up is parked during a new food request and restored with its prompt', async () => {
   const original = completedState();
+  const foodRequest = 'Order a meal from a nearby restaurant';
   const first = await sendWhatsAppMessage({
-    text: 'Get me KFC',
+    text: foodRequest,
     initialState: original,
     initialSession: { cvAwaiting: true },
-    classifierResult: {
-      ok: true,
-      interpretation: {
-        language: 'en',
-        tasks: [task('FOOD_GROCERY_ORDER', 'Get me KFC', 'order KFC')],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: null
-      }
-    }
+    aiResults: [{
+      schemaVersion: '2.0',
+      interpretationId: 'test-food-request',
+      language: 'en',
+      tasks: [{
+        taskId: 'food-task',
+        intent: 'FOOD_GROCERY_ORDER',
+        evidence: [{ start: 0, end: foodRequest.length, text: foodRequest }],
+        entities: [],
+        missing: [],
+        confidence: 0.96
+      }],
+      journey: { disposition: 'NEW_REQUEST' }
+    }]
   });
   const parked = JSON.parse(await first.sessionsKv.get(`session:${sender}`));
   assert.equal(parked.cvAwaiting ?? undefined, undefined, 'the CV follow-up must be parked while the food request is handled');
   assert.ok(parked.parkedSessionJourneys?.some(item => item.fields?.cvAwaiting === true));
 
+  const resumeText = 'resume';
   const resumed = await sendWhatsAppMessage({
-    text: 'resume',
+    text: resumeText,
     usersKv: first.usersKv,
     sessionsKv: first.sessionsKv,
-    classifierResult: {
-      ok: true,
-      interpretation: {
-        language: 'en',
-        tasks: [task('RESUME_SAVED_TASK', 'resume', 'resume saved task')],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-        clarifying_question: null
-      }
-    }
+    aiResults: [{
+      schemaVersion: '2.0',
+      interpretationId: 'test-resume-saved-task',
+      language: 'en',
+      tasks: [{
+        taskId: 'resume-task',
+        intent: 'RESUME_SAVED_TASK',
+        evidence: [{ start: 0, end: resumeText.length, text: resumeText }],
+        entities: [],
+        missing: [],
+        confidence: 0.96
+      }],
+      journey: { disposition: 'NONE' }
+    }]
   });
   const reply = resumed.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.equal(JSON.parse(await resumed.sessionsKv.get(`session:${sender}`)).cvAwaiting, true);
