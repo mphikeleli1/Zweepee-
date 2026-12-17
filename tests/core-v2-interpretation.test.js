@@ -201,7 +201,7 @@ test('education applications are a first-class Core intent with a separate prepa
       evidence: [{ start: 0, end: educationMessage.length, text: educationMessage }],
       entities: [], missing: [], confidence: 0.99
     }],
-    journey: { disposition: 'NEW_REQUEST' }
+    journey: { disposition: 'NONE' }
   }, educationMessage);
   assert.equal(result.ok, true);
   const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent('EDUCATION_APPLICATION');
