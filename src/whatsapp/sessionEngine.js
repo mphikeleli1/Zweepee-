@@ -2595,6 +2595,18 @@ export class WhatsAppSessionEngine {
     const gateTasks = gateInterpretation?.ok
       ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6 && typeof task.evidence === 'string' && task.evidence.trim())
       : [];
+    const hasCoreTask = (intent) => gateTasks.some(task =>
+      task.intent === intent && typeof task.evidence === 'string' && task.evidence.trim() &&
+      gateText.includes(task.evidence)
+    );
+    const hasCoreOperation = (intent, operation) => gateTasks.some(task =>
+      task.intent === intent && task.entities?.operation === operation &&
+      typeof task.evidence === 'string' && gateText.includes(task.evidence)
+    );
+    const activeJourneyAnswer = (journeyType) =>
+      gateInterpretation?.ok &&
+      gateInterpretation.interpretation.active_journey_response?.is_answer === true &&
+      gateInterpretation.interpretation.active_journey_response?.journey_type === journeyType;
 
     // Account deletion is a consequential action. Core must identify the request,
     // and a later confirmation must belong to this exact active journey.
@@ -3696,17 +3708,17 @@ export class WhatsAppSessionEngine {
 
 
     const employerRegistrationSession = await this.getSession(waId);
-    if (!buttonPayload && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
+    if (!buttonPayload && hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_EMPLOYER') && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
       employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nI will collect your company details for review. Registration does not automatically verify your company or give access to jobseekers.\n\n*1/7 — What is your company’s registered name?*\n\nReply CANCEL at any time to stop.' };
     }
-    if (buttonPayload === 'register_employer' || buttonPayload === 'connect_job_agent') {
+    if ((buttonPayload === 'register_employer' || buttonPayload === 'connect_job_agent') && hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_EMPLOYER')) {
       employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nFirst, what is your company’s registered name? Registration is subject to verification. Reply CANCEL to stop.' };
     }
-    if (employerRegistrationSession.employerRegistrationDraft) {
+    if (employerRegistrationSession.employerRegistrationDraft && activeJourneyAnswer('employer-registration')) {
       const draft = employerRegistrationSession.employerRegistrationDraft;
       if (/^cancel$/i.test(text)) {
         delete employerRegistrationSession.employerRegistrationDraft;
@@ -4592,13 +4604,13 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_RESTAURANT') && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
       session.restaurantMenuStep = 'NAME';
       session.restaurantMenuDraft = {};
       await this.saveSession(waId, session);
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
     }
-    if (!buttonPayload && session.restaurantMenuStep) {
+    if (!buttonPayload && session.restaurantMenuStep && activeJourneyAnswer('restaurant-menu-setup')) {
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         session.restaurantMenuStep = null;
@@ -5259,7 +5271,7 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && hasCoreOperation('BUSINESS_HELP', 'CLEAR_BUSINESS_PROFILE') && CLEAR_PROFILE_COMMAND.test(text)) {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
