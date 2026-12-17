@@ -6051,7 +6051,7 @@ export class WhatsAppSessionEngine {
 
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
-    if (!buttonPayload && taskPlan?.tasks?.length) {
+    if (!buttonPayload && taskPlan?.tasks?.length && activeJourneyAnswer('multi-task-orchestration')) {
       if (/^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
         return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
       }
