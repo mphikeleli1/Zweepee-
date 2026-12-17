@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1JourneyStore } from '../src/core/journeys/d1JourneyStore.js';
+import { encryptCoreRecord } from '../src/core/persistence/encryptedRecord.js';
+const KEY = 'test-core-state-encryption-key-32chars-minimum';
 
 function record(overrides = {}) {
   return {
@@ -50,12 +52,13 @@ test('D1 journey store inserts into isolated Core 2.0 table', async () => {
 
 test('D1 journey store decodes only records with matching schema and version', async () => {
   const saved = record();
-  const db = fakeDb({ row: { actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1, record_json: JSON.stringify(saved) } });
+  const encrypted = await encryptCoreRecord(saved, KEY, 'core_v2_journeys', 'wa:1', 'j-1');
+  const db = fakeDb({ row: { actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1, record_json: encrypted } });
   const store = createD1JourneyStore(db, 'test-core-state-encryption-key-32chars-minimum');
   assert.deepEqual(await store.get('wa:1', 'j-1'), saved);
 
   const corrupt = createD1JourneyStore(fakeDb({
-    row: { actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 2, record_json: JSON.stringify(saved) }
+    row: { actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 2, record_json: encrypted }
   }));
   assert.equal(await corrupt.get('wa:1', 'j-1'), null);
   const wrongOwner = createD1JourneyStore(fakeDb({ row: { actor_id: 'wa:other', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1, record_json: JSON.stringify(saved) } }));
@@ -78,5 +81,5 @@ test('D1 compare-and-swap reports conflicts instead of claiming a transition', a
 });
 
 test('D1 journey store rejects missing database bindings', () => {
-  assert.throws(() => createD1JourneyStore(null), /D1-compatible database binding/);
+  assert.throws(() => createD1JourneyStore(null, KEY), /D1-compatible database binding/);
 });
