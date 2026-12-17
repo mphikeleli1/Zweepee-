@@ -62,13 +62,26 @@ export class UserPassportDO {
       if (storedPassport !== undefined && storedPassport !== null) {
         try {
           if (typeof storedPassport === 'string') {
-            passport = (await decodeLegacyState(storedPassport, {
+            const decodedPassport = await decodeLegacyState(storedPassport, {
               secret: this.env?.LEGACY_STATE_ENCRYPTION_KEY,
               purpose: 'personal-agent-passport-do',
               actorId: passportActorId,
               recordId: 'passport',
               required: encryptionRequired
-            })).value;
+            });
+            passport = decodedPassport.value;
+            // Opportunistically migrate legacy plaintext on the next successful read.
+            // This is a single-object write, not a bulk scan or a public migration route.
+            if (decodedPassport.legacy && this.env?.LEGACY_STATE_ENCRYPTION_KEY) {
+              const migrated = await encodeLegacyState(passport, {
+                secret: this.env.LEGACY_STATE_ENCRYPTION_KEY,
+                purpose: 'personal-agent-passport-do',
+                actorId: passportActorId,
+                recordId: 'passport',
+                required: encryptionRequired
+              });
+              await this.state.storage.put('passport', migrated);
+            }
           } else if (encryptionRequired) {
             return new Response('Legacy passport migration required', { status: 503 });
           } else if (storedPassport && typeof storedPassport === 'object' && !Array.isArray(storedPassport)) {
