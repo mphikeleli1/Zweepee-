@@ -284,6 +284,7 @@ test('real Green-API webhook crash is recovered through the actual scheduled han
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    INBOUND_DATA_ENCRYPTION_KEY: 'test-inbound-encryption-key-32-characters',
     // Deliberately no GREEN_API_WEBHOOK_TOKEN: this reproduces legacy live configuration.
     AI: { async run(_model, options) {
       aiCalls++;
