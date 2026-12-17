@@ -2583,8 +2583,9 @@ export class WhatsAppSessionEngine {
   }
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
-    const rawInboundText = String(incomingText || '').trim();
-    // Account-erasure requests and confirmations are dispatched only after the Core gate below.\n\n    // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
+    // Account-erasure requests and confirmations are dispatched only after the Core gate below.
+
+    // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
     // single front-door interpretation is authoritative; this layer only parks
     // state and never executes the newly classified task itself.
     const gateSession = await this.getSession(waId);
