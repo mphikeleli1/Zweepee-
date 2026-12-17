@@ -33,7 +33,8 @@ test('routes every free-form message through JSON-mode models and parses Workers
   assert.equal(result.ok, true);
   assert.equal(calls, 2);
   assert.equal(models[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
-  assert.equal(models[1].model, '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b');
+  assert.equal(models[1].model, '@cf/meta/llama-3.1-8b-instruct');
+  assert.equal(models.some(({ model }) => model.includes('deepseek-r1-distill-qwen-32b')), false);
   assert.deepEqual(models.map((item) => item.responseFormat), [
     { type: 'json_object' },
     { type: 'json_object' }
@@ -88,6 +89,71 @@ test('recognises the exact drone specialist pilot request as a new request durin
   assert.equal(result.value.journey.disposition, 'NEW_REQUEST');
 });
 
+
+
+test('independent agreement accepts different valid evidence spans for the same grounded intent', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const first = responseFor(message, {
+    tasks: [{
+      taskId: 'primary',
+      intent: 'JOB_SEEKING',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [{
+        type: 'role',
+        value: 'drone specialist pilot',
+        evidence: { start: 19, end: 41, text: 'drone specialist pilot' }
+      }],
+      missing: [],
+      confidence: 0.95
+    }]
+  });
+  const second = responseFor(message, {
+    tasks: [{
+      taskId: 'verifier',
+      intent: 'JOB_SEEKING',
+      evidence: [{ start: 0, end: 12, text: 'Find me a job' }],
+      entities: [{
+        type: 'role',
+        value: 'drone specialist pilot',
+        evidence: { start: 19, end: 41, text: 'drone specialist pilot' }
+      }],
+      missing: [],
+      confidence: 0.95
+    }]
+  });
+  let calls = 0;
+  const env = { AI: { run: async () => calls++ === 0 ? first : second } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, true);
+  assert.equal(calls, 2);
+});
+
+test('reports schema and entity validation diagnostics without exposing source text', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const invalidSchema = responseFor(message, { schemaVersion: '1.0' });
+  const invalidEntity = responseFor(message, {
+    tasks: [{
+      taskId: 'bad-entity',
+      intent: 'JOB_SEEKING',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [{
+        type: 'role',
+        value: 'drone specialist pilot',
+        evidence: { start: 0, end: 5, text: 'wrong' }
+      }],
+      missing: [],
+      confidence: 0.95
+    }]
+  });
+  let calls = 0;
+  const env = { AI: { run: async () => calls++ === 0 ? invalidSchema : invalidEntity } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, false);
+  assert.equal(result.attempts[0].details.expected, '2.0');
+  assert.equal(result.attempts[0].details.actual, '1.0');
+  assert.equal(result.attempts[1].details.sourceTextMatches, false);
+  assert.equal(JSON.stringify(result.attempts).includes(message), false);
+});
 
 test('fails closed when independent models disagree on the requested capability', async () => {
   const message = 'Please help me with this';
