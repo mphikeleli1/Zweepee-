@@ -21,7 +21,19 @@ function cleanActor(value) {
   return typeof value === 'string' ? value.trim().slice(0, 160) : '';
 }
 function cleanName(value) {
-  return typeof value === 'string' ? value.trim().replace(/[\\/\\\\\u0000-\u001f]/g, '').slice(0, MAX_NAME_LENGTH) : '';
+  if (typeof value !== 'string') return '';
+  const name = value.trim().slice(0, MAX_NAME_LENGTH);
+  return /[\\\\/\\u0000-\\u001f]/.test(name) ? '' : name;
+}
+function validDocument(bytes, fileName, contentType) {
+  const extension = fileName.toLowerCase().split('.').pop();
+  const starts = (...values) => values.every((value, index) => bytes[index] === value);
+  if (extension === 'pdf') return contentType === 'application/pdf' && bytes.length >= 5 && new TextDecoder().decode(bytes.subarray(0, 5)) === '%PDF-';
+  if (extension === 'doc') return contentType === 'application/msword' && starts(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1);
+  if (extension === 'docx') return contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && starts(0x50, 0x4b, 0x03, 0x04);
+  if (extension === 'jpg' || extension === 'jpeg') return contentType === 'image/jpeg' && starts(0xff, 0xd8, 0xff);
+  if (extension === 'png') return contentType === 'image/png' && starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  return false;
 }
 async function deriveKey(secret) {
   if (typeof secret !== 'string' || secret.length < 32) throw new Error('VAULT_DATA_ENCRYPTION_KEY_REQUIRED');
@@ -78,7 +90,7 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       const fileName = cleanName(input.fileName);
       const contentType = typeof input.contentType === 'string' ? input.contentType.trim().slice(0, 120) : '';
       const bytes = input.bytes instanceof Uint8Array ? input.bytes : input.bytes instanceof ArrayBuffer ? new Uint8Array(input.bytes) : null;
-      if (!CATEGORIES.has(category) || !fileName || !contentType || !bytes || !bytes.length || bytes.length > MAX_FILE_BYTES) {
+      if (!CATEGORIES.has(category) || !fileName || !contentType || !bytes || !bytes.length || bytes.length > MAX_FILE_BYTES || !validDocument(bytes, fileName, contentType)) {
         return { ok: false, code: 'VAULT_DOCUMENT_INVALID' };
       }
       const itemId = uuid();
