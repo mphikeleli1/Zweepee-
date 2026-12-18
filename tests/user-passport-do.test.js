@@ -120,3 +120,61 @@ test('personal vault PIN verification rate-limits repeated failures', async () =
   assert.equal(response.status, 429);
   assert.equal((await response.json()).code, 'PIN_TEMPORARILY_LOCKED');
 });
+
+
+test('personal vault encrypts confirmed life records, deduplicates them and protects reads with the PIN', async () => {
+  const state = makeVaultState();
+  const secret = 'test-personal-vault-encryption-secret-123456789';
+  const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: secret });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719' });
+
+  const payload = {
+    category: 'purchases_and_orders',
+    source: 'PAID_FOOD_ORDER',
+    sourceId: 'order-123',
+    summary: 'Paid food order from McDonald’s',
+    details: { merchant: 'McDonald’s', items: ['Big Mac'], amountCents: 12900, currency: 'ZAR' },
+    confidence: 'confirmed',
+    userConfirmed: false
+  };
+  let response = await vaultRequest(durable, '/vault/record', 'POST', payload);
+  assert.equal(response.status, 200);
+  const saved = await response.json();
+  assert.equal(saved.success, true);
+  const encrypted = state.values.get('vault_record:' + saved.recordId);
+  assert.equal(typeof encrypted, 'string');
+  assert.equal(encrypted.includes('McDonald'), false);
+  assert.equal(encrypted.includes('Big Mac'), false);
+
+  response = await vaultRequest(durable, '/vault/record', 'POST', payload);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).duplicate, true);
+
+  response = await vaultRequest(durable, '/vault/records');
+  assert.equal(response.status, 200);
+  const listed = await response.json();
+  assert.equal(listed.records.length, 1);
+  assert.equal(listed.records[0].details.merchant, 'McDonald’s');
+
+  const lockedState = makeVaultState();
+  const locked = new UserPassportDO(lockedState, { EXECUTION_DATA_ENCRYPTION_KEY: secret });
+  await lockedState.storage.put('vault_settings', { enabled: true, categories: { purchases_and_orders: true } });
+  response = await vaultRequest(locked, '/vault/records');
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).code, 'VAULT_UNLOCK_REQUIRED');
+});
+
+test('personal vault refuses to store records without the encryption secret', async () => {
+  const state = makeVaultState();
+  const durable = new UserPassportDO(state, {});
+  await state.storage.put('vault_settings', { enabled: true, categories: { life_events: true } });
+  const response = await vaultRequest(durable, '/vault/record', 'POST', {
+    category: 'life_events', source: 'USER_DECLARED_EVENT', sourceId: 'event-1',
+    summary: 'Moved into a new apartment', details: {}, confidence: 'confirmed'
+  });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, 'VAULT_ENCRYPTION_UNAVAILABLE');
+  assert.equal(state.values.has('vault_record_ids'), false);
+});
