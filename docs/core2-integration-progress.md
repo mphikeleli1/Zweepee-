@@ -608,3 +608,29 @@ Next, implement a reviewed, owner-scoped legacy import/reconciliation operation 
 5. provides parity checks before any route is switched away from the legacy writer.
 
 Only after that import/reconciliation contract is tested should typed quote/invoice preparation, action-specific approval and deterministic state transitions be built on this store.
+
+
+## Organisation, multi-business and delegated-authority foundation (18 December 2026)
+
+The earlier actor-keyed business aggregate is not sufficient for real business ownership and delegation. Before importing legacy business data, the branch now introduces a separate organisation model:
+
+- Migration: `0067_core_v2_organization_authority.sql`.
+- Store: `src/core/organizations/d1OrganizationAuthorityStore.js`.
+- Runtime surface: `runtime.organizationAuthorityStore`.
+- One organisation can contain multiple separately identified businesses/branches.
+- One actor can hold memberships in multiple organisations; a membership has a descriptive relationship such as OWNER, PARTNER, MANAGER, EMPLOYEE or PROFESSIONAL.
+- A membership's title does not confer permissions. Explicit grants carry a permission key, optional business scope, optional monetary ceiling/currency, and validity window.
+- The initial creator is given explicit organisation-administration grants in the same D1 batch as organisation and owner-membership creation. These grants do not automatically grant invoice, payment, payroll or other operational permissions.
+- Authority checks require active membership, active organisation, active grant, matching organisation/business scope and a currently valid time window. Optional monetary limits are checked in integer minor units and against currency.
+- Grants can be revoked. An append-only audit table stores actor, action, target, outcome and an optional SHA-256 details hash rather than raw business content.
+
+### Important boundaries — not yet complete
+
+This is a schema and deterministic persistence/authorization foundation, not a finished staff invitation or business operating workflow:
+- It does not yet verify that a WhatsApp sender has been securely bound to the intended person/account.
+- It does not yet implement invitation delivery/acceptance, identity recovery, partner ownership disputes, membership suspension/revocation workflows, custom role templates, dual approval, or emergency access.
+- Every consequential operation must still re-check permission at execution time and bind approval to the exact actor, organisation, business, operation, amount, target and record version. An earlier authorization result is not a reusable approval.
+- Existing `core_v2_business_state` remains actor-keyed and is not yet attached to these business IDs. It must be redesigned before legacy profile/ledger import; do not import into the old single-actor aggregate.
+- No legacy KV records are read, copied, modified or deleted by this foundation. No business write path or production route is enabled by it.
+
+The next implementation sequence is: finish membership lifecycle and invitation identity binding; migrate business-state ownership to business IDs; then build source-hash-protected legacy import/reconciliation; only after that migrate back-office preparation, approvals, deterministic writes and recovery. Multi-business separation and membership authorization are prerequisites, not optional later enhancements.
