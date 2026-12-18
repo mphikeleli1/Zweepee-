@@ -41,7 +41,7 @@ function validTransition(next) {
   if (next.status === 'REJECTED' && (typeof next.rejectionCode !== 'string' || !next.rejectionCode)) return false;
   return true;
 }
-export function createD1ProjectEvidenceLedger(db) {
+export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('A D1-compatible database binding is required');
   return Object.freeze({
     async create(record) {
@@ -56,9 +56,16 @@ export function createD1ProjectEvidenceLedger(db) {
            VALUES (?, ?, ?, ?, ?, 'INITIATED', 1, ?, ?)`
         ).bind(record.evidenceId, record.projectId, record.workspaceId, record.ownerActorId,
           record.classification, record.createdAt, record.updatedAt).run();
-        return Number(result?.meta?.changes || 0) === 1
-          ? { ok: true, record: { ...record } }
-          : { ok: false, code: 'PROJECT_EVIDENCE_CREATE_FAILED' };
+        if (Number(result?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_CREATE_FAILED' };
+        if (auditStore) {
+          const audited = await auditStore.append({
+            evidenceId:record.evidenceId, projectId:record.projectId, workspaceId:record.workspaceId,
+            actorId:record.ownerActorId, fromStatus:null, toStatus:'INITIATED',
+            version:1, occurredAt:record.createdAt
+          });
+          if (audited?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNCERTAIN', retrySafe:false };
+        }
+        return { ok:true, record:{...record} };
       } catch (_) { return { ok: false, code: 'PROJECT_EVIDENCE_CREATE_FAILED' }; }
     },
     async get({ evidenceId, projectId, workspaceId } = {}) {
@@ -68,7 +75,7 @@ export function createD1ProjectEvidenceLedger(db) {
       ).bind(evidenceId, projectId, workspaceId).first();
       return rowToRecord(row);
     },
-    async transition({ evidenceId, projectId, workspaceId, expectedVersion, next, now } = {}) {
+    async transition({ evidenceId, projectId, workspaceId, expectedVersion, next, now, actorId } = {}) {
       if (![evidenceId, projectId, workspaceId].every(v => ID.test(v || '')) ||
           !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
           !Number.isSafeInteger(now) || now < 0 || !next || typeof next !== 'object' || Array.isArray(next)) {
@@ -90,6 +97,14 @@ export function createD1ProjectEvidenceLedger(db) {
         updated.scanProvider ?? null, updated.scanResult ?? null, updated.rejectionCode ?? null, now,
         evidenceId, projectId, workspaceId, expectedVersion, current.status).run();
       if (Number(result?.meta?.changes || 0) !== 1) return { ok: false, code: 'PROJECT_EVIDENCE_VERSION_CONFLICT' };
+      if (auditStore) {
+        const audited = await auditStore.append({
+          evidenceId, projectId, workspaceId, actorId:ID.test(actorId || '') ? actorId : current.ownerActorId,
+          fromStatus:current.status, toStatus:updated.status, version:updated.version,
+          reasonCode:updated.rejectionCode || null, occurredAt:now
+        });
+        if (audited?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNCERTAIN', retrySafe:false, record:updated };
+      }
       return { ok: true, record: updated };
     }
   });
