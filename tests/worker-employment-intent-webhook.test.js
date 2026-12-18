@@ -3081,7 +3081,7 @@ test('unavailable universal intent gate fails closed before any legacy journey c
   assert.deepEqual(result.savedState, original);
   assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 1);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body?.message || '';
-  assert.match(reply, /could not understand that request reliably/i);
+  assert.match(reply, /could not reliably understand that request/i);
   assert.match(reply, /nothing has been started or changed/i);
   assert.equal(result.aiCalls, 1);
 });
