@@ -109,6 +109,9 @@ export async function collectCore2ArchitectureAudit() {
         return !preGate.includes('sessionEngine.saveSession(sender, s)') &&
           !preGate.includes('saveOnboardingState(sender, savedEmploymentState)');
       })(),
+    workerCandidateHydrationIsNotPhraseGated:
+      worker.includes('if (savedEmploymentState && env?.DB?.prepare && sender)') &&
+      !worker.includes('vacanc|cv|resume)\\b/i.test(incomingForIntent)'),
     workerDocumentIntakeAfterCoreGate: documentDispatchIndex > coreFailureGateIndex &&
       worker.includes('media: greenMessage?.media') &&
       !worker.includes("sessionEngine.handleIncomingMessage(sender, 'hello')"),
