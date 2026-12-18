@@ -80,6 +80,10 @@ export function createProjectRecord({
     issues: [],
     decisions: [],
     changeRequests: [],
+    resourceAssignments: [],
+    budgetLines: [],
+    costRecords: [],
+    scheduleBaselines: [],
     events: [{
       eventId: projectId + ':created',
       commandId: projectId + ':created',
@@ -126,6 +130,10 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     ISSUE_CREATE: 'project.issue.create',
     DECISION_RECORD: 'project.decision.record',
     CHANGE_PROPOSE: 'project.change.propose',
+    RESOURCE_ASSIGN: 'project.resource.assign',
+    BUDGET_LINE_CREATE: 'project.budget.plan',
+    COST_RECORD: 'project.cost.record',
+    SCHEDULE_BASELINE_SET: 'project.schedule.baseline',
     PROJECT_ACTIVATE: 'project.lifecycle.activate',
     PROJECT_PAUSE: 'project.lifecycle.pause',
     PROJECT_RESUME: 'project.lifecycle.resume',
@@ -218,6 +226,88 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     if (project.changeRequests.some((item) => item.changeId === change.changeId)) return fail('PROJECT_CHANGE_EXISTS');
     changes.changeRequests = [...project.changeRequests, {
       ...change, status: 'PROPOSED', proposedByActorId: context.actorId, proposedAt: now
+    }];
+  } else if (command.type === 'RESOURCE_ASSIGN') {
+    const assignment = command.assignment;
+    if (!assignment || !validId(assignment.assignmentId) ||
+        !validId(assignment.actorId) || !validText(assignment.role, 120) ||
+        !Number.isSafeInteger(assignment.allocationPercent) ||
+        assignment.allocationPercent < 1 || assignment.allocationPercent > 100 ||
+        !Number.isSafeInteger(assignment.startAt) || assignment.startAt < 0 ||
+        !Number.isSafeInteger(assignment.endAt) || assignment.endAt <= assignment.startAt) {
+      return fail('PROJECT_RESOURCE_ASSIGNMENT_INVALID');
+    }
+    if (project.resourceAssignments.some((item) => item.assignmentId === assignment.assignmentId)) {
+      return fail('PROJECT_RESOURCE_ASSIGNMENT_EXISTS');
+    }
+    const overlapping = project.resourceAssignments
+      .filter((item) => item.actorId === assignment.actorId &&
+        assignment.startAt < item.endAt && item.startAt < assignment.endAt)
+      .reduce((sum, item) => sum + item.allocationPercent, 0);
+    if (overlapping + assignment.allocationPercent > 100) {
+      return fail('PROJECT_RESOURCE_CAPACITY_EXCEEDED', { actorId: assignment.actorId });
+    }
+    changes.resourceAssignments = [...project.resourceAssignments, {
+      assignmentId: assignment.assignmentId, actorId: assignment.actorId,
+      role: assignment.role.trim(), allocationPercent: assignment.allocationPercent,
+      startAt: assignment.startAt, endAt: assignment.endAt,
+      assignedByActorId: context.actorId, assignedAt: now
+    }];
+  } else if (command.type === 'BUDGET_LINE_CREATE') {
+    const line = command.budgetLine;
+    if (!line || !validId(line.budgetLineId) || !validText(line.category, 120) ||
+        !validText(line.description, 240) || !Number.isSafeInteger(line.plannedAmountMinor) ||
+        line.plannedAmountMinor < 0 || typeof line.currency !== 'string' ||
+        !/^[A-Z]{3}$/.test(line.currency)) return fail('PROJECT_BUDGET_LINE_INVALID');
+    if (project.budgetLines.some((item) => item.budgetLineId === line.budgetLineId)) {
+      return fail('PROJECT_BUDGET_LINE_EXISTS');
+    }
+    if (project.budgetLines.some((item) => item.currency !== line.currency)) {
+      return fail('PROJECT_BUDGET_CURRENCY_MISMATCH');
+    }
+    changes.budgetLines = [...project.budgetLines, {
+      budgetLineId: line.budgetLineId, category: line.category.trim(),
+      description: line.description.trim(), plannedAmountMinor: line.plannedAmountMinor,
+      currency: line.currency, createdByActorId: context.actorId, createdAt: now
+    }];
+  } else if (command.type === 'COST_RECORD') {
+    const cost = command.cost;
+    if (!cost || !validId(cost.costId) || !validId(cost.budgetLineId) ||
+        !['COMMITMENT','ACTUAL'].includes(cost.kind) ||
+        !Number.isSafeInteger(cost.amountMinor) || cost.amountMinor < 0 ||
+        !validId(cost.sourceRef)) return fail('PROJECT_COST_RECORD_INVALID');
+    const line = project.budgetLines.find((item) => item.budgetLineId === cost.budgetLineId);
+    if (!line) return fail('PROJECT_BUDGET_LINE_NOT_FOUND');
+    if (project.costRecords.some((item) => item.costId === cost.costId)) return fail('PROJECT_COST_RECORD_EXISTS');
+    changes.costRecords = [...project.costRecords, {
+      costId: cost.costId, budgetLineId: cost.budgetLineId, kind: cost.kind,
+      amountMinor: cost.amountMinor, currency: line.currency, sourceRef: cost.sourceRef,
+      recordedByActorId: context.actorId, recordedAt: now
+    }];
+  } else if (command.type === 'SCHEDULE_BASELINE_SET') {
+    const baseline = command.baseline;
+    if (!baseline || !validId(baseline.baselineId) || !Array.isArray(baseline.milestones) ||
+        baseline.milestones.length === 0 || !validId(baseline.approvalRef)) {
+      return fail('PROJECT_SCHEDULE_BASELINE_INVALID');
+    }
+    if (project.scheduleBaselines.some((item) => item.status === 'CURRENT')) {
+      return fail('PROJECT_SCHEDULE_BASELINE_EXISTS');
+    }
+    const seen = new Set();
+    for (const milestone of baseline.milestones) {
+      if (!milestone || !validId(milestone.workItemId) ||
+          !Number.isSafeInteger(milestone.plannedStartAt) || milestone.plannedStartAt < 0 ||
+          !Number.isSafeInteger(milestone.plannedFinishAt) ||
+          milestone.plannedFinishAt <= milestone.plannedStartAt ||
+          seen.has(milestone.workItemId)) return fail('PROJECT_SCHEDULE_MILESTONE_INVALID');
+      const workItem = project.workItems.find((item) => item.workItemId === milestone.workItemId);
+      if (!workItem || workItem.type !== 'MILESTONE') return fail('PROJECT_SCHEDULE_MILESTONE_NOT_FOUND');
+      seen.add(milestone.workItemId);
+    }
+    changes.scheduleBaselines = [...project.scheduleBaselines, {
+      baselineId: baseline.baselineId, approvalRef: baseline.approvalRef,
+      milestones: baseline.milestones.map((item) => ({ ...item })),
+      status: 'CURRENT', approvedByActorId: context.actorId, approvedAt: now
     }];
   } else if (command.type.startsWith('PROJECT_')) {
     const transitions = {
