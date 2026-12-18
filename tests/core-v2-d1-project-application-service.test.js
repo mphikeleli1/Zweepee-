@@ -175,3 +175,24 @@ test('evidence audit history rejects invalid scope and limits before reading pro
  assert.equal(excessive.code,'PROJECT_EVIDENCE_AUDIT_QUERY_INVALID');
  assert.equal(reads,0);
 });
+
+test('evidence authorisation rejects unrecognised permissions before reading project state',async()=>{
+ let reads=0;
+ const db={prepare(){return {bind(){return {async first(){reads++;return null;},async all(){return {results:[]};}};}}},batch(){return Promise.resolve([]);}};
+ const service=createD1ProjectApplicationService({db,encryptionSecret:KEY,resolveWorkspaceAuthorityContext:async()=>null,now:()=>100});
+ const result=await service.authorizeEvidenceAction({actorId:'actor-1',workspaceId:'workspace-1',projectId:'project-1',permission:'organization.owner'});
+ assert.equal(result,false);
+ assert.equal(reads,0);
+});
+
+test('evidence authorisation rejects workspace mismatch without consulting authority',async()=>{
+ let authorityLookups=0;
+ const project = createProjectRecord({projectId:'project-1',workspaceId:'workspace-1',ownerActorId:'owner-1',profileId:'construction_project_practice',name:'Clinic',objective:'Build clinic',now:100}).project;
+ const encrypted = await encryptCoreRecord(project,KEY,{table:'core_v2_projects',actorId:project.ownerActorId,recordId:project.projectId,version:project.version,status:project.status});
+ const row={project_id:project.projectId,workspace_id:project.workspaceId,owner_actor_id:project.ownerActorId,status:project.status,version:project.version,record_json:encrypted,created_at:project.createdAt,updated_at:project.updatedAt};
+ const db={prepare(sql){return {bind(){return {async first(){return sql.includes('FROM core_v2_projects')?row:null;},async all(){return {results:[]};},async run(){return {meta:{changes:1}};}};}}},batch:async()=>[]};
+ const service=createD1ProjectApplicationService({db,encryptionSecret:KEY,resolveWorkspaceAuthorityContext:async()=>{authorityLookups++;return null;},now:()=>200});
+ const result=await service.authorizeEvidenceAction({actorId:'owner-1',workspaceId:'workspace-other',projectId:'project-1',permission:'project.evidence.upload'});
+ assert.equal(result,false);
+ assert.equal(authorityLookups,0);
+});
