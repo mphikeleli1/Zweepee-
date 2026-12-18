@@ -4,6 +4,7 @@
  */
 import { CORE_INTENTS } from '../interpretation/schema.js';
 import { CORE_V2_FEATURE_CATALOG } from './featureCatalog.js';
+import { HEAVYWEIGHT_VERTICALS } from './heavyweightVerticals.js';
 
 export const CAPABILITY_AVAILABILITY = Object.freeze([
   'PREPARATION_ONLY',
@@ -67,6 +68,7 @@ export function createCapabilityRegistry(overrides = {}) {
         intents: [],
         supportedIntents: [],
         featureIds: [],
+        verticalIds: [],
         availability: 'PREPARATION_ONLY',
         requiresApproval: true
       });
@@ -78,6 +80,16 @@ export function createCapabilityRegistry(overrides = {}) {
       if (feature.intent.includes(intent) && !descriptor.featureIds.includes(feature.id)) {
         descriptor.featureIds.push(feature.id);
       }
+    }
+  }
+
+  // Expose heavyweight ownership on the same descriptors used by the Core planner.
+  // This is an inventory/crosswalk only; it does not enable a disabled adapter.
+  for (const vertical of HEAVYWEIGHT_VERTICALS) {
+    for (const capabilityId of vertical.capabilityIds) {
+      const descriptor = descriptors.get(capabilityId);
+      if (!descriptor) throw new Error('Heavyweight vertical references unknown capability: ' + capabilityId);
+      if (!descriptor.verticalIds.includes(vertical.id)) descriptor.verticalIds.push(vertical.id);
     }
   }
 
@@ -98,7 +110,8 @@ export function createCapabilityRegistry(overrides = {}) {
       ...override,
       intents: [...current.intents],
       supportedIntents: [...(override.supportedIntents ?? current.supportedIntents)],
-      featureIds: [...current.featureIds]
+      featureIds: [...current.featureIds],
+      verticalIds: [...current.verticalIds]
     });
   }
 
@@ -110,7 +123,8 @@ export function createCapabilityRegistry(overrides = {}) {
         ...descriptor,
         intents: Object.freeze([...descriptor.intents]),
         supportedIntents: Object.freeze([...descriptor.supportedIntents]),
-        featureIds: Object.freeze([...descriptor.featureIds])
+        featureIds: Object.freeze([...descriptor.featureIds]),
+        verticalIds: Object.freeze([...descriptor.verticalIds])
       }) : null;
     },
     list() {
