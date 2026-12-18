@@ -135,7 +135,11 @@ export async function collectCore2ArchitectureAudit() {
       session.includes("hasCoreOperation('CV_REQUEST', 'DELETE_SAVED_CV')") &&
       session.includes("hasCoreOperation('JOB_SEEKING', 'CHECK_APPLICATION_STATUS')") &&
       session.includes("hasCoreTask('CV_REQUEST')") &&
-      session.includes("hasCoreOperation('BUSINESS_HELP', 'CLEAR_BUSINESS_PROFILE')"),
+      session.includes("coreBusinessOperation === 'CLEAR_BUSINESS_PROFILE'") &&
+      session.includes("coreBusinessOperation === 'SHOW_OUTSTANDING'") &&
+      session.includes("coreBusinessOperation === 'MARK_INVOICE_PAID'") &&
+      session.includes("coreBusinessOperation === 'SEND_DOCUMENT'") &&
+      session.includes("const readOnlyLedgerCmd = !buttonPayload && ['SHOW_OUTSTANDING', 'LIST_QUOTES', 'LIST_INVOICES', 'LIST_CUSTOMERS'].includes(coreBusinessOperation)"),
     sessionNameChangesRequireCore:
       session.includes("hasCoreOperation('PROFILE_MANAGEMENT', 'UPDATE_NAME')"),
     sessionSubmissionControlsRequireOwnedJourney:
