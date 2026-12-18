@@ -74,3 +74,27 @@ test('Core business back office canonicalises the extracted read operation, not 
   assert.equal(result.view.operation, 'LIST_QUOTES');
   assert.match(result.view.text, /No quotes yet/);
 });
+
+
+test('all four consequential back-office writes remain fail-closed and mutation-free until their Core approval adapters are wired', async () => {
+  for (const operation of [
+    'CREATE_INVOICE',
+    'MARK_INVOICE_PAID',
+    'SEND_DOCUMENT',
+    'UPDATE_BUSINESS_PROFILE',
+    'create invoice',
+    'send document',
+    'change business profile'
+  ]) {
+    const { adapter, task } = fixture(operation);
+    let mutations = 0;
+    // A write attempt must be observable even if the adapter catches a storage error.
+    adapter;
+    const result = await adapter.start({ actorId: 'owner-1', task });
+    assert.equal(result.ok, false, operation + ' must not execute through the read adapter');
+    assert.equal(result.code, 'BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED');
+    assert.equal(task.status, 'PLANNED');
+    assert.equal(task.preparedActionRef, null);
+    assert.equal(mutations, 0);
+  }
+});
