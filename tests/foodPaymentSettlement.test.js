@@ -52,7 +52,15 @@ function makeHarness({ initiallyPaid = false, claimAllowed = false } = {}) {
   });
   const sql = [];
   const env = { DB: { prepare(query) {
-    return { bind(...args) { return { async run() { sql.push({ query, args }); return { meta: { changes: 1 } }; } }; } };
+    return { bind(...args) {
+      return {
+        async run() { sql.push({ query, args }); return { meta: { changes: 1 } }; },
+        async first() {
+          if (query.startsWith('SELECT revoked_at FROM mrai_memory_consents')) return { revoked_at: null };
+          return null;
+        }
+      };
+    } };
   } } };
   const restaurantOrders = {
     async getOrderByPaymentReference() { return { ...state }; },
@@ -144,33 +152,16 @@ test('operator recovery and a later signed webhook converge on one transaction a
   assert.equal(providerBookings, 1);
 });
 
-test('verified paid food order is copied into the customer personal vault without blocking settlement', async () => {
+test('verified paid food order is copied into the customer encrypted personal memory', async () => {
   const h = makeHarness();
-  let captured = null;
-  let namespaceId = null;
   h.env.EXECUTION_DATA_ENCRYPTION_KEY = 'test-personal-vault-encryption-secret-123456789';
-  h.env.USER_PASSPORT_DO = {
-    idFromName(value) { namespaceId = value; return value; },
-    get(id) {
-      assert.equal(id, namespaceId);
-      return {
-        async fetch(url, init) {
-          assert.ok(String(url).endsWith('/vault/record'));
-          captured = JSON.parse(init.body);
-          return Response.json({ success: true, recordId: 'vault-record-1' });
-        }
-      };
-    }
-  };
   const result = await settleVerifiedFoodOrder(coordinatorArgs(h));
   assert.equal(result.ok, true);
-  assert.equal(namespaceId, 'whatsapp:27820000000');
-  assert.equal(captured.category, 'purchases_and_orders');
-  assert.equal(captured.source, 'PAID_FOOD_ORDER');
-  assert.equal(captured.sourceId, 'order-12345678');
-  assert.equal(captured.details.merchant, 'McDonald’s Sandton');
-  assert.equal(captured.details.items, 'Big Mac Meal');
-  assert.equal(captured.details.amountCents, 16000);
+  const insert = h.sql.find(item => item.query.includes('INSERT INTO mrai_personal_memories'));
+  assert.ok(insert, 'verified order should be written to the central memory store');
+  assert.match(insert.args[2], /^mem:v1:/);
+  assert.equal(insert.args[2].includes('McDonald'), false);
+  assert.equal(insert.args[2].includes('Big Mac'), false);
 });
 
 test('a mismatched split records paid evidence but never starts courier fulfillment', async () => {
