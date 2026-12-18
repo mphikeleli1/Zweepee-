@@ -129,7 +129,7 @@ test('escalation consent revoked at final check prevents send', async () => {
     }
   });
   const result = await dispatchClaimedProjectReminder(deps);
-  assert.equal(result.code, 'PROJECT_REMINDER_ESCALATION_CONSENT_REVOKED');
+  assert.equal(result.code, 'PROJECT_REMINDER_CONSENT_REVOKED');
   assert.equal(calls.send, 0);
 });
 
