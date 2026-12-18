@@ -21,7 +21,7 @@ const SCOPES = GOOGLE_WORKSPACE_SCOPES;
 
 function parseGrantedScopes(value) {
   if (typeof value !== 'string') return [];
-  return [...new Set(value.split(/\\s+/).map(scope => scope.trim()).filter(Boolean))].sort();
+  return [...new Set(value.split(/\s+/).map(scope => scope.trim()).filter(Boolean))].sort();
 }
 
 function assertGrantedScopes(grantedScopes, requiredScopes) {
