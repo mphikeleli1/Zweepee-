@@ -13,7 +13,7 @@ async function apply(project, type, extra = {}, commandId = 'cmd-' + (project.ve
   return applyProjectCommand({
     project,
     command: { commandId, expectedVersion: project.version, type, ...extra },
-    context: { actorId: owner, authorize },
+    context: { actorId: owner, authorize, verifyApproval: async () => true },
     now: 200 + project.version
   });
 }
@@ -113,9 +113,31 @@ test('schedule and resource commands require distinct explicit permissions', asy
         allocationPercent: 50, startAt: 1, endAt: 2
       }
     },
-    context: { actorId: owner, authorize: async ({ permission }) => permission !== 'project.resource.assign' },
+    context: { actorId: owner, authorize: async ({ permission }) => permission !== 'project.resource.assign', verifyApproval: async () => true },
     now: 200
   });
   assert.equal(denied.code, 'PROJECT_ACTION_NOT_AUTHORIZED');
   assert.equal(denied.permission, 'project.resource.assign');
+});
+
+test('schedule baseline fails closed without a verified approval service', async () => {
+  let project = create();
+  const created = await apply(project, 'WORK_ITEM_CREATE', {
+    workItem: { workItemId: 'gate-1', type: 'MILESTONE', title: 'Design freeze' }
+  });
+  project = created.project;
+  const result = await applyProjectCommand({
+    project,
+    command: {
+      commandId: 'baseline-no-approval', expectedVersion: project.version,
+      type: 'SCHEDULE_BASELINE_SET',
+      baseline: {
+        baselineId: 'baseline-1', approvalRef: 'approval-1',
+        milestones: [{ workItemId: 'gate-1', plannedStartAt: 100, plannedFinishAt: 200 }]
+      }
+    },
+    context: { actorId: owner, authorize },
+    now: 300
+  });
+  assert.equal(result.code, 'PROJECT_APPROVAL_VERIFICATION_REQUIRED');
 });
