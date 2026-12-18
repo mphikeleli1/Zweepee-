@@ -45,7 +45,7 @@ The pure planner creates reminders only for open work assigned to the consenting
 
 The outbox has explicit PENDING, CLAIMED, SENT, UNCERTAIN, FAILED and CANCELLED states. A due reminder is claimed atomically with a lease. An expired lease becomes UNCERTAIN rather than being automatically retried, because the previous delivery may have succeeded even if its receipt was lost. Only a claimed row can be marked sent or uncertain. System queue methods require the configured server-side system actor.
 
-**Delivery boundary:** this implements consent, planning, durable idempotency, claiming and outcome recording. It does not yet connect a WhatsApp sender, schedule a Worker cron trigger, or send any notification. No user is messaged by this code. A deterministic last-moment dispatch guard rechecks the current project, task status, assignment, consent, due timestamp and reminder identity; the sender must additionally re-authorize current project.read permission for an escalation recipient immediately before sending; uncertain outcomes require reconciliation rather than blind retry.
+**Delivery boundary:** this implements consent, planning, durable idempotency, claiming and outcome recording. It does not yet connect a WhatsApp sender or send any notification. The five-minute Worker cron only reconciles D1 outbox records; no user is messaged by this code. A deterministic last-moment dispatch guard rechecks the current project, task status, assignment, consent, due timestamp and reminder identity; the sender must additionally re-authorize current project.read permission for an escalation recipient immediately before sending; uncertain outcomes require reconciliation rather than blind retry.
 
 ### Explicit overdue escalation
 
