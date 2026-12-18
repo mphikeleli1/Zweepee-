@@ -155,7 +155,7 @@ test('verified paid food order is copied into the customer personal vault withou
       assert.equal(id, namespaceId);
       return {
         async fetch(url, init) {
-          assert.match(String(url), /\\/vault\\/record$/);
+          assert.ok(String(url).endsWith('/vault/record'));
           captured = JSON.parse(init.body);
           return Response.json({ success: true, recordId: 'vault-record-1' });
         }
