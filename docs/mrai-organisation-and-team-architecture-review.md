@@ -325,3 +325,113 @@ Build the project operating system only after the shared organisation, resource 
 8. Add cross-organisation/external collaboration and specialised templates.
 
 Do not begin by implementing a large Gantt chart or copying the surface of a traditional project-management app. The core product is reliable coordination and follow-through through conversation.
+
+
+## 16. External engineering research and architecture implications
+
+Research reviewed for this reset:
+- ISO 21502 project-management guidance applies across public, private and charitable organisations, and across projects of different sizes, durations, complexity and delivery approaches. It is a useful baseline for project lifecycle and governance, not a complete portfolio/programme standard.
+- OMG BPMN 2.0.2 provides a standard process notation intended to be understandable to business stakeholders while retaining precise process semantics for implementation.
+- Temporal's durable-execution documentation and patterns demonstrate durable event histories, human approval waits, retries, parallel work, child workflows, long-running entity lifecycles and saga-style compensation.
+- Cloudflare Workflows provides durable multi-step execution, persisted step results, retries, sleeps and external-event waits. Its documentation explicitly recommends small, self-contained and idempotent steps. This aligns with the existing Cloudflare platform, but does not remove the need for mrAI's own authoritative domain state, approvals, policy and audit.
+- OpenFGA models relationship-based authorization inspired by Zanzibar and supports combinations of relationship, role and attribute-based checks. OPA separates policy decision from policy enforcement and provides decision telemetry.
+- NIST SP 800-207 establishes zero-trust principles: no implicit trust based on network location or ownership; authenticate and authorise access to each resource.
+- AWS SaaS architecture guidance emphasises that tenant isolation is distinct from ordinary authentication and authorisation; shared infrastructure must still prevent cross-tenant access.
+- OpenTelemetry context propagation correlates traces, logs and metrics across service boundaries, which is essential when a project spans multiple asynchronous services and external providers.
+
+### 16.1 Architecture direction
+
+Do not turn mrAI into a collection of disconnected microservices at this stage. Build a strongly modular domain core with explicit bounded contexts and stable contracts. Deploy as a Cloudflare Worker-based system where practical, using asynchronous components where justified. Split deployment/runtime boundaries only when scaling, security isolation or operational evidence requires it.
+
+Proposed bounded contexts:
+1. Identity and channel binding.
+2. Organisation, legal entity, operating units and membership.
+3. Relationship and resource authorisation.
+4. Work management: projects, programmes, portfolios, teams, tasks, milestones, dependencies, risks and decisions.
+5. Process/workflow definitions and durable orchestration.
+6. Documents and records.
+7. Finance, procurement, inventory and other operational domains.
+8. Communications, calendars and notifications.
+9. External service/provider adapters.
+10. Audit, reporting, analytics and observability.
+
+Each context owns its invariants and persistence contracts. Cross-context changes use explicit commands/events and durable orchestration, not arbitrary writes into another context's tables.
+
+### 16.2 Source of truth, events and projections
+
+Use transactional state transitions with an append-only domain event/audit history for consequential changes. Maintain query-optimised projections for dashboards, workload views, status reports and WhatsApp answers. Do not make an unbounded event log the only query model, and do not confuse telemetry logs with the authoritative business audit.
+
+For each event, preserve event ID, aggregate/resource ID, organisation and legal-entity scope, actor, acting-on-behalf-of principal, command/correlation/causation IDs, event type, schema version, policy version, resource version, timestamp and a privacy-safe payload or protected payload reference.
+
+Use optimistic concurrency/version checks for project plans, tasks, budgets, approvals and documents. Use transactional outbox/inbox patterns for database-to-queue publication and provider callbacks so a committed state transition cannot silently lose its downstream event. Consumers must be idempotent and deduplicate by stable event/command IDs.
+
+Do not claim global exactly-once execution across external systems. Use at-least-once delivery with idempotency keys, provider reconciliation, explicit UNKNOWN/UNCERTAIN states and compensating actions where a true rollback is impossible.
+
+### 16.3 Durable orchestration
+
+Use a durable workflow engine for long-running processes that wait on people, providers, deadlines or external events. Workflows orchestrate; domain stores remain authoritative for project, finance, membership, approval and resource state.
+
+Evaluate Cloudflare Workflows as the native first candidate because mrAI already runs on Workers. Prototype the following before selecting it as the universal engine:
+- project lifecycle with human approval and months-long waits;
+- fan-out to multiple teams and aggregation of outcomes;
+- pause/resume and cancellation;
+- retry after provider outage and rate limiting;
+- idempotent step recovery after a Worker restart;
+- event correlation from WhatsApp and signed provider callbacks;
+- versioning/continuation when workflow code changes;
+- high-volume reminder and status-update fan-out;
+- retention, step-count, concurrency and cost limits.
+
+Keep D1 as the authoritative relational state where it fits; use Durable Objects only for clearly bounded coordination/serialization atoms, not as a global organisation singleton. Use Queues for asynchronous fan-out and R2 for large documents/evidence where appropriate. KV is for cache/configuration, never authoritative membership, approval or project state.
+
+If Cloudflare Workflows cannot satisfy long-lived project and audit requirements, retain a provider-neutral orchestration contract and evaluate a dedicated durable execution engine. Do not build a custom workflow engine casually; that is a major product in itself.
+
+### 16.4 Authorisation architecture
+
+Adopt a central, versioned relationship/resource model and a policy decision contract. Every data access path is a policy enforcement point; the decision service evaluates actor, relationship graph, resource scope, action, purpose, sensitivity, time, delegation and separation-of-duty constraints.
+
+Evaluate OpenFGA-style relationship modelling for organisation/unit/team/project/document relationships and OPA-style policy-as-code for contextual rules. Do not introduce both products automatically. First define a provider-neutral mrAI authorization interface and benchmark a small prototype against actual use cases. The chosen implementation must support deny-by-default, explainable denials, policy versioning, decision logging, revocation freshness and safe offline behaviour.
+
+### 16.5 Engineering project management depth
+
+The project domain must support genuine project controls, not only tasks and due dates:
+- portfolio and programme roll-up with governance and prioritisation;
+- project charter, objectives, scope, constraints and success criteria;
+- work breakdown structure and deliverable decomposition;
+- predictive, iterative and hybrid delivery lifecycles;
+- dependency graph, critical-path analysis and schedule baselines;
+- resource capacity, availability and workload conflicts;
+- cost baseline, commitments, actuals, forecast and controlled contingency;
+- risk, issue, assumption and dependency registers with owners and response plans;
+- quality plans, inspection/test evidence, acceptance criteria and sign-off;
+- procurement packages, supplier milestones and contract deliverables;
+- change control with impact analysis across scope, schedule, cost, quality and risk;
+- progress measurement that distinguishes planned, earned/accepted and actual work;
+- stage gates, steering decisions, approvals and escalation;
+- closeout, handover, lessons learned and operational ownership.
+
+The AI may help draft the plan, identify gaps, explain trade-offs and prepare reports. It must label estimates and confidence, never invent engineering calculations or certify safety/quality, and route regulated technical judgements to qualified professionals. Domain-specific templates and calculation engines require independent validation.
+
+### 16.6 Observability and operational control
+
+Every request and asynchronous action should carry correlation and causation identifiers across Worker ingress, Core planning, D1 transactions, Queues, Workflows, Durable Objects and provider adapters. Adopt OpenTelemetry-compatible traces, metrics and structured logs. Keep personal/sensitive payloads out of general telemetry. Provide operational views for stuck workflows, retries, queue age, uncertain provider outcomes, policy denials, SLA breaches and failed reconciliations.
+
+### 16.7 Important platform caveats
+
+Cloudflare Workflows is a strong candidate, not an automatic decision. Its current documented behaviour includes per-step retry, sleep and event waits; step limits, retention, concurrency and payload constraints must be checked against mrAI's actual project durations and expected scale. D1 batches provide transactional statement groups, but D1 throughput, connection, query and migration limits still need load and failure testing. Durable Objects should be selected by a measured coordination boundary and load-tested; a single global object would be a bottleneck.
+
+### 16.8 Architecture proof before broad implementation
+
+Build an architecture proof, not another broad schema migration. The proof should model one realistic complex engineering programme:
+- a client/sponsor organisation and a delivery organisation;
+- multiple legal entities, departments and cross-functional teams;
+- a project with work breakdown, milestones, critical dependencies and baselines;
+- engineering, procurement, finance, quality and site workstreams;
+- external suppliers with restricted project-only access;
+- resource constraints and schedule risk;
+- change request affecting cost and schedule;
+- a human approval wait;
+- provider outage, retry, duplicate event and uncertain outcome;
+- progress roll-up and audit reconstruction.
+
+Pass security, concurrency, failure-injection, recovery, usability and reporting tests before using the model for existing mrAI services. The proof must run on a disposable/test environment and must not change production routing or user data.
