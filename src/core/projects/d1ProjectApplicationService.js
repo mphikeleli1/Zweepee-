@@ -13,6 +13,7 @@ import { issueProjectApproval, consumeProjectApproval } from './projectApprovalL
 import { createProjectEvidenceStorage } from './projectEvidenceStorage.js';
 import { readProjectEvidence } from './projectEvidenceAccess.js';
 import { buildProjectWorkQueue } from './projectWorkQueue.js';
+import { buildProjectScheduleCalendar } from './projectScheduleCalendar.js';
 import { createD1ProjectEvidenceLedger } from './d1ProjectEvidenceLedger.js';
 import { createD1ProjectEvidenceAuditStore } from './d1ProjectEvidenceAudit.js';
 
@@ -99,6 +100,52 @@ export function createD1ProjectApplicationService({
   }
 
   const service = {
+    /**
+     * Read-only delivery calendar. Due dates are commitments, not meetings.
+     * The server clock and persisted project aggregate remain authoritative.
+     */
+    async readScheduleCalendar({ actorId, projectId, timeZone = 'UTC', windowStartAt = 0,
+      windowEndAt = Number.MAX_SAFE_INTEGER } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '')) {
+        return { ok: false, code: 'PROJECT_SCHEDULE_CALENDAR_QUERY_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      let access;
+      try {
+        access = await authority.authorize({
+          actorId, organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null,
+          permissionKey: 'project.read', now: timestamp
+        });
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      }
+      if (access.ok !== true || access.allowed !== true) {
+        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      }
+      const calendar = buildProjectScheduleCalendar(project, {
+        now: timestamp, timeZone, windowStartAt, windowEndAt
+      });
+      if (!calendar.ok) return calendar;
+      return {
+        ok: true,
+        project: {
+          projectId: project.projectId,
+          name: project.name,
+          status: project.status,
+          version: project.version
+        },
+        calendar
+      };
+    },
+
     /**
      * Read-only, project-authorised operational view. Only project.read is
      * required; the projection contains task metadata, not evidence content,
