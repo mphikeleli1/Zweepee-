@@ -97,6 +97,7 @@ test('scheduler does not advance the cursor after a project reconciliation failu
   });
   assert.equal(result.ok, false);
   assert.equal(result.failedProjectId, 'project-b');
+  assert.equal(result.processed, 1);
   assert.equal(db.state.cursor, null);
 });
 
