@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { HEAVYWEIGHT_VERTICALS, PARKED_HEAVYWEIGHT_WORKFLOWS, getHeavyweightVertical } from '../src/core/planning/heavyweightVerticals.js';
@@ -23,6 +24,9 @@ test('every heavyweight vertical is attached to existing Core capabilities and p
     assert.ok(vertical.featureIds.length > 0, vertical.id + ': preserved feature mapping required');
     for (const featureId of vertical.featureIds) {
       assert.ok(featureIds.has(featureId), vertical.id + ': unknown feature ' + featureId);
+    }
+    for (const sourceModule of vertical.sourceModules) {
+      assert.ok(existsSync(new URL('../' + sourceModule, import.meta.url)), vertical.id + ': missing preserved source ' + sourceModule);
     }
     for (const capabilityId of vertical.capabilityIds) {
       const capability = DEFAULT_CAPABILITY_REGISTRY.list().find((item) => item.capabilityId === capabilityId);
