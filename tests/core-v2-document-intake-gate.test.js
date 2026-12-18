@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isCoreAuthorizedCvDocumentIntake } from '../src/core/compatibility/documentIntakeGate.js';
 
-test('CV document intake requires a successful validated Core CV or job intent', () => {
+test('CV document intake requires an explicit validated Core request', () => {
   for (const intent of ['CV_REQUEST']) {
     assert.equal(isCoreAuthorizedCvDocumentIntake({
       ok: true, interpretation: { tasks: [{ intent, confidence: 0.9 }] }
