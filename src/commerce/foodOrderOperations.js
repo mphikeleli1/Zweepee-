@@ -42,7 +42,7 @@ export function getCustomerFoodOrderStatus(order, now = Date.now()) {
     status: typeof order.status === 'string' ? order.status : 'UNKNOWN',
     message: expiredUnpaidLink
       ? EXPIRED_PAYMENT_MESSAGE
-      : CUSTOMER_STATUS_MESSAGES[order.status] || 'I'm checking your order.',
+      : CUSTOMER_STATUS_MESSAGES[order.status] || 'I’m checking your order.',
     courierEtaMinutes: order.courier_eta_minutes || null,
     courierTrackingUrl: order.courier_tracking_url || null,
     expiredUnpaidLink
