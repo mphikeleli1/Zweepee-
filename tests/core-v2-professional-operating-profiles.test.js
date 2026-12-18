@@ -75,3 +75,54 @@ test('profile data and nested workflow definitions are immutable', () => {
   assert.ok(Object.isFrozen(profile.dataClasses));
   assert.ok(Object.isFrozen(profile.integrations));
 });
+
+test('all 14 Constitution professions have distinct tailored operating profiles', () => {
+  const expected = [
+    'law_practice', 'chartered_accountancy_practice', 'medical_practice_administration',
+    'estate_agency_operations', 'trades_service_business', 'tutoring_education_practice',
+    'recruitment_agency_operations', 'architecture_practice', 'beauty_wellness_business',
+    'automotive_service_operations', 'cleaning_facility_operations', 'brokerage_practice',
+    'it_services_operations', 'driving_school_operations'
+  ];
+  const profiles = expected.map((id) => getProfessionalOperatingProfile(id));
+  assert.equal(profiles.filter(Boolean).length, 14);
+  assert.equal(new Set(profiles.map((profile) => profile.id)).size, 14);
+  for (const profile of profiles) {
+    assert.ok(profile.profession);
+    assert.ok(profile.practiceModels.length >= 2, profile.id);
+    assert.ok(profile.setupAreas.length >= 6, profile.id);
+    assert.ok(profile.workstreams.length >= 3, profile.id);
+    assert.ok(profile.dataClasses.length >= 2, profile.id);
+    assert.ok(profile.integrations.length >= 3, profile.id);
+    assert.ok(profile.professionalBoundaries.length >= 2, profile.id);
+    assert.ok(profile.workstreams.every((workstream) =>
+      workstream.records.length > 0 && workstream.actions.length > 0), profile.id);
+    assert.ok(profile.integrations.every((integration) => integration.optional === true), profile.id);
+  }
+});
+
+test('all Constitution professions can produce a safe proposal blueprint', () => {
+  const cases = [
+    ['law_practice', 'SMALL_FIRM'],
+    ['chartered_accountancy_practice', 'ACCOUNTING_PRACTICE'],
+    ['medical_practice_administration', 'GROUP_PRACTICE'],
+    ['estate_agency_operations', 'SMALL_AGENCY'],
+    ['trades_service_business', 'SMALL_CREW'],
+    ['tutoring_education_practice', 'TUTORING_CENTRE'],
+    ['recruitment_agency_operations', 'SPECIALIST_AGENCY'],
+    ['architecture_practice', 'SMALL_STUDIO'],
+    ['beauty_wellness_business', 'SALON'],
+    ['automotive_service_operations', 'WORKSHOP'],
+    ['cleaning_facility_operations', 'CONTRACT_CLEANING_COMPANY'],
+    ['brokerage_practice', 'BROKERAGE_FIRM'],
+    ['it_services_operations', 'MANAGED_SERVICE_PROVIDER'],
+    ['driving_school_operations', 'SMALL_DRIVING_SCHOOL']
+  ];
+  for (const [profileId, practiceModel] of cases) {
+    const blueprint = buildProfessionalOperatingBlueprint({ profileId, practiceModel });
+    assert.equal(blueprint.ok, true, profileId);
+    assert.equal(blueprint.mode, 'PROPOSAL_ONLY', profileId);
+    assert.equal(blueprint.externalActionsPerformed, false, profileId);
+    assert.equal(blueprint.requiresOwnerReview, true, profileId);
+  }
+});
