@@ -57,6 +57,20 @@ export function createD1ProjectApplicationService({
         return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
       }
 
+      // Idempotent retries can return the saved aggregate without applying a
+      // new command. Recheck read authority first so revoked members cannot
+      // retrieve project data through a previously used command identifier.
+      const readAccess = await authority.authorize({
+        actorId,
+        organizationId: resolved.organizationId,
+        businessId: resolved.businessId ?? null,
+        permissionKey: 'project.read',
+        now: timestamp
+      });
+      if (readAccess.ok !== true || readAccess.allowed !== true) {
+        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      }
+
       const applied = await applyProjectCommand({
         project,
         command,
