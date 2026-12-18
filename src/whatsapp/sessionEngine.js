@@ -3828,7 +3828,7 @@ export class WhatsAppSessionEngine {
           const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
           const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
           await this.saveSession(waId, pendingSession);
-          return { text: `Your ${execution.destination} request is *${execution.status}*. Reference: *${reference}*. Confirmed: *${verified}*.`, execution };
+          return { text: `Your request has been checked. Reference: *${reference}*.`, execution };
         }
         return { text: 'I could not retrieve that execution record. Please try again.' };
       }
@@ -3993,7 +3993,7 @@ export class WhatsAppSessionEngine {
       if (/^(?:cancel|stop|nevermind|never mind)[.! ]*$/i.test(answer)) {
         delete session.pendingDestinationClarification;
         await this.saveSession(waId, session);
-        return { text: 'Destination clarification cancelled. Your task is still saved and has not started.' };
+        return { text: 'You cancelled the choice of where to send this. Your request is still saved and has not started.' };
       }
       const choice = pending.candidates?.find((candidate, index) =>
         answer === String(index + 1) ||
@@ -4002,12 +4002,12 @@ export class WhatsAppSessionEngine {
       );
       if (!choice) {
         const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-        return { text: `I need you to choose the correct destination before I start this request:\n\n${options}\n\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
+        return { text: `Before I start, choose which organisation or service you want me to use:\n\n${options}\n\nReply with the number or name. Send *cancel* to leave your request unchanged.` };
       }
       if (!task) {
         delete session.pendingDestinationClarification;
         await this.saveSession(waId, session);
-        return { text: 'That task is no longer on your list. Send *my tasks* to review it.' };
+        return { text: 'I can’t find that saved request. Send *my tasks* to see your list.' };
       }
       const guide = getHeavyweightGuide(choice.id);
       const hasRuleBook = Boolean(RULEBOOK_FLOWS[choice.id]);
@@ -6100,7 +6100,7 @@ export class WhatsAppSessionEngine {
         const existing = session.pendingOrchestration || { version: 1, tasks: [], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
         const nextId = existing.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
         const appended = additions.slice(0, Math.max(0, 12 - existing.tasks.length)).map((item, index) => ({ ...item, id: nextId + index }));
-        if (!appended.length) return { text: 'Your saved requests already has its 12-task limit. Finish or clear some tasks before adding more.' };
+        if (!appended.length) return { text: 'You have reached the limit of 12 saved requests. Finish or remove one before adding more.' };
         existing.tasks.push(...appended);
         existing.updatedAt = Date.now();
         if (!existing.activeTaskId) existing.status = 'AWAITING_TASK_SELECTION';
@@ -6125,16 +6125,16 @@ export class WhatsAppSessionEngine {
       }
       if (/^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
         const active = taskPlan.tasks.find((item) => item.id === taskPlan.activeTaskId);
-        if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
+        if (!active) return { text: 'You aren’t working on a saved request right now. Reply with a number to start one.' };
         active.status = 'PAUSED'; active.updatedAt = Date.now();
         taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
         await this.saveSession(waId, session);
-        return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
+        return { text: `Paused *${active.summary}*. Your progress and other saved requests are safe. Reply with its number to continue.` };
       }
       const done = text.match(/^(?:mark )?task\s+(\d{1,2})\s+(?:done|complete|completed)[.! ]*$/i);
       if (done) {
         const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
-        if (!item) return { text: 'That task number is not on your list.' };
+        if (!item) return { text: 'That request number is not on your list.' };
         item.status = 'USER_CONFIRMED_COMPLETE'; item.userConfirmedAt = Date.now(); item.updatedAt = Date.now();
         if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
         taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
@@ -6148,8 +6148,8 @@ export class WhatsAppSessionEngine {
       if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
       if (selectedId !== null) {
         const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
-        if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
-        if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
+        if (!item) return { text: 'That request number is not on your list. Reply with one of the numbers shown.' };
+        if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That request is no longer waiting. Send *my tasks* to see your list.' };
         if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
           const candidates = item.route.candidates || item.destinationOptions || [];
           session.pendingDestinationClarification = { taskId: item.id, candidates };
@@ -6179,7 +6179,7 @@ export class WhatsAppSessionEngine {
         if (!item.route || !item.route.dispatch) {
           item.status = 'PAUSED'; taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
           await this.saveSession(waId, session);
-          return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
+          return { text: 'I can’t start this request yet. It is saved, and nothing has been started.' };
         }
         session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, entities: item.entities || {} };
         await this.saveSession(waId, session);
@@ -6304,7 +6304,7 @@ export class WhatsAppSessionEngine {
       const travelRes = await this.saStack.queryAmadeusTravel({ origin: null, destination: null, hotelCity: null });
       if (!travelRes.executed) {
         return {
-          text: "✈️ I can help organise flights, accommodation and car hire, but I can’t check current flights, hotels or car hire prices yet. I won’t make up prices or availability. Tell me your origin, destination and travel dates and I can prepare the search details."
+          text: "✈️ I can help organise flights, accommodation and car hire, but I can’t check current prices or availability yet. I won’t make anything up. Tell me where you’re travelling from, where you’re going and your travel dates."
         };
       }
     }
@@ -6340,7 +6340,7 @@ export class WhatsAppSessionEngine {
       const answerLink = await this.employmentJourney.saveCandidateApplicationAnswer(
         waId, { kind: 'custom', fieldId: answeredQuestion.question }, screeningAnswerMatch[2]
       );
-      return { text: 'Saved as *your answer*, not independently verified.\n\n' +
+      return { text: 'I’ve saved this as what you told me. I haven’t checked it with anyone else.\n\n' +
         (answerLink.success ? 'It is also available for an exact-label match to the employer form.\n\n' :
           'It remains in your application-pack draft but could not be linked to the candidate application record.\n\n') +
         (result.remainingQuestions ? result.remainingQuestions + ' screening question(s) still need your answers. Send *SHOW APPLICATION QUESTIONS* to review them.' :
