@@ -356,3 +356,26 @@ These are foundations, not a complete project operating system. The following re
 The project OS is therefore **not live in production**. PR #296 remains a draft development PR. CI success validates the tested code and dry-run build only; it does not constitute production readiness, a merge or deployment.
 
 This document describes the architecture and current implementation boundary.
+
+
+## 6A. Adaptive professional depth engine (implemented planning capability)
+
+The universal work engine is complemented by a data-driven professional depth layer in `src/core/planning/professionalAdaptiveDepth.js`. It consumes canonical profession and specialisation IDs; it does not match phrases, invoke providers, provide professional advice or execute work.
+
+A depth pack can define:
+- field-specific focus areas and workstreams;
+- ordered workflow stages and their intended purpose;
+- specialist record/artifact types and the information each must preserve;
+- required universal capability domains;
+- optional external-tool recommendations (recommendations only, never proof of a connection);
+- professional boundaries and mandatory human review.
+
+The initial specialist catalogue includes mineral exploration, engineering geology, hydrogeology, applied geophysics, mine operations, metallurgy/process work, civil/structural engineering, environmental assessment, quantity surveying, land surveying, architecture, electrical engineering, mechanical engineering, agronomy, veterinary, dental, pharmacy, nursing, psychology/counselling, HR, procurement/supply chain, logistics/fleet, marketing, media/journalism, creative design, security services, hospitality/tourism, funeral services, accounting/bookkeeping, academic research and software/product delivery.
+
+The same profession may have multiple distinct specialisations. For example, a geology profile can select mineral exploration, engineering geology, hydrogeology or geophysics. Each has different work stages, records, evidence and review boundaries.
+
+The blueprint also adapts to declared experience (`LEARNER`, `JUNIOR`, `PRACTITIONER`, `SENIOR`, `LEAD`, `EXECUTIVE`) and project complexity (`SMALL`, `MODERATE`, `COMPLEX`, `PROGRAMME`). Junior/learner plans flag additional review scaffolding; senior/lead/executive plans expose delegation and oversight needs; complex programmes add formal work breakdown, interface/dependency control, baselines, change control, risk/assumption reviews and stage gates.
+
+Unknown or mismatched specialisations fail closed. If no specialist pack exists, the result explicitly says `GENERAL_PROFILE_ONLY`; it does not invent specialist methods. New depth packs can be added as data without creating a separate project engine.
+
+This is a planning foundation, not a claim that every professional workflow or external integration is already operational. The pack defines coordination structure and records; it does not supply engineering calculations, scientific conclusions, legal/financial/medical advice, regulated decisions or professional certification. Qualified people remain accountable for specialist judgements and sign-off.
