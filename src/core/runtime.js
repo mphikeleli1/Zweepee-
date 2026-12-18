@@ -176,6 +176,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             if (!interrupted.ok) return { ok: false, code: 'INBOUND_EVENT_INTERRUPTION_RECOVERY_PENDING', retrySafe: true };
             const target = interrupted.journey;
             if (target.status === 'ACTIVE' && target.version === firstTask.interruptedJourneyVersion) {
+              const phase = await markRecoveryPhase('SESSION_MUTATION');
+              if (!phase.ok) return { ok: false, code: 'RECOVERY_INTERRUPTION_PHASE_NOT_RECORDED', retrySafe: true };
               const parked = await interruptJourney(journeyStore, {
                 actorId,
                 journeyId: target.journeyId,
