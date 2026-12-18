@@ -30,7 +30,10 @@ function mockGoogleFetch() {
     else if (String(url).includes('/calendar/v3/calendars/primary/events/event-1')) payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/docs/v1/documents') && options.method === 'POST' && !String(url).includes(':batchUpdate')) payload = { documentId:'doc-1', title:'CV' };
     else if (String(url).includes('/docs/v1/documents/doc-1:batchUpdate')) payload = { replies:[] };
-    else if (String(url).includes('/docs/v1/documents/doc-1')) payload = { documentId:'doc-1', title:'CV' };
+    else if (String(url).includes('/docs/v1/documents/doc-1')) payload = {
+      documentId:'doc-1', title:'CV',
+      body:{content:[{paragraph:{elements:[{textRun:{content:'My experience\\n'}}]}}]}
+    };
     else if (String(url).includes('/upload/drive/v3/files')) payload = { id:'file-1', name:'cover-letter.txt', mimeType:'text/plain', webViewLink:'https://drive.google.com/file/d/file-1' };
     else if (String(url).includes('/drive/v3/files/file-1')) payload = { id:'file-1', name:'cover-letter.txt', mimeType:'text/plain', webViewLink:'https://drive.google.com/file/d/file-1' };
     else return new Response(JSON.stringify({ error:{ message:'Unexpected mocked Google request: '+url } }), { status:500 });
@@ -161,6 +164,8 @@ test('Google Docs creation and Drive file creation both return verifiable provid
   const docVerified = await adapter.verify(docSubmission,{userId:'27820000000',accountId:'b@example.com'});
   assert.equal(docVerified.verified,true);
   assert.equal(docVerified.evidence.documentId,'doc-1');
+  assert.equal(docVerified.evidence.contentMatches,true);
+  assert.equal(docVerified.evidence.titleMatches,true);
 
   const file = await adapter.prepare({email:'b@example.com',name:'cover-letter.txt',mimeType:'text/plain',content:'Hello'},{
     userId:'27820000000',action:'drive.create'
@@ -169,6 +174,35 @@ test('Google Docs creation and Drive file creation both return verifiable provid
   const fileVerified = await adapter.verify(fileSubmission,{userId:'27820000000',accountId:'b@example.com'});
   assert.equal(fileVerified.verified,true);
   assert.equal(fileVerified.evidence.fileId,'file-1');
+});
+
+
+test('Google Docs batchUpdate uncertainty cannot be verified from document existence alone', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),options});
+    if (String(url).endsWith('/docs/v1/documents') && options.method === 'POST') {
+      return new Response(JSON.stringify({documentId:'doc-1',title:'CV'}),{status:200});
+    }
+    if (String(url).includes(':batchUpdate')) {
+      return new Response(JSON.stringify({error:{message:'write failed'}}),{status:500});
+    }
+    if (String(url).endsWith('/docs/v1/documents/doc-1')) {
+      return new Response(JSON.stringify({
+        documentId:'doc-1',title:'CV',
+        body:{content:[{paragraph:{elements:[{textRun:{content:'\\n'}}]}}]}
+      }),{status:200,headers:{'Content-Type':'application/json'}});
+    }
+    return new Response(JSON.stringify({error:{message:'unexpected request'}}),{status:500});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({email:'b@example.com',title:'CV',text:'My experience'},{userId:'27820000000',action:'docs.create'});
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',idempotencyKey:'docs-partial-1'});
+  assert.equal(submission.contentWriteStatus,'UNKNOWN');
+  const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(verified.verified,false);
+  assert.equal(verified.evidence.contentMatches,false);
+  assert.equal(calls.filter(call=>call.url.includes(':batchUpdate')).length,1);
 });
 
 test('Google connector is not advertised when OAuth secrets are missing', () => {
