@@ -133,3 +133,14 @@ test('project lifecycle transitions are explicit and versioned', async () => {
   const invalid = await apply(base(), 'PROJECT_RESUME');
   assert.equal(invalid.code, 'PROJECT_LIFECYCLE_TRANSITION_INVALID');
 });
+
+test('unregisters project evidence only with the dedicated deletion permission',async()=>{
+ const project={...base(),evidenceRecords:[{evidenceId:'evidence-1',title:'Inspection',storageRef:'ev:internal-reference',
+   sha256:'a'.repeat(64),classification:'INTERNAL'}]};
+ const denied=await apply(project,'EVIDENCE_UNREGISTER',{evidenceId:'evidence-1'},
+   {actorId:'member-2',authorize:async({permission})=>permission==='project.evidence.register'});
+ assert.equal(denied.code,'PROJECT_ACTION_NOT_AUTHORIZED');
+ const removed=await apply(project,'EVIDENCE_UNREGISTER',{evidenceId:'evidence-1'});
+ assert.equal(removed.ok,true);
+ assert.deepEqual(removed.project.evidenceRecords,[]);
+});
