@@ -332,3 +332,17 @@ Validation on commit `579b555aa9c53f918e2bfaa66934f0e83ac65319`:
 - The complete SQL migration-history check passed.
 - The SQL migration history validator passed.
 - PR #296 remains draft and unmerged; production routing remains unchanged.
+
+
+## Core phase-aware mutation fencing (18 December 2026)
+
+Core now exposes claim-token-bound phase marking through the preclaimed Worker event-store facade.
+
+- Before applying an active journey answer, Core records `SESSION_MUTATION`.
+- Before persisting a new task batch, Core records `SESSION_MUTATION`.
+- Before starting a task adapter, Core records `SIDE_EFFECT` and the Worker ledger's `side_effect_started_at`.
+- Phase progression is monotonic: a later call cannot downgrade `SIDE_EFFECT` or `SESSION_MUTATION` to `SAFE_PREPARATION`.
+- Every phase update is conditional on the same provider, event ID, actor, Core hash, PROCESSING state and Worker claim token.
+- If the Worker-backed phase update fails, Core stops before the corresponding mutation or adapter start.
+
+The default Core D1 event store remains usable for isolated Core tests; it does not pretend to update the Worker ledger. The phase callback is available only when the Worker-owned adapter is supplied. Production wiring remains a separate, uncompleted step.
