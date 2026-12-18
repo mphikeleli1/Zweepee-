@@ -1938,6 +1938,21 @@ const worker = {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+
+        // Fail closed when the universal interpreter is unavailable or returns an
+        // invalid result. Never let an older phrase/session handler consume a new
+        // natural-language request merely because the AI front door failed.
+        // No session or business state has been mutated at this point.
+        if (!buttonPayload && !locationObj && coreInterpretationInput.length > 0 && frontDoorAiFailure) {
+          await transportAdapter.sendMessage(sender, {
+            text: 'I could not understand that request reliably just now. Nothing has been started or changed. Please try again in a moment.'
+          });
+          return await inboundResponse(JSON.stringify({
+            success: true,
+            handled: 'intent-gate-unavailable',
+            status: 'SAFE_FAILURE'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
         // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
