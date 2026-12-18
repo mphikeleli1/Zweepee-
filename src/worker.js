@@ -1391,8 +1391,9 @@ const worker = {
         // Expire stale clarification context in memory before Core classifies
         // this message. Do not persist any session mutation before the universal
         // intent gate; a clarification or safe failure must leave stored state intact.
-        if (s.pendingBusinessOperationClarification &&
-            !isPendingBusinessOperationClarificationFresh(s.pendingBusinessOperationClarification)) {
+        const expiredBusinessOperationClarification = !!s.pendingBusinessOperationClarification &&
+          !isPendingBusinessOperationClarificationFresh(s.pendingBusinessOperationClarification);
+        if (expiredBusinessOperationClarification) {
           delete s.pendingBusinessOperationClarification;
         }
         const activeJourneyContexts = [];
@@ -1728,6 +1729,12 @@ const worker = {
             frontDoorAiFailure = 'AI binding not configured';
           }
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
+        }
+        // Persist stale-journey cleanup only after Core has successfully classified
+        // this inbound request. A failed/ambiguous interpretation must not mutate
+        // the user's saved journey state.
+        if (frontDoorInterpretation?.ok && expiredBusinessOperationClarification) {
+          await sessionEngine.saveSession(sender, s);
         }
         const frontDoorRawTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks
