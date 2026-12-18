@@ -153,7 +153,7 @@ export function createD1ProjectApplicationService({
           existing.profileId === profileId && existing.name === name.trim() &&
           existing.objective === objective.trim();
         return sameRequest
-          ? { ok: true, duplicate: true, project: present({ ok: true, project: existing }).project }
+          ? { ok: true, duplicate: true, project: redactProjectForRead(existing) }
           : { ok: false, code: 'PROJECT_ID_REUSED' };
       }
       const created = createProjectRecord({
@@ -168,11 +168,11 @@ export function createD1ProjectApplicationService({
         const raced = await projects.get(actorId, projectId);
         if (raced && raced.workspaceId === workspaceId && raced.profileId === profileId &&
             raced.name === name.trim() && raced.objective === objective.trim()) {
-          return { ok: true, duplicate: true, project: present({ ok: true, project: raced }).project };
+          return { ok: true, duplicate: true, project: redactProjectForRead(raced) };
         }
         return { ok: false, code: 'PROJECT_CREATE_CONFLICT', retrySafe: true };
       }
-      return { ok: true, duplicate: false, project: present({ ok: true, project: created.project }).project };
+      return { ok: true, duplicate: false, project: redactProjectForRead(created.project) };
     },
 
     /**
