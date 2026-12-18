@@ -48,6 +48,7 @@ export async function runProjectReminderReconciliationPage({
   }
 
   let planned = 0;
+  let processed = 0;
   for (const projectId of ids) {
     let result;
     try {
@@ -56,13 +57,14 @@ export async function runProjectReminderReconciliationPage({
       });
     } catch (_) {
       return { ok: false, code: 'PROJECT_REMINDER_RECONCILIATION_FAILED',
-        processed: 0, failedProjectId: projectId, retrySafe: true };
+        processed, failedProjectId: projectId, retrySafe: true };
     }
     if (result?.ok !== true) {
       return { ok: false, code: result?.code || 'PROJECT_REMINDER_RECONCILIATION_FAILED',
-        processed: 0, failedProjectId: projectId, retrySafe: true };
+        processed, failedProjectId: projectId, retrySafe: true };
     }
     planned += Number.isSafeInteger(result.planned) ? result.planned : 0;
+    processed += 1;
   }
 
   const lastProjectId = ids[ids.length - 1];
