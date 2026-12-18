@@ -1,3 +1,47 @@
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isCents = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 1000000000000;
+const isText = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max;
+const hasOnlyKeys = (value, allowed) => isRecord(value) && Object.keys(value).every(key => allowed.includes(key));
+
+function validateToolCall(name, args) {
+  if (!isRecord(args)) return 'arguments must be an object';
+  const contracts = {
+    discover_supply_demand: {
+      allowed: ['query', 'vertical', 'maxBudgetCents'],
+      required: ['query'],
+      validate: value => isText(value.query, 500) &&
+        (value.vertical === undefined || ['COMMERCE', 'JOBS', 'PROPERTY', 'TRAVEL', 'BUNDLE'].includes(value.vertical)) &&
+        (value.maxBudgetCents === undefined || isCents(value.maxBudgetCents))
+    },
+    post_supply_offer: {
+      allowed: ['agentId', 'itemName', 'askingPriceCents', 'category'],
+      required: ['agentId', 'itemName', 'askingPriceCents'],
+      validate: value => isText(value.agentId, 120) && isText(value.itemName, 200) &&
+        isCents(value.askingPriceCents) &&
+        (value.category === undefined || isText(value.category, 80))
+    },
+    negotiate_a2a_deal: {
+      allowed: ['buyerMaxCents', 'askingPriceCents', 'sellerMinCents'],
+      required: ['buyerMaxCents', 'askingPriceCents', 'sellerMinCents'],
+      validate: value => isCents(value.buyerMaxCents) && isCents(value.askingPriceCents) &&
+        isCents(value.sellerMinCents) && value.sellerMinCents <= value.askingPriceCents
+    },
+    request_transaction_checkout: {
+      allowed: ['buyerAgentId', 'sellerAgentId', 'agreedPriceCents', 'itemDescription'],
+      required: ['buyerAgentId', 'sellerAgentId', 'agreedPriceCents'],
+      validate: value => isText(value.buyerAgentId, 120) && isText(value.sellerAgentId, 120) &&
+        isCents(value.agreedPriceCents) &&
+        (value.itemDescription === undefined || isText(value.itemDescription, 200))
+    }
+  };
+  const contract = contracts[name];
+  if (!contract) return null;
+  if (!hasOnlyKeys(args, contract.allowed)) return 'arguments contain unsupported fields';
+  if (contract.required.some(key => args[key] === undefined)) return 'required arguments are missing';
+  if (!contract.validate(args)) return 'arguments do not satisfy the tool contract';
+  return null;
+}
+
 /**
  * Open Model Context Protocol (MCP) Server Adapter for myAI™
  * Provides JSON-RPC 2.0 endpoints for external AI agents (Meta AI, Claude/Anthropic, OpenAI, Google A2A, Mastra)
@@ -94,7 +138,15 @@ export class MCPServerAdapter {
     }
 
     if (method === 'tools/call') {
-      const { name, arguments: args } = params || {};
+      if (!isRecord(params) || !hasOnlyKeys(params, ['name', 'arguments']) ||
+          typeof params.name !== 'string' || !params.name.trim()) {
+        return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: tool name and arguments are required.' } };
+      }
+      const { name, arguments: args } = params;
+      const validationError = validateToolCall(name, args);
+      if (validationError) {
+        return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: ' + validationError + '.' } };
+      }
 
       if (name === 'discover_supply_demand') {
         const matches = this.matchingEngine.matchMultiDimensional({
