@@ -58,6 +58,13 @@ function statefulD1() {
             return { success: true, meta: { changes: 0 } };
           },
           async first() {
+            if (sql.includes('SELECT status, processing_token FROM whatsapp_inbound_events')) {
+              const row = rows.get(args[0] + ':' + args[1]);
+              return row ? { status: row.status, processing_token: row.processing_token } : null;
+            }
+            if (sql.includes('SELECT COUNT(*) AS total FROM whatsapp_inbound_actions')) {
+              return { total: db.unresolvedActions };
+            }
             if (!sql.includes('SELECT status FROM whatsapp_inbound_events')) return null;
             const row = rows.get(args[0] + ':' + args[1]);
             return row ? { status: row.status } : null;
@@ -89,7 +96,8 @@ test('D1 retryable event can be reclaimed once and completed; completed duplicat
   const retry = await claimWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-retry');
   assert.equal(retry.claimed, true);
   assert.equal(retry.reclaimed, true);
-  await completeWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-retry', retry.token);
+  const completion = await completeWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-retry', retry.token);
+  assert.equal(completion.ok, true);
   const duplicate = await claimWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-retry');
   assert.equal(duplicate.claimed, false);
   assert.equal(duplicate.record.status, 'COMPLETED');
@@ -109,10 +117,26 @@ test('D1 inbound completion is blocked atomically while outbound actions remain 
   const db = statefulD1();
   const claim = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-with-action');
   db.unresolvedActions = 1;
-  await completeWhatsAppInboundEvent(db, 'GREEN_API', 'event-with-action', claim.token);
+  const completion = await completeWhatsAppInboundEvent(db, 'GREEN_API', 'event-with-action', claim.token);
+  assert.deepEqual(completion, { ok: false, code: 'INBOUND_ACTION_RECONCILIATION_REQUIRED' });
   assert.equal(db.rows.get('GREEN_API:event-with-action').status, 'PROCESSING');
 });
 
+
+test('D1 inbound completion is idempotent when Core has already durably completed the event', async () => {
+  const db = statefulD1();
+  const claim = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-core-completed');
+  const first = await completeWhatsAppInboundEvent(db, 'GREEN_API', 'event-core-completed', claim.token);
+  assert.equal(first.ok, true);
+  const second = await completeWhatsAppInboundEvent(db, 'GREEN_API', 'event-core-completed', claim.token);
+  assert.deepEqual(second, { ok: true, alreadyCompleted: true });
+});
+
+test('D1 inbound completion refuses to acknowledge a missing or stale claim', async () => {
+  const db = statefulD1();
+  const result = await completeWhatsAppInboundEvent(db, 'GREEN_API', 'missing-event', 'stale-token');
+  assert.deepEqual(result, { ok: false, code: 'INBOUND_EVENT_COMPLETION_NOT_RECORDED' });
+});
 
 test('Worker phase marker requires the exact active event claim before continuing', async () => {
   const db = statefulD1();
