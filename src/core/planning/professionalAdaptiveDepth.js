@@ -668,7 +668,7 @@ export function listProfessionalDepthPacks(profileId) {
  */
 export function buildAdaptiveProfessionalBlueprint({
   profileId, specialisationId = null, experienceLevel = 'PRACTITIONER',
-  complexity = 'MODERATE', practiceModel = null, projectContext = null
+  complexity = 'MODERATE', practiceModel = null, projectContext = null, context = {}
 } = {}) {
   const profile = getProfessionalOperatingProfile(profileId);
   if (!profile) return { ok: false, code: 'UNKNOWN_PROFESSIONAL_PROFILE' };
@@ -678,6 +678,8 @@ export function buildAdaptiveProfessionalBlueprint({
   if (projectContext !== null && (typeof projectContext !== 'string' || !projectContext.trim() || projectContext.length > 500)) {
     return { ok: false, code: 'INVALID_PROJECT_CONTEXT' };
   }
+  const validatedContext = validateProjectContext(context);
+  if (!validatedContext) return { ok: false, code: 'INVALID_STRUCTURED_PROJECT_CONTEXT' };
   let pack = null;
   if (specialisationId !== null) {
     if (typeof specialisationId !== 'string' || !PACK_BY_ID.has(specialisationId)) {
@@ -689,7 +691,8 @@ export function buildAdaptiveProfessionalBlueprint({
   const base = {
     ok: true, mode: 'PROPOSAL_ONLY', profileId, profession: profile.profession,
     practiceModel, specialisationId: pack?.id || null, specialisation: pack?.name || null,
-    experienceLevel, complexity, projectContext: projectContext?.trim() || null,\n    context: validatedContext,
+    experienceLevel, complexity, projectContext: projectContext?.trim() || null,
+    context: validatedContext,
     setupAreas: [...profile.setupAreas],
     workstreams: profile.workstreams.map((item) => ({ id: item.id, name: item.name, records: [...item.records], actions: [...item.actions] })),
     dataClasses: profile.dataClasses.map((item) => ({ ...item })),
@@ -700,6 +703,25 @@ export function buildAdaptiveProfessionalBlueprint({
     specialistArtifacts: pack ? pack.artifacts.map(([id, purpose]) => ({ id, purpose })) : [],
     requiredCapabilityDomains: pack ? [...pack.capabilities] : [],
     optionalToolRecommendations: pack ? [...pack.tools] : [],
+    contextAdaptation: {
+      controls: [
+        ...(validatedContext.objectives.length ? ['outcome_and_success_criteria_traceability'] : []),
+        ...(validatedContext.deliverables.length ? ['deliverable_owners_and_acceptance_criteria'] : []),
+        ...(validatedContext.standards.length ? ['standards_reference_and_evidence_register'] : []),
+        ...(validatedContext.constraints.length ? ['constraints_and_assumptions_review'] : []),
+        ...(validatedContext.teamModel === 'MULTIDISCIPLINARY_TEAM' || validatedContext.teamModel === 'MULTI_ORGANISATION'
+          ? ['discipline_interface_register','responsibility_and_handoff_matrix','cross_team_decision_log'] : []),
+        ...(validatedContext.teamModel === 'DEPARTMENT' || validatedContext.teamModel === 'MULTI_ORGANISATION'
+          ? ['delegated_authority_matrix','departmental_reporting_and_escalation'] : []),
+        ...(validatedContext.phase === 'DISCOVERY' ? ['stakeholder_and_requirement_discovery'] : []),
+        ...(validatedContext.phase === 'PLANNING' ? ['baseline_preparation_and_plan_approval'] : []),
+        ...(validatedContext.phase === 'EXECUTION' ? ['progress_and_change_control','issue_escalation'] : []),
+        ...(validatedContext.phase === 'REVIEW' ? ['review_evidence_and_decision_register'] : []),
+        ...(validatedContext.phase === 'CLOSING' ? ['acceptance_handover_and_retention'] : [])
+      ],
+      standardsAreUserSuppliedReferencesOnly: true,
+      jurisdictionalRulesAutomaticallyApplied: false
+    },
     adaptation: {
       learnerOrJuniorReview: ['LEARNER','JUNIOR'].includes(experienceLevel),
       seniorDelegationAndOversight: ['SENIOR','LEAD','EXECUTIVE'].includes(experienceLevel),
