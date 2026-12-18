@@ -132,7 +132,8 @@ test('D1 task replay rejects changed intent evidence even when task ID is unchan
     inboundEventId: 'event-1',
     inboundMessageHash: 'message-hash-1'
   };
-  const db = fakeDb({ row: { record_json: JSON.stringify(existing) } });
+  const encrypted = await encryptCoreRecord(existing, KEY);
+  const db = fakeDb({ row: { record_json: encrypted } });
   assert.equal(await createD1TaskStore(db, { encryptionSecret: KEY }).createBatch([{
     ...existing,
     evidence: [{ start: 0, end: 5, text: 'other' }]
