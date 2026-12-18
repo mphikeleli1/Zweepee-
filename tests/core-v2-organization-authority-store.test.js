@@ -14,6 +14,7 @@ function fakeDb({ permissions = [], changes = 1, membership = null } = {}) {
       return {
         bind(...values) {
           return {
+            sql,
             async run() { calls.push({ kind: 'run', sql, values }); return { meta: { changes } }; },
             async all() { calls.push({ kind: 'all', sql, values }); return { results: permissions }; },
             async first() { calls.push({ kind: 'first', sql, values }); return membership; }
