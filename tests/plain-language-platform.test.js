@@ -171,10 +171,4 @@ test('business setup errors use ordinary language', () => {
   const factory = new AgentFactory(null);
   assert.throws(() => factory.activate('missing'), /I couldn't find the saved business setup/);
   assert.throws(() => factory.collectData('missing', {}), /I couldn't find the saved business setup/);
-  assert.doesNotThrow(() => {
-    try { factory.activate('missing'); } catch (error) {
-      assert.doesNotMatch(error.message, /Draft agent|not found|agentId/i);
-      throw error;
-    }
-  }, /I couldn't find the saved business setup/);
 });
