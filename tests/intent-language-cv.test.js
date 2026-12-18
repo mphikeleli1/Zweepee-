@@ -108,3 +108,36 @@ test('active journey help prompt accepts natural wording, not only command phras
   assert.match(system, /recognise natural-language requests for help, explanation, examples, simpler wording/);
   assert.match(system, /Do not treat the help request as an answer/);
 });
+
+
+test('personal memory accepts only grounded, non-sensitive facts clearly about the user', () => {
+  const message = 'I moved into a new apartment';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'PERSONAL_MEMORY',
+      summary: 'The user moved into a new apartment',
+      evidence: message,
+      entities: { category: 'HOME', subject: 'SELF' },
+      missing: [],
+      confidence: 0.96
+    }]
+  }, message);
+  assert.equal(result.tasks[0].intent, 'PERSONAL_MEMORY');
+  assert.equal(result.tasks[0].entities.category, 'HOME');
+  assert.equal(result.tasks[0].entities.subject, 'SELF');
+
+  const thirdParty = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'PERSONAL_MEMORY',
+      summary: 'Someone moved',
+      evidence: 'He moved into a new apartment',
+      entities: { category: 'HOME', subject: 'OTHER' },
+      missing: [],
+      confidence: 0.99
+    }]
+  }, 'He moved into a new apartment');
+  assert.equal(thirdParty.tasks[0].intent, 'OTHER');
+  assert.match(buildMessages(message)[0].content, /PERSONAL_MEMORY is only for a durable, non-sensitive fact/);
+});
