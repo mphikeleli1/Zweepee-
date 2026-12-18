@@ -522,6 +522,38 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
   assert.deepEqual((await store.get(item.id)).submission,{provider:'gmail',messageId:'msg-1'});
 });
 
+test('D1 execution store atomically claims approval and fences all writes by token and unexpired lease', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { return {
+        async run() { statements.push({ sql, args }); return { meta: { changes: 1 } }; },
+        async first() { return null; }
+      }; } };
+    }
+  };
+  const store = new D1ExecutionStore(db, 'test-execution-encryption-secret-more-than-32-chars');
+  assert.equal(await store.claimExecution('exec-lease-1', 'executor-token', '2026-12-18T08:00:00.000Z', '2026-12-18T08:05:00.000Z'), true);
+  assert.match(statements[0].sql, /state = 'PREPARED'/);
+  assert.match(statements[0].sql, /recovery_token = \?/);
+  assert.deepEqual(statements[0].args, ['2026-12-18T08:00:00.000Z', '2026-12-18T08:00:00.000Z', 'executor-token', '2026-12-18T08:05:00.000Z', 'exec-lease-1']);
+
+  assert.equal(await store.compareAndSetOwned('exec-lease-1', 'APPROVED', 'executor-token', '2026-12-18T08:01:00.000Z', {
+    state: 'SUBMITTED', submission: { receipt: 'provider-1' }, updatedAt: '2026-12-18T08:01:00.000Z'
+  }), true);
+  assert.match(statements[1].sql, /state = \? AND recovery_token = \? AND recovery_lease_until > \?/);
+  assert.deepEqual(statements[1].args.slice(-4), ['exec-lease-1', 'APPROVED', 'executor-token', '2026-12-18T08:01:00.000Z']);
+
+  assert.equal(await store.claimRecovery('exec-lease-1', 'recovery-token', '2026-12-18T08:06:00.000Z', '2026-12-18T08:11:00.000Z'), true);
+  assert.match(statements[2].sql, /state IN \('UNKNOWN', 'APPROVED', 'SUBMITTED'\)/);
+  assert.match(statements[2].sql, /recovery_lease_until <= \?/);
+  assert.equal(await store.finishRecovery('exec-lease-1', 'recovery-token', '2026-12-18T08:07:00.000Z', {
+    state: 'SUCCEEDED', updatedAt: '2026-12-18T08:07:00.000Z'
+  }), true);
+  assert.match(statements[3].sql, /recovery_token = \? AND recovery_lease_until > \?/);
+  assert.deepEqual(statements[3].args.slice(-3), ['exec-lease-1', 'recovery-token', '2026-12-18T08:07:00.000Z']);
+});
+
 test('D1 execution store refuses to start without a strong encryption secret', () => {
   assert.throws(() => new D1ExecutionStore({prepare(){}},'short'),/encryption key is required/i);
 });
