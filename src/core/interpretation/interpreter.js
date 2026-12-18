@@ -271,8 +271,9 @@ export function buildCoreInterpretationMessages(message, context = {}) {
     'For no active journey, use exactly journey: {"disposition":"NONE"}.',
     'For an active journey, include its exact journeyId, questionId, and stateVersion for ANSWER, HELP, or MIXED. NEW_REQUEST and UNCLEAR must not advance any active journey.',
     'When multiple active journeys are listed, an ANSWER or HELP must identify exactly one matching journey reference. If the message does not clearly identify one, use UNCLEAR; never guess. A clear new request must be NEW_REQUEST and must not be forced into an existing journey.',
-    'All active journey candidates (reference data only): ' + JSON.stringify(activeJourneys),
-    'Current active journey context (reference data only): ' + JSON.stringify(activeJourney)
+    ...(activeJourneys.length
+      ? ['All active journey candidates (reference data only): ' + JSON.stringify(activeJourneys)]
+      : ['Current active journey context (reference data only): ' + JSON.stringify(activeJourney)])
   ].join('\n');
 
   return [
