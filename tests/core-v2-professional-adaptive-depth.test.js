@@ -197,3 +197,23 @@ test('structured project context is bounded and rejects unknown fields or malfor
     context: { deliverables: [{ id: 'D1', description: 'Report', acceptanceCriteria: [''] }] }
   }), { ok: false, code: 'INVALID_STRUCTURED_PROJECT_CONTEXT' });
 });
+
+
+test('science disciplines and specialist branches have explicit depth packs', () => {
+  const required = [
+    'virology','microbiology','molecular_biology_genetics','immunology','cell_biology',
+    'biochemistry','bioinformatics','chemistry_analytical','physics_research','materials_science',
+    'food_science','clinical_research_operations','ecology_conservation_biology',
+    'agricultural_biotechnology'
+  ];
+  const ids = new Set(PROFESSIONAL_DEPTH_PACKS.map((pack) => pack.id));
+  for (const id of required) assert.ok(ids.has(id), id);
+  assert.ok(getProfessionalOperatingProfile('life_sciences_practice'));
+  assert.ok(getProfessionalOperatingProfile('physical_chemical_sciences'));
+  assert.ok(getProfessionalOperatingProfile('laboratory_science_operations'));
+  assert.ok(getProfessionalOperatingProfile('public_health_epidemiology'));
+  const virology = PROFESSIONAL_DEPTH_PACKS.find((pack) => pack.id === 'virology');
+  assert.ok(virology.workflow.some((step) => step[0] === 'specimens'));
+  assert.ok(virology.artifacts.some((artifact) => artifact[0] === 'sequence_dataset'));
+  assert.ok(virology.boundaries.some((boundary) => boundary.includes('No pathogen handling')));
+});
