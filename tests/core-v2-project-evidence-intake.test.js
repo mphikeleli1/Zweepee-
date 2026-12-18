@@ -155,3 +155,18 @@ test('D1 create exceptions return an explicit uncertain result without storing b
  assert.equal(result.retrySafe,false);
  assert.equal(puts,0);
 });
+test('a clean file is not reported as fully ingested until project aggregate registration succeeds',async()=>{
+ const records=new Map();
+ const base=fixture();
+ const intake=createProjectEvidenceIntake({
+   ledger:{create:async r=>{records.set(r.evidenceId,{...r});return {ok:true,record:{...r}};},get:async({evidenceId})=>records.get(evidenceId),transition:async({evidenceId,expectedVersion,next,now})=>{const r=records.get(evidenceId);const updated={...r,...next,version:expectedVersion+1,updatedAt:now};records.set(evidenceId,updated);return {ok:true,record:updated};}},
+   quarantineStorage:{put:async({bytes,contentType})=>({ok:true,evidence:{storageRef:'ev:abcdefghijklmnop',sha256:await hashBytes(bytes),byteLength:bytes.length,contentType}}),get:async({expectedSha256})=>({ok:true,bytes:new Uint8Array(bytes),contentType:'application/pdf',sha256:expectedSha256,byteLength:bytes.length})},
+   finalStorage:{put:async({bytes,contentType})=>({ok:true,evidence:{storageRef:'ev:qrstuvwxyzABCDEF',sha256:await hashBytes(bytes),byteLength:bytes.length,contentType}}),get:async({expectedSha256})=>({ok:true,bytes:new Uint8Array(bytes),contentType:'application/pdf',sha256:expectedSha256,byteLength:bytes.length})},
+   scanner:{scan:async()=>({clean:true,provider:'test-scanner'})},authorize:async()=>true,registerEvidence:async()=>({ok:false,code:'PROJECT_VERSION_CONFLICT'}),systemActorId:'mrai-system-evidence',now:()=>400,idFactory:()=> 'evidence-register-pending'
+ });
+ const result=await intake.ingest(input);
+ assert.equal(result.ok,false);
+ assert.equal(result.code,'PROJECT_EVIDENCE_REGISTRATION_PENDING');
+ assert.equal(result.evidence.status,'AVAILABLE');
+ assert.equal(records.get('evidence-register-pending').status,'AVAILABLE');
+});
