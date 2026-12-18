@@ -9,22 +9,22 @@ import {
 
 function fakeDb() {
   const rows = new Map();
-  const inboundEvents = new Map([['GREEN_API:m1', { status: 'PROCESSING' }]]);
+  const inboundEvents = new Map([['GREEN_API:m1', { status: 'PROCESSING', processing_token: 'worker-token-1' }]]);
   return {
     rows,
     inboundEvents,
     setInboundEventStatus(provider, messageId, status) {
-      inboundEvents.set([provider, messageId].join(':'), { status });
+      inboundEvents.set([provider, messageId].join(':'), { status, processing_token: status === 'PROCESSING' ? 'worker-token-1' : null });
     },
     prepare(sql) {
       return { bind(...args) {
         return {
           async run() {
             if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
-              const [provider,messageId,actionKey,actionType,requestHash,token,createdAt,updatedAt,eventProvider,eventId] = args;
+              const [provider,messageId,actionKey,actionType,requestHash,token,createdAt,updatedAt,eventProvider,eventId,eventClaimToken] = args;
               const key = [provider,messageId,actionKey].join(':');
               const parent = inboundEvents.get([eventProvider,eventId].join(':'));
-              if (!parent || parent.status !== 'PROCESSING' || rows.has(key)) return { meta: { changes: 0 } };
+              if (!parent || parent.status !== 'PROCESSING' || parent.processing_token !== eventClaimToken || rows.has(key)) return { meta: { changes: 0 } };
               rows.set(key,{provider,messageId,actionKey,action_type:actionType,request_hash:requestHash,status:'PROCESSING',token,created_at:createdAt,updated_at:updatedAt});
               return { meta: { changes: 1 } };
             }
@@ -56,7 +56,7 @@ function fakeDb() {
 
 test('action claim is unique and completed actions are not executed twice', async () => {
   const db=fakeDb();
-  const first=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request');
+  const first=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request','worker-token-1');
   assert.equal(first.claimed,true);
   await completeWhatsAppInboundAction(db,'GREEN_API','m1','send-1',first.token,'provider-message-1');
   const duplicate=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request');
@@ -77,9 +77,9 @@ test('ambiguous action outcome is quarantined and cannot be reclaimed', async ()
 
 test('same action identity cannot be reused with changed content', async () => {
   const db=fakeDb();
-  await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','original');
+  await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','original','worker-token-1');
   await assert.rejects(
-    () => claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','changed'),
+    () => claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','changed','worker-token-1'),
     /WHATSAPP_ACTION_IDENTITY_CONFLICT/
   );
 });
@@ -88,7 +88,7 @@ test('tracked transport records a successful send and suppresses duplicate execu
   const db=fakeDb();
   let sends=0;
   const adapter={async sendMessage(){sends++;return {success:true,messageId:'out-1'};}};
-  const tracked=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1');
+  const tracked=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1','worker-token-1');
   const first=await tracked.sendMessage('+27123456789',{text:'Order received'});
   const replay=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1');
   const second=await replay.sendMessage('+27123456789',{text:'Order received'});
@@ -121,7 +121,18 @@ test('new outbound actions cannot be claimed after the parent inbound event comp
   const db = fakeDb();
   db.setInboundEventStatus('GREEN_API', 'm1', 'COMPLETED');
   await assert.rejects(
-    () => claimWhatsAppInboundAction(db, 'GREEN_API', 'm1', 'send-after-complete', 'WHATSAPP_SEND', 'late send'),
+    () => claimWhatsAppInboundAction(db, 'GREEN_API', 'm1', 'send-after-complete', 'WHATSAPP_SEND', 'late send', 'worker-token-1'),
+    /WHATSAPP_INBOUND_EVENT_NOT_PROCESSING/
+  );
+  assert.equal(db.rows.size, 0);
+});
+
+
+test('outbound action claims reject a stale Worker event token even while the event is processing', async () => {
+  const db = fakeDb();
+  db.inboundEvents.set('GREEN_API:m1', { status: 'PROCESSING', processing_token: 'new-worker-token' });
+  await assert.rejects(
+    () => claimWhatsAppInboundAction(db, 'GREEN_API', 'm1', 'stale-send', 'WHATSAPP_SEND', 'stale send', 'worker-token-1'),
     /WHATSAPP_INBOUND_EVENT_NOT_PROCESSING/
   );
   assert.equal(db.rows.size, 0);
