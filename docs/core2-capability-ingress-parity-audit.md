@@ -7,18 +7,19 @@ Audit basis: repository source at the current Core 2.0 integration head.
 
 ### Intent and capability coverage
 
-- The canonical interpretation schema contains 39 intents.
-- The deterministic intent-to-capability registry maps all 39 intents to 23 capability domains.
-- The runtime has four built-in capability adapter registrations:
+- The canonical interpretation schema contains 40 intents.
+- The deterministic intent-to-capability registry maps all 40 intents to 24 capability domains.
+- The runtime has five built-in capability adapter registrations:
   - `employment.candidate` → employment task adapter
   - `employment.cv` → employment task adapter
   - `commerce.food` → public click-and-collect discovery adapter
   - `commerce.retail` → public click-and-collect discovery adapter
-- Therefore, 4 of 23 capability domains have a built-in adapter registration. The remaining 19 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
-- The four built-in registrations are not evidence that every feature within those domains is production-complete. Food and retail adapters currently cover public discovery/preparation, not the full legacy ordering, delivery, payment and fulfilment lifecycle. Employment entry points do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
+  - `business.administration` → read-only back-office adapter
+- Therefore, 5 of 24 capability domains have a built-in adapter registration. The remaining 19 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
+- The five built-in registrations are not evidence that every feature within those domains is production-complete. Food and retail adapters currently cover public discovery/preparation, not the full legacy ordering, delivery, payment and fulfilment lifecycle. Employment entry points do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
 - Runtime availability is derived from the adapter's exact `supportedIntents` allowlist. Domains without a registered adapter are marked `DISABLED`; a catalogue entry alone never makes a capability executable.
 
-The 23 capability domains are:
+The 24 capability domains are:
 
 - `business.administration`
 - `business.registration`
@@ -36,6 +37,7 @@ The 23 capability domains are:
 - `privacy.account_management`
 - `productivity.work_assistant`
 - `profile.personal_details`
+- `public.procurement`
 - `services.health_navigation`
 - `services.insurance_navigation`
 - `services.legal_navigation`
@@ -81,7 +83,7 @@ The `BUSINESS_HELP` intent is mapped by `src/core/planning/capabilityRegistry.js
 
 Required next work:
 1. Implement real deterministic adapters for the 19 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
-2. Complete end-to-end parity for the four existing adapter registrations, especially food ordering/delivery/payment and the full employment journey.
+2. Complete end-to-end parity for the five existing adapter registrations, especially food ordering/delivery/payment and the full employment journey.
 3. Implement and test modality adapters for buttons, locations, audio, documents and images while retaining provider event identity, sender fencing, idempotency and recovery.
 4. Reconcile legacy KV, D1, Durable Object, queue and provider state before ownership changes.
 5. Wire the authenticated production Worker to Core runtime only after every preserved feature has a tested adapter and no legacy orchestration fallback remains.
