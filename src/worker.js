@@ -4970,12 +4970,49 @@ const worker = {
         }
       });
       tasks.push(projectReminderTask);
-      console.log('[scheduled] five-minute recovery and project reminder reconciliation completed', JSON.stringify({
+      let projectReminderDeliveryTask = null;
+      const deliveryConfigured = projectReminderTask.success === true &&
+        typeof env?.GREEN_API_INSTANCE_ID === 'string' && !!env.GREEN_API_INSTANCE_ID &&
+        typeof env?.GREEN_API_TOKEN === 'string' && !!env.GREEN_API_TOKEN &&
+        typeof env?.GREEN_API_URL === 'string' && !!env.GREEN_API_URL &&
+        typeof env?.GREEN_API_WEBHOOK_TOKEN === 'string' &&
+        env.GREEN_API_WEBHOOK_TOKEN.length >= 24;
+      if (deliveryConfigured) {
+        projectReminderDeliveryTask = await runScheduledTask({
+          db: env?.DB, runId, taskName: 'project_reminder_delivery', scheduledAt,
+          work: async () => {
+            const systemActorId = 'mrai-project-reminder-system';
+            const projectService = createD1ProjectApplicationService({
+              db: env.DB,
+              encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
+              resolveWorkspaceAuthorityContext: async () => null,
+              systemActorId,
+              now: () => Date.now()
+            });
+            const result = await runGreenApiProjectReminderDeliveryPage({
+              db: env.DB, env, service: projectService, systemActorId,
+              now: () => Date.now(), maxMessages: 10
+            });
+            if (result?.ok !== true) {
+              const error = new Error(result?.code || 'PROJECT_REMINDER_DELIVERY_FAILED');
+              error.code = result?.code || 'PROJECT_REMINDER_DELIVERY_FAILED';
+              error.resultSummary = result;
+              throw error;
+            }
+            return result;
+          }
+        });
+        tasks.push(projectReminderDeliveryTask);
+      }
+      console.log('[scheduled] five-minute recovery and project reminder processing completed', JSON.stringify({
         runId,
         dedupeCleanupSuccess: inboundDedupeCleanupTask.success,
         recoverySuccess: inboundRecoveryTask.success,
         projectReminderReconciliationSuccess: projectReminderTask.success,
-        projectReminderReconciliation: projectReminderTask.result?.result || null
+        projectReminderReconciliation: projectReminderTask.result?.result || null,
+        projectReminderDeliveryConfigured: deliveryConfigured,
+        projectReminderDeliverySuccess: projectReminderDeliveryTask?.success ?? null,
+        projectReminderDelivery: projectReminderDeliveryTask?.result?.result || null
       }));
       return;
     }
