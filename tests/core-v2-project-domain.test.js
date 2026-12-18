@@ -71,6 +71,8 @@ test('work items, dependencies and evidence-based deliverables are validated', a
   assert.equal(result.ok, true); project = result.project;
   result = await apply(project, 'WORK_ITEM_STATUS_SET', { workItemId: 'foundation', status: 'DONE' });
   assert.equal(result.ok, true); project = result.project;
+  result = await apply(project, 'WORK_ITEM_STATUS_SET', { workItemId: 'structure', status: 'IN_PROGRESS' });
+  assert.equal(result.ok, true); project = result.project;
   result = await apply(project, 'WORK_ITEM_STATUS_SET', { workItemId: 'structure', status: 'DONE' });
   assert.equal(result.code, 'PROJECT_DELIVERABLE_EVIDENCE_REQUIRED');
   result = await apply(project, 'WORK_ITEM_STATUS_SET', {
