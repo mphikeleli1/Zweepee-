@@ -2839,3 +2839,94 @@ test('real Worker claim hands an unsupported Core NSFAS request back to the lega
   assert.equal(inbound.core_result_json, undefined);
   assert.ok(result.outbound.length > 0, 'the established NSFAS Rule Book must continue handling the same request');
 });
+
+
+test('real Worker handoff preserves an active work-history journey while routing a new drone-pilot request', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  original.data.workHistoryInterview.index = Math.min(1, original.data.workHistoryInterview.questions.length - 1);
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const db = makeDb();
+  const coreCalls = { bind: 0, complete: 0, recovery: 0, prepared: 0 };
+  let coreResult = null;
+
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: { jobOnboardingActive: true, parkedJobOnboarding: false },
+    aiResults: [coreEnvelope(message, 'JOB_SEEKING', { role: 'drone specialist pilot' })],
+    messageId: 'worker-core-active-journey-001',
+    db,
+    useCoreInterpreter: true,
+    coordinateCoreInboundForTest: async ({
+      env, message: exactMessage, validatedEnvelope, actorId, provider, eventId,
+      eventClaim, legacyJourneyContextPresent, assertSenderLockOwnership
+    }) => {
+      assert.equal(exactMessage, message);
+      assert.ok(validatedEnvelope);
+      assert.equal(legacyJourneyContextPresent, true,
+        'the Worker must pass its complete active legacy journey inventory');
+      assert.ok(eventClaim?.token);
+      const callbacks = createWhatsAppCoreInboundEventCallbacks({
+        db: env.DB,
+        encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const eventStore = createPreclaimedWhatsAppInboundEventStore({
+        identity: { provider, eventId, actorId, token: eventClaim.token },
+        async bindCoreMessageHash(identity) {
+          coreCalls.bind += 1;
+          return callbacks.bindCoreMessageHash(identity);
+        },
+        assertClaimOwnership: callbacks.assertClaimOwnership,
+        markPhase: callbacks.markPhase,
+        async recordPreparedResult(input) {
+          coreCalls.prepared += 1;
+          return callbacks.recordPreparedResult(input);
+        },
+        async complete(input) {
+          coreCalls.complete += 1;
+          return callbacks.complete(input);
+        },
+        async markRecoveryRequired(input) {
+          coreCalls.recovery += 1;
+          return callbacks.markRecoveryRequired(input);
+        }
+      });
+      const runtime = createCoreV2Runtime({
+        env,
+        assertWriteOwnership: assertSenderLockOwnership,
+        inboundEventStore: eventStore,
+        interpretInbound: async () => {
+          throw new Error('The Worker-validated envelope must not be interpreted twice');
+        }
+      });
+      coreResult = await runtime.coordinateInbound({
+        message: exactMessage,
+        actorId,
+        provider,
+        eventId,
+        eventTimestamp: Date.now(),
+        validatedEnvelope,
+        legacyJourneyContextPresent
+      });
+      assert.equal(coreResult.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+    }
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(coreCalls.bind, 1);
+  assert.equal(coreCalls.complete, 0, 'Core must not complete while a legacy journey is active');
+  assert.equal(coreCalls.recovery, 0);
+  assert.equal(coreCalls.prepared, 0);
+  assert.equal(result.savedState.step, 'COMPLETED');
+  assert.equal(result.savedState.data.targetRole, 'drone specialist pilot');
+  assert.ok(result.savedState.data.workHistoryInterviewPausedAt);
+  assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
+  assert.ok(result.outbound.some(item => item.url.includes('/sendMessage/')));
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.ok(!replies.some(item => /sales cycle|store manager interview/i.test(String(item.body?.message || ''))),
+    'the new drone-pilot request must not be consumed as an answer to the old interview');
+  const inbound = db.inboundEvents.get('GREEN_API:worker-core-active-journey-001');
+  assert.equal(inbound.status, 'COMPLETED', 'the Worker remains responsible for final acknowledgement');
+});
