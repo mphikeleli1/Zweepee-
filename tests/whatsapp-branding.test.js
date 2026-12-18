@@ -6,7 +6,7 @@ test('mrAI welcome uses the approved brand name and tagline', () => {
   const welcome = renderMrAIWelcome();
   assert.match(welcome, /\*mrAI™\*/);
   assert.match(welcome, /Ask • Get It • Done/);
-  assert.match(welcome, /Your personal AI assistant on WhatsApp/);
+  assert.match(welcome, /Your Personal AI Assistant on WhatsApp/);
   assert.match(welcome, /First, what should I call you\?/);
 });
 
