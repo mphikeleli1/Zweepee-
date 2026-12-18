@@ -29,7 +29,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'immigration_diaspora',
     name: 'Immigration & Diaspora',
-    capabilityIds: ['services.sa_administration', 'payments.remittance'],
+    capabilityIds: ['services.sa_administration', 'payments'],
     featureIds: ['services.home_affairs', 'payments.remittance'],
     sourceModules: ['src/lib/homeAffairsRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/commerce/saApiStack.js'],
     scope: ['visas', 'permanent residency', 'citizenship', 'expat administration', 'cross-border navigation'],
