@@ -81,6 +81,9 @@ export function createBusinessBackOfficeReadAdapter({ taskStore, env } = {}) {
       return { ok: true, outcome: 'BUSINESS_BACK_OFFICE_VIEW_PREPARED', task: found.task, replay: true };
     }
     if (found.task.status !== 'PLANNED') return fail('BUSINESS_BACK_OFFICE_TASK_NOT_STARTABLE');
+    if (!kv || typeof kv.get !== 'function') {
+      return fail('BUSINESS_BACK_OFFICE_STORAGE_UNAVAILABLE', { retrySafe: true });
+    }
     const operation = operationOf(task);
     if (!operation) return fail('BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED', {
       supportedReadOperations: Object.values(READ_OPERATIONS).filter((v, i, a) => a.indexOf(v) === i)
