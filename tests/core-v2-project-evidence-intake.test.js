@@ -82,3 +82,14 @@ test('fails closed when project evidence upload authority is denied',async()=>{
  assert.equal(result.code,'PROJECT_EVIDENCE_UPLOAD_NOT_AUTHORIZED');
  assert.equal(records.size,0);
 });
+
+test('matches the encrypted storage adapter text MIME classification rules',async()=>{
+ const plain=fixture();
+ const textBytes=new TextEncoder().encode('Notes, with a comma');
+ const accepted=await plain.intake.ingest({...input,bytes:textBytes,contentType:'text/plain'});
+ assert.equal(accepted.ok,true);
+ const csv=fixture();
+ const csvBytes=new TextEncoder().encode('name,amount\\nA,10');
+ const csvAccepted=await csv.intake.ingest({...input,bytes:csvBytes,contentType:'text/csv'});
+ assert.equal(csvAccepted.ok,true);
+});
