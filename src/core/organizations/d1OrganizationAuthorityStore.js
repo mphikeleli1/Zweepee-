@@ -126,6 +126,41 @@ export function createD1OrganizationAuthorityStore(db) {
       } catch (_) { return { ok: false, code: 'MEMBERSHIP_CREATE_CONFLICT' }; }
     },
 
+    async setMembershipStatus({ membershipId, organizationId, actorId, status, now } = {}) {
+      if (!validId(membershipId) || !validId(organizationId) || !validId(actorId) ||
+          !['ACTIVE','SUSPENDED','REVOKED'].includes(status) || !validTime(now)) {
+        return { ok: false, code: 'INVALID_MEMBERSHIP_STATUS_CHANGE' };
+      }
+      if (!await hasPermission(actorId, organizationId, null, 'membership.manage', now)) {
+        return { ok: false, code: 'MEMBERSHIP_MANAGEMENT_NOT_AUTHORIZED' };
+      }
+      const membership = await db.prepare(`SELECT relationship, status FROM core_v2_memberships
+        WHERE membership_id = ? AND organization_id = ? LIMIT 1`)
+        .bind(membershipId, organizationId).first();
+      if (!membership || (membership.status === 'REVOKED' && status !== 'REVOKED')) {
+        return { ok: false, code: 'MEMBERSHIP_STATUS_CONFLICT' };
+      }
+      const stmts = [
+        statement(db, `UPDATE core_v2_memberships SET status = ?, updated_at = ?
+          WHERE membership_id = ? AND organization_id = ? AND status <> 'REVOKED'
+            AND (? = 'ACTIVE' OR relationship <> 'OWNER' OR
+              (SELECT COUNT(*) FROM core_v2_memberships
+               WHERE organization_id = ? AND relationship = 'OWNER' AND status = 'ACTIVE') > 1)`,
+          [status, now, membershipId, organizationId, status, organizationId])
+      ];
+      if (status !== 'ACTIVE') {
+        stmts.push(statement(db, `UPDATE core_v2_authority_grants SET status = 'REVOKED', revoked_at = ?
+          WHERE membership_id = ? AND status = 'ACTIVE'
+            AND EXISTS (SELECT 1 FROM core_v2_memberships
+              WHERE membership_id = ? AND status = 'REVOKED')`,
+          [now, membershipId, membershipId]));
+      }
+      const results = await db.batch(stmts);
+      return Number(results?.[0]?.meta?.changes || 0) === 1
+        ? { ok: true, membershipId, status }
+        : { ok: false, code: 'MEMBERSHIP_STATUS_CONFLICT' };
+    },
+
     async grantAuthority(input = {}) {
       const { grantId, membershipId, organizationId, businessId = null, permissionKey,
         maxAmountMinor = null, currency = null, validFrom, validUntil = null, grantedByActorId, now } = input;
