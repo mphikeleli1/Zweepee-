@@ -52,6 +52,8 @@ test('rejects identity swaps, classification swaps and digest mismatches', async
   assert.equal((await storage.get({ ...args, actorId: 'actor-2' })).code, 'PROJECT_EVIDENCE_DECRYPTION_FAILED');
   assert.equal((await storage.get({ ...args, classification: 'INTERNAL' })).code, 'PROJECT_EVIDENCE_METADATA_MISMATCH');
   assert.equal((await storage.get({ ...args, expectedSha256: '0'.repeat(64) })).code, 'PROJECT_EVIDENCE_METADATA_MISMATCH');
+  bucket.objects.get(saved.evidence.storageRef).customMetadata.contentType = 'image/png';
+  assert.equal((await storage.get(args)).code, 'PROJECT_EVIDENCE_DECRYPTION_FAILED');
 });
 
 test('rejects unsupported types, empty files and oversized uploads', async () => {
@@ -59,6 +61,16 @@ test('rejects unsupported types, empty files and oversized uploads', async () =>
   assert.equal((await storage.put({ ...identity, bytes: new Uint8Array(), contentType: 'text/plain' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
   assert.equal((await storage.put({ ...identity, bytes: new Uint8Array([1]), contentType: 'text/html' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
   assert.equal((await storage.put({ ...identity, bytes: new Uint8Array(20 * 1024 * 1024 + 1), contentType: 'text/plain' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+});
+
+test('create-only writes never overwrite an existing evidence object', async () => {
+  const bucket = bucketMock();
+  const storage = createProjectEvidenceStorage({ bucket, encryptionSecret: secret, idFactory: () => '0123456789abcdef' });
+  const first = await storage.put({ ...identity, bytes: new TextEncoder().encode('first'), contentType: 'text/plain' });
+  const second = await storage.put({ ...identity, bytes: new TextEncoder().encode('second'), contentType: 'text/plain' });
+  assert.equal(first.ok, true);
+  assert.equal(second.code, 'PROJECT_EVIDENCE_OBJECT_ID_COLLISION');
+  assert.equal(bucket.objects.size, 1);
 });
 
 test('fails closed for missing bucket and weak encryption key', () => {
