@@ -388,7 +388,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       ok: true, outcome: 'INBOUND_EVENT_TASK_QUEUED', taskId,
       activeJourneyId: activeJourney.journeyId
     };
-    const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+    const dispatch = await dispatchRecoveryTasks();
     if (!dispatch.ok) return {
       ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
       reason: dispatch.code, retrySafe: dispatch.retrySafe === true
