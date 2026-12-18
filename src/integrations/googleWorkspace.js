@@ -765,7 +765,7 @@ export class GoogleWorkspaceAdapter {
       return {
         provider:'docs',documentId:doc.documentId,title:doc.title,contentWriteStatus,
         expectedTextHash:await oauthStateHash(operation.text || ''),
-        expectedTextWithNewlineHash:await oauthStateHash((operation.text || '')+'\\n')
+        expectedTextWithNewlineHash:await oauthStateHash((operation.text || '')+'\n')
       };
     }
     if (operation.kind === 'drive.create' || operation.kind === 'drive.update') {
