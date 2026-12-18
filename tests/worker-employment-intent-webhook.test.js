@@ -1697,7 +1697,7 @@ test('an unrelated food request parks the unanswered business clarification with
     item.fields?.pendingBusinessOperationClarification?.taskId === pending.taskId));
 });
 
-test('expired business clarification cannot hijack a checkout YES even if its stale checkpoint remains until cleanup', async () => {
+test('expired business clarification is cleaned after Core classification before a checkout YES is handled', async () => {
   const message = 'Yes';
   const result = await sendWhatsAppMessage({
     text: message,
@@ -1724,8 +1724,8 @@ test('expired business clarification cannot hijack a checkout YES even if its st
   });
   assert.equal(result.response.status, 200);
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.ok(!session.pendingBusinessOperationClarification || Date.now() - session.pendingBusinessOperationClarification.createdAt > 10 * 60 * 1000,
-    'an expired clarification may remain in durable storage, but must not be treated as the current answer owner');
+  assert.equal(session.pendingBusinessOperationClarification, undefined,
+    'stale business clarification must be cleaned up after successful Core classification');
   assert.deepEqual(session.cart, [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }]);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.doesNotMatch(reply, /Which task are you answering|job-search permission is already saved|What would you like to prepare/i);
