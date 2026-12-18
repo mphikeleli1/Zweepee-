@@ -596,7 +596,7 @@ const packs = [
   {"id":"agricultural_biotechnology","profileId":"life_sciences_practice","name":"Agricultural biotechnology and plant science","focus":["trial_protocol_and_permits","germplasm_and_seed_lot_register","field_plot_and_growth_data","molecular_and_trait_assay_tracking","environmental_and_biosafety_approvals","statistical_analysis_provenance","trial_reporting"],"workflow":[["trial_setup","Register approved trial objectives, material, sites and required permissions."],["material_tracking","Track seed/germplasm source, lot, custody and restrictions."],["field_trials","Coordinate plots, observations, sampling events and environmental metadata."],["assays","Track approved laboratory assay requests, methods and raw data."],["review","Coordinate statistical review, biosafety/permit evidence and technical reporting."]],"artifacts":[["germplasm_record","Material source, accession, lot, permission and custody."],["plot_record","Site, plot, treatment reference, observation and evidence."],["trait_dataset","Assay/method, raw data, analysis version and reviewer."]],"capabilities":["project.work","project.evidence","project.decisions"],"boundaries":["No genetic engineering instructions or biosafety advice.","Institutional biosafety and regulatory authorities approve controlled trials; qualified scientists own interpretation."]},
 ].map((pack) => freeze(pack));
 
-const normalizedPacks = packs.map((pack) => ({ ...pack, tools: pack.tools || [] }));
+const normalizedPacks = packs.map((pack) => freeze({ ...pack, tools: pack.tools || [] }));
 const PACK_BY_ID = new Map(normalizedPacks.map((pack) => [pack.id, pack]));
 const PACKS_BY_PROFILE = new Map();
 for (const pack of normalizedPacks) {
@@ -606,7 +606,7 @@ for (const pack of normalizedPacks) {
 }
 for (const [key, value] of PACKS_BY_PROFILE) PACKS_BY_PROFILE.set(key, Object.freeze([...value]));
 
-export const PROFESSIONAL_DEPTH_PACKS = Object.freeze(normalizedPacks.map((pack) => freeze(pack)));
+export const PROFESSIONAL_DEPTH_PACKS = Object.freeze(normalizedPacks);
 
 export const PROFESSIONAL_EXPERIENCE_LEVELS = Object.freeze([
   'LEARNER', 'JUNIOR', 'PRACTITIONER', 'SENIOR', 'LEAD', 'EXECUTIVE'
