@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { CORE_V2_FEATURE_CATALOG, getFeaturesForIntent } from '../src/core/planning/featureCatalog.js';
 import { CORE_INTENTS } from '../src/core/interpretation/schema.js';
+import { ENTITY_SCHEMAS, CONFIDENCE_THRESHOLDS } from '../src/core/interpretation/entitySchemas.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { HEAVYWEIGHT_VERTICALS, PARKED_HEAVYWEIGHT_WORKFLOWS, getHeavyweightVertical } from '../src/core/planning/heavyweightVerticals.js';
 
@@ -44,6 +45,8 @@ test('every heavyweight has explicit canonical intents, Core capability routing 
   for (const vertical of HEAVYWEIGHT_VERTICALS) {
     for (const intent of vertical.intentIds) {
       assert.ok(intentSet.has(intent), vertical.id + ': intent missing from Core schema: ' + intent);
+      assert.ok(Array.isArray(ENTITY_SCHEMAS[intent]), vertical.id + ': intent entity schema missing: ' + intent);
+      assert.equal(typeof CONFIDENCE_THRESHOLDS[intent], 'number', vertical.id + ': intent confidence threshold missing: ' + intent);
       const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent(intent);
       assert.ok(capability, vertical.id + ': intent has no Core capability: ' + intent);
       assert.ok(vertical.capabilityIds.includes(capability.capabilityId),
