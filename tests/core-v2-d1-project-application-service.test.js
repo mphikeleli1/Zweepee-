@@ -302,6 +302,12 @@ test('project reminders require explicit consent and the dedicated manage permis
   assert.equal(revoked.ok, true);
   assert.equal(revoked.enabled, false);
   assert.equal(writes.some((write) => /SET state='CANCELLED'/.test(write.sql)), true);
+  const ownerEnabled = await service.configureWorkReminders({
+    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true,
+    receiveEscalations: true, timeZone: 'Africa/Johannesburg', leadTimesMs: [3600000, 0]
+  });
+  assert.equal(ownerEnabled.ok, true);
+  assert.equal(ownerEnabled.receiveEscalations, true);
 });
 
 test('project reminder scheduler methods reject non-system actors', async () => {
