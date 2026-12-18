@@ -56,3 +56,14 @@ This section supersedes the earlier ingress status above.
 - Existing WhatsApp media preprocessing, sender fencing, idempotency, session/state continuity, recovery and the established service handlers remain in place. Food, payments/refunds, delivery, employment, heavyweights, NSFAS, Rule Books, Google and transport are preserved as execution paths.
 - On the release head, GitHub Actions passed the full `npm test` suite (1,309 tests) and `npm run validate:migrations`. The Cloudflare Worker `wrangler deploy --dry-run` build also passed. The production deployment workflow remains push-to-main only and retains the production reviewer gate and encrypted D1 backup before migrations.
 - These checks establish code/test/build readiness; they do not establish that production D1 migrations or the Worker deployment have completed. No live WhatsApp Core 2.0 production test is claimed here.
+
+
+## Current Core 2.0 draft branch status — 18 December 2026
+
+This section records the state of draft PR #296 on `core2-final-selection-contract-ci`; it does not replace the release gates above or imply a production cutover.
+
+- The default Core runtime now composes `createUniversalExecutionRuntime(env)` when no execution service is explicitly injected. It exposes the resolved execution service and its registry to Core callers, and routes `prepareAction()` / `executeAction()` through the existing Core approval gateway. The universal execution service still requires the configured D1 binding and `EXECUTION_DATA_ENCRYPTION_KEY`; no key or production binding is created by this change.
+- Regression coverage verifies default execution-service composition. The complete test workflow #6093 passed **1,380 tests**, with **0 failures**, and replayed all **65 SQL migrations**; `PRAGMA foreign_key_check` was clean.
+- Cloudflare Worker dry-run workflow #839 passed for the same draft head. This is a build-only check; it is not a deployment or a live ingress test.
+- Back-office remains deliberately partial: read-only profile/quote/invoice/customer/outstanding views are available through the Core adapter, while quote/invoice creation, marking invoices paid, sending documents and changing business profiles remain blocked. The legacy KV ledger/profile are still authoritative; no D1 migration or dual-write has been introduced.
+- The production Worker still does not instantiate the Core 2.0 coordinator as its sole ingress. Service-family adapters, state continuity/import, handler parity, and the full Worker cutover remain release blockers. PR #296 remains draft and unmerged; no production migration, secret change or deployment has occurred.
