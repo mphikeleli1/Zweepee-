@@ -213,6 +213,7 @@ export function createD1ProjectApplicationService({
       if (![actorId,projectId].every(v => ID.test(v || '')) || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
         return { ok:false, code:'PROJECT_EVIDENCE_CONSISTENCY_QUERY_INVALID' };
       }
+      try {
       const project = await projects.getByProjectId(projectId);
       if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
       const resolved = await resolveAuthority(actorId, project.workspaceId);
@@ -282,6 +283,9 @@ export function createD1ProjectApplicationService({
         incomplete:listed.hasMore === true,
         discrepancies
       };
+      } catch (_) {
+        return { ok:false, code:'PROJECT_EVIDENCE_CONSISTENCY_UNAVAILABLE', retrySafe:true };
+      }
     },
 
     /**
