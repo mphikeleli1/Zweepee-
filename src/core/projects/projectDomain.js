@@ -1,0 +1,236 @@
+/**
+ * Universal, provider-independent project domain kernel.
+ *
+ * This module validates and applies typed project commands. It does not interpret
+ * natural language, persist records, send messages, call providers, or approve
+ * external actions. Callers must supply an authoritative permission check.
+ */
+const ID = /^[A-Za-z0-9:_-]{1,128}$/;
+const SLUG = /^[a-z][a-z0-9_:-]{1,95}$/;
+const PROJECT_STATUSES = new Set(['PROPOSED','ACTIVE','PAUSED','CLOSING','COMPLETED','CANCELLED']);
+const WORK_TYPES = new Set(['PHASE','WORK_PACKAGE','TASK','DELIVERABLE','MILESTONE']);
+const WORK_STATUSES = new Set(['NOT_STARTED','IN_PROGRESS','BLOCKED','DONE','CANCELLED']);
+const RISK_LEVELS = new Set([1,2,3,4,5]);
+const ISSUE_SEVERITIES = new Set(['LOW','MEDIUM','HIGH','CRITICAL']);
+
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+const validId = (value) => typeof value === 'string' && ID.test(value);
+const validText = (value, max = 2000) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+function appendEvent(project, command, context, now, changes) {
+  const event = {
+    eventId: command.commandId,
+    commandId: command.commandId,
+    actorId: context.actorId,
+    type: command.type,
+    occurredAt: now,
+    projectVersion: project.version + 1,
+    fingerprint: JSON.stringify(command)
+  };
+  return {
+    ...project,
+    ...changes,
+    version: project.version + 1,
+    updatedAt: now,
+    events: [...project.events, event]
+  };
+}
+
+function hasDependencyCycle(items) {
+  const byId = new Map(items.map((item) => [item.workItemId, item]));
+  const visiting = new Set();
+  const visited = new Set();
+  function visit(id) {
+    if (visiting.has(id)) return true;
+    if (visited.has(id)) return false;
+    visiting.add(id);
+    const item = byId.get(id);
+    for (const dependencyId of item?.dependsOn || []) {
+      if (visit(dependencyId)) return true;
+    }
+    visiting.delete(id);
+    visited.add(id);
+    return false;
+  }
+  return items.some((item) => visit(item.workItemId));
+}
+
+export function createProjectRecord({
+  projectId, workspaceId, ownerActorId, profileId, name, objective, now = Date.now()
+} = {}) {
+  if (![projectId, workspaceId, ownerActorId].every(validId)) return fail('PROJECT_IDENTITY_INVALID');
+  if (!SLUG.test(profileId || '')) return fail('PROJECT_PROFILE_INVALID');
+  if (!validText(name, 160) || !validText(objective, 2000)) return fail('PROJECT_DESCRIPTION_INVALID');
+  if (!Number.isSafeInteger(now) || now < 0) return fail('PROJECT_TIMESTAMP_INVALID');
+  const project = {
+    schemaVersion: 1,
+    projectId,
+    workspaceId,
+    ownerActorId,
+    profileId,
+    name: name.trim(),
+    objective: objective.trim(),
+    status: 'PROPOSED',
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+    workItems: [],
+    risks: [],
+    issues: [],
+    decisions: [],
+    changeRequests: [],
+    events: [{
+      eventId: projectId + ':created',
+      commandId: projectId + ':created',
+      actorId: ownerActorId,
+      type: 'PROJECT_CREATED',
+      occurredAt: now,
+      projectVersion: 1,
+      fingerprint: JSON.stringify({ projectId, workspaceId, ownerActorId, profileId, name: name.trim(), objective: objective.trim() })
+    }]
+  };
+  return { ok: true, project };
+}
+
+/**
+ * Apply one version-bound command. The supplied authorize function must query
+ * authoritative organisation/project grants; caller-provided role labels are
+ * deliberately ignored.
+ */
+export async function applyProjectCommand({ project, command, context, now = Date.now() } = {}) {
+  if (!project || project.schemaVersion !== 1 || !validId(project.projectId) ||
+      !validId(project.workspaceId) || !validId(project.ownerActorId) ||
+      !Number.isSafeInteger(project.version) || !Array.isArray(project.events)) {
+    return fail('PROJECT_RECORD_INVALID');
+  }
+  if (!command || !validId(command.commandId) || !validId(context?.actorId) ||
+      !Number.isSafeInteger(command.expectedVersion) || !Number.isSafeInteger(now) || now < 0) {
+    return fail('PROJECT_COMMAND_CONTEXT_INVALID');
+  }
+  const previous = project.events.find((event) => event.commandId === command.commandId);
+  if (previous) {
+    if (previous.actorId === context.actorId && previous.fingerprint === JSON.stringify(command)) {
+      return { ok: true, duplicate: true, project };
+    }
+    return fail('PROJECT_COMMAND_ID_REUSED');
+  }
+  if (command.expectedVersion !== project.version) return fail('PROJECT_VERSION_CONFLICT', { currentVersion: project.version });
+  if (typeof context.authorize !== 'function') return fail('PROJECT_AUTHORITY_CHECK_REQUIRED');
+
+  const permissionByType = {
+    WORK_ITEM_CREATE: 'project.work.create',
+    WORK_ITEM_STATUS_SET: 'project.work.update',
+    DEPENDENCY_ADD: 'project.work.update',
+    RISK_CREATE: 'project.risk.create',
+    ISSUE_CREATE: 'project.issue.create',
+    DECISION_RECORD: 'project.decision.record',
+    CHANGE_PROPOSE: 'project.change.propose',
+    PROJECT_ACTIVATE: 'project.lifecycle.activate',
+    PROJECT_PAUSE: 'project.lifecycle.pause',
+    PROJECT_RESUME: 'project.lifecycle.resume',
+    PROJECT_CLOSE: 'project.lifecycle.close'
+  };
+  const permission = permissionByType[command.type];
+  if (!permission) return fail('PROJECT_COMMAND_UNSUPPORTED');
+  let authorized = false;
+  try {
+    authorized = await context.authorize({
+      actorId: context.actorId, workspaceId: project.workspaceId,
+      projectId: project.projectId, permission, command
+    }) === true;
+  } catch (_) {
+    return fail('PROJECT_AUTHORITY_CHECK_UNAVAILABLE', { retrySafe: true });
+  }
+  if (!authorized) return fail('PROJECT_ACTION_NOT_AUTHORIZED', { permission });
+
+  const changes = {};
+  if (command.type === 'WORK_ITEM_CREATE') {
+    const item = command.workItem;
+    if (!item || !validId(item.workItemId) || !WORK_TYPES.has(item.type) ||
+        !validText(item.title, 240) || !Array.isArray(item.dependsOn || []) ||
+        (item.ownerActorId != null && !validId(item.ownerActorId)) ||
+        (item.dueAt != null && (!Number.isSafeInteger(item.dueAt) || item.dueAt < 0))) {
+      return fail('PROJECT_WORK_ITEM_INVALID');
+    }
+    if (project.workItems.some((existing) => existing.workItemId === item.workItemId)) return fail('PROJECT_WORK_ITEM_EXISTS');
+    const dependsOn = [...new Set(item.dependsOn || [])];
+    if (dependsOn.some((id) => !project.workItems.some((existing) => existing.workItemId === id))) {
+      return fail('PROJECT_DEPENDENCY_TARGET_UNKNOWN');
+    }
+    const next = [...project.workItems, {
+      workItemId: item.workItemId, type: item.type, title: item.title.trim(),
+      status: 'NOT_STARTED', ownerActorId: item.ownerActorId || null,
+      dueAt: item.dueAt ?? null, dependsOn, acceptanceCriteria: Array.isArray(item.acceptanceCriteria) ? item.acceptanceCriteria : [],
+      evidenceRefs: []
+    }];
+    if (hasDependencyCycle(next)) return fail('PROJECT_DEPENDENCY_CYCLE');
+    changes.workItems = next;
+  } else if (command.type === 'WORK_ITEM_STATUS_SET') {
+    if (!validId(command.workItemId) || !WORK_STATUSES.has(command.status)) return fail('PROJECT_WORK_STATUS_INVALID');
+    const index = project.workItems.findIndex((item) => item.workItemId === command.workItemId);
+    if (index < 0) return fail('PROJECT_WORK_ITEM_NOT_FOUND');
+    const item = project.workItems[index];
+    if (command.status === 'IN_PROGRESS' && item.dependsOn.some((id) =>
+      project.workItems.find((candidate) => candidate.workItemId === id)?.status !== 'DONE')) {
+      return fail('PROJECT_DEPENDENCIES_NOT_COMPLETE');
+    }
+    if (command.status === 'DONE') {
+      const evidenceRefs = Array.isArray(command.evidenceRefs) ? command.evidenceRefs.filter(validId) : [];
+      if (item.type === 'DELIVERABLE' && evidenceRefs.length === 0) return fail('PROJECT_DELIVERABLE_EVIDENCE_REQUIRED');
+      changes.workItems = project.workItems.map((candidate) => candidate.workItemId === item.workItemId
+        ? { ...candidate, status: 'DONE', evidenceRefs } : candidate);
+    } else {
+      changes.workItems = project.workItems.map((candidate) => candidate.workItemId === item.workItemId
+        ? { ...candidate, status: command.status } : candidate);
+    }
+  } else if (command.type === 'DEPENDENCY_ADD') {
+    const { predecessorId, successorId } = command;
+    if (!validId(predecessorId) || !validId(successorId) || predecessorId === successorId) return fail('PROJECT_DEPENDENCY_INVALID');
+    if (!project.workItems.some((item) => item.workItemId === predecessorId) ||
+        !project.workItems.some((item) => item.workItemId === successorId)) return fail('PROJECT_DEPENDENCY_TARGET_UNKNOWN');
+    const next = project.workItems.map((item) => item.workItemId === successorId
+      ? { ...item, dependsOn: [...new Set([...item.dependsOn, predecessorId])] } : item);
+    if (hasDependencyCycle(next)) return fail('PROJECT_DEPENDENCY_CYCLE');
+    changes.workItems = next;
+  } else if (command.type === 'RISK_CREATE') {
+    const risk = command.risk;
+    if (!risk || !validId(risk.riskId) || !validText(risk.title, 240) ||
+        !RISK_LEVELS.has(risk.likelihood) || !RISK_LEVELS.has(risk.impact)) return fail('PROJECT_RISK_INVALID');
+    if (project.risks.some((item) => item.riskId === risk.riskId)) return fail('PROJECT_RISK_EXISTS');
+    changes.risks = [...project.risks, { ...risk, status: 'OPEN', createdByActorId: context.actorId, createdAt: now }];
+  } else if (command.type === 'ISSUE_CREATE') {
+    const issue = command.issue;
+    if (!issue || !validId(issue.issueId) || !validText(issue.title, 240) ||
+        !ISSUE_SEVERITIES.has(issue.severity)) return fail('PROJECT_ISSUE_INVALID');
+    if (project.issues.some((item) => item.issueId === issue.issueId)) return fail('PROJECT_ISSUE_EXISTS');
+    changes.issues = [...project.issues, { ...issue, status: 'OPEN', createdByActorId: context.actorId, createdAt: now }];
+  } else if (command.type === 'DECISION_RECORD') {
+    const decision = command.decision;
+    if (!decision || !validId(decision.decisionId) || !validText(decision.title, 240) ||
+        !validText(decision.outcome, 2000) || !validId(decision.authorityRef)) return fail('PROJECT_DECISION_INVALID');
+    if (project.decisions.some((item) => item.decisionId === decision.decisionId)) return fail('PROJECT_DECISION_EXISTS');
+    changes.decisions = [...project.decisions, { ...decision, decidedByActorId: context.actorId, decidedAt: now }];
+  } else if (command.type === 'CHANGE_PROPOSE') {
+    const change = command.change;
+    if (!change || !validId(change.changeId) || !validText(change.summary, 240) ||
+        !validText(change.rationale, 2000)) return fail('PROJECT_CHANGE_INVALID');
+    if (project.changeRequests.some((item) => item.changeId === change.changeId)) return fail('PROJECT_CHANGE_EXISTS');
+    changes.changeRequests = [...project.changeRequests, {
+      ...change, status: 'PROPOSED', proposedByActorId: context.actorId, proposedAt: now
+    }];
+  } else if (command.type.startsWith('PROJECT_')) {
+    const transitions = {
+      PROJECT_ACTIVATE: ['PROPOSED', 'ACTIVE'],
+      PROJECT_PAUSE: ['ACTIVE', 'PAUSED'],
+      PROJECT_RESUME: ['PAUSED', 'ACTIVE'],
+      PROJECT_CLOSE: ['ACTIVE', 'CLOSING']
+    };
+    const transition = transitions[command.type];
+    if (!transition || project.status !== transition[0]) return fail('PROJECT_LIFECYCLE_TRANSITION_INVALID');
+    changes.status = transition[1];
+  }
+
+  const nextProject = appendEvent(project, command, context, now, changes);
+  return { ok: true, duplicate: false, project: nextProject, event: nextProject.events[nextProject.events.length - 1] };
+}
