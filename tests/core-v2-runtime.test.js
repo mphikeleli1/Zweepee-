@@ -192,11 +192,11 @@ test('Core 2.0 default runtime exposes only its five implemented capability adap
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
   });
   const expectedRegistered = [
+    'business.administration',
     'commerce.food',
     'commerce.retail',
     'employment.candidate',
-    'employment.cv',
-    'business.administration'
+    'employment.cv'
   ];
   const defaultDomains = DEFAULT_CAPABILITY_REGISTRY.list().map((item) => item.capabilityId).sort();
   const runtimeDomains = runtime.capabilityRegistry.list();
