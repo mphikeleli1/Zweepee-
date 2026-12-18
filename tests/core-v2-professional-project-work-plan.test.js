@@ -160,7 +160,12 @@ test('technical and regulated deliverables across professions carry independent 
     ['quantity_surveying_practice', 'INDEPENDENT_QUANTITY_SURVEYOR', 'cost_planning'],
     ['civil_engineering_practice', 'SOLE_PRACTITIONER', 'design_delivery'],
     ['laboratory_science_operations', 'DIAGNOSTIC_LABORATORY', 'results'],
-    ['public_health_epidemiology', 'PUBLIC_HEALTH_INSTITUTE', 'analysis_reporting']
+    ['public_health_epidemiology', 'PUBLIC_HEALTH_INSTITUTE', 'analysis_reporting'],
+    ['manufacturing_operations', 'JOB_SHOP_MANUFACTURER', 'quality'],
+    ['psychiatry_practice_operations', 'INDEPENDENT_PSYCHIATRIST', 'clinical_records'],
+    ['occupational_therapy_practice', 'INDEPENDENT_OCCUPATIONAL_THERAPIST', 'reports_claims'],
+    ['speech_language_therapy_practice', 'INDEPENDENT_SPEECH_THERAPIST', 'documentation'],
+    ['audiology_practice_operations', 'INDEPENDENT_AUDIOLOGIST', 'reports']
   ];
   for (const [profileId, practiceModel, workstreamId] of cases) {
     const plan = buildProfessionalProjectWorkPlan({
