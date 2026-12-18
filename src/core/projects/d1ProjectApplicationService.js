@@ -205,6 +205,76 @@ export function createD1ProjectApplicationService({
       return { ok:true, evidenceId, projectVersion:applied.project.version };
     },
     /**
+     * Read-only consistency inspection across the project aggregate, lifecycle ledger
+     * and append-only event history. Returns identifiers and discrepancy codes only.
+     * It never repairs, deletes, or exposes storage references or file contents.
+     */
+    async inspectEvidenceConsistency({ actorId, projectId, limit=200 } = {}) {
+      if (![actorId,projectId].every(v => ID.test(v || '')) || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+        return { ok:false, code:'PROJECT_EVIDENCE_CONSISTENCY_QUERY_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok:false, code:'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe:true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+      for (const permissionKey of ['project.read','audit.read']) {
+        const permission = await authority.authorize({
+          actorId, organizationId:resolved.organizationId,
+          businessId:resolved.businessId ?? null, permissionKey, now:timestamp
+        });
+        if (permission.ok !== true || permission.allowed !== true) {
+          return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_NOT_AUTHORIZED' };
+        }
+      }
+      const listed = await evidenceLedger.listByProject({ projectId, workspaceId:project.workspaceId, limit });
+      if (listed?.ok !== true) return listed;
+      const ledgerRecords = listed.records || [];
+      const aggregateRecords = Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [];
+      const ledgerById = new Map(ledgerRecords.map(record => [record.evidenceId,record]));
+      const aggregateById = new Map(aggregateRecords.map(record => [record.evidenceId,record]));
+      const discrepancies = [];
+      const add = (evidenceId, code) => discrepancies.push({ evidenceId, code });
+      for (const record of ledgerRecords) {
+        const aggregate = aggregateById.get(record.evidenceId);
+        if (record.status === 'AVAILABLE' && record.registrationStatus === 'PENDING') add(record.evidenceId,'REGISTRATION_PENDING');
+        if (record.status === 'AVAILABLE' && record.registrationStatus === 'REGISTERED' && !aggregate) add(record.evidenceId,'REGISTERED_BUT_MISSING_FROM_PROJECT');
+        if (aggregate && (aggregate.storageRef !== record.storageRef || aggregate.sha256 !== record.sha256 ||
+            aggregate.classification !== record.classification)) add(record.evidenceId,'AGGREGATE_LEDGER_METADATA_MISMATCH');
+        if (record.status !== 'AVAILABLE' && aggregate) add(record.evidenceId,'PROJECT_REFERENCES_NON_AVAILABLE_EVIDENCE');
+        const history = await evidenceAuditStore.list({
+          evidenceId:record.evidenceId, projectId, workspaceId:project.workspaceId, limit:500
+        });
+        if (history?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNAVAILABLE', retrySafe:true };
+        const events = history.events || [];
+        if (record.version > 500 || events.length !== record.version) {
+          add(record.evidenceId,'AUDIT_HISTORY_INCOMPLETE');
+        } else {
+          let previous = null;
+          let valid = events.length > 0;
+          for (let i=0;i<events.length;i++) {
+            const event=events[i];
+            if (event.evidence_version !== i+1 ||
+                (i===0 ? event.from_status !== null || event.to_status !== 'INITIATED'
+                  : event.from_status !== previous)) valid=false;
+            previous=event.to_status;
+          }
+          if (!valid || previous !== record.status) add(record.evidenceId,'AUDIT_LEDGER_STATE_MISMATCH');
+        }
+      }
+      for (const record of aggregateRecords) {
+        if (!ledgerById.has(record.evidenceId)) add(record.evidenceId,'PROJECT_REFERENCE_WITHOUT_LEDGER_RECORD');
+      }
+      return {
+        ok:true, projectId, inspectedLedgerRecords:ledgerRecords.length,
+        inspectedProjectReferences:aggregateRecords.length,
+        incomplete:listed.hasMore === true,
+        discrepancies
+      };
+    },
+
+    /**
      * Read evidence lifecycle history only with both project read and organisation audit authority.
      */
     async readEvidenceAudit({ actorId, projectId, evidenceId, limit=100 } = {}) {
