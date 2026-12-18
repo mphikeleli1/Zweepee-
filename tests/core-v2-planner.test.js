@@ -57,6 +57,21 @@ test('planner recognises each Google Workspace operation as a typed Core capabil
   }
 });
 
+test('public tenders have a distinct canonical capability and fail closed until an adapter exists', () => {
+  const message = 'Find government tenders for plumbing';
+  const envelope = validated(message, [task(message, 'tender-task', 'PUBLIC_TENDERS')]);
+  const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent('PUBLIC_TENDERS');
+  assert.equal(capability.capabilityId, 'public.procurement');
+  assert.equal(capability.supportedIntents.includes('PUBLIC_TENDERS'), true);
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  const result = planValidatedTasks(envelope, createCapabilityRegistry({
+    'public.procurement': { availability: 'DISABLED', supportedIntents: [] }
+  }));
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'CAPABILITY_UNAVAILABLE');
+  assert.equal(result.intent, 'PUBLIC_TENDERS');
+});
+
 test('planner maps a validated job request to the employment capability without executing it', () => {
   const message = 'Find me a job';
   const envelope = validated(message, [task(message, 't-1', 'JOB_SEEKING')]);
