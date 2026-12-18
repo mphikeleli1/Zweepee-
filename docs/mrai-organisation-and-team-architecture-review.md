@@ -327,6 +327,34 @@ Build the project operating system only after the shared organisation, resource 
 Do not begin by implementing a large Gantt chart or copying the surface of a traditional project-management app. The core product is reliable coordination and follow-through through conversation.
 
 
+
+### 15.9 Universal project model: industry- and purpose-agnostic
+
+The project operating system must support **any kind of project**, not merely construction, engineering or conventional corporate work. Examples include (not an exhaustive list):
+
+- Built environment: building construction, civil works, roads, housing, renovations, infrastructure and facilities.
+- Research and knowledge: academic research, clinical or laboratory research (subject to specialist governance), field studies, policy research, dissertations, publications and multi-institution studies.
+- Commercial and creative: marketing campaigns, product launches, brand development, advertising production, events, film, media, design and market expansion.
+- Technology and data: software, AI, cybersecurity, systems implementation, data migration, digital transformation and scientific computing.
+- Public and social impact: public-service programmes, community development, education initiatives, NGO projects, fundraising, grants and service-delivery improvement.
+- Industrial and natural resources: mining, manufacturing, energy, agriculture, logistics, environmental restoration and supply-chain initiatives.
+- Personal and small-team work: a home renovation, a family event, a small business launch, a student research assignment or an individual creative project.
+
+These examples are illustrations, not a closed taxonomy or a list of supported features. Users must be able to describe a project in their own words even when mrAI has never seen that exact project type.
+
+**Separate the universal engine from project-specific knowledge and controls:**
+
+1. The universal engine owns identity, organisation and project scope, outcomes, work breakdown, deliverables, assignments, dependencies, milestones, schedules, resources, costs, risks, issues, decisions, approvals, changes, evidence, communications, reporting, audit history and lifecycle orchestration.
+2. A project profile is a versioned configuration that selects the relevant lifecycle, terminology, work-item types, required information, checklists, metrics, evidence rules, specialist calculations and approval gates. Profiles may be selected by AI as a proposal, but an authorised person confirms material governance choices.
+3. Domain capability packs supply validated specialist structures and rules where genuinely needed—for example, construction quantity/safety/inspection controls; research protocol, ethics, consent, data-management and publication workflows; or marketing audience, channel, creative approval, campaign and performance measurement. These packs extend the common engine; they do not create separate project systems.
+4. Organisations may adapt templates, terminology, stage gates and reporting to their own methods, regulations and standards. Customisation must be versioned, permissioned, testable and auditable. It must not permit a template to bypass mandatory law, safety, privacy, professional or financial controls.
+5. The system must support predictive, iterative, adaptive, research-led, event-driven and hybrid approaches. It must not force every project into one lifecycle, one WBS structure, one Gantt chart or one definition of completion.
+6. When a project is novel or poorly understood, mrAI should ask focused questions, identify missing specialist knowledge and offer a transparent proposed structure. It must not fabricate standards, technical calculations, ethics approval, regulatory compliance or professional sign-off.
+
+**Universal acceptance tests:** create materially different project types using the same underlying engine; prove each receives appropriate specialist fields and controls; add a previously unseen project type through configuration or a bounded capability pack without rewriting core lifecycle logic; run multiple profiles in one programme; change a profile without corrupting historical records; and prove no profile can weaken identity, tenant isolation, authority, approval, audit or deterministic execution safeguards.
+
+This is the product boundary: mrAI is not a construction-management system with other templates bolted on. It is a universal conversational project and work operating system whose methods adapt to the work.
+
 ## 16. External engineering research and architecture implications
 
 Research reviewed for this reset:
