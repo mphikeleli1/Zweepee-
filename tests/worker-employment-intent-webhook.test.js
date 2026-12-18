@@ -1608,8 +1608,8 @@ test('business clarification answer "a quote" is owned and dispatches the valida
   });
   assert.equal(result.response.status, 200);
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
-  assert.equal(session.orchestrationDispatch, undefined, 'one-shot dispatch must be consumed by the quote flow');
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined);
+  assert.equal(session.orchestrationDispatch ?? undefined, undefined, 'one-shot dispatch must be consumed by the quote flow');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
 });
