@@ -31,6 +31,7 @@ function fixture({clean=true, scannerThrows=false}={}) {
   const intake=createProjectEvidenceIntake({
     ledger,quarantineStorage:makeStorage('q'),finalStorage:makeStorage('f'),
     scanner:{async scan(){if(scannerThrows) throw Error('offline'); return {clean,provider:'test-scanner'};}},
+    authorize:async()=>true,
     now:()=>++time,idFactory:()=> 'evidence-'+String(++seq)
   });
   return {intake,records};
@@ -65,5 +66,19 @@ test('rejects invalid upload identity and type before creating ledger record',as
  const {intake,records}=fixture();
  const result=await intake.ingest({...input,contentType:'application/x-msdownload'});
  assert.equal(result.code,'PROJECT_EVIDENCE_UPLOAD_INVALID');
+ assert.equal(records.size,0);
+});
+
+test('fails closed when project evidence upload authority is denied',async()=>{
+ const {intake,records}=fixture();
+ const denied=createProjectEvidenceIntake({
+   ledger:{create:async()=>{throw Error('must not create');},transition:async()=>({ok:false}),get:async()=>null},
+   quarantineStorage:{put:async()=>({}),get:async()=>({})},
+   finalStorage:{put:async()=>({}),get:async()=>({})},
+   scanner:{scan:async()=>({clean:true,provider:'scanner'})},
+   authorize:async()=>false, now:()=>200, idFactory:()=> 'evidence-denied'
+ });
+ const result=await denied.ingest(input);
+ assert.equal(result.code,'PROJECT_EVIDENCE_UPLOAD_NOT_AUTHORIZED');
  assert.equal(records.size,0);
 });
