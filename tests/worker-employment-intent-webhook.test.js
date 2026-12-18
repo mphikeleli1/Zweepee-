@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleWebhookRequest, getMetaUnsupportedMediaType } from '../src/worker.js';
+import { handleWebhookRequest, getMetaUnsupportedMediaType, buildGoogleConnectionResultMessage } from '../src/worker.js';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
 import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
 import { ExecutionService } from '../src/execution/index.js';
@@ -370,6 +370,32 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     globalThis.fetch = originalFetch;
   }
 }
+
+test('Google connection confirmation reports every selected service and any missing grants', () => {
+  const allGranted = buildGoogleConnectionResultMessage({
+    email: 'owner@example.com',
+    requestedCapabilities: ['gmail', 'calendar', 'drive'],
+    grantedCapabilities: ['gmail', 'calendar', 'drive']
+  });
+  assert.match(allGranted, /Gmail, Google Calendar, Google Drive and Docs connected/);
+  assert.match(allGranted, /Only these services were requested/);
+
+  const partialGrant = buildGoogleConnectionResultMessage({
+    email: 'owner@example.com',
+    requestedCapabilities: ['gmail', 'calendar'],
+    grantedCapabilities: ['gmail']
+  });
+  assert.match(partialGrant, /Google granted: Gmail/);
+  assert.match(partialGrant, /Not granted: Google Calendar/);
+  assert.doesNotMatch(partialGrant, /Google Calendar connected/);
+
+  const identityOnly = buildGoogleConnectionResultMessage({
+    email: 'owner@example.com',
+    requestedCapabilities: [],
+    grantedCapabilities: []
+  });
+  assert.match(identityOnly, /No Google service permissions were requested/);
+});
 
 test('Meta WhatsApp media types are surfaced for Core and unsupported modalities fail closed', () => {
   for (const type of ['audio', 'document', 'image', 'video', 'sticker']) {
