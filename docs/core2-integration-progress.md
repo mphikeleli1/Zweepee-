@@ -404,3 +404,17 @@ Validation on commit `d55076bf317f6a7aac058b37725460668d80153b`:
 - Cloudflare Worker dry-run #998: passed; no deployment.
 
 The action ledger now rejects both post-completion claims and claims from a stale Worker owner. This remains a prerequisite hardening step, not the production Core runtime cutover.
+
+### Worker phase writes now fail closed
+
+The Worker previously awaited its phase update but did not inspect whether D1 actually changed the event row. A lost or superseded claim could therefore fail to record `SESSION_MUTATION` or `SIDE_EFFECT` while the caller continued.
+
+`markWhatsAppInboundEventPhase` now requires exactly one row to be updated for the provider, event ID, PROCESSING state and exact Worker claim token. Any missing/stale ownership or unsuccessful write throws before the guarded operation continues. This protects both the tracked WhatsApp send path and the shared execution-service `approveAndExecute` boundary.
+
+Regression coverage verifies a valid claim can advance phase and a stale token is rejected. The Worker webhook test D1 model now represents the durable event row and exact token rather than treating inbound claims as untracked inserts.
+
+Validation on commit `6ce683e5ed1224762796a46bf4378882571dabe2`:
+- Tests workflow #6256: passed; complete SQL migration-history validation passed.
+- Cloudflare Worker dry-run #1002: passed; no deployment.
+
+The Worker-owned event/action boundary is now more strictly fenced. This still does not instantiate Core 2.0 in the production Worker or make the legacy session engine disappear.
