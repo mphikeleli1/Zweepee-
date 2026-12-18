@@ -4204,10 +4204,10 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return await this.handleIncomingMessage(waId, text, null, null, businessDispatch);
       }
-      await this.saveSession(waId, session);
       if (choice === 'invoice') {
         // Preserve employment progress while giving the explicitly selected
-        // invoice flow exclusive ownership of this message.
+        // invoice flow exclusive ownership of this message. Persist the cleared
+        // clarification and validated dispatch together as one checkpoint.
         if (session.jobOnboardingActive) {
           session.jobOnboardingActive = false;
           session.parkedJobOnboarding = true;
@@ -4217,6 +4217,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return await this.handleIncomingMessage(waId, text, null, null, invoiceDispatch);
       }
+      await this.saveSession(waId, session);
       if (choice === 'other') {
         return { text: 'No problem. What would you like to prepare or do for your business?' };
       }
