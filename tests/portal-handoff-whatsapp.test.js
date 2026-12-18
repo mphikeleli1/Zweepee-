@@ -38,7 +38,7 @@ test('WhatsApp captures a user-reported provider reference without claiming veri
   };
   const result = await engine.handleIncomingMessage('27820000000', 'SUBMITTED: SARS-REF-12345');
   assert.equal(result.execution.status, 'USER_REPORTED_SUBMISSION');
-  assert.match(result.text, /user-reported, not authority-verified/i);
+  assert.match(result.text, /authority has not confirmed it yet/i);
   assert.equal(saved.pendingAgentExecution.userReportedReference, 'SARS-REF-12345');
   assert.ok(writes[0].sql.includes("proof_status='AWAITING_PROVIDER_VERIFICATION'"));
 });
@@ -77,7 +77,7 @@ test('WhatsApp STATUS reports user-reported references as unverified', async () 
     } }
   };
   const result = await engine.handleIncomingMessage('27820000000', 'STATUS');
-  assert.match(result.text, /USER_REPORTED_SUBMISSION/);
+  assert.match(result.text, /not confirmed/);
   assert.match(result.text, /SASSA-REF-77/);
   assert.match(result.text, /not independently verified/);
 });
