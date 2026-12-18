@@ -17,6 +17,7 @@ import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
+import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -60,6 +61,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
     taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
   });
+  const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -77,12 +79,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'employment.candidate': employment,
     'employment.cv': employment,
     'commerce.food': publicFoodDiscovery,
-    'commerce.retail': publicRetailDiscovery
+    'commerce.retail': publicRetailDiscovery,
+    'business.administration': businessBackOffice
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
     'commerce.food': publicFoodDiscovery,
-    'commerce.retail': publicRetailDiscovery
+    'commerce.retail': publicRetailDiscovery,
+    'business.administration': businessBackOffice
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
