@@ -4,7 +4,7 @@
  * the original uploader identity recorded in the evidence ledger.
  */
 const ID=/^[A-Za-z0-9:_-]{1,128}$/;
-export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalStorage,authorize,finalizeDeletion,now=()=>Date.now()}={}) {
+export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalStorage,authorize,authorizeRecovery,finalizeDeletion,now=()=>Date.now()}={}) {
   if(!ledger||typeof ledger.get!=='function'||typeof ledger.transition!=='function'||typeof ledger.listPendingDeletes!=='function') throw new TypeError('A durable evidence ledger is required');
   for(const storage of [quarantineStorage,finalStorage]) if(!storage||typeof storage.delete!=='function') throw new TypeError('Identity-scoped storage deletion adapters are required');
   if(typeof authorize!=='function') throw new TypeError('A trusted evidence deletion authorization callback is required');
@@ -74,8 +74,10 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
       if(!pending?.ok) return pending;
       const results=[];
       for(const record of pending.records) {
-        results.push(await api.retry({actorId:systemActorId,workspaceId:record.workspaceId,
-          projectId:record.projectId,evidenceId:record.evidenceId}));
+        let allowed = false;
+        try { allowed = typeof authorizeRecovery === 'function' && await authorizeRecovery({ actorId:systemActorId, workspaceId:record.workspaceId, projectId:record.projectId, evidenceId:record.evidenceId }) === true; } catch (_) { allowed = false; }
+        if (!allowed) { results.push({ ok:false, code:'PROJECT_EVIDENCE_RECOVERY_NOT_AUTHORIZED', evidenceId:record.evidenceId }); continue; }
+        results.push(await purge(systemActorId,record));
       }
       return {ok:true,processed:results.length,results};
     },
