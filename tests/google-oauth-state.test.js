@@ -92,7 +92,8 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
   const linked = await oauth.completeAuthorization({ code: 'google-one-time-code', state });
   assert.deepEqual(linked, {
     userId: '27820000000', email: 'person@example.com',
-    returnTo: 'GREEN_API', connected: true
+    returnTo: 'GREEN_API', connected: true,
+    requestedCapabilities: ['gmail'], grantedCapabilities: []
   });
   assert.ok(db.accounts.has('27820000000:person@example.com'));
   await assert.rejects(
@@ -173,6 +174,8 @@ test('Google OAuth invokes an injected fetch implementation with the Worker glob
   const state = new URL(authorizationUrl).searchParams.get('state');
   const result = await oauth.completeAuthorization({ code: 'test-code', state });
   assert.equal(result.connected, true);
+  assert.deepEqual(result.requestedCapabilities,['drive']);
+  assert.deepEqual(result.grantedCapabilities,['drive']);
   await assert.doesNotReject(oauth.getAccessToken({userId:'test-user',email:'person@example.com',requiredScopes:[GOOGLE_REQUIRED_SCOPES.drive]}));
   assert.deepEqual(calls, [
     'https://oauth2.googleapis.com/token',
