@@ -418,3 +418,18 @@ Validation on commit `6ce683e5ed1224762796a46bf4378882571dabe2`:
 - Cloudflare Worker dry-run #1002: passed; no deployment.
 
 The Worker-owned event/action boundary is now more strictly fenced. This still does not instantiate Core 2.0 in the production Worker or make the legacy session engine disappear.
+
+
+## Worker-owned recovery claim handoff into Core (18 December 2026)
+
+The preclaimed event-store adapter previously supported the Worker-owned first claim and phase-bound lifecycle writes, but its `claim()` result always looked like a fresh claim. The Core inbound coordinator therefore had no way to enter its existing recovery callback when the Worker had already reclaimed a stale event with a new token.
+
+The adapter now accepts an explicit recovery identity only when the Worker supplies both:
+- the exact newly acquired Worker claim token; and
+- the durable prior Core result that the Worker is asking Core to reconcile.
+
+After binding the normalized Core message hash and rechecking persisted ownership, the adapter returns Core's existing `recovery: true` claim contract with that prior result. It does not acquire, renew or reclaim a token. This allows the coordinator to pass the current Worker token into the already phase-fenced recovery callback. Missing prior result, mismatched identity or lost ownership still fails closed.
+
+Regression coverage verifies normal preclaims remain unchanged, Worker-owned recovery enters the Core recovery branch with the exact token and prior result, invalid recovery identities are rejected, and the adapter never reclaims a token itself.
+
+This closes a handoff-contract gap only. The production Worker does not yet construct this adapter or instantiate `createCoreV2Runtime`; legacy execution remains in place, and no production routing, merge or deployment has changed.
