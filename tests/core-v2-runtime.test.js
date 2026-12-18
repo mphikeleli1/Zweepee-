@@ -23,6 +23,9 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   assert.equal(typeof runtime.businessStateStore.insert, 'function');
   assert.equal(typeof runtime.businessStateStore.get, 'function');
   assert.equal(typeof runtime.businessStateStore.compareAndSwap, 'function');
+  assert.equal(typeof runtime.businessLedgerStateStore.insert, 'function');
+  assert.equal(typeof runtime.businessLedgerStateStore.get, 'function');
+  assert.equal(typeof runtime.businessLedgerStateStore.compareAndSwap, 'function');
   assert.equal(typeof runtime.organizationAuthorityStore.createOrganization, 'function');
   assert.equal(typeof runtime.organizationAuthorityStore.addMembership, 'function');
   assert.equal(typeof runtime.organizationAuthorityStore.setMembershipStatus, 'function');
