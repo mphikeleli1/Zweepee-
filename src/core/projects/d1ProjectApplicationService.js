@@ -121,19 +121,18 @@ export function createD1ProjectApplicationService({
     },
 
     /**
-     * Remove the project aggregate reference only after the evidence ledger
-     * confirms the underlying quarantine/final objects reached DELETED.
+     * Finalize aggregate unlink while the evidence ledger remains DELETE_PENDING.
+     * A retry after a successful unlink is safe because an absent reference is success.
      */
-    async unregisterDeletedEvidence({ actorId, projectId, evidenceId, commandId } = {}) {
-      if (![actorId,projectId,evidenceId,commandId].every(v => ID.test(v || ''))) {
-        return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID' };
-      }
+    async finalizePendingEvidenceDeletion({ actorId, projectId, evidenceId } = {}) {
+      if (![actorId,projectId,evidenceId].every(v => ID.test(v || ''))) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID' };
       const project = await projects.getByProjectId(projectId);
       if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
       const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId:project.workspaceId });
-      if (!record || record.status !== 'DELETED') return { ok:false, code:'PROJECT_EVIDENCE_NOT_DELETED' };
+      if (!record || record.status !== 'DELETE_PENDING') return { ok:false, code:'PROJECT_EVIDENCE_DELETE_NOT_PENDING' };
+      if (!project.evidenceRecords.some(item => item.evidenceId === evidenceId)) return { ok:true, duplicate:true, evidenceId };
       return service.applyCommand({ actorId, projectId, command:{
-        commandId, type:'EVIDENCE_UNREGISTER', expectedVersion:project.version, evidenceId
+        commandId:'evidence-unlink-' + evidenceId, type:'EVIDENCE_UNREGISTER', expectedVersion:project.version, evidenceId
       }});
     },
 
