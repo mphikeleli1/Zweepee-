@@ -117,10 +117,10 @@ test('personal vault requires matching PIN confirmation and does not enable on m
 
 test('personal vault PIN verification rate-limits repeated failures', async () => {
   const state = makeVaultState();
-  const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789' });
+  const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789', DB: makeMemoryDb() });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
-  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719', ownerId: '27820000000' });
 
   let response = await vaultRequest(durable, '/vault/unlock', 'POST', { pin: '111111' });
   assert.equal(response.status, 401);
