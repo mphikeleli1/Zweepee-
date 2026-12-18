@@ -607,7 +607,7 @@ export const PROFESSIONAL_OPERATING_PROFILES = Object.freeze([
   ].map((config) => freezeProfile({
     ...config,
     professionalBoundaries: config.professionalBoundaries || config.boundaries || [],
-    workstreams: config.workstreams.map(([id, name, records, actions]) => ({ id, name, records, actions })),
+    workstreams: config.workstreams.map(([id, name, records, actions, requiresReview]) => ({ id, name, records, actions, requiresReview: requiresReview === true })),
     dataClasses: config.dataClasses.map(([id, sensitivity, defaultAccess]) => ({ id, sensitivity, defaultAccess })),
     integrations: config.integrations.map((id) => ({
       id,
