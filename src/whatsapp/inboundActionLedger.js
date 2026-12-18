@@ -5,12 +5,12 @@ async function sha256Hex(value) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function claimWhatsAppInboundAction(db, provider, messageId, actionKey, actionType, requestFingerprint) {
+export async function claimWhatsAppInboundAction(db, provider, messageId, actionKey, actionType, requestFingerprint, eventClaimToken) {
   if (!db?.prepare) throw new Error('WHATSAPP_ACTION_LEDGER_UNAVAILABLE');
   const source = String(provider || '');
   const eventId = String(messageId || '');
   const key = String(actionKey || '');
-  if (!['GREEN_API', 'META_WEBHOOK'].includes(source) || !eventId || !key || key.length > MAX_ACTION_KEY) {
+  if (!['GREEN_API', 'META_WEBHOOK'].includes(source) || !eventId || !key || key.length > MAX_ACTION_KEY || typeof eventClaimToken !== 'string' || !eventClaimToken) {
     throw new Error('INVALID_WHATSAPP_ACTION_IDENTITY');
   }
   const requestHash = await sha256Hex(requestFingerprint);
@@ -25,7 +25,7 @@ export async function claimWhatsAppInboundAction(db, provider, messageId, action
       SELECT 1 FROM whatsapp_inbound_events
       WHERE provider=? AND message_id=? AND status='PROCESSING'
     )`)
-    .bind(source,eventId,key,String(actionType || 'UNKNOWN').slice(0,80),requestHash,token,now,now,source,eventId).run();
+    .bind(source,eventId,key,String(actionType || 'UNKNOWN').slice(0,80),requestHash,token,now,now,source,eventId,eventClaimToken).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, token, requestHash };
 
   const row = await db.prepare(`SELECT action_type,request_hash,status,provider_reference,error_code,updated_at
@@ -63,7 +63,8 @@ export async function markWhatsAppInboundActionUncertain(db, provider, messageId
     .bind(String(error || 'PROVIDER_OUTCOME_UNKNOWN').slice(0,180),Date.now(),provider,messageId,actionKey,token).run();
 }
 
-export function createInboundActionTrackedTransport(adapter, db, provider, messageId) {
+export function createInboundActionTrackedTransport(adapter, db, provider, messageId, eventClaimToken) {
+  if (typeof eventClaimToken !== 'string' || !eventClaimToken) throw new TypeError('Worker inbound event claim token is required for action tracking');
   let sequence = 0;
   return new Proxy(adapter, {
     get(target, property) {
@@ -72,7 +73,7 @@ export function createInboundActionTrackedTransport(adapter, db, provider, messa
         const body = payload && typeof payload === 'object' ? payload : { text: String(payload || '') };
         const fingerprint = JSON.stringify({ recipient: String(recipient || ''), payload: body });
         const actionKey = `whatsapp-send-${String(sequence).padStart(4,'0')}-${await sha256Hex(fingerprint).then(hash => hash.slice(0,20))}`;
-        const claim = await claimWhatsAppInboundAction(db,provider,messageId,actionKey,'WHATSAPP_SEND',fingerprint);
+        const claim = await claimWhatsAppInboundAction(db,provider,messageId,actionKey,'WHATSAPP_SEND',fingerprint,eventClaimToken);
         if (!claim.claimed) return { success: true, duplicate: true, messageId: claim.providerReference };
         try {
           const result = await target.sendMessage.call(target,recipient,payload);
