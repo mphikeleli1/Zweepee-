@@ -82,9 +82,11 @@ export async function dispatchClaimedProjectReminder({
   if (firstCheck?.ok !== true) {
     return markAmbiguous(firstCheck?.code || 'PROJECT_REMINDER_PREFLIGHT_REJECTED');
   }
+  if (firstCheck.preference?.enabled !== true) {
+    return markAmbiguous('PROJECT_REMINDER_CONSENT_REQUIRED');
+  }
   if (reminder.reminderKind === 'ESCALATION') {
-    if (firstCheck.preference?.enabled !== true ||
-        firstCheck.preference?.receiveEscalations !== true) {
+    if (firstCheck.preference?.receiveEscalations !== true) {
       return markAmbiguous('PROJECT_REMINDER_ESCALATION_CONSENT_REQUIRED');
     }
     let access;
@@ -141,9 +143,11 @@ export async function dispatchClaimedProjectReminder({
   if (finalCheck?.ok !== true) {
     return markAmbiguous(finalCheck?.code || 'PROJECT_REMINDER_FINAL_CHECK_REJECTED');
   }
+  if (finalCheck.preference?.enabled !== true) {
+    return markAmbiguous('PROJECT_REMINDER_CONSENT_REVOKED');
+  }
   if (reminder.reminderKind === 'ESCALATION' &&
-      (finalCheck.preference?.enabled !== true ||
-       finalCheck.preference?.receiveEscalations !== true)) {
+      finalCheck.preference?.receiveEscalations !== true) {
     return markAmbiguous('PROJECT_REMINDER_ESCALATION_CONSENT_REVOKED');
   }
   if (!validRecipient(finalRecipient, reminder.recipientActorId) ||
@@ -151,6 +155,23 @@ export async function dispatchClaimedProjectReminder({
       finalRecipient.identityVersion !== recipient.identityVersion ||
       finalRecipient.address !== recipient.address) {
     return markAmbiguous('PROJECT_REMINDER_RECIPIENT_IDENTITY_CHANGED');
+  }
+
+  if (reminder.reminderKind === 'ESCALATION') {
+    let finalAccess;
+    try {
+      finalAccess = await authorizeEscalation({
+        actorId: reminder.recipientActorId,
+        projectId: reminder.projectId,
+        workItemId: reminder.workItemId,
+        now
+      });
+    } catch (_) {
+      return markAmbiguous('PROJECT_REMINDER_FINAL_ESCALATION_AUTHORITY_UNAVAILABLE');
+    }
+    if (finalAccess?.ok !== true || finalAccess.allowed !== true) {
+      return markAmbiguous('PROJECT_REMINDER_FINAL_ESCALATION_AUTHORITY_REVOKED');
+    }
   }
 
   let sent;
