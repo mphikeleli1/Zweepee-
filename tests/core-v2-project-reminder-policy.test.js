@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { planProjectWorkReminders, validateProjectReminderPreference } from '../src/core/projects/projectReminderPolicy.js';
+
+const project = () => ({
+  schemaVersion: 1, projectId: 'project-1', workspaceId: 'workspace-1', version: 4,
+  workItems: [
+    { workItemId: 'task-1', title: 'Prepare report', status: 'IN_PROGRESS',
+      ownerActorId: 'actor-1', dueAt: 10 * 60 * 60 * 1000 },
+    { workItemId: 'task-2', title: 'Unassigned', status: 'NOT_STARTED',
+      ownerActorId: null, dueAt: 10 * 60 * 60 * 1000 },
+    { workItemId: 'task-3', title: 'Closed', status: 'DONE',
+      ownerActorId: 'actor-1', dueAt: 10 * 60 * 60 * 1000 }
+  ]
+});
+const preference = (overrides = {}) => ({
+  projectId: 'project-1', actorId: 'actor-1', enabled: true, channel: 'WHATSAPP',
+  timeZone: 'Africa/Johannesburg', leadTimesMs: [60 * 60 * 1000, 0],
+  consentedAt: 1, ...overrides
+});
+
+test('reminder planner creates assigned-owner reminders only after explicit consent', () => {
+  const result = planProjectWorkReminders(project(), {
+    now: 0, preferences: [preference()]
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.plans.length, 2);
+  assert.deepEqual(result.plans.map((plan) => plan.reminderKind), ['LEAD_TIME', 'AT_DUE']);
+  assert.ok(result.plans.every((plan) => plan.recipientActorId === 'actor-1'));
+  assert.ok(result.plans.every((plan) => plan.workItemId === 'task-1'));
+  assert.equal(new Set(result.plans.map((plan) => plan.dedupeKey)).size, 2);
+});
+
+test('disabled preferences create no reminders and no implicit recipients', () => {
+  const result = planProjectWorkReminders(project(), {
+    now: 0, preferences: [preference({ enabled: false, consentedAt: null })]
+  });
+  assert.deepEqual(result.plans, []);
+});
+
+test('reminder planner skips past lead times and past due work', () => {
+  const result = planProjectWorkReminders(project(), {
+    now: 9.5 * 60 * 60 * 1000, preferences: [preference()]
+  });
+  assert.equal(result.plans.length, 1);
+  assert.equal(result.plans[0].reminderKind, 'AT_DUE');
+});
+
+test('reminder planner fails closed on invalid consent, timezone, or cross-project preference', () => {
+  assert.equal(validateProjectReminderPreference(preference({ consentedAt: null })).ok, false);
+  assert.equal(validateProjectReminderPreference(preference({ timeZone: 'Mars/Nope' })).code,
+    'PROJECT_REMINDER_TIME_ZONE_INVALID');
+  const crossProject = planProjectWorkReminders(project(), {
+    now: 0, preferences: [preference({ projectId: 'other-project' })]
+  });
+  assert.equal(crossProject.code, 'PROJECT_REMINDER_PREFERENCE_SCOPE_INVALID');
+  const noConsent = planProjectWorkReminders(project(), {
+    now: 0, preferences: [preference({ enabled: true, consentedAt: null })]
+  });
+  assert.equal(noConsent.code, 'PROJECT_REMINDER_PREFERENCE_INVALID');
+});
+
+test('reminder planner is deterministic and includes due date in idempotency key', () => {
+  const first = planProjectWorkReminders(project(), { now: 0, preferences: [preference()] });
+  const second = planProjectWorkReminders(project(), { now: 0, preferences: [preference()] });
+  assert.deepEqual(first, second);
+  const changed = project();
+  changed.workItems[0].dueAt += 1000;
+  const revised = planProjectWorkReminders(changed, { now: 0, preferences: [preference()] });
+  assert.notEqual(first.plans[0].dedupeKey, revised.plans[0].dedupeKey);
+});
