@@ -268,3 +268,25 @@ Validation:
 **Production integration remains incomplete.** Inspection reconfirmed that `src/worker.js` still owns authenticated webhook ingress, the existing WhatsApp inbound-event claim, sender-lock fencing, tracked outbound side effects, media preprocessing, document-intake authorization and legacy session execution. It does not instantiate `createCoreV2Runtime` or call `createWhatsAppCoreBridge`. The Core runtime requires D1/Workers AI and explicit deterministic capability/modality adapters; its default modality adapter map is empty. The isolated Core inbound-event ledger is separate from the Worker's existing inbound-event ledger. A naive bridge call would risk duplicate claims, inconsistent replay outcomes, or bypassing existing side-effect/recovery controls.
 
 Therefore no Worker cutover has been made. The next integration work must provide a single event-claim/replay authority or a formally coordinated claim handoff, bind Core writes to the existing sender-lock fence, and register/test per-modality adapters and deterministic handlers against the existing legacy journeys before changing production routing. The back-office adapter remains read-only and its four consequential writes remain disabled pending their separate action-specific approval/execution migration. Production remains untouched.
+
+
+## Shared WhatsApp/Core inbound ledger: verified compatibility findings (18 December 2026)
+
+The Core runtime now accepts an injected inbound-event store instead of always constructing its own D1 store. The injected contract is validated for `claim`, `complete`, `markRecoveryRequired`, `recordPreparedResult`, and `reclaimRecovery`. Tests cover acceptance and rejection of incomplete injected stores.
+
+Validation on commit `916453a6bbf9423b5329df5772a5b7c3d3cfbbc4`:
+- Tests workflow #6206 passed.
+- Cloudflare Worker dry-run #952 passed.
+- PR #296 remains draft and unmerged; production has not been deployed.
+
+Further schema inspection confirms the existing Worker ledger is not a drop-in implementation of the Core event-store interface:
+
+- `whatsapp_inbound_events` is keyed by provider/message ID and is referenced by `whatsapp_inbound_actions`; that action table is the durable outbound side-effect/idempotency ledger and must remain intact.
+- Existing lifecycle states are PROCESSING, RETRYABLE, COMPLETED and UNCERTAIN. Core currently expects PROCESSING, COMPLETED and RECOVERY_REQUIRED with a separate claim lease and result record.
+- The Worker ledger tracks `processing_phase` (SAFE_PREPARATION, SESSION_MUTATION, SIDE_EFFECT), `side_effect_started_at`, recovery attempts and an encrypted replay payload. Automatic replay is constrained to safe preparation.
+- Core's current D1 event store persists actor ID, content hash, message text, event timestamp, typed payload, claim lease and result JSON in a separate table. Its generic 120-second processing lease and recovery-required semantics do not directly preserve the Worker's five-minute stale-event handling and phase-aware quarantine.
+- The existing Worker claims the event before transcription/session processing, and its send wrapper marks SIDE_EFFECT and writes to the existing action ledger. The Core runtime is not yet instantiated in the Worker, and the production front door still routes through the existing session engine after its current AI interpretation bridge.
+
+**Integration decision:** do not point Core at `whatsapp_inbound_events` or remove the Core ledger until a dedicated compatibility adapter and migration prove the following in tests: exact actor/message-hash binding; preservation of encrypted replay data; a single atomic claim token; compatible state transitions; phase-aware recovery that never replays after session mutation or side effects; and continued foreign-key/action-ledger idempotency. The Worker must pass its verified sender-lock fence into Core writes and outbound sends. A Core claim must not be made in addition to an already-held Worker claim.
+
+The next implementation should build and test this compatibility boundary in isolation, then connect one explicitly allowlisted, preparation-only route behind it. It must not switch the universal production front door while the remaining capability adapters and legacy execution contracts are still incomplete. Text, voice, buttons, location, documents, images and other modalities must retain their current handling until each has a tested Core adapter. Back-office read-only access and its four disabled consequential writes remain unchanged.
