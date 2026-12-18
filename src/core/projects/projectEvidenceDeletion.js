@@ -41,7 +41,7 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
       next:{status:'DELETED',quarantineRef:null,storageRef:null,sha256:null,contentType:null,
         byteLength:null,scanProvider:null,scanResult:null}
     }); } catch(_) { deleted=null; }
-    if(!deleted.ok) return {ok:false,code:'PROJECT_EVIDENCE_DELETE_FINALIZE_UNCERTAIN',pending:true,evidenceId:record.evidenceId};
+    if(deleted?.ok!==true) return {ok:false,code:'PROJECT_EVIDENCE_DELETE_FINALIZE_UNCERTAIN',pending:true,evidenceId:record.evidenceId,retrySafe:true};
     return {ok:true,evidenceId:record.evidenceId,status:'DELETED',version:deleted.record.version};
   }
   const api = {
