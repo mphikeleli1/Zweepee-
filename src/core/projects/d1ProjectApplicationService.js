@@ -140,8 +140,14 @@ export function createD1ProjectApplicationService({
         const same = existing.storageRef === record.storageRef && existing.sha256 === record.sha256 &&
           existing.classification === record.classification && existing.title === title.trim() &&
           existing.kind === kind && (existing.workItemId || null) === (workItemId || null);
-        return same ? { ok:true, duplicate:true, evidenceId, projectVersion:project.version } :
-          { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_CONFLICT' };
+        if (!same) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_CONFLICT' };
+        // Re-enter the normal command path: it rechecks project.read and
+        // project.evidence.register authority before returning an idempotent retry.
+        return service.applyCommand({ actorId, projectId, command:{
+          commandId, type:'EVIDENCE_REGISTER', expectedVersion:project.version,
+          evidence:{ evidenceId, title:title.trim(), kind, storageRef:record.storageRef,
+            sha256:record.sha256, classification:record.classification, workItemId:workItemId || null }
+        }});
       }
       return service.applyCommand({ actorId, projectId, command:{
         commandId, type:'EVIDENCE_REGISTER', expectedVersion:project.version,
