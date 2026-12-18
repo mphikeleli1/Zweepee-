@@ -61,50 +61,6 @@ async function hashVaultPin(pin, saltHex) {
 }
 
 
-function encodeVaultBytes(bytes) {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/g, '');
-}
-
-function decodeVaultBytes(value) {
-  const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
-  return Uint8Array.from(atob(base64), char => char.charCodeAt(0));
-}
-
-async function deriveVaultEncryptionKey(secret) {
-  if (typeof secret !== 'string' || secret.length < 32) return null;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
-  return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt']);
-}
-
-async function encryptPersonalVaultRecord(record, secret) {
-  const key = await deriveVaultEncryptionKey(secret);
-  if (!key) return null;
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(record))
-  );
-  return 'vault:v1:' + encodeVaultBytes(new Uint8Array([...iv, ...new Uint8Array(ciphertext)]));
-}
-
-async function decryptPersonalVaultRecord(value, secret) {
-  if (typeof value !== 'string' || !value.startsWith('vault:v1:')) return null;
-  const key = await deriveVaultEncryptionKey(secret);
-  if (!key) return null;
-  try {
-    const bytes = decodeVaultBytes(value.slice('vault:v1:'.length));
-    const iv = bytes.slice(0, 12);
-    const ciphertext = bytes.slice(12);
-    if (iv.length !== 12 || !ciphertext.length) return null;
-    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
-    const record = JSON.parse(new TextDecoder().decode(plaintext));
-    return record && typeof record === 'object' && !Array.isArray(record) ? record : null;
-  } catch {
-    return null;
-  }
-}
-
 function constantTimeHexEqual(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string' || left.length !== right.length) return false;
   let difference = 0;
@@ -113,6 +69,7 @@ function constantTimeHexEqual(left, right) {
 }
 
 import { BusinessAgent } from './businessAgent.js';
+import { createPersonalMemoryStore } from '../memory/personalMemoryStore.js';
 
 export class UserPassportDO {
   constructor(state, env) {
@@ -224,6 +181,23 @@ export class UserPassportDO {
           await this.state.storage.put('vault_setup', { step: 'CREATE_PIN', expiresAt: setup.expiresAt });
           return new Response(JSON.stringify({ success: false, code: 'PIN_DOES_NOT_MATCH' }), { status: 400 });
         }
+        const ownerId = String(body.ownerId || '').replace(/[^0-9]/g, '');
+        if (!/^\\d{8,15}$/.test(ownerId) || !this.env?.DB?.prepare) {
+          return new Response(JSON.stringify({ success: false, code: 'MEMORY_OWNER_OR_DATABASE_REQUIRED' }), { status: 503 });
+        }
+        try {
+          const memoryStore = createPersonalMemoryStore({
+            db: this.env.DB,
+            encryptionSecret: this.env.EXECUTION_DATA_ENCRYPTION_KEY
+          });
+          const consent = await memoryStore.grantConsent(ownerId);
+          if (!consent.ok) {
+            return new Response(JSON.stringify({ success: false, code: 'PERSONAL_MEMORY_CONSENT_FAILED' }), { status: 503 });
+          }
+        } catch (memoryError) {
+          console.error('[personal-vault] memory activation failed:', memoryError?.message || 'unknown');
+          return new Response(JSON.stringify({ success: false, code: 'PERSONAL_MEMORY_ACTIVATION_FAILED' }), { status: 503 });
+        }
         await this.state.storage.put('vault_security', {
           pinSalt: setup.pendingSalt,
           pinHash: setup.pendingHash,
@@ -247,73 +221,6 @@ export class UserPassportDO {
       return new Response(JSON.stringify({ success: false, code: 'UNKNOWN_SETUP_ACTION' }), { status: 400 });
     }
 
-    if (url.pathname === '/vault/record') {
-      if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
-      const settings = await this.state.storage.get('vault_settings');
-      if (settings?.enabled !== true) return new Response(JSON.stringify({ success: false, code: 'VAULT_NOT_ENABLED' }), { status: 409 });
-      const bodyResult = await readBoundedJson(request, 8192);
-      if (!bodyResult.ok) return new Response('Invalid or oversized request', { status: bodyResult.status });
-      const body = bodyResult.value;
-      const category = String(body.category || '');
-      const source = String(body.source || '').toUpperCase();
-      const sourceId = String(body.sourceId || '').trim().slice(0, 120);
-      const summary = String(body.summary || '').trim().slice(0, 500);
-      const details = body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {};
-      const confidence = body.confidence === 'inferred' ? 'inferred' : 'confirmed';
-      const userConfirmed = body.userConfirmed === true;
-      if (!VAULT_MEMORY_CATEGORIES.includes(category) || settings.categories?.[category] !== true ||
-          !/^[A-Z][A-Z0-9_]{2,47}$/.test(source) || !summary ||
-          JSON.stringify(details).length > 6000 ||
-          (confidence === 'inferred' && userConfirmed)) {
-        return new Response(JSON.stringify({ success: false, code: 'INVALID_VAULT_RECORD' }), { status: 400 });
-      }
-      const secret = this.env?.EXECUTION_DATA_ENCRYPTION_KEY;
-      const dedupeKey = sourceId ? 'vault_record_dedupe:' + category + ':' + source + ':' + sourceId : null;
-      if (dedupeKey) {
-        const existingId = await this.state.storage.get(dedupeKey);
-        if (existingId) return jsonNoStore({ success: true, duplicate: true, recordId: existingId });
-      }
-      const record = {
-        schemaVersion: 1,
-        id: crypto.randomUUID(),
-        category,
-        source,
-        sourceId: sourceId || null,
-        summary,
-        details,
-        confidence,
-        userConfirmed,
-        createdAt: Date.now()
-      };
-      const encrypted = await encryptPersonalVaultRecord(record, secret);
-      if (!encrypted) return new Response(JSON.stringify({ success: false, code: 'VAULT_ENCRYPTION_UNAVAILABLE' }), { status: 503 });
-      await this.state.storage.put('vault_record:' + record.id, encrypted);
-      const ids = await this.state.storage.get('vault_record_ids') || [];
-      await this.state.storage.put('vault_record_ids', [...ids.filter(id => id !== record.id), record.id].slice(-2000));
-      if (dedupeKey) await this.state.storage.put(dedupeKey, record.id);
-      return jsonNoStore({ success: true, recordId: record.id, duplicate: false });
-    }
-    if (url.pathname === '/vault/records') {
-      if (request.method !== 'GET') return new Response('Method Not Allowed', { status: 405 });
-      const lastUnlockedAt = Number(await this.state.storage.get('vault_last_unlocked_at') || 0);
-      if (!lastUnlockedAt || Date.now() - lastUnlockedAt > 15 * 60 * 1000) {
-        return new Response(JSON.stringify({ success: false, code: 'VAULT_UNLOCK_REQUIRED' }), { status: 401 });
-      }
-      const settings = await this.state.storage.get('vault_settings');
-      if (settings?.enabled !== true) return new Response(JSON.stringify({ success: false, code: 'VAULT_NOT_ENABLED' }), { status: 409 });
-      const urlCategory = new URL(request.url).searchParams.get('category');
-      const category = urlCategory && VAULT_MEMORY_CATEGORIES.includes(urlCategory) ? urlCategory : null;
-      const limitValue = Number(new URL(request.url).searchParams.get('limit') || 50);
-      const limit = Number.isSafeInteger(limitValue) ? Math.max(1, Math.min(100, limitValue)) : 50;
-      const ids = (await this.state.storage.get('vault_record_ids') || []).slice(-limit).reverse();
-      const records = [];
-      for (const id of ids) {
-        const encrypted = await this.state.storage.get('vault_record:' + id);
-        const record = await decryptPersonalVaultRecord(encrypted, this.env?.EXECUTION_DATA_ENCRYPTION_KEY);
-        if (record && (!category || record.category === category)) records.push(record);
-      }
-      return jsonNoStore({ success: true, records });
-    }
     if (url.pathname === '/vault/unlock') {
       if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
       const bodyResult = await readBoundedJson(request, 1024);
