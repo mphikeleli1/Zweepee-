@@ -583,7 +583,7 @@ const worker = {
     const path = url.pathname;
     const method = request.method;
 
-    // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
+    // Short-lived bearer URL for a generated your CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
       const resumeStore = getCvStorage(env);
@@ -1589,7 +1589,7 @@ const worker = {
           type: pendingApplicationPackQuestionContext.mode === 'correction'
             ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
           applicationRef: pendingApplicationPackQuestionContext.applicationRef,
-          journeyLabel: pendingApplicationPackQuestionContext.journeyLabel || 'application pack',
+          journeyLabel: pendingApplicationPackQuestionContext.journeyLabel || 'application documents',
           currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
           step: pendingApplicationPackQuestionContext.step
         });
@@ -1606,8 +1606,8 @@ const worker = {
             type: 'application-pack-screening-questions',
             applicationRef: String(s.pendingApplicationPack.vacancySnapshot?.applicationRef ||
               s.pendingApplicationPack.vacancySnapshot?.vacancyId || '').toUpperCase(),
-            journeyLabel: 'application pack',
-            currentQuestion: 'Saved application pack. To answer an employer screening question, explicitly name its question number and provide the answer. A bare yes/no is not an answer to this pack. First unanswered question: ' + String(pendingQuestion?.question || 'not supplied'),
+            journeyLabel: 'application documents',
+            currentQuestion: 'Saved application documents. To answer an employer screening question, explicitly name its question number and provide the answer. A bare yes/no is not an answer to this pack. First unanswered question: ' + String(pendingQuestion?.question || 'not supplied'),
             step: Number(pendingQuestion?.index || 0)
           });
         }
@@ -2472,26 +2472,26 @@ const worker = {
             await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download-docx/${token}`, request.url).toString(),
               `mrAI-${ref}-CV.docx`, 'Editable Word copy of the same tailored application CV.');
             const questions = pack.screeningAnswers.length
-              ? pack.screeningAnswers.map((item, index) => `${index + 1}. ${item.question}\n${item.answer ? 'Candidate-supplied answer: ' + item.answer + ' — please check it carefully.' : 'YOUR ANSWER REQUIRED — no answer has been invented.'}`).join('\n\n')
-              : 'No employer screening questions were supplied with this vacancy.';
+              ? pack.screeningAnswers.map((item, index) => `${index + 1}. ${item.question}\n${item.answer ? 'Your answer: ' + item.answer + ' — please check it carefully.' : 'YOUR ANSWER REQUIRED — no answer has been invented.'}`).join('\n\n')
+              : 'The job listing did not include any questions from the employer.';
             const documents = pack.documentChecklist.length
-              ? pack.documentChecklist.map(item => `${item.requirement}: ${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'available — confirmation still required' : 'not found in saved documents'}`).join('\n')
+              ? pack.documentChecklist.map(item => `${item.requirement}: ${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'found in your saved documents — please confirm it is the right one' : 'not found in your saved documents'}`).join('\n')
               : 'No supporting documents were specified by the vacancy.';
             const dpsaAdvertInstructions = dpsaApplicationInstructions
-              ? `\n\n*ORIGINAL DPSA ADVERT AND APPLICATION DESTINATION*\nOfficial department annexure: ${application.application_url}\nReference number: ${application.source_reference}${dpsaApplicationPortalUrl ? '\nApplication portal: ' + dpsaApplicationPortalUrl : ''}\nInstructions copied from the advert:\n${dpsaApplicationInstructions}\n\nThe advert PDF is the original source. Follow the destination and method above. mrAI has not emailed or submitted anything.`
+              ? `\n\n*ORIGINAL DEPARTMENT OF PUBLIC SERVICE AND ADMINISTRATION (DPSA) ADVERT AND HOW TO APPLY*\nOfficial department attachment: ${application.application_url}\nReference number: ${application.source_reference}${dpsaApplicationPortalUrl ? '\nWhere to apply: ' + dpsaApplicationPortalUrl : ''}\nInstructions copied from the advert:\n${dpsaApplicationInstructions}\n\nThe advert PDF is the original source. Follow the destination and method above. mrAI has not emailed or submitted anything.`
               : '';
             const z83Instructions = pack.z83Support
-              ? `\n\n*SOUTH AFRICAN PUBLIC-SERVICE FORM (Z83)*\nOfficial editable form: ${pack.z83Support.formUrl}\nThis is the current Z83 form effective 1 January 2021. I will not ask you to send identity, demographic, disability or criminal-history details in WhatsApp. Complete those sections privately in the official form.\n\n${pack.z83Support.submissionInstruction}\n\nI will ask you to confirm that you have completed and signed the form before this pack can pass its review.`
+              ? `\n\n*GOVERNMENT JOB APPLICATION FORM (Z83)*\nOfficial editable form: ${pack.z83Support.formUrl}\nThis is the current government job application form (Z83). I will not ask you to send identity, demographic, disability or criminal-history details in WhatsApp. Complete those sections privately in the official form.\n\n${pack.z83Support.submissionInstruction}\n\nI will ask you to confirm that you have completed and signed the form before this pack can pass its review.`
               : '';
             const missingInput = pack.missingCandidateInput.length
               ? pack.missingCandidateInput.map(item => '• ' + item).join('\n')
               : 'None';
             await transportAdapter.sendMessage(sender, { text:
-              `*YOUR APPLICATION DOCUMENTS — PRIVATE REVIEW*\nJob: *${application.title}* at *${application.company_name}* (${ref})\n\n*Cover letter for this job*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${dpsaAdvertInstructions}${z83Instructions}\n\n*Still needed before I can send the application*\n${missingInput}\n\n*CV wording match:* ${pack.fit.score}% of the important words in the advert also appear in your CV. This is not your chance of getting the job.\n` +
+              `*YOUR APPLICATION DOCUMENTS — PRIVATE REVIEW*\nJob: *${application.title}* at *${application.company_name}* (${ref})\n\n*Cover letter for this job*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${dpsaAdvertInstructions}${z83Instructions}\n\n*Still needed before I can send the application*\n${missingInput}\n\n*Words from the job advert that also appear in your CV:* ${pack.fit.score}% of the important words in the advert also appear in your CV. This is not your chance of getting the job.\n` +
               (pack.aiFit?.requirementMatches?.length ? `\n*Details to check:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your examples: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
               (pack.aiFit?.transferableSkills?.length ? `\n*Skills from your experience that may help in this job:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
               (pack.aiNarrativeDraft ? '\n\nI've prepared suggested wording using the information you gave me. Please check that every statement is correct.' : '') +
-              `\nPlease check the attached CV. If every detail is correct, reply *CV APPROVED ${ref}*. Then check the cover letter and answers and reply *PACK REVIEWED ${ref}*. Nothing has been shared or sent. If anything is missing, I can't send the application yet. You must give a separate final approval for this job by replying *APPROVE ${ref}*.`
+              `\nPlease check the attached CV. If every detail is correct, reply *CV APPROVED ${ref}*. Then check the cover letter and answers and reply *DOCUMENTS CHECKED ${ref}*. Nothing has been shared or sent. If anything is missing, I can't send the application yet. You must give a separate final approval for this job by replying *APPROVE ${ref}*.`
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
@@ -2909,7 +2909,7 @@ const worker = {
                   db: env.DB, identityId, documentObjectKey: newCvKey, documentVersion: String(savedAt)
                 }) : { success: false, status: 'CANDIDATE_IDENTITY_NOT_FOUND' };
                 if (!registered.success) {
-                  employmentReply = 'I received the replacement PDF, but could not register its review record safely. Your current CV remains unchanged. Please try again later.';
+                  employmentReply = 'I received your replacement PDF, but couldn't save the review of your new CV. Your current CV is unchanged. Please try again later.';
                 } else {
                 const dbUpdate = await employment.updateCandidateProfile(sender, {
                   cvObjectKey: newCvKey, cvFileName: String(pending.fileName || 'Busani_Improved_CV.pdf').slice(0, 120),
@@ -3012,7 +3012,7 @@ const worker = {
             // Only an explicitly approved active CV may be resent; pending review
             // drafts (including legacy raw intake exports) are never delivered here.
             if (onboardingState.data?.cvApproval !== 'APPROVED') {
-              employmentReply = 'Your current CV is not approved for use yet, so I will not resend it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
+              employmentReply = 'Your current CV hasn't been approved yet, so I won't send it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
             } else {
             const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
             const resumeStore = getCvStorage(env);
@@ -3020,9 +3020,9 @@ const worker = {
               ? await resumeStore?.get?.(savedCvKey)
               : null;
             if (!savedCv) {
-              employmentReply = 'I can still access your saved job profile, but the original CV PDF is not available in secure storage. I have not generated a replacement or changed its review status. Your existing draft remains NOT APPROVED until you explicitly review a new draft.';
+              employmentReply = 'I can still access your saved job profile, but the original CV PDF is not available in saved files. I have not generated a replacement or changed its review status. Your existing draft remains NOT APPROVED until you explicitly review a new draft.';
             } else if (providerType !== 'GREEN_API' || !resumeStore?.put) {
-              employmentReply = 'Your saved CV is available, but PDF delivery is not configured for this WhatsApp connection. I have not changed the file or its review status.';
+              employmentReply = 'Your saved CV is available, but I can't send PDF files through this WhatsApp account right now. I haven't changed your file or whether your CV is approved.';
             } else {
               try {
                 const token = [...crypto.getRandomValues(new Uint8Array(32))]
@@ -3052,7 +3052,7 @@ const worker = {
             // never a fresh general-assistant intent (which could switch journeys).
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             if (!baseProfile.name) {
-              employmentReply = 'Your job-search permission is already saved. Complete your basic mrAI profile with your name, then send *find jobs* to continue.';
+              employmentReply = 'Your permission to search for jobs is already saved. Complete your basic mrAI profile with your name, then send *find jobs* to continue.';
             } else {
               const saved = await employment.upsertCandidate({
                 phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
@@ -3064,17 +3064,17 @@ const worker = {
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
                 for (const item of pending.applications || []) await deliverApplicationPack(item, onboardingState.data || {});
                 employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These application packs are ready for your review:\n' +
+                  ? 'Your permission to search for jobs is already saved. These application documentss are ready for your review:\n' +
                     pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                   : queued.status === 'NO_MATCHING_VACANCIES'
-                    ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
-                    : 'Your job-search permission is already saved. No applications are waiting for approval.';
+                    ? 'Your permission to search for jobs is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
+                    : 'Your permission to search for jobs is already saved. No applications are waiting for approval.';
               } else {
                 employmentStage = 'find-matching-vacancies';
                 const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
                 employmentReply = matches.vacancies.length
-                  ? 'Your job-search permission is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
-                  : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
+                  ? 'Your permission to search for jobs is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
+                  : 'Your permission to search for jobs is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
               }
             }
           } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
@@ -3106,7 +3106,7 @@ const worker = {
               employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
-                ? '*Current verified job matches — review the application pack before deciding:*\n' +
+                ? '*Current job matches we could confirm — check the application documents before deciding:*\n' +
                   pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                 : queued.status === 'NO_MATCHING_VACANCIES'
                   ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
@@ -3386,14 +3386,14 @@ const worker = {
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
             const appliedMatch = incoming.match(/^(?:applied|i applied|done)\s+(MR-[A-Z0-9-]+)$/i);
             const outcomeMatch = incoming.match(/^(INTERVIEW|REJECTED|OFFER|WITHDRAWN)\s+(MR-[A-Z0-9-]+)$/i);
-            if (/^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
-              const ref = incoming.match(/^pack reviewed\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+            if (/^(?:documents checked|pack reviewed)\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
+              const ref = incoming.match(/^(?:documents checked|pack reviewed)\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || !record?.pack?.readyForCandidateReview) {
-                employmentReply = 'I cannot confirm that a complete application pack was delivered for that reference. Nothing has been approved. Send *find jobs* to refresh your matches.';
+                employmentReply = 'I cannot confirm that a complete application documents was delivered for that reference. Nothing has been approved. Send *find jobs* to refresh your matches.';
               } else {
                 const unansweredIndex = (record.pack.screeningAnswers || []).findIndex(item => !item.answer);
                 if (unansweredIndex >= 0) {
@@ -3415,8 +3415,8 @@ const worker = {
                     ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
                     : '';
                   employmentReply = missing.length || record.pack.readyForSubmission !== true
-                    ? `Your pack for *${ref}* is reviewed, but the application is NOT complete. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing candidate details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
-                    : `Your complete application pack for *${ref}* is marked as reviewed.${z83Note} Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
+                    ? `Your pack for *${ref}* is reviewed, but the application is not ready to send yet. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing your details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
+                    : `You've checked all the application documents for *${ref}*.${z83Note} Nothing has been submitted. To approve this application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
                 }
               }
               } else if (/^cv approved MR-[A-Z0-9-]+$/i.test(incoming)) {
@@ -3426,13 +3426,13 @@ const worker = {
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || record?.pack?.readyForCandidateReview !== true || !record?.pack?.cv?.text) {
-                employmentReply = `I cannot find a delivered tailored CV draft for *${ref}*. Nothing has been approved. Refresh the application pack first.`;
+                employmentReply = `I cannot find a delivered CV draft prepared for this job for *${ref}*. Nothing has been approved. Refresh the application documents first.`;
               } else {
                 const cvStore = getCvStorage(env);
                 let cvBytes = null;
                 try { cvBytes = record.cvStorageKey ? await cvStore?.get?.(record.cvStorageKey) : null; } catch {}
                 if (typeof cvBytes !== 'string' || !record.pack.candidateId) {
-                  employmentReply = `I could not retrieve the exact tailored CV file for *${ref}*. Nothing has been approved. Please refresh the application pack and review it again.`;
+                  employmentReply = `I could not retrieve the exact CV prepared for this job for *${ref}*. Nothing has been approved. Please open your application documents and check them again and review it again.`;
                 } else {
                   const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
                   try {
@@ -3452,7 +3452,7 @@ const worker = {
                     record.cvApprovedVersion = record.pack.packVersion || ref;
                     record.approvedCvObjectKey = durableCvKey;
                     await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
-                    employmentReply = `Your tailored CV for *${ref}* is explicitly approved and securely saved for this application only. Please review the rest of the pack and reply *PACK REVIEWED ${ref}*; the application itself still needs separate approval.`;
+                    employmentReply = `Your CV prepared for *${ref}* is approved and saved safely for this application only. Please review the rest of the pack and reply *DOCUMENTS CHECKED ${ref}*; the application itself still needs separate approval.`;
                   } catch {
                     employmentReply = `I could not securely save the approved CV for *${ref}*. Nothing has been approved for submission. Please try again.`;
                   }
@@ -3467,13 +3467,13 @@ const worker = {
               if (!record?.deliveredAt || !record?.cvApprovedAt) {
                 employmentReply = `I have not recorded explicit approval of the tailored CV for *${ref}*. Nothing has been approved or submitted. Inspect it and reply *CV APPROVED ${ref}* only if accurate.`;
               } else if (!record?.reviewedAt) {
-                employmentReply = `I have not recorded your review of the complete application pack for *${ref}*. Nothing has been submitted. Review the cover letter and answers, then reply *PACK REVIEWED ${ref}*.`;
+                employmentReply = `I haven't recorded that you've checked all the application documents for *${ref}*. Nothing has been sent. Check the cover letter and answers, then reply *DOCUMENTS CHECKED ${ref}*.`;
               } else if (record.pack?.readyForSubmission !== true || (record.pack?.missingCandidateInput || []).length > 0) {
                 const missing = Array.isArray(record.pack?.missingCandidateInput) ? record.pack.missingCandidateInput : [];
-                employmentReply = `I cannot approve *${ref}* yet. Required candidate information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'The pack has not passed its completeness check.'}\nNothing has been approved or submitted.`;
+                employmentReply = `I cannot approve *${ref}* yet. Required your information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'The pack has not passed its completeness check.'}\nNothing has been approved or submitted.`;
               } else {
                 if (!record.approvedCvObjectKey || !record.candidateProfile || !record.pack?.vacancySnapshot) {
-                  employmentReply = `I cannot safely approve *${ref}* because the exact reviewed candidate snapshot or approved CV is missing. Nothing has been submitted. Please refresh and review the application pack again.`;
+                  employmentReply = `I cannot safely approve *${ref}* because the exact reviewed saved details or approved CV is missing. Nothing has been submitted. Please open your application documents and check them again.`;
                 } else {
                   const frozenCandidateProfile = {
                     ...record.candidateProfile,
@@ -3486,7 +3486,7 @@ const worker = {
                 employmentReply = result.success
                   ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
                   : result.status === 'VACANCY_STALE'
-                    ? 'That vacancy is no longer current and verified, so I did not approve or submit it. Send *find jobs* for fresh matches.'
+                    ? 'That job listing is no longer current or I can't confirm it, so I did not approve or send an application. Send *find jobs* to see current listings.'
                     : result.status === 'APPLICATION_NOT_FOUND'
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
                       : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
@@ -3499,14 +3499,14 @@ const worker = {
                 ? `I have recorded your report of ${outcomeLabels[result.outcome] || 'an application update'} for *${result.title}* at *${result.companyName}*. This is your update; the employer has not independently confirmed it.`
                 : result.status === 'APPLICATION_NOT_SUBMITTED'
                   ? 'I can only record an interview, rejection, offer or withdrawal after the application has been recorded as submitted.'
-                  : 'I could not find a submitted application with that reference. Please check the reference and try again.';
+                  : 'I could not find a application sent to the employer with that reference. Please check the reference and try again.';
             } else if (appliedMatch) {
               const result = await employment.recordCandidateReportedApplication(sender, appliedMatch[1]);
               employmentReply = result.success
-                ? `Thanks. I have recorded that you reported completing the external application for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
+                ? `Thanks. I have recorded that you reported completing the application on the employer's website for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
                 : result.status === 'NOT_REPORTABLE'
-                  ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your external submission.'
-                  : 'I could not find an approved application awaiting your external submission. Check the reference and try again.';
+                  ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your sending it through the employer's website.'
+                  : 'I could not find an approved application awaiting your sending it through the employer's website. Check the reference and try again.';
                           } else if (/^reapply\\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
               const previousRef = incoming.match(/^reapply\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const result = await employment.reapplyToVacancy(sender, previousRef);
@@ -3516,16 +3516,16 @@ const worker = {
                 if (application) {
                   const delivered = await deliverApplicationPack(application, onboardingState.data || {});
                   employmentReply = delivered?.delivered
-                    ? `A fresh application pack for *${result.title}* at *${result.companyName}* is ready. Reference: *${result.applicationRef}*. Review it from the beginning. Your previous decision and approval have not been reused.`
-                    : 'I created a fresh application attempt, but could not deliver its pack. Send *find jobs* to refresh it.';
+                    ? `A fresh application documents for *${result.title}* at *${result.companyName}* is ready. Reference: *${result.applicationRef}*. Review it from the beginning. Your previous decision and approval have not been reused.`
+                    : 'I created a fresh application draft, but could not deliver its pack. Send *find jobs* to refresh it.';
                 } else {
-                  employmentReply = 'I created a fresh application attempt, but could not retrieve its review pack. Nothing has been approved or submitted.';
+                  employmentReply = 'I started a new application draft, but couldn't open the documents for you to check. Nothing has been approved or sent.';
                 }
               } else {
                 employmentReply = result.status === 'APPLICATION_ALREADY_IN_PROGRESS'
-                  ? 'There is already an active application attempt for that vacancy. Continue with its existing reference; I will not create a duplicate.'
+                  ? 'You already have an application in progress for this job. Continue with its existing reference; I won't create another one.'
                   : result.status === 'VACANCY_STALE'
-                    ? 'That vacancy is no longer current and verified, so I cannot prepare a new application for it.'
+                    ? 'That job listing is no longer current or I can't confirm it, so I can't prepare a new application for it.'
                     : result.status === 'JOB_SEARCH_PERMISSION_REQUIRED'
                       ? 'Please enable job-application permission first. No application has been created.'
                       : 'I could not find that previous application under your WhatsApp number.';
@@ -3591,7 +3591,7 @@ const worker = {
               employmentReply = journey.success && journey.applications.length
                 ? '*Your job applications*\n' + journey.applications.map(item => {
                     const label = item.approval_status === 'INVALID'
-                      ? 'Stopped — application pack needs a fresh review; nothing was sent'
+                      ? 'Stopped — application documents needs a fresh review; nothing was sent'
                       : item.submissionDelayed
                         ? 'Submission confirmation delayed — being checked; do not apply again yet'
                         : (statusLabels[item.status] || 'Update available');
@@ -3619,7 +3619,7 @@ const worker = {
                   delete activePackRecord.awaitingCorrectionIndex;
                   activePackRecord.reviewedAt = null;
                   await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
-                  employmentReply = `Your replacement answer has been saved exactly as supplied for *Question ${correctedQuestionNumber}*. The previous answer is retained in the private change history. Nothing has been submitted. Please review the updated pack and reply *PACK REVIEWED ${activePackRef}* before approval.`;
+                  employmentReply = `Your replacement answer has been saved exactly as supplied for *Question ${correctedQuestionNumber}*. The previous answer is retained in the private change history. Nothing has been submitted. Please review the updated pack and reply *DOCUMENTS CHECKED ${activePackRef}* before approval.`;
                 }
               } else if (correctionTask && activePackRecord?.pack?.screeningAnswers?.length) {
                 const target = correctionTask.entities?.question_number || correctionTask.entities?.question_target || '';
@@ -3659,7 +3659,7 @@ const worker = {
                     const z83Note = activePackRecord.pack.z83CompletionReported
                       ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
                       : '';
-                    employmentReply = `Thank you. Your answers have been saved exactly as supplied.${z83Note} Nothing has been submitted. Review the saved answers in your application pack and reply *PACK REVIEWED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
+                    employmentReply = `Thank you. Your answers have been saved exactly as supplied.${z83Note} Nothing has been submitted. Review the saved answers in your application documents and reply *DOCUMENTS CHECKED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
                   }
                 }
               } else {
