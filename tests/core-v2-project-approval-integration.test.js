@@ -4,7 +4,7 @@ import { createD1ProjectApplicationService } from '../src/core/projects/d1Projec
 import { createProjectRecord } from '../src/core/projects/projectDomain.js';
 import { encryptCoreRecord } from '../src/core/persistence/encryptedRecord.js';
 
-const KEY = 'test-only-project-approval-key';
+const KEY = 'test-only-project-approval-encryption-key';
 
 async function setup(verifyProjectApproval, { updateChanges = 1 } = {}) {
   const project = createProjectRecord({
