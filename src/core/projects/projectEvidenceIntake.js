@@ -10,7 +10,7 @@ const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 const CLASSIFICATIONS = new Set(['INTERNAL','CONFIDENTIAL','RESTRICTED']);
 const TYPES = new Set(['application/pdf','image/jpeg','image/png','image/webp','text/plain','text/csv']);
 const HASH = /^[a-f0-9]{64}$/;
-function detectContentType(bytes) {
+function detectContentType(bytes, declaredType) {
   if (bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) return 'application/pdf';
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';
@@ -18,7 +18,8 @@ function detectContentType(bytes) {
   try {
     const value = new TextDecoder('utf-8', { fatal:true }).decode(bytes);
     if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)) return null;
-    return value.includes(',') ? 'text/csv' : 'text/plain';
+    if (declaredType === 'text/csv' && value.includes(',')) return 'text/csv';
+    return 'text/plain';
   } catch (_) { return null; }
 }
 async function sha256(bytes) {
@@ -54,7 +55,7 @@ export function createProjectEvidenceIntake({
       if (![actorId,workspaceId,projectId].every(v => ID.test(v || '')) ||
           !CLASSIFICATIONS.has(classification) || !TYPES.has(contentType) ||
           !(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 20*1024*1024 ||
-          detectContentType(bytes) !== contentType) {
+          detectContentType(bytes, contentType) !== contentType) {
         return { ok:false, code:'PROJECT_EVIDENCE_UPLOAD_INVALID' };
       }
       let allowed = false;
