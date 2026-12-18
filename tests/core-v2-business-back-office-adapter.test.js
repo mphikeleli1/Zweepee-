@@ -32,6 +32,7 @@ function fixture(operation, kvValue = null) {
   };
   return {
     adapter: createBusinessBackOfficeReadAdapter({ taskStore, env }),
+    taskStore,
     task,
     mutationCount: () => mutations
   };
@@ -101,4 +102,14 @@ test('all four consequential back-office writes remain fail-closed and mutation-
     assert.equal(task.preparedActionRef, null);
     assert.equal(mutationCount(), 0, operation + ' must not mutate USERS_KV');
   }
+});
+
+
+test('Core business back office fails closed when its durable KV binding is absent', async () => {
+  const { taskStore, task } = fixture('show invoices');
+  const adapter = createBusinessBackOfficeReadAdapter({ taskStore, env: {} });
+  const result = await adapter.start({ actorId: 'owner-1', task });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'BUSINESS_BACK_OFFICE_STORAGE_UNAVAILABLE');
+  assert.equal(task.status, 'PLANNED');
 });
