@@ -1077,3 +1077,32 @@ test('selects the exact matching journey when multiple Core journeys are active'
   assert.equal(calls[0].expectedVersion, second.version);
   assert.equal(calls[0].answer, message);
 });
+
+
+test('a new request is not arbitrarily attached to or used to park one of multiple active journeys', async () => {
+  const first = activeJourney();
+  first.journeyId = 'journey-first-independent';
+  const second = activeJourney();
+  second.journeyId = 'journey-second-independent';
+  const message = 'Find me a job as a drone pilot';
+  const tasks = taskStore();
+  const journeys = {
+    async listByActor(actorId) {
+      return actorId === base.actorId ? [structuredClone(first), structuredClone(second)] : [];
+    }
+  };
+  const result = await coordinateInboundMessage({
+    ...base,
+    env: modelEnv(message, 'NEW_REQUEST'),
+    message,
+    journeyStore: journeys,
+    taskStore: tasks,
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' })
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.outcome, 'TASKS_CREATED');
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].interruptedJourneyId, null);
+  const remaining = await journeys.listByActor(base.actorId);
+  assert.deepEqual(remaining.map((item) => item.status), ['ACTIVE', 'ACTIVE']);
+});
