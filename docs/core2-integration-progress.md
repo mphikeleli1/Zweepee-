@@ -117,3 +117,12 @@ These scenarios are release acceptance tests for the universal coordinator, not 
 - Reaffirmed the platform-wide acceptance rule: all legacy destinations and service families must be inventoried and mapped to the same Core ingress, then to explicit deterministic capability adapters with state continuity, authorization, approval, replay and recovery parity. A destination catalogue entry, search link, adapter registration or happy-path test is not migration proof.
 - The scope explicitly includes Home Affairs, SASSA, NSFAS, SARS, CIPC, municipalities, agriculture, accommodation/housing, travel, transport, legal/CCMA, health, insurance, employment, education, business registration/back office, food/retail/delivery, payments/disputes, Google/productivity and any additional service found in the repository. Service adapters may differ; the natural-language gate may not.
 - No production migration, merge or deployment. PR #296 remains draft and unmerged.
+
+
+### Public tenders: canonical Core intent added, execution remains disabled (18 December 2026)
+
+- Added `PUBLIC_TENDERS` as a distinct canonical interpretation intent and `public.procurement` as a dedicated capability domain. This prevents tender requests from being collapsed into job seeking or generic business assistance.
+- Added a dedicated feature inventory entry tied to the existing eTenders provider declaration, destination registry, heavyweight preparation guide and regression tests. Added interpreter guidance for evidence-grounded buyer, tender reference, category, deadline and supplier facts.
+- The runtime deliberately has no tender adapter, so `public.procurement` remains `DISABLED` and Core planning fails closed. The legacy eTenders guide remains preparation-only behind the existing Core interpretation bridge; this is not a connected eTenders integration or Core task-runtime migration.
+- Canonical coverage is now **40 intents across 24 capability domains**. Five domains have built-in adapter registrations; 19 remain disabled, including tenders. The registration count is not a claim of full feature parity.
+- Added regression coverage for distinct tender classification/routing and fail-closed Core planning. Fresh CI for the resulting head is required before this change is considered validated.
