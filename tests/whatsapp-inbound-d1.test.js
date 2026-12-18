@@ -11,10 +11,10 @@ function statefulD1() {
         return {
           async run() {
             if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
-              const [provider, messageId, receivedAt, token, updatedAt, payload] = args;
+              const [provider, messageId, receivedAt, token, updatedAt, payload, actorId] = args;
               const key = provider + ':' + messageId;
               if (rows.has(key)) return { success: true, meta: { changes: 0 } };
-              rows.set(key, { provider, message_id: messageId, received_at: receivedAt, status: 'PROCESSING', processing_token: token, updated_at: updatedAt, payload_json: payload });
+              rows.set(key, { provider, message_id: messageId, received_at: receivedAt, status: 'PROCESSING', processing_token: token, updated_at: updatedAt, payload_json: payload, actor_id: actorId });
               return { success: true, meta: { changes: 1 } };
             }
             if (sql.includes("SET status='PROCESSING'") && sql.includes("status='RETRYABLE'")) {
