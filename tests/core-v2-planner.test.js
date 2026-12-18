@@ -95,6 +95,18 @@ test('public tender entities remain exact evidence-bound fields', () => {
   assert.deepEqual(result.value.tasks[0].entities.map(item => item.type), ['tender_reference', 'buyer']);
 });
 
+test('planned Core tasks carry the heavyweight vertical ownership crosswalk', () => {
+  const message = 'Find a public tender and a job';
+  const envelope = validated(message, [
+    task(message, 'tender-task', 'PUBLIC_TENDERS', 0, message.indexOf(' and')),
+    task(message, 'job-task', 'JOB_SEEKING', message.indexOf('job'), message.length)
+  ]);
+  const result = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
+  assert.equal(result.ok, true);
+  assert.ok(result.tasks[0].verticalIds.includes('tenders'));
+  assert.ok(result.tasks[1].verticalIds.includes('jobs_careers'));
+});
+
 test('planner maps a validated job request to the employment capability without executing it', () => {
   const message = 'Find me a job';
   const envelope = validated(message, [task(message, 't-1', 'JOB_SEEKING')]);
