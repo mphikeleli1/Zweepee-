@@ -2086,7 +2086,7 @@ const worker = {
               actorId: actorResolution.actorId
             });
             return await reply(revoked.ok
-              ? 'Your WhatsApp number is no longer linked to this project. mrAI won’t send project reminders to this account.'
+              ? 'Your WhatsApp number is no longer linked to this project. mrAI won’t send project reminders to you.'
               : 'This WhatsApp number is not linked to the project, so there is nothing to disconnect. No other project information was changed.');
           }
           if (reminderStatusTask) {
@@ -2139,7 +2139,7 @@ const worker = {
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
           (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
         if (!buttonPayload && !locationObj && !isWorkHistoryContinue && hasUnresolvedIntent && !frontDoorClarification) {
-          await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
+          await transportAdapter.sendMessage(sender, { text: 'I’m not sure what you want me to do. Could you say it another way? Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
           }), { headers: { 'Content-Type': 'application/json' } });
@@ -2285,7 +2285,7 @@ const worker = {
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
         if (frontDoorAiFailure && coreInterpretationInput.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
-          await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
+          await transportAdapter.sendMessage(sender, { text: 'I didn’t understand that request just now, so I haven’t started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (menuImageExtractionFailure) {
@@ -2293,7 +2293,7 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (unsupportedMedia) {
-          await transportAdapter.sendMessage(sender, { text: `I received your ${String(unsupportedMedia).slice(0, 40)} file, but I can't read this type of file yet. I haven't acted on it. Please type your request or send a PDF, Word document or voice note. 🙏` });
+          await transportAdapter.sendMessage(sender, { text: `I received your file, but I can’t open this kind of file yet. I haven’t done anything with it. Please send a PDF, Word document or voice note. 🙏` });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media?.kind === 'document') {
@@ -2301,7 +2301,7 @@ const worker = {
           // path currently stores candidate documents, so require Core to have
           // identified a CV/job request before touching resume storage or state.
           if (!isCoreAuthorizedCvDocumentIntake(frontDoorInterpretation)) {
-            await transportAdapter.sendMessage(sender, { text: 'I received the document, but I have not stored it as a CV. Tell me you are uploading your CV, or explain what you want done with this document.' });
+            await transportAdapter.sendMessage(sender, { text: 'I received the document, but I haven’t saved it as your CV. Tell me if it is your CV, or explain what you want me to do with it.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'document-intake-not-authorized-by-core', status: 'NO_STORAGE' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
@@ -3713,7 +3713,7 @@ const worker = {
           }
           } catch (employmentError) {
             console.error('[employment-whatsapp] job-search handler failed:', JSON.stringify({ stage: employmentStage, error: employmentError?.message || 'unknown error' }));
-            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but something went wrong and I couldn’t search for jobs. Your saved profile and choices are unchanged. No application was sent. Please try again shortly.' });
+            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but I couldn’t look for jobs just now. Your saved profile and choices are unchanged. No application was sent. Please try again shortly.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp-error', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
@@ -3784,7 +3784,7 @@ const worker = {
           };
           screenResponse = callResult.success
             ? { text: `📞 The call request to +${callRequest.toNumber} was accepted. Reference: ${callResult.callId}. This does not mean the person answered or that a conversation took place.` }
-            : { text: callMessages[callResult.status] || 'The call could not be confirmed. No success is being reported.' };
+            : { text: callMessages[callResult.status] || 'I can’t confirm that the call went through. Please check before trying again.' };
         }
         if (screenResponse.brand === 'MRAI_WELCOME') {
           screenResponse = {
