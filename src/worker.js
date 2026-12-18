@@ -867,6 +867,7 @@ const worker = {
 
         const response = await interop.handleExternalAgentQuery(body);
         return new Response(JSON.stringify(response), {
+          status: response?.status === 'INVALID_REQUEST' ? 400 : 200,
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (err) {
