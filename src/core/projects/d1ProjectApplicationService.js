@@ -98,6 +98,26 @@ export function createD1ProjectApplicationService({
 
   const service = {
     /**
+     * Resolve evidence upload/delete authority against the project's actual workspace.
+     * The caller cannot select an organisation or business authority context.
+     */
+    async authorizeEvidenceAction({ actorId, workspaceId, projectId, permission } = {}) {
+      if (![actorId,workspaceId,projectId].every(v => ID.test(v || '')) || !['project.evidence.upload','project.evidence.delete'].includes(permission)) return false;
+      try {
+        const project = await projects.getByProjectId(projectId);
+        if (!project || project.workspaceId !== workspaceId) return false;
+        const resolved = await resolveAuthority(actorId, workspaceId);
+        if (!resolved) return false;
+        const timestamp = now();
+        if (!Number.isSafeInteger(timestamp) || timestamp < 0) return false;
+        const result = await authority.authorize({
+          actorId, organizationId:resolved.organizationId, businessId:resolved.businessId ?? null,
+          permissionKey:permission, now:timestamp
+        });
+        return result?.ok === true && result.allowed === true;
+      } catch (_) { return false; }
+    },
+    /**
      * Register only a fully scanned AVAILABLE evidence object into the project aggregate.
      * Storage references are obtained from the trusted lifecycle ledger, never caller input.
      */
