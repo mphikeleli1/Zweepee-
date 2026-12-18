@@ -29,6 +29,7 @@ function sameIdentity(expected, actual, messageHash) {
 export function createPreclaimedWhatsAppInboundEventStore({
   identity,
   bindCoreMessageHash,
+  markPhase,
   assertClaimOwnership,
   complete,
   markRecoveryRequired,
@@ -38,7 +39,7 @@ export function createPreclaimedWhatsAppInboundEventStore({
     throw new TypeError("A complete provider/event/actor/token preclaim identity is required; Core's hash is bound during claim()");
   }
   for (const [name, callback] of Object.entries({
-    bindCoreMessageHash, assertClaimOwnership, complete,
+    bindCoreMessageHash, markPhase, assertClaimOwnership, complete,
     markRecoveryRequired, recordPreparedResult
   })) {
     if (typeof callback !== 'function') {
@@ -86,6 +87,16 @@ export function createPreclaimedWhatsAppInboundEventStore({
       if (!owned.ok) return owned;
       // No INSERT, lease acquisition, or second event claim occurs here.
       return { ok: true, claimed: true, token: expected.token, preclaimed: true };
+    },
+
+    async markPhase(input = {}) {
+      const owned = await assertOwned(input, input.token);
+      if (!owned.ok) return owned;
+      return await markPhase({
+        identity: { ...expected, messageHash: boundMessageHash },
+        phase: input.phase,
+        now: input.now
+      });
     },
 
     async recordPreparedResult(input = {}) {
