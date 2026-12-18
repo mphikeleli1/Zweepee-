@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildProfessionalProjectWorkPlan,
+  applyProfessionalProjectWorkPlan
+} from '../src/core/planning/professionalProjectWorkPlan.js';
+
+const input = {
+  profileId: 'industrial_psychology_practice',
+  practiceModel: 'MULTI_PRACTITIONER',
+  practiceName: 'Example Practice',
+  projectId: 'project-1',
+  actorId: 'actor-1',
+  commandIdPrefix: 'setup-2026'
+};
+
+test('professional blueprint becomes a deterministic typed project work plan', () => {
+  const plan = buildProfessionalProjectWorkPlan(input);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.mode, 'PERSISTENCE_PROPOSAL');
+  assert.equal(plan.requiresOwnerConfirmation, true);
+  assert.equal(plan.externalActionsPerformed, false);
+  assert.ok(plan.workItems.length >= 3);
+  assert.ok(plan.workItems.every((item) =>
+    item.type === 'WORK_PACKAGE' && item.ownerActorId === 'actor-1' &&
+    item.acceptanceCriteria.length === 3));
+  assert.deepEqual(buildProfessionalProjectWorkPlan(input), plan);
+});
+
+test('planning rejects unknown profiles, unsupported practice models and invalid identifiers', () => {
+  assert.deepEqual(buildProfessionalProjectWorkPlan({ ...input, profileId: 'unknown' }),
+    { ok: false, code: 'UNKNOWN_PROFESSIONAL_PROFILE' });
+  assert.deepEqual(buildProfessionalProjectWorkPlan({ ...input, practiceModel: 'UNKNOWN' }),
+    { ok: false, code: 'UNSUPPORTED_PRACTICE_MODEL' });
+  assert.deepEqual(buildProfessionalProjectWorkPlan({ ...input, actorId: 'not valid' }),
+    { ok: false, code: 'PROFESSIONAL_PROJECT_PLAN_INPUT_INVALID' });
+});
+
+test('persistence requires explicit owner confirmation and does not call service otherwise', async () => {
+  let calls = 0;
+  const plan = buildProfessionalProjectWorkPlan(input);
+  const result = await applyProfessionalProjectWorkPlan({
+    plan, expectedProjectVersion: 1,
+    projectService: { async applyCommand() { calls += 1; return { ok: true, project: { version: 2 } }; } }
+  });
+  assert.deepEqual(result, {
+    ok: false, code: 'PROFESSIONAL_PROJECT_OWNER_CONFIRMATION_REQUIRED'
+  });
+  assert.equal(calls, 0);
+});
+
+test('confirmed plan persists work packages sequentially through the authorised project service', async () => {
+  const plan = buildProfessionalProjectWorkPlan(input);
+  const calls = [];
+  const service = {
+    async applyCommand(args) {
+      calls.push(args);
+      return { ok: true, duplicate: false, project: { version: args.command.expectedVersion + 1 } };
+    }
+  };
+  const result = await applyProfessionalProjectWorkPlan({
+    projectService: service, plan, expectedProjectVersion: 4, ownerConfirmed: true
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.completed, plan.workItems.length);
+  assert.equal(calls.length, plan.workItems.length);
+  assert.equal(calls[0].command.expectedVersion, 4);
+  assert.equal(calls[1].command.expectedVersion, 5);
+  assert.equal(calls[0].command.type, 'WORK_ITEM_CREATE');
+  assert.equal(calls[0].command.workItem.type, 'WORK_PACKAGE');
+  assert.ok(calls.every((call) => call.actorId === 'actor-1' && call.projectId === 'project-1'));
+});
+
+test('partial persistence failure reports completed items and stops before later writes', async () => {
+  const plan = buildProfessionalProjectWorkPlan(input);
+  let calls = 0;
+  const result = await applyProfessionalProjectWorkPlan({
+    projectService: {
+      async applyCommand() {
+        calls += 1;
+        return calls === 1
+          ? { ok: true, project: { version: 2 } }
+          : { ok: false, code: 'PROJECT_VERSION_CONFLICT', retrySafe: true };
+      }
+    },
+    plan, expectedProjectVersion: 1, ownerConfirmed: true
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PROJECT_VERSION_CONFLICT');
+  assert.equal(result.completed, 1);
+  assert.equal(calls, 2);
+  assert.equal(result.retrySafe, true);
+});
