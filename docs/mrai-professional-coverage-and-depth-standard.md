@@ -141,3 +141,18 @@ The professional coverage assessment module provides a read-only six-layer asses
 The existing operating profiles and specialist depth packs are a growing foundation. They are not proof that all professions are covered, that all listed workflows are executable, that specialist tools are connected, or that the production Worker is running the professional operating system.
 
 The catalogue must expand through measured domain research, specialist review, differentiated workflows, tests and release gates—not by adding names alone.
+
+
+## Manufacturing specialisation expansion (18 Dec 2026)
+
+The manufacturing operating profile now has dedicated specialist packs for eight additional sectors:
+- semiconductor fabrication and cleanroom operations;
+- automotive manufacturing and assembly;
+- aerospace manufacturing and maintenance traceability;
+- steelmaking, foundry and metallurgy;
+- plastics, polymers and injection moulding;
+- textile, apparel and cut-make-trim production;
+- additive manufacturing and industrial 3D-print production;
+- chemical and continuous-process manufacturing.
+
+These packs distinguish sector-specific product/lot genealogy, configuration and revision control, process-stage records, supplier and material traceability, inspection evidence, nonconformance/change control, and release dossiers. They are workflow/record blueprints, not machine-control integrations, process recipes, engineering certification or quality release authority. Qualified production, engineering, safety and quality personnel remain accountable for operational decisions.
