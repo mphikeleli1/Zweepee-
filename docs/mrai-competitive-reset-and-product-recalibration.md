@@ -1,3 +1,5 @@
+> **Strategy correction — 18 December 2026:** This document is retained as a historical competitive review, not the governing portfolio decision. Its recommendation to pause broad vertical expansion, prove only one beachhead, or avoid wider markets is superseded by [the authoritative WhatsApp-first Product Constitution](MRAI_PRODUCT_CONSTITUTION_WHATSAPP_FIRST.md). mrAI retains every product opportunity with a credible lawful, commercial and delivery path. Build in stages, but do not silently cancel viable opportunities. Incumbent strength triggers deeper benchmarking and a credible differentiation/partnership plan; it does not by itself disqualify a market. WhatsApp is the primary customer home and the cumulative ecosystem is a potential advantage to prove.
+
 # mrAI Competitive Reset and Product Recalibration
 
 Date: 18 December 2026
