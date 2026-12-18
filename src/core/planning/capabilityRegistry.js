@@ -83,8 +83,9 @@ export function createCapabilityRegistry(overrides = {}) {
     }
   }
 
-  // Expose heavyweight ownership on the same descriptors used by the Core planner.
-  // This is an inventory/crosswalk only; it does not enable a disabled adapter.
+  // Expose heavyweight vertical coverage on the same descriptors used by the Core planner.
+  // These are capability coverage candidates, not a per-task vertical classification.
+  // This is inventory/crosswalk metadata only; it does not enable a disabled adapter.
   for (const vertical of HEAVYWEIGHT_VERTICALS) {
     for (const capabilityId of vertical.capabilityIds) {
       const descriptor = descriptors.get(capabilityId);
