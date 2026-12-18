@@ -18,7 +18,7 @@ No command contacts suppliers, issues an RFQ, evaluates statutory tender complia
 
 ## Authority and compatibility
 
-Each command maps to a distinct project permission. Existing project records receive empty defaults for the newly introduced collections, so older encrypted aggregates remain readable. The D1 application service supports a trusted approval-verifier injection point but the Worker/runtime does not yet connect it to the single-use Core approval ledger. The organisation store also does not automatically provision the new project/evidence/procurement grants; operational access therefore requires explicit grants and remains fail-closed by default.
+Each command maps to a distinct project permission. Existing project records receive empty defaults for the newly introduced collections, so older encrypted aggregates remain readable. The D1 application service supports a trusted approval-verifier injection point but the Worker/runtime does not yet connect it to the single-use Core approval ledger. The organisation store also does not automatically provision the new project/evidence/procurement grants; operational access therefore requires explicit grants and remains fail-closed by default. Resource assignments additionally require the target person to have an active membership in the project’s resolved organisation; a display name or arbitrary actor ID is not enough. Cross-project capacity calendars and organisation-wide workload balancing are still future work.
 
 ## Next engineering gates
 
