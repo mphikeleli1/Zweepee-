@@ -96,7 +96,7 @@ export async function dispatchClaimedProjectReminder({
     return releaseNotSent('PROJECT_REMINDER_PREFLIGHT_UNAVAILABLE');
   }
   if (firstCheck?.ok !== true) {
-    return markAmbiguous(firstCheck?.code || 'PROJECT_REMINDER_PREFLIGHT_REJECTED');
+    return releaseNotSent(firstCheck?.code || 'PROJECT_REMINDER_PREFLIGHT_REJECTED');
   }
   if (firstCheck.preference?.enabled !== true) {
     return releaseNotSent('PROJECT_REMINDER_CONSENT_REQUIRED');
@@ -157,7 +157,7 @@ export async function dispatchClaimedProjectReminder({
     return releaseNotSent('PROJECT_REMINDER_FINAL_CHECK_UNAVAILABLE');
   }
   if (finalCheck?.ok !== true) {
-    return markAmbiguous(finalCheck?.code || 'PROJECT_REMINDER_FINAL_CHECK_REJECTED');
+    return releaseNotSent(finalCheck?.code || 'PROJECT_REMINDER_FINAL_CHECK_REJECTED');
   }
   if (finalCheck.preference?.enabled !== true) {
     return releaseNotSent('PROJECT_REMINDER_CONSENT_REVOKED');
