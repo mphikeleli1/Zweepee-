@@ -66,3 +66,11 @@ test('Core business back office can read the saved business profile without chan
   assert.match(result.view.text, /No business profile is saved yet/);
   assert.equal(result.view.readOnly, true);
 });
+
+test('Core business back office canonicalises the extracted read operation, not raw message text', async () => {
+  const { adapter, task } = fixture('show me my quotes');
+  const result = await adapter.start({ actorId: 'owner-1', task });
+  assert.equal(result.ok, true);
+  assert.equal(result.view.operation, 'LIST_QUOTES');
+  assert.match(result.view.text, /No quotes yet/);
+});
