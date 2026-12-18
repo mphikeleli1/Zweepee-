@@ -201,3 +201,104 @@ test('assumption changes use dedicated authority and reject invalid supersession
   });
   assert.equal(result.code, 'PROJECT_ASSUMPTION_SUPERSESSION_TARGET_INVALID');
 });
+
+test('professional work items require independent workspace review before acceptance', async () => {
+  let project = base();
+  let result = await apply(project, 'WORK_ITEM_CREATE', {
+    workItem: {
+      workItemId: 'specialist-deliverable', type: 'DELIVERABLE',
+      title: 'Prepare specialist deliverable', description: 'Role-specific work output',
+      workstreamId: 'fieldwork', priority: 'HIGH', ownerActorId: 'worker-1',
+      requiresReview: true
+    }
+  });
+  assert.equal(result.ok, true);
+  project = result.project;
+  assert.equal(project.workItems[0].createdByActorId, owner);
+  assert.equal(project.workItems[0].workstreamId, 'fieldwork');
+  assert.equal(project.workItems[0].priority, 'HIGH');
+
+  result = await apply(project, 'EVIDENCE_REGISTER', {
+    evidence: {
+      evidenceId: 'specialist-evidence', title: 'Specialist output',
+      kind: 'REPORT', storageRef: 'r2-specialist-evidence',
+      sha256: 'b'.repeat(64), workItemId: 'specialist-deliverable'
+    }
+  });
+  assert.equal(result.ok, true); project = result.project;
+  result = await apply(project, 'WORK_ITEM_STATUS_SET', {
+    workItemId: 'specialist-deliverable', status: 'IN_PROGRESS'
+  });
+  assert.equal(result.ok, true); project = result.project;
+  result = await apply(project, 'WORK_ITEM_STATUS_SET', {
+    workItemId: 'specialist-deliverable', status: 'DONE', evidenceRefs: ['specialist-evidence']
+  });
+  assert.equal(result.code, 'PROJECT_WORK_REVIEW_REQUIRED');
+
+  const memberContext = {
+    actorId: owner, authorize: auth,
+    isActorInWorkspace: async ({ actorId }) => actorId === 'reviewer-1'
+  };
+  result = await applyProjectCommand({
+    project,
+    command: command(project, 'WORK_ITEM_REVIEW_REQUEST', {
+      workItemId: 'specialist-deliverable', reviewerActorId: 'reviewer-1'
+    }, 'review-request-1'),
+    context: memberContext, now: 300
+  });
+  assert.equal(result.ok, true); project = result.project;
+  assert.equal(project.workItems[0].status, 'IN_REVIEW');
+
+  const wrongReviewer = await applyProjectCommand({
+    project,
+    command: command(project, 'WORK_ITEM_REVIEW_DECIDE', {
+      workItemId: 'specialist-deliverable', decision: 'APPROVED', note: 'Approved'
+    }, 'review-wrong-1'),
+    context: { actorId: 'worker-1', authorize: async () => true }, now: 301
+  });
+  assert.equal(wrongReviewer.code, 'PROJECT_WORK_REVIEW_DECISION_UNAUTHORIZED');
+
+  result = await applyProjectCommand({
+    project,
+    command: command(project, 'WORK_ITEM_REVIEW_DECIDE', {
+      workItemId: 'specialist-deliverable', decision: 'APPROVED', note: 'Evidence and output reviewed.'
+    }, 'review-decision-1'),
+    context: { actorId: 'reviewer-1', authorize: async () => true }, now: 302
+  });
+  assert.equal(result.ok, true); project = result.project;
+  result = await apply(project, 'WORK_ITEM_STATUS_SET', {
+    workItemId: 'specialist-deliverable', status: 'DONE', evidenceRefs: ['specialist-evidence']
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.project.workItems[0].review.status, 'APPROVED');
+});
+
+test('professional review rejects self-review and reviewers without workspace membership', async () => {
+  let project = base();
+  let result = await apply(project, 'WORK_ITEM_CREATE', {
+    workItem: { workItemId: 'reviewable', type: 'TASK', title: 'Reviewable task', requiresReview: true, ownerActorId: 'worker-1' }
+  });
+  project = result.project;
+  result = await apply(project, 'EVIDENCE_REGISTER', {
+    evidence: { evidenceId: 'review-evidence', title: 'Evidence', kind: 'REPORT',
+      storageRef: 'r2-review-evidence', sha256: 'c'.repeat(64), workItemId: 'reviewable' }
+  }); project = result.project;
+  result = await apply(project, 'WORK_ITEM_STATUS_SET', { workItemId: 'reviewable', status: 'IN_PROGRESS' });
+  project = result.project;
+  const noMember = await applyProjectCommand({
+    project,
+    command: command(project, 'WORK_ITEM_REVIEW_REQUEST', {
+      workItemId: 'reviewable', reviewerActorId: 'outsider'
+    }, 'review-outsider-1'),
+    context: { actorId: owner, authorize: auth, isActorInWorkspace: async () => false }, now: 303
+  });
+  assert.equal(noMember.code, 'PROJECT_WORK_REVIEWER_NOT_IN_WORKSPACE');
+  const self = await applyProjectCommand({
+    project,
+    command: command(project, 'WORK_ITEM_REVIEW_REQUEST', {
+      workItemId: 'reviewable', reviewerActorId: owner
+    }, 'review-self-1'),
+    context: { actorId: owner, authorize: auth, isActorInWorkspace: async () => true }, now: 304
+  });
+  assert.equal(self.code, 'PROJECT_WORK_REVIEW_REQUEST_INVALID');
+});
