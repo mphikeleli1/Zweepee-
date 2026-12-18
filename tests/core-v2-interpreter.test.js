@@ -564,7 +564,7 @@ test('universal interpreter prompt explicitly routes professional practice setup
 test('universal interpreter enforces mrAI plain-language rules', () => {
   const system = buildCoreInterpretationMessages('Set up my practice')[0].content;
   assert.match(system, /mrAI speaks human, thinks deeply and works precisely/);
-  assert.match(system, /plain, natural and easy to understand/);
+  assert.match(system, /natural, everyday language that is easy to understand/);
   assert.match(system, /Never use technical jargon/);
   assert.match(system, /Ask only one clear question at a time/);
   assert.match(system, /Every message a person sees or hears must use plain, everyday language/);
