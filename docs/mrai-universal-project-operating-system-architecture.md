@@ -358,6 +358,12 @@ The project OS is therefore **not live in production**. PR #296 remains a draft 
 This document describes the architecture and current implementation boundary.
 
 
+## 6B. Dedicated science and laboratory depth
+
+The science catalogue explicitly covers life and biomedical sciences, virology, microbiology, molecular biology and genetics, immunology, cell biology, biochemistry, bioinformatics, clinical research coordination, epidemiology/public health, analytical chemistry, physics, materials science, food science, ecology/conservation biology and agricultural biotechnology. Separate operating profiles cover life-science research, physical/chemical sciences, laboratory operations and epidemiology/public health.
+
+Each specialisation carries its own workflows, research/sample/data records, provenance and quality controls, optional integrations and boundaries. Virology and microbiology workflows are administrative and research-coordination support only: they do not provide pathogen handling, culturing, propagation or biosafety instructions. Clinical and human-subject research requires applicable institutional approvals, consent and restricted data access. Qualified scientists and authorised institutions retain all scientific, clinical, biosafety and regulatory decisions.
+
 ## 6A. Adaptive professional depth engine (implemented planning capability)
 
 The universal work engine is complemented by a data-driven professional depth layer in `src/core/planning/professionalAdaptiveDepth.js`. It consumes canonical profession and specialisation IDs; it does not match phrases, invoke providers, provide professional advice or execute work.
