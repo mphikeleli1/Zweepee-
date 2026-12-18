@@ -31,6 +31,7 @@ export function buildProfessionalProjectWorkPlan({
     const suffix = stream.id.replace(/[^A-Za-z0-9:_-]/g, '-');
     return {
       workstreamId: stream.id,
+      requiresReview: stream.requiresReview === true,
       commandId: `${commandIdPrefix}-${suffix}`,
       workItemId: `${commandIdPrefix}-wi-${suffix}`,
       type: 'WORK_PACKAGE',
@@ -122,6 +123,7 @@ export async function applyProfessionalProjectWorkPlan({
             ownerActorId: item.ownerActorId,
             dueAt: null,
             dependsOn: item.dependsOn,
+            requiresReview: item.requiresReview === true,
             acceptanceCriteria: item.acceptanceCriteria
           }
         }
