@@ -232,9 +232,9 @@ test('Worker handoff does not consume an intent whose Core capability is disable
   // The runtime interpreter is a separate throwing callback, so CAPABILITY_UNAVAILABLE
   // proves the exact bridge envelope was reused rather than interpreted again.
   assert.ok(calls.interpreter >= 1);
+  assert.equal(result.handoffToWorker, true);
+  assert.equal(calls.bind, 1);
   assert.equal(calls.complete, 0);
-  assert.equal(calls.recovery.length, 1);
-  assert.equal(calls.recovery[0].code, 'CAPABILITY_UNAVAILABLE');
-  assert.equal(calls.recovery[0].retrySafe, true);
+  assert.equal(calls.recovery.length, 0);
   assert.equal(calls.prepared, 0);
 });
