@@ -4183,6 +4183,13 @@ export class WhatsAppSessionEngine {
       }
       if (choice === 'quote' || choice === 'trades_quote') {
         const tradesQuote = choice === 'trades_quote';
+        // The user has explicitly selected the business journey. Preserve any
+        // active employment onboarding checkpoint, but park it so it cannot
+        // consume this validated business dispatch.
+        if (session.jobOnboardingActive) {
+          session.jobOnboardingActive = false;
+          session.parkedJobOnboarding = true;
+        }
         session.orchestrationDispatch = {
           taskId: pendingBusinessChoice.taskId,
           intent: 'BUSINESS_HELP',
@@ -4196,6 +4203,12 @@ export class WhatsAppSessionEngine {
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
+        // Preserve employment progress while giving the explicitly selected
+        // invoice flow exclusive ownership of this message.
+        if (session.jobOnboardingActive) {
+          session.jobOnboardingActive = false;
+          session.parkedJobOnboarding = true;
+        }
         session.orchestrationDispatch = { taskId: pendingBusinessChoice.taskId, intent: 'BUSINESS_HELP', evidence: pendingBusinessChoice.evidence, entities: { business_operation: 'CREATE_INVOICE' }, dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE' };
         await this.saveSession(waId, session);
         return await this.handleIncomingMessage(waId, text, null, null, session.orchestrationDispatch);
