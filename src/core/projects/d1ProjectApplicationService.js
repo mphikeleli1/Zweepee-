@@ -66,6 +66,7 @@ export function createD1ProjectApplicationService({
   verifyProjectApproval,
   evidenceBucket,
   evidenceEncryptionSecret = encryptionSecret,
+  systemActorId = null,
   now = () => Date.now()
 } = {}) {
   if (typeof resolveWorkspaceAuthorityContext !== 'function') {
@@ -142,21 +143,46 @@ export function createD1ProjectApplicationService({
     },
 
     /**
-     * Finalize aggregate unlink while the evidence ledger remains DELETE_PENDING.
-     * A retry after a successful unlink is safe because an absent reference is success.
+     * Authorize bounded server-side recovery for one pending evidence record.
+     * This is not a user permission and must only be called by trusted scheduled composition.
+     */
+    async authorizeEvidenceRecovery({ actorId, workspaceId, projectId, evidenceId } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId || ![workspaceId,projectId,evidenceId].every(v => ID.test(v || ''))) return false;
+      try {
+        const project = await projects.getByProjectId(projectId);
+        if (!project || project.workspaceId !== workspaceId) return false;
+        const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId });
+        return record?.status === 'DELETE_PENDING';
+      } catch (_) { return false; }
+    },
+
+    /**
+     * Internal, narrowly scoped aggregate unlink. Only the configured system actor
+     * may remove an evidence reference, and only while its ledger record is pending deletion.
      */
     async finalizePendingEvidenceDeletion({ actorId, projectId, evidenceId } = {}) {
-      if (![actorId,projectId,evidenceId].every(v => ID.test(v || ''))) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID' };
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId || ![projectId,evidenceId].every(v => ID.test(v || ''))) return { ok:false, code:'PROJECT_EVIDENCE_RECOVERY_NOT_AUTHORIZED' };
       const project = await projects.getByProjectId(projectId);
       if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
       const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId:project.workspaceId });
       if (!record || record.status !== 'DELETE_PENDING') return { ok:false, code:'PROJECT_EVIDENCE_DELETE_NOT_PENDING' };
       if (!project.evidenceRecords.some(item => item.evidenceId === evidenceId)) return { ok:true, duplicate:true, evidenceId };
-      return service.applyCommand({ actorId, projectId, command:{
-        commandId:'evidence-unlink-' + evidenceId, type:'EVIDENCE_UNREGISTER', expectedVersion:project.version, evidenceId
-      }});
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+      const applied = await applyProjectCommand({
+        project,
+        command:{ commandId:'evidence-unlink-' + evidenceId, type:'EVIDENCE_UNREGISTER', expectedVersion:project.version, evidenceId },
+        now:timestamp,
+        context:{ actorId, authorize:async ({ permission }) => permission === 'project.evidence.delete' }
+      });
+      if (!applied.ok) return applied;
+      if (applied.duplicate) return { ok:true, duplicate:true, evidenceId };
+      let saved = false;
+      try { saved = await projects.compareAndSwapInWorkspace(project.workspaceId, project.projectId, project.version, applied.project); }
+      catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_UNLINK_PERSISTENCE_UNCERTAIN', retrySafe:false }; }
+      if (!saved) return { ok:false, code:'PROJECT_VERSION_CONFLICT', retrySafe:true };
+      return { ok:true, evidenceId, projectVersion:applied.project.version };
     },
-
     /**
      * Read evidence lifecycle history only with both project read and organisation audit authority.
      */
