@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createBusinessBackOfficeReadAdapter } from '../src/core/adapters/businessBackOfficeReadAdapter.js';
+
+function fixture(operation, kvValue = null) {
+  const task = {
+    actorId: 'owner-1', taskId: 'task-1', capabilityId: 'business.administration',
+    intent: 'BUSINESS_HELP', entities: [{ type: 'operation', value: operation }],
+    status: 'PLANNED', version: 1, preparedActionRef: null
+  };
+  const taskStore = {
+    async get(actorId, taskId) {
+      return actorId === task.actorId && taskId === task.taskId ? structuredClone(task) : null;
+    },
+    async compareAndSwap(actorId, taskId, version, status, next) {
+      if (actorId !== task.actorId || taskId !== task.taskId ||
+          version !== task.version || status !== task.status) return false;
+      Object.assign(task, structuredClone(next));
+      return true;
+    }
+  };
+  const env = {
+    USERS_KV: {
+      async get(key) {
+        if (key === 'ledger:owner-1') return kvValue;
+        return null;
+      }
+    }
+  };
+  return { adapter: createBusinessBackOfficeReadAdapter({ taskStore, env }), task };
+}
+
+test('Core business back office prepares an owner-scoped outstanding-invoice view without writing the ledger', async () => {
+  const raw = JSON.stringify({
+    seq: { QUOTE: 0, INVOICE: 2 },
+    docs: [
+      { no: 'INV-0001', kind: 'INVOICE', customer: 'Acme', total: 1250, date: '2026-12-01', paid: false },
+      { no: 'INV-0002', kind: 'INVOICE', customer: 'Beta', total: 500, date: '2026-12-02', paid: true }
+    ]
+  });
+  const { adapter, task } = fixture('show outstanding invoices', raw);
+  const result = await adapter.start({ actorId: 'owner-1', task, now: 100 });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'BUSINESS_BACK_OFFICE_VIEW_PREPARED');
+  assert.equal(result.view.operation, 'SHOW_OUTSTANDING');
+  assert.equal(result.view.readOnly, true);
+  assert.match(result.view.text, /Acme/);
+  assert.doesNotMatch(result.view.text, /Beta/);
+  assert.equal(task.status, 'PREPARED');
+});
+
+test('Core business back office refuses write operations until approval and execution contracts exist', async () => {
+  const { adapter, task } = fixture('mark invoice paid');
+  const result = await adapter.start({ actorId: 'owner-1', task });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED');
+  assert.equal(task.status, 'PLANNED');
+  assert.equal(task.preparedActionRef, null);
+});
+
+test('Core business back office can read the saved business profile without changing it', async () => {
+  const { adapter, task } = fixture('show business profile');
+  const result = await adapter.start({ actorId: 'owner-1', task });
+  assert.equal(result.ok, true);
+  assert.equal(result.view.operation, 'SHOW_BUSINESS_PROFILE');
+  assert.match(result.view.text, /No business profile is saved yet/);
+  assert.equal(result.view.readOnly, true);
+});
