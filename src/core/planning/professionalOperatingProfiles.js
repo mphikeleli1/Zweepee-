@@ -575,7 +575,8 @@ export const PROFESSIONAL_OPERATING_PROFILES = Object.freeze([
             : ['invoices.prepare', 'payments.read_if_selected']
     }))
   }))
-\n].map(Object.freeze));
+
+].map(Object.freeze));
 
 const PROFILE_BY_ID = new Map(PROFESSIONAL_OPERATING_PROFILES.map((profile) => [profile.id, profile]));
 
