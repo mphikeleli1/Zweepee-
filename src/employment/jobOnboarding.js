@@ -2029,7 +2029,7 @@ export class JobSeekerOnboardingEngine {
       return { text: '⏸️ Your progress is saved. Reply RESUME when you are ready to continue.' };
     }
     if (state.isPaused) {
-      if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME whenever you'd like to continue.' };
+      if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME whenever you’d like to continue.' };
       state.isPaused = false;
       await this.saveOnboardingState(waId, state);
       return { text: `▶️ Welcome back. ${QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT}` };
