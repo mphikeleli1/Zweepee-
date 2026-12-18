@@ -4776,10 +4776,17 @@ const worker = {
             systemActorId,
             now: () => Date.now()
           });
-          return runProjectReminderReconciliationPage({
+          const result = await runProjectReminderReconciliationPage({
             db: env.DB, service: projectService, systemActorId,
             now: Date.now(), pageSize: 50
           });
+          if (result?.ok !== true) {
+            const error = new Error(result?.code || 'PROJECT_REMINDER_RECONCILIATION_FAILED');
+            error.code = result?.code || 'PROJECT_REMINDER_RECONCILIATION_FAILED';
+            error.resultSummary = result;
+            throw error;
+          }
+          return result;
         }
       });
       tasks.push(projectReminderTask);
