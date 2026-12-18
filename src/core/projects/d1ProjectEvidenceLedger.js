@@ -11,9 +11,9 @@ const STATES = new Set(['INITIATED','QUARANTINED','SCANNING','AVAILABLE','REJECT
 const CLASSIFICATIONS = new Set(['INTERNAL','CONFIDENTIAL','RESTRICTED']);
 const TRANSITION_FIELDS = new Set(['status','quarantineRef','storageRef','sha256','contentType','byteLength','scanProvider','scanResult','rejectionCode']);
 const TRANSITIONS = Object.freeze({
-  INITIATED: new Set(['QUARANTINED','REJECTED']),
-  QUARANTINED: new Set(['SCANNING','REJECTED']),
-  SCANNING: new Set(['AVAILABLE','QUARANTINED','REJECTED']),
+  INITIATED: new Set(['QUARANTINED','REJECTED','DELETE_PENDING']),
+  QUARANTINED: new Set(['SCANNING','REJECTED','DELETE_PENDING']),
+  SCANNING: new Set(['AVAILABLE','QUARANTINED','REJECTED','DELETE_PENDING']),
   AVAILABLE: new Set(['DELETE_PENDING']),
   REJECTED: new Set(['DELETE_PENDING']),
   DELETE_PENDING: new Set(['DELETED']),
