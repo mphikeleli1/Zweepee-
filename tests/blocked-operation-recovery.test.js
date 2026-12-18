@@ -238,7 +238,7 @@ test('deterministic expiry confirmation retains the exact blocked-operation jour
     },
     activeJourneys: [{
       type: 'blocked-operation-expiry-confirmation',
-      selector: 'KFC',
+      selector: 'merchant order in Sandton',
       answerContract: { type: 'choice', values: ['yes', 'no'] }
     }]
   });
@@ -413,7 +413,7 @@ test('Retry classifier receives a later expired KFC operation even when other jo
     type: 'blocked-operation-expiry-confirmation',
     selector: 'KFC',
     journeyLabel: 'KFC in Sandton',
-    currentQuestion: 'This saved KFC operation expired. Ask whether the user wants to retry this exact saved operation.',
+    currentQuestion: 'This saved merchant order in Sandton expired. Ask whether the user wants to retry this exact saved operation.',
     answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry', 'try again', 'continue'] } }
   });
   let aiCalls = 0;
@@ -427,12 +427,12 @@ test('Retry classifier receives a later expired KFC operation even when other jo
   };
   const messages = buildMessages('Retry', context);
   assert.match(messages[0].content, /blocked-operation-expiry-confirmation/);
-  assert.match(messages[0].content, /KFC in Sandton/);
-  assert.match(messages[0].content, /This saved KFC operation expired/);
+  assert.match(messages[0].content, /merchant order in Sandton/);
+  assert.match(messages[0].content, /This saved merchant order in Sandton expired/);
   const result = await interpretMessage(env, 'Retry', context);
   assert.equal(result.ok, true);
   assert.equal(result.model, 'deterministic-choice',
-    'one exact Retry alias uniquely identifies the saved KFC operation; unrelated journeys must not force an AI guess');
+    'one exact Retry alias uniquely identifies the saved operation; unrelated journeys must not force an AI guess');
   assert.equal(result.interpretation.active_journey_response.is_answer, true);
   assert.equal(result.interpretation.active_journey_response.journey_type, 'blocked-operation-expiry-confirmation');
   assert.equal(result.interpretation.active_journey_response.answer_value, 'yes');
