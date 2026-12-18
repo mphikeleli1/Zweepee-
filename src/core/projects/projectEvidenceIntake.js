@@ -45,10 +45,20 @@ export function createProjectEvidenceIntake({
   async function transition(record, next) {
     const timestamp = now();
     if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
-    return ledger.transition({
-      evidenceId:record.evidenceId, projectId:record.projectId, workspaceId:record.workspaceId,
-      expectedVersion:record.version, next, now:timestamp, actorId:systemActorId
-    });
+    let result;
+    try {
+      result = await ledger.transition({
+        evidenceId:record.evidenceId, projectId:record.projectId, workspaceId:record.workspaceId,
+        expectedVersion:record.version, next, now:timestamp, actorId:systemActorId
+      });
+    } catch (_) {
+      return { ok:false, code:'PROJECT_EVIDENCE_TRANSITION_UNCERTAIN', retrySafe:false };
+    }
+    if (!result || result.ok !== true) return result || { ok:false, code:'PROJECT_EVIDENCE_TRANSITION_UNCERTAIN', retrySafe:false };
+    if (!result.record || result.record.evidenceId !== record.evidenceId || result.record.projectId !== record.projectId || result.record.workspaceId !== record.workspaceId || result.record.version !== record.version + 1 || result.record.status !== next.status) {
+      return { ok:false, code:'PROJECT_EVIDENCE_TRANSITION_RESULT_INVALID', retrySafe:false };
+    }
+    return result;
   }
 
   return Object.freeze({
@@ -68,11 +78,18 @@ export function createProjectEvidenceIntake({
       if (!ID.test(evidenceId || '')) return { ok:false, code:'PROJECT_EVIDENCE_ID_INVALID' };
       const createdAt = now();
       if (!Number.isSafeInteger(createdAt) || createdAt < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
-      const created = await ledger.create({
-        evidenceId, projectId, workspaceId, ownerActorId:actorId, classification,
-        status:'INITIATED', version:1, createdAt, updatedAt:createdAt
-      });
-      if (!created.ok) return created;
+      let created;
+      try {
+        created = await ledger.create({
+          evidenceId, projectId, workspaceId, ownerActorId:actorId, classification,
+          status:'INITIATED', version:1, createdAt, updatedAt:createdAt
+        });
+      } catch (_) {
+        return { ok:false, code:'PROJECT_EVIDENCE_CREATE_UNCERTAIN', retrySafe:false, evidenceId };
+      }
+      if (!created || created.ok !== true || !created.record || created.record.evidenceId !== evidenceId || created.record.projectId !== projectId || created.record.workspaceId !== workspaceId || created.record.ownerActorId !== actorId || created.record.status !== 'INITIATED' || created.record.version !== 1) {
+        return { ok:false, code:created && created.code || 'PROJECT_EVIDENCE_CREATE_UNCERTAIN', retrySafe:false, evidenceId };
+      }
 
       let staged;
       try { staged = await quarantineStorage.put({
