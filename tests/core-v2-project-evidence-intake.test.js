@@ -6,13 +6,14 @@ async function hashBytes(bytes) {
   const hash=await crypto.subtle.digest('SHA-256',bytes);
   return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
 }
-function fixture({clean=true, scannerThrows=false}={}) {
+function fixture({clean=true, scannerThrows=false, registerEvidence=null}={}) {
   const records = new Map();
   const objects = new Map();
   let seq=0, time=100;
   const ledger={
     async create(r){ if(records.has(r.evidenceId)) return {ok:false,code:'duplicate'}; records.set(r.evidenceId,{...r}); return {ok:true,record:{...r}}; },
     async get({evidenceId}){ return records.has(evidenceId)?{...records.get(evidenceId)}:null; },
+    async markRegistered({evidenceId}){const r=records.get(evidenceId);if(!r||r.status!=='AVAILABLE')return {ok:false};r.registrationStatus='REGISTERED';return {ok:true};},
     async transition({evidenceId,expectedVersion,next,now}) {
       const r=records.get(evidenceId);
       if(!r || r.version!==expectedVersion) return {ok:false,code:'conflict'};
@@ -31,7 +32,7 @@ function fixture({clean=true, scannerThrows=false}={}) {
   const intake=createProjectEvidenceIntake({
     ledger,quarantineStorage:makeStorage('q'),finalStorage:makeStorage('f'),systemActorId:'mrai-system-evidence',
     scanner:{async scan(){if(scannerThrows) throw Error('offline'); return {clean,provider:'test-scanner'};}},
-    authorize:async()=>true,
+    authorize:async()=>true,registerEvidence,
     now:()=>++time,idFactory:()=> 'evidence-'+String(++seq)
   });
   return {intake,records};
@@ -169,4 +170,13 @@ test('a clean file is not reported as fully ingested until project aggregate reg
  assert.equal(result.code,'PROJECT_EVIDENCE_REGISTRATION_PENDING');
  assert.equal(result.evidence.status,'AVAILABLE');
  assert.equal(records.get('evidence-register-pending').status,'AVAILABLE');
+});
+
+test('successful project aggregate registration is durably marked registered',async()=>{
+ let calls=0;
+ const {intake,records}=fixture({registerEvidence:async()=>{calls++;return {ok:true};}});
+ const result=await intake.ingest(input);
+ assert.equal(result.ok,true);
+ assert.equal(calls,1);
+ assert.equal(records.get(result.evidence.evidenceId).registrationStatus,'REGISTERED');
 });
