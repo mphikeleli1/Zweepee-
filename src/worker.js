@@ -279,6 +279,16 @@ export function extractMetaWhatsAppMessages(body) {
   return messages;
 }
 
+// Meta delivers media as typed messages, not the Green-API normalized shape.
+// Until a Core-owned modality adapter can safely fetch and process the media,
+// surface the type to Core and fail closed rather than silently dropping it.
+export function getMetaUnsupportedMediaType(message) {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) return null;
+  const type = typeof message.type === 'string' ? message.type.trim().toLowerCase() : '';
+  if (!type || ['text', 'interactive', 'location', 'button'].includes(type)) return null;
+  return /^[a-z0-9_-]{1,40}$/.test(type) ? type : 'unknown';
+}
+
 export function isRetryableCourierBookingFailure(booking) {
   // Only an explicit provider response that guarantees no booking was created
   // may be retried. Timeouts, 5xx, malformed acknowledgements and persistence
@@ -1096,9 +1106,10 @@ const worker = {
           let messageText;
           let buttonPayload;
           let locationObj;
+          let unsupportedMedia;
           let inboundMessageId = null;
           if (greenMessage) {
-            ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
+            ({ sender, messageText, buttonPayload, locationObj, unsupportedMedia } = greenMessage);
             inboundMessageId = greenMessage.messageId || null;
           } else {
             inboundMessageId = typeof metaMessage?.id === 'string' ? metaMessage.id : null;
@@ -1106,6 +1117,7 @@ const worker = {
             messageText = metaMessage?.text?.body || '';
             buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
+            unsupportedMedia = getMetaUnsupportedMediaType(metaMessage);
           }
           // Validate the same provider-ID contract used by durable deduplication.
           // Meta messages also require a sender identity before any session handling.
@@ -1668,8 +1680,8 @@ const worker = {
             kind: greenMessage.media.kind || 'media',
             fileName: greenMessage.media.fileName || null,
             mimeType: greenMessage.media.mimeType || greenMessage.media.contentType || null
-          } : greenMessage?.unsupportedMedia ? {
-            kind: String(greenMessage.unsupportedMedia).slice(0, 40)
+          } : unsupportedMedia ? {
+            kind: String(unsupportedMedia).slice(0, 40)
           } : greenMessage?.audio ? {
             kind: 'audio',
             transcriptionFailed: voiceTranscriptionFailed
@@ -1959,8 +1971,8 @@ const worker = {
           await transportAdapter.sendMessage(sender, { text: menuImageExtractionFailure });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (greenMessage?.unsupportedMedia && !String(messageText || '').trim()) {
-          await transportAdapter.sendMessage(sender, { text: `I can't read ${String(greenMessage.unsupportedMedia).slice(0, 40)}s yet. Please type what you need, or send a voice note. 🙏` });
+        if (unsupportedMedia && !String(messageText || '').trim()) {
+          await transportAdapter.sendMessage(sender, { text: `I can't read ${String(unsupportedMedia).slice(0, 40)}s yet. Please type what you need, or send a voice note. 🙏` });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media?.kind === 'document') {
