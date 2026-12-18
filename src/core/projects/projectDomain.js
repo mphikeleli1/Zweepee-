@@ -546,6 +546,11 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     if (evidence.workItemId && !project.workItems.some((item) => item.workItemId === evidence.workItemId)) {
       return fail('PROJECT_EVIDENCE_WORK_ITEM_NOT_FOUND');
     }
+    if (evidence.workItemId) {
+      const linkedItem = project.workItems.find((item) => item.workItemId === evidence.workItemId);
+      if (['DONE', 'CANCELLED'].includes(linkedItem.status)) return fail('PROJECT_WORK_ITEM_CLOSED');
+      if (['PENDING', 'APPROVED'].includes(linkedItem.review?.status)) return fail('PROJECT_WORK_EVIDENCE_LOCKED_DURING_REVIEW');
+    }
     changes.evidenceRecords = [...project.evidenceRecords, {
       evidenceId: evidence.evidenceId, title: evidence.title.trim(), kind: evidence.kind,
       storageRef: evidence.storageRef, sha256: evidence.sha256.toLowerCase(),
