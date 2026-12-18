@@ -273,7 +273,11 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       DONE: [],
       CANCELLED: []
     };
-    if (!allowedTransitions[item.status]?.includes(command.status)) return fail('PROJECT_WORK_STATUS_TRANSITION_INVALID');
+    const approvedReviewCompletion = item.status === 'IN_REVIEW' &&
+      item.review?.status === 'APPROVED' && command.status === 'DONE';
+    if (!allowedTransitions[item.status]?.includes(command.status) && !approvedReviewCompletion) {
+      return fail('PROJECT_WORK_STATUS_TRANSITION_INVALID');
+    }
     if (command.status === 'IN_PROGRESS' && item.dependsOn.some((id) =>
       project.workItems.find((candidate) => candidate.workItemId === id)?.status !== 'DONE')) {
       return fail('PROJECT_DEPENDENCIES_NOT_COMPLETE');
