@@ -49,7 +49,7 @@ test('rejects identity swaps, classification swaps and digest mismatches', async
   const storage = createProjectEvidenceStorage({ bucket, encryptionSecret: secret, idFactory: () => '0123456789abcdef' });
   const saved = await storage.put({ ...identity, bytes: new TextEncoder().encode('proof'), contentType: 'text/plain' });
   const args = { ...identity, storageRef: saved.evidence.storageRef, expectedSha256: saved.evidence.sha256 };
-  assert.equal((await storage.get({ ...args, actorId: 'actor-2' })).code, 'PROJECT_EVIDENCE_DECRYPTION_FAILED');
+  assert.equal((await storage.get({ ...args, actorId: 'actor-2' })).code, 'PROJECT_EVIDENCE_METADATA_MISMATCH');
   assert.equal((await storage.get({ ...args, classification: 'INTERNAL' })).code, 'PROJECT_EVIDENCE_METADATA_MISMATCH');
   assert.equal((await storage.get({ ...args, expectedSha256: '0'.repeat(64) })).code, 'PROJECT_EVIDENCE_METADATA_MISMATCH');
   bucket.objects.get(saved.evidence.storageRef).customMetadata.contentType = 'image/png';
