@@ -191,6 +191,13 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       return fail('PROJECT_WORK_ITEM_INVALID');
     }
     if (project.workItems.some((existing) => existing.workItemId === item.workItemId)) return fail('PROJECT_WORK_ITEM_EXISTS');
+    if (item.ownerActorId) {
+      if (typeof context.isActorInWorkspace !== 'function') return fail('PROJECT_WORK_ASSIGNMENT_AUTHORITY_REQUIRED');
+      let activeOwner = false;
+      try { activeOwner = await context.isActorInWorkspace({ actorId: item.ownerActorId, workspaceId: project.workspaceId }) === true; }
+      catch (_) { return fail('PROJECT_WORK_ASSIGNMENT_AUTHORITY_UNAVAILABLE', { retrySafe: true }); }
+      if (!activeOwner) return fail('PROJECT_WORK_ASSIGNEE_NOT_IN_WORKSPACE');
+    }
     const dependsOn = [...new Set(item.dependsOn || [])];
     if (dependsOn.some((id) => !project.workItems.some((existing) => existing.workItemId === id))) {
       return fail('PROJECT_DEPENDENCY_TARGET_UNKNOWN');
