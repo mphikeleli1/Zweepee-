@@ -1621,6 +1621,7 @@ test('business clarification answer "an invoice" clears the question instead of 
     text: message,
     initialState: completedState(),
     initialSession: { pendingBusinessOperationClarification: pending },
+    captureClassifierContext: true,
     aiResults: [{
       language: 'en',
       tasks: [],
@@ -1634,7 +1635,7 @@ test('business clarification answer "an invoice" clears the question instead of 
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.equal(session.pendingBusinessOperationClarification, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.equal(session.flow?.problem, 'INVOICE', `invoice choice must create an invoice Rule Book checkpoint; saved session=${JSON.stringify(session)}; reply=${reply}`);
+  assert.equal(session.flow?.problem, 'INVOICE', `invoice choice must create an invoice Rule Book checkpoint; saved session=${JSON.stringify(session)}; reply=${reply}; classifier=${JSON.stringify(result.classifierResults)}`);
   assert.ok(reply.length > 0, 'invoice Rule Book must return its next question');
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
 });
