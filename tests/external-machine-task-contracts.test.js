@@ -131,5 +131,5 @@ test('A2A deal proposal is explicitly preview-only and never claims persistence 
   assert.equal(result.transactionCreated, false);
   assert.equal(result.requiresHumanApprovalGate, true);
   assert.match(result.approvalNotice, /only a preview/i);
-  assert.match(result.approvalNotice, /identity-bound/i);
+  assert.match(result.approvalNotice, /signed in to their own mrAI account/i);
 });
