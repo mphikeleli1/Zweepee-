@@ -97,9 +97,9 @@ test('Worker handoff harness binds the exact bridge envelope to one existing Wor
   assert.equal(calls.recovery, 0);
 });
 
-test('Worker handoff refuses a legacy active journey before binding or completing the preclaim', async () => {
+test('Worker handoff returns a legacy active journey without completing or quarantining the preclaim', async () => {
   const message = 'Find me a job as a drone specialist pilot';
-  const calls = { bind: 0, complete: 0, interpreter: 0 };
+  const calls = { bind: 0, complete: 0, recovery: 0, interpreter: 0 };
   const workerIdentity = {
     provider: 'GREEN_API',
     eventId: 'worker-message-legacy-journey',
@@ -159,8 +159,10 @@ test('Worker handoff refuses a legacy active journey before binding or completin
   assert.equal(calls.interpreter, 1);
   // Binding the normalized hash is part of attaching Core to the existing Worker claim;
   // rejection must prevent completion/execution, not this identity-binding step.
+  assert.equal(result.handoffToWorker, true);
   assert.equal(calls.bind, 1);
   assert.equal(calls.complete, 0);
+  assert.equal(calls.recovery, 0);
 });
 
 test('Worker handoff does not consume an intent whose Core capability is disabled', async () => {
