@@ -1,8 +1,19 @@
 # mrAI Universal Project Operating System
 
-Status: architecture specification and implementation plan; not yet an implemented project-management capability.
+Status: architecture specification with partial first-party domain components implemented on the development branch. These components are not yet connected to the production WhatsApp runtime and do not constitute a live project-management service.
 Branch: core2-final-selection-contract-ci
 Scope: any project, programme or portfolio managed by an individual, team, department, institution or organisation.
+
+## Current implementation truth
+
+The development branch now contains:
+- a typed project domain engine for work, dependencies, risks, issues, decisions, changes, assignments, budgets, evidence, procurement and lifecycle transitions;
+- an encrypted D1 project store with version checks;
+- a deterministic schedule calculator for elapsed calendar days and critical-path calculation;
+- closeout checks that prevent completion while work or required reviews remain and require a separately verified, action-specific approval;
+- a read-only project status report that counts work, overdue items, open risks and issues, separates planned, committed and actual amounts, and includes a schedule forecast only when duration data is complete.
+
+These are working software components, not a connected end-user product. The production Worker does not yet route all project requests through this project engine. Natural-language interpretation, trusted authority checks, persistence wiring, user-facing plain-language reports, notifications, approvals, recovery and full end-to-end tests still need integration. Do not describe project management as live until those steps are completed and verified.
 
 ## 1. Product decision
 
