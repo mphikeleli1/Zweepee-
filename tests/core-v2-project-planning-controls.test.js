@@ -13,7 +13,7 @@ async function apply(project, type, extra = {}, commandId = 'cmd-' + (project.ve
   return applyProjectCommand({
     project,
     command: { commandId, expectedVersion: project.version, type, ...extra },
-    context: { actorId: owner, authorize, verifyApproval: async () => true },
+    context: { actorId: owner, authorize, verifyApproval: async () => true, isActorInWorkspace: async () => true },
     now: 200 + project.version
   });
 }
@@ -140,4 +140,33 @@ test('schedule baseline fails closed without a verified approval service', async
     now: 300
   });
   assert.equal(result.code, 'PROJECT_APPROVAL_VERIFICATION_REQUIRED');
+});
+
+test('resource assignment fails closed unless the assignee is an active organisation member', async () => {
+  const project = create();
+  const assignment = {
+    assignmentId: 'assignment-membership', actorId: 'external-person', role: 'Engineer',
+    allocationPercent: 50, startAt: 1000, endAt: 2000
+  };
+  const missingCheck = await applyProjectCommand({
+    project,
+    command: { commandId: 'missing-membership-check', expectedVersion: 1, type: 'RESOURCE_ASSIGN', assignment },
+    context: { actorId: owner, authorize },
+    now: 200
+  });
+  assert.equal(missingCheck.code, 'PROJECT_RESOURCE_MEMBERSHIP_CHECK_REQUIRED');
+  const notMember = await applyProjectCommand({
+    project,
+    command: { commandId: 'not-a-member', expectedVersion: 1, type: 'RESOURCE_ASSIGN', assignment },
+    context: { actorId: owner, authorize, isActorInWorkspace: async () => false },
+    now: 200
+  });
+  assert.equal(notMember.code, 'PROJECT_RESOURCE_ACTOR_NOT_ACTIVE_MEMBER');
+  const member = await applyProjectCommand({
+    project,
+    command: { commandId: 'active-member', expectedVersion: 1, type: 'RESOURCE_ASSIGN', assignment },
+    context: { actorId: owner, authorize, isActorInWorkspace: async () => true },
+    now: 200
+  });
+  assert.equal(member.ok, true);
 });
