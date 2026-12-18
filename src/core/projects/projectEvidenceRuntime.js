@@ -20,7 +20,7 @@ export function createProjectEvidenceRuntime({
   if (!quarantineBucket || typeof quarantineBucket.put !== 'function' || typeof quarantineBucket.get !== 'function' || typeof quarantineBucket.delete !== 'function') throw new TypeError('A private quarantine R2 bucket with delete support is required');
   if (!evidenceBucket || typeof evidenceBucket.put !== 'function' || typeof evidenceBucket.get !== 'function' || typeof evidenceBucket.delete !== 'function') throw new TypeError('A private evidence R2 bucket with delete support is required');
   if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
-  if (!applicationService || typeof applicationService.authorizeEvidenceAction !== 'function' || typeof applicationService.authorizeEvidenceRecovery !== 'function' || typeof applicationService.finalizePendingEvidenceDeletion !== 'function' || typeof applicationService.readEvidenceAudit !== 'function') throw new TypeError('The trusted project application service is required');
+  if (!applicationService || typeof applicationService.authorizeEvidenceAction !== 'function' || typeof applicationService.authorizeEvidenceRecovery !== 'function' || typeof applicationService.finalizePendingEvidenceDeletion !== 'function' || typeof applicationService.readEvidenceAudit !== 'function' || typeof applicationService.registerAvailableEvidence !== 'function') throw new TypeError('The trusted project application service is required');
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(systemActorId || '')) throw new TypeError('A configured system actor identity is required');
   if (typeof now !== 'function') throw new TypeError('A trusted clock is required');
 
@@ -31,6 +31,7 @@ export function createProjectEvidenceRuntime({
   const intake = createProjectEvidenceIntake({
     ledger, quarantineStorage, finalStorage, scanner,
     authorize:({ actorId, workspaceId, projectId, permission }) => applicationService.authorizeEvidenceAction({ actorId, workspaceId, projectId, permission }),
+    registerEvidence: applicationService.registerAvailableEvidence,
     systemActorId, now
   });
   const deletion = createProjectEvidenceDeletion({
@@ -46,6 +47,7 @@ export function createProjectEvidenceRuntime({
     requestDeletion: deletion.requestScoped,
     retryDeletion: deletion.retry,
     recoverPendingDeletions: deletion.recoverPending,
-    readAudit: applicationService.readEvidenceAudit
+    readAudit: applicationService.readEvidenceAudit,
+    registerAvailable: applicationService.registerAvailableEvidence
   });
 }
