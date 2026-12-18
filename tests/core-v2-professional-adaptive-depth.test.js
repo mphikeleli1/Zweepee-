@@ -203,7 +203,7 @@ test('science disciplines and specialist branches have explicit depth packs', ()
     'virology','microbiology','molecular_biology_genetics','immunology','cell_biology',
     'biochemistry','bioinformatics','chemistry_analytical','physics_research','materials_science',
     'food_science','clinical_research_operations','ecology_conservation_biology',
-    'agricultural_biotechnology','laboratory_quality_operations','climate_science','oceanography_marine_science','neuroscience_research','pharmacology_research','toxicology_research'
+    'agricultural_biotechnology','laboratory_quality_operations','climate_science','oceanography_marine_science','neuroscience_research','pharmacology_research','toxicology_research','astronomy_astrophysics','geophysics','soil_science','forestry_science'
   ];
   const ids = new Set(PROFESSIONAL_DEPTH_PACKS.map((pack) => pack.id));
   for (const id of required) assert.ok(ids.has(id), id);
