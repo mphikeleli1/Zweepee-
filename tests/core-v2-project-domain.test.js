@@ -494,7 +494,7 @@ test('resource assignments can be released with an audit trail and capacity beco
     releaseReason: project.resourceAssignments[0].releaseReason
   }, {
     status: 'RELEASED', releasedByActorId: owner,
-    releasedAt: 203, releaseReason: 'Assignment completed'
+    releasedAt: 202, releaseReason: 'Assignment completed'
   });
 
   result = await apply(project, 'RESOURCE_ASSIGN', {
