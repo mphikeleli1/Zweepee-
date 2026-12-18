@@ -252,10 +252,10 @@ test('Core 2.0 default runtime exposes only its five implemented capability adap
     .map((item) => item.capabilityId)
     .sort();
 
-  assert.equal(defaultDomains.length, 24);
-  assert.equal(runtimeDomains.length, 24);
+  assert.equal(defaultDomains.length, 25);
+  assert.equal(runtimeDomains.length, 25);
   assert.deepEqual(registered, expectedRegistered);
-  assert.equal(disabled.length, 19);
+  assert.equal(disabled.length, 20);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
