@@ -6679,6 +6679,6 @@ export class WhatsAppSessionEngine {
       } catch (_) { /* fall through to the normal message */ }
     }
     if (/^\s*(yes|y|no|n|confirm|approve)\s*[.!]?\s*$/i.test(String(text))) return { text: `There is nothing waiting for your answer right now. 👍 What can I help you with, ${userProfile.name}?` };
-    return { text: `I hear you, but I have not yet matched that request to a verified mrAI service. I will not guess, send you to the wrong service, or pretend anything has been done. Please tell me a little more about what outcome you want, and I will identify the right available pathway.` };
+    return { text: `I’m not sure which mrAI service you need yet. I won’t guess or send you to the wrong place. Tell me a little more about what you want to do. Nothing has been started or changed.` };
   }
 }
