@@ -3044,3 +3044,24 @@ test('real Worker handoff preserves an active work-history journey while routing
   const inbound = db.inboundEvents.get('GREEN_API:worker-core-active-journey-001');
   assert.equal(inbound.status, 'COMPLETED', 'the Worker remains responsible for final acknowledgement');
 });
+
+
+test('Core interpretation failure never lets an active legacy journey consume a new request', async () => {
+  const original = originalState();
+  const result = await sendWhatsAppMessage({
+    text: 'Get khc',
+    initialState: original,
+    useCoreInterpreter: true,
+    aiResults: [{ notAValidCoreEnvelope: true }, { stillNotAValidCoreEnvelope: true }]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.result.processed, 1);
+  assert.equal(result.aiCalls >= 1, true, 'the Core interpreter must be called');
+  assert.deepEqual(result.savedState, original, 'failed interpretation must not advance or rewrite the active employment journey');
+  assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 1);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body?.message;
+  assert.match(String(reply || ''), /could not reliably understand/i);
+  assert.match(String(reply || ''), /have not started or changed anything/i);
+  assert.equal(result.sessionKvValues[`session:${sender}`]?.includes('STATE_'), true);
+});
