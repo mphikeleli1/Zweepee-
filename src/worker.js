@@ -5,6 +5,7 @@ import { runProjectReminderReconciliationPage } from './core/projects/projectRem
 import { runGreenApiProjectReminderDeliveryPage } from './core/projects/projectReminderDeliveryRunner.js';
 import { createD1ProjectReminderStore } from './core/projects/d1ProjectReminderStore.js';
 import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
+import { createD1OrganizationAuthorityStore } from './core/organizations/d1OrganizationAuthorityStore.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
@@ -2042,7 +2043,7 @@ const worker = {
             const targetActorId = String(whatsappLinkTask.entities?.actor_id || '').trim();
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-              resolveWorkspaceAuthorityContext: async () => null,
+              resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
               systemActorId, now: () => Date.now()
             });
             if (/^[A-F0-9]{24}$/.test(code)) {
@@ -2082,7 +2083,7 @@ const worker = {
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-              resolveWorkspaceAuthorityContext: async () => null,
+              resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
               systemActorId, now: () => Date.now()
             });
             const revoked = await projectService.revokeProjectWhatsAppActorLink({
@@ -2100,7 +2101,7 @@ const worker = {
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-              resolveWorkspaceAuthorityContext: async () => null,
+              resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
               systemActorId, now: () => Date.now()
             });
             const status = await projectService.readProjectReminderDeliveryStatus({
@@ -4952,7 +4953,7 @@ const worker = {
           const projectService = createD1ProjectApplicationService({
             db: env.DB,
             encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-            resolveWorkspaceAuthorityContext: async () => null,
+            resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
             systemActorId,
             now: () => Date.now()
           });
@@ -4985,7 +4986,7 @@ const worker = {
             const projectService = createD1ProjectApplicationService({
               db: env.DB,
               encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-              resolveWorkspaceAuthorityContext: async () => null,
+              resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
               systemActorId,
               now: () => Date.now()
             });
