@@ -85,6 +85,18 @@ test('Core 2.0 runtime refuses to start without isolated D1 and AI bindings', ()
   }), /Workers AI/);
 });
 
+test('Core 2.0 rejects modality adapters that cannot prepare interpretation input', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const adapter = {
+    async handle() { return { ok: true }; },
+    async reconcile() { return { ok: true }; }
+  };
+  assert.throws(() => createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    modalityAdapters: { IMAGE: adapter }
+  }), /deterministic interpret\\(\\), handle\\(\\) and reconcile\\(\\)/);
+});
+
 test('Core 2.0 exposes built-in merchant discovery as preparation-only and disables unconnected domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
