@@ -67,6 +67,8 @@ test('work items, dependencies and evidence-based deliverables are validated', a
   assert.equal(result.ok, true); project = result.project;
   result = await apply(project, 'WORK_ITEM_STATUS_SET', { workItemId: 'structure', status: 'IN_PROGRESS' });
   assert.equal(result.code, 'PROJECT_DEPENDENCIES_NOT_COMPLETE');
+  result = await apply(project, 'WORK_ITEM_STATUS_SET', { workItemId: 'foundation', status: 'IN_PROGRESS' });
+  assert.equal(result.ok, true); project = result.project;
   result = await apply(project, 'WORK_ITEM_STATUS_SET', { workItemId: 'foundation', status: 'DONE' });
   assert.equal(result.ok, true); project = result.project;
   result = await apply(project, 'WORK_ITEM_STATUS_SET', { workItemId: 'structure', status: 'DONE' });
@@ -270,6 +272,10 @@ test('professional work items require independent workspace review before accept
     context: { actorId: 'reviewer-1', authorize: async () => true }, now: 302
   });
   assert.equal(result.ok, true); project = result.project;
+  const changedEvidence = await apply(project, 'WORK_ITEM_STATUS_SET', {
+    workItemId: 'specialist-deliverable', status: 'DONE', evidenceRefs: []
+  });
+  assert.equal(changedEvidence.code, 'PROJECT_WORK_REVIEW_EVIDENCE_MISMATCH');
   result = await apply(project, 'WORK_ITEM_STATUS_SET', {
     workItemId: 'specialist-deliverable', status: 'DONE', evidenceRefs: ['specialist-evidence']
   });
