@@ -51,6 +51,14 @@ The 23 capability domains are:
 - Consequently, the typed Core coordinator fails closed with `INBOUND_MODALITY_ADAPTER_UNAVAILABLE` for these modalities until a deterministic adapter is supplied and tested.
 - Production media preprocessing and provider-specific handling must be preserved and moved behind reviewed Core-owned boundaries before typed ingress cutover. Do not treat the typed envelope schema as proof that those modalities are already wired.
 
+### Provider modality and agent ingress gaps
+
+- The Meta webhook extractor currently passes through provider messages, but the production normalizer maps only text bodies, interactive button/list replies and location objects into the common session inputs. Meta image, document and audio message payloads are not yet converted into Core typed envelopes in this path.
+- Green-API has provider-specific media handling, including document/audio/image branches, but those branches still need to be moved behind deterministic Core modality adapters with the original provider event ID, sender ownership, media download validation, idempotency and recovery preserved.
+- Core's typed inbound coordinator has the right fail-closed contract, but the production Worker does not yet instantiate the Core runtime or call that typed coordinator for these WhatsApp media events. The existence of coordinateInboundEnvelope is not production ingress coverage.
+- Authenticated /api/v25/mcp/rpc and /api/v25/mcp/tools and /api/v25/a2a/interop routes currently call their legacy MCPServerAdapter and ExternalAgentInteropAdapter handlers directly after bearer-token authentication and rate limiting. Authentication is necessary but does not establish Core intent/task authorization. These user/agent request surfaces remain explicit Core-gate migration blockers.
+- Provider callbacks (OAuth, payment, courier and fulfilment events) are a separate class of machine-event ingress. They must retain provider signature/authentication, event identity, idempotency and reconciliation; they should not be sent through natural-language interpretation.
+
 ### Production ingress and execution
 
 - The production Worker uses `interpretWhatsAppWithCore` as its natural-language interpretation bridge. Core validates intent, evidence and entities before the existing deterministic handler contract receives them.
