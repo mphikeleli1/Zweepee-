@@ -227,7 +227,17 @@ async function coordinateClaimedInboundMessage({
     if (!isValidatedInterpretation(validatedEnvelope)) {
       return fail('PREVALIDATED_ENVELOPE_NOT_CORE_VALIDATED');
     }
-    if (legacyJourneyContextPresent === true || active.length > 0 || validatedEnvelope.journey?.disposition !== 'NONE') {
+    if (active.length > 0) {
+      return fail('PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED', { retrySafe: true });
+    }
+    if (legacyJourneyContextPresent === true) {
+      // The Worker still owns this legacy conversation. Hand the same claimed
+      // event back before Core persists, quarantines or completes anything.
+      return fail('PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED', {
+        handoffToWorker: true
+      });
+    }
+    if (validatedEnvelope.journey?.disposition !== 'NONE') {
       return fail('PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED', { retrySafe: true });
     }
     interpretation = { ok: true, value: validatedEnvelope, attempts: [] };
