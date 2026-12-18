@@ -42,6 +42,9 @@ test('WhatsApp Core bridge returns grounded job intent in the legacy handler con
   assert.equal(result.interpretation.tasks[0].entities.target_role, 'drone specialist pilot');
   assert.equal(result.interpretation.active_journey_response.is_answer, false);
   assert.equal(result.coreSchemaVersion, '2.0');
+  assert.equal(result.validatedEnvelope.schemaVersion, '2.0');
+  assert.equal(result.validatedEnvelope.tasks[0].intent, 'JOB_SEEKING');
+  assert.equal(result.validatedEnvelope.tasks[0].entities[0].value, 'drone specialist pilot');
 });
 
 test('WhatsApp Core bridge preserves KFC food intent without a legacy phrase classifier', async () => {
