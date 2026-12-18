@@ -259,6 +259,10 @@ test('professional work items require independent workspace review before accept
       storageRef: 'r2-late-evidence', sha256: 'd'.repeat(64), workItemId: 'specialist-deliverable' }
   });
   assert.equal(evidenceChangedDuringReview.code, 'PROJECT_WORK_EVIDENCE_LOCKED_DURING_REVIEW');
+  const evidenceDeletedDuringReview = await apply(project, 'EVIDENCE_UNREGISTER', {
+    evidenceId: 'specialist-evidence'
+  });
+  assert.equal(evidenceDeletedDuringReview.code, 'PROJECT_EVIDENCE_IN_USE');
 
   const wrongReviewer = await applyProjectCommand({
     project,
