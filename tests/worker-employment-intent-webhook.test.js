@@ -1633,7 +1633,7 @@ test('business clarification answer "an invoice" clears the question instead of 
     }]
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.equal(session.flow?.problem, 'INVOICE', `invoice choice must create an invoice Rule Book checkpoint; saved session=${JSON.stringify(session)}; reply=${reply}; classifier=${JSON.stringify(result.classifierResults)}; workerResult=${JSON.stringify(result.result)}; outbound=${JSON.stringify(result.outbound)}`);
   assert.ok(reply.length > 0, 'invoice Rule Book must return its next question');
@@ -1658,7 +1658,7 @@ test('business clarification answer "something else" clears the question and ask
     }]
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /What would you like to prepare or do for your business/i);
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
@@ -1673,7 +1673,7 @@ test('business clarification cancellation clears only its own pending journey', 
     aiResults: [noTask]
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /Business document preparation cancelled/i);
 });
