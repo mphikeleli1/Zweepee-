@@ -2086,6 +2086,35 @@ test('Google Workspace service choice survives a WhatsApp follow-up and clears a
   assert.match(reply, /Google connection is not configured yet/i);
 });
 
+test('an unrelated request does not consume a pending Google service choice', async () => {
+  const first = await sendWhatsAppMessage({
+    text: 'Connect my Google account',
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('GOOGLE_ACCOUNT_CONNECT', 'Connect my Google account', 'connect Google account')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const second = await sendWhatsAppMessage({
+    text: 'What is the weather like?',
+    initialState: completedState(),
+    sessionsKv: first.sessionsKv,
+    aiResults: [{
+      language: 'en',
+      tasks: [task('SMALL_TALK_GREETING', 'What is the weather like?', 'answer unrelated question')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const saved = JSON.parse(second.sessionKvValues[`session:${sender}`]);
+  assert.equal(saved.pendingGoogleCapabilitySelection, true,
+    'an unrelated request must not silently cancel the Google service selection');
+  assert.match(JSON.stringify(second.aiInputs), /Google Workspace service selection/,
+    'the pending choice remains available for the user to resume later');
+});
+
 test('unvalidated Google Drive request cannot fall through to a legacy raw-text handler', async () => {
   const original = completedState();
   const message = 'Show my Drive files';
