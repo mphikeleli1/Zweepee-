@@ -58,6 +58,15 @@ The 23 capability domains are:
 - Existing deterministic service handlers and their state, provider integrations, recovery, approvals and side-effect controls remain in place. This preserves service behaviour during migration, but it means Core 2.0 is not yet the sole production orchestration/runtime gate.
 - The legacy handler layer must be migrated service-family by service-family. Do not remove or bypass it until the corresponding Core adapter has passed feature parity, state continuity, approval, replay, recovery and interruption tests.
 
+
+### Back-office preservation and Core gate hardening
+
+The business-administration domain is a required service family and must not be dropped or deferred as a launch convenience. Its existing production modules include saved business profiles, general and trade quotations, invoice drafts, sequential quote/invoice references, customer lists, unpaid-invoice tracking, document-send approvals and business-profile reset.
+
+The legacy WhatsApp session engine remains the deterministic execution owner for these functions during migration. The current integration head now expands Core's structured BUSINESS_HELP operations to cover quote creation, trade quote creation, invoice creation, outstanding-invoice views, quote/invoice/customer lists, explicit paid marking, document-send requests and business-profile reset. The ledger's former free-text regex matching no longer authorises list, paid-marking or document-send actions by itself: the corresponding structured business operation must be present in the current Core classification. Invoice selection from the business clarification journey now starts the existing invoice-capable quote Rule Book instead of returning an unavailable message.
+
+This is an incremental gate-hardening change, NOT a completed Core runtime adapter. The Core runtime still has no built-in business.administration adapter, and the existing KV-backed profile/ledger and session Rule Book state have not yet been migrated into Core-owned durable task/journey state. The feature remains preserved in the live legacy handler path behind the Core interpretation bridge; do not disable that path until a real Core adapter has passed parity, storage continuity, interruption, replay, approval and recovery tests. The business-administration capability must remain on the mandatory migration list.
+
 ## Release decision
 
 **Not ready for Core-only production cutover.** The interpretation bridge is in production; full Core runtime adoption and capability parity are not.
