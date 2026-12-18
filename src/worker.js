@@ -2054,10 +2054,10 @@ const worker = {
                   : 'I couldn’t connect this WhatsApp number. The code may have been used already, or this may not be the number the project owner invited. No reminder has been sent.');
             }
             if (actorResolution?.ok !== true) {
-              return await reply('I couldn't confirm that this WhatsApp number is linked to your mrAI account. Nothing was changed. Please ask the mrAI team to check your account.');
+              return await reply('I couldn’t confirm that this WhatsApp number is linked to your mrAI account. Nothing was changed. Please ask the mrAI team to check your account.');
             }
             if (!projectId || !targetActorId) {
-              return await reply('I couldn't identify the project or team member. Please tell me the project name and the person's name.');
+              return await reply('I couldn’t identify the project or team member. Please tell me the project name and the person's name.');
             }
             const invitation = await projectService.createProjectWhatsAppLinkInvitation({
               actorId: actorResolution.actorId, projectId, targetActorId
@@ -2075,7 +2075,7 @@ const worker = {
           }
           if (whatsappUnlinkTask) {
             if (actorResolution?.ok !== true) {
-              return await reply('I couldn't confirm that this WhatsApp number is linked to the right person. Nothing was changed.');
+              return await reply('I couldn’t confirm that this WhatsApp number is linked to the right person. Nothing was changed.');
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
@@ -2093,7 +2093,7 @@ const worker = {
             const projectId = String(reminderStatusTask.entities?.project_id || '').trim();
             if (!projectId) return await reply('Which project should I check? Please tell me its name.');
             if (actorResolution?.ok !== true) {
-              return await reply('I couldn't confirm that this WhatsApp account is linked to you. No project information was changed.');
+              return await reply('I couldn’t confirm that this WhatsApp account is linked to you. No project information was changed.');
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
