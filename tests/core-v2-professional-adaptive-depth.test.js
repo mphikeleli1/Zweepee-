@@ -269,3 +269,22 @@ test('manufacturing specialisations cover distinct industrial sectors with trace
     assert.equal(result.externalActionsPerformed, false, specialisationId);
   }
 });
+
+test('specialist accounting workflows preserve review, evidence and professional authority boundaries', () => {
+  const cases = [
+    ['accounting_practice','tax_compliance_administration','tax_submission_record'],
+    ['accounting_practice','payroll_operations_administration','payroll_approval_record'],
+    ['chartered_accountancy_practice','management_accounting_operations','budget_baseline'],
+    ['chartered_accountancy_practice','forensic_accounting_case_operations','chain_of_custody_event'],
+    ['chartered_accountancy_practice','insolvency_restructuring_case_operations','creditor_claim_record']
+  ];
+  for (const [profileId, specialisationId, artifactId] of cases) {
+    const result = buildAdaptiveProfessionalBlueprint({
+      profileId, specialisationId, experienceLevel: 'PRACTITIONER', complexity: 'COMPLEX'
+    });
+    assert.equal(result.ok, true, specialisationId);
+    assert.ok(result.specialistArtifacts.some((artifact) => artifact.id === artifactId), specialisationId);
+    assert.ok(result.professionalBoundaries.length >= 3, specialisationId);
+    assert.equal(result.externalActionsPerformed, false, specialisationId);
+  }
+});
