@@ -128,6 +128,7 @@ test('never executes a typed event when Core interpretation fails or is unavaila
     interpretInbound: async () => ({ ok: false, code: 'INTERPRETATION_FAILED_CLOSED' })
   });
   assert.equal(rejected.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.equal(rejected.retrySafe, false);
   assert.equal(rejectedStore.rows.get('GREEN_API:event-1').status, 'COMPLETED');
   assert.equal(executions, 0);
 });
