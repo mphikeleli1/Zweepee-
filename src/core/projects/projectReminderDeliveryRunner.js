@@ -1,4 +1,4 @@
-import { createD1VerifiedWhatsAppRecipientResolver } from './verifiedWhatsAppRecipient.js';
+import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkStore.js';
 import { createGreenApiProjectReminderSender } from './greenApiProjectReminderSender.js';
 import { dispatchClaimedProjectReminder } from './projectReminderDelivery.js';
 
@@ -113,7 +113,10 @@ export async function runGreenApiProjectReminderDeliveryPage({
   if (!db?.prepare || !env || typeof now !== 'function') {
     return { ok: false, code: 'PROJECT_REMINDER_DELIVERY_COMPOSITION_INVALID' };
   }
-  const resolveVerifiedRecipient = createD1VerifiedWhatsAppRecipientResolver({ db, now });
+  const actorLinks = createD1WhatsAppActorLinkStore(db);
+  const resolveVerifiedRecipient = ({ actorId, channel }) => channel === 'WHATSAPP'
+    ? actorLinks.resolveRecipient({ actorId, now: now() })
+    : Promise.resolve({ ok: false, code: 'WHATSAPP_CHANNEL_UNSUPPORTED' });
   const sendMessage = createGreenApiProjectReminderSender({ env, fetchImpl });
   return runProjectReminderDeliveryPage({
     service, systemActorId, resolveVerifiedRecipient, sendMessage, now, maxMessages
