@@ -125,6 +125,42 @@ test('Google OAuth grants are isolated by requested service capability', async (
   );
 });
 
+test('Google OAuth lets users choose multiple services or all supported Workspace services', async () => {
+  const db = memoryDb();
+  const oauth = new GoogleWorkspaceOAuth({
+    db, clientId:'client-id', clientSecret:'client-secret',
+    redirectUri:'https://example.com/api/v26/google/callback',
+    encryptionKey:secret, fetchImpl:async()=>new Response('{}',{status:200})
+  });
+  const gmailAndDrive = new URL(await oauth.createAuthorizationUrl({
+    userId:'multi-capability-test', capability:['gmail','drive','docs']
+  }));
+  const requested = new Set(gmailAndDrive.searchParams.get('scope').split(' '));
+  const expected = new Set([
+    ...GOOGLE_CAPABILITY_SCOPES.gmail,
+    ...GOOGLE_CAPABILITY_SCOPES.drive,
+    ...GOOGLE_CAPABILITY_SCOPES.docs
+  ]);
+  assert.deepEqual([...requested].sort(),[...expected].sort());
+  assert.equal(requested.has(GOOGLE_REQUIRED_SCOPES.calendar),false,
+    'choosing Gmail and Drive/Docs must not silently add Calendar');
+
+  const allServices = new URL(await oauth.createAuthorizationUrl({
+    userId:'all-capability-test', capability:'workspace'
+  }));
+  const allRequested = new Set(allServices.searchParams.get('scope').split(' '));
+  const allExpected = new Set([
+    ...GOOGLE_CAPABILITY_SCOPES.gmail,
+    ...GOOGLE_CAPABILITY_SCOPES.drive,
+    ...GOOGLE_CAPABILITY_SCOPES.calendar
+  ]);
+  assert.deepEqual([...allRequested].sort(),[...allExpected].sort());
+  assert.equal(allRequested.has('https://www.googleapis.com/auth/drive'),false,
+    'all-services opt-in must still avoid unrestricted Drive access');
+  assert.equal(allRequested.has('https://www.googleapis.com/auth/contacts'),false);
+  assert.equal(allRequested.has('https://www.googleapis.com/auth/tasks'),false);
+});
+
 test('Google OAuth rejects altered or missing state before contacting Google', async () => {
   const db = memoryDb();
   let requests = 0;
