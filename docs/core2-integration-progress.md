@@ -290,3 +290,24 @@ Further schema inspection confirms the existing Worker ledger is not a drop-in i
 **Integration decision:** do not point Core at `whatsapp_inbound_events` or remove the Core ledger until a dedicated compatibility adapter and migration prove the following in tests: exact actor/message-hash binding; preservation of encrypted replay data; a single atomic claim token; compatible state transitions; phase-aware recovery that never replays after session mutation or side effects; and continued foreign-key/action-ledger idempotency. The Worker must pass its verified sender-lock fence into Core writes and outbound sends. A Core claim must not be made in addition to an already-held Worker claim.
 
 The next implementation should build and test this compatibility boundary in isolation, then connect one explicitly allowlisted, preparation-only route behind it. It must not switch the universal production front door while the remaining capability adapters and legacy execution contracts are still incomplete. Text, voice, buttons, location, documents, images and other modalities must retain their current handling until each has a tested Core adapter. Back-office read-only access and its four disabled consequential writes remain unchanged.
+
+
+## Preclaimed WhatsApp event-store boundary (18 December 2026)
+
+Added `src/core/transport/preclaimedWhatsAppInboundEventStore.js` as a fail-closed adapter seam for the future Worker-to-Core handoff.
+
+The facade:
+- accepts only a fixed provider, event ID, actor ID, SHA-256 message hash and Worker-issued claim token;
+- verifies the exact identity and current durable claim ownership before Core lifecycle writes;
+- returns the existing Worker token from `claim()` and performs no second insert or lease acquisition;
+- delegates prepared-result, completion and recovery-required writes to explicit durable callbacks;
+- refuses to mint or reclaim a Worker token. Recovery must first be performed by the Worker transport ledger, after which a new facade can be constructed with the new token.
+
+The ownership callback is required to verify the persisted provider, event, actor, message hash, token and PROCESSING state. It must not merely trust the in-memory identity. The facade is not yet wired into `src/worker.js`; the durable callbacks and safe Core preparation/result persistence still need implementation against the existing event/action ledger. No production routing was changed.
+
+Regression tests cover successful preclaim verification without a second claim, provider/event/actor/hash conflicts, lifecycle callback delegation, lost ownership, Worker-owned recovery and missing callback rejection.
+
+Validation on latest code commit `d3df6795e1c72301555ae62ef72b88cfc08c8bd6`:
+- Tests workflow #6210 passed.
+- Cloudflare Worker dry-run #956 passed.
+- PR #296 remains draft and unmerged; production remains untouched.
