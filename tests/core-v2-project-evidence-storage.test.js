@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createProjectEvidenceStorage } from '../src/core/projects/projectEvidenceStorage.js';
+
+function bucketMock() {
+  const objects = new Map();
+  return {
+    objects,
+    async put(key, value, options) {
+      objects.set(key, { value, customMetadata: structuredClone(options.customMetadata) });
+    },
+    async get(key) {
+      const item = objects.get(key);
+      if (!item) return null;
+      return {
+        customMetadata: structuredClone(item.customMetadata),
+        async arrayBuffer() { return new TextEncoder().encode(item.value).buffer; }
+      };
+    }
+  };
+}
+const identity = {
+  actorId: 'actor-1', workspaceId: 'workspace-1', projectId: 'project-1',
+  evidenceId: 'evidence-1', classification: 'CONFIDENTIAL'
+};
+const secret = 'test-project-evidence-encryption-key-32';
+
+test('stores encrypted bytes privately and verifies digest on retrieval', async () => {
+  const bucket = bucketMock();
+  const storage = createProjectEvidenceStorage({
+    bucket, encryptionSecret: secret, idFactory: () => '0123456789abcdef'
+  });
+  const bytes = new TextEncoder().encode('supplier quotation confidential');
+  const saved = await storage.put({ ...identity, bytes, contentType: 'text/plain' });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.evidence.storageRef, 'ev:0123456789abcdef');
+  assert.equal(bucket.objects.get(saved.evidence.storageRef).value.includes('supplier quotation'), false);
+  const read = await storage.get({
+    ...identity, storageRef: saved.evidence.storageRef, expectedSha256: saved.evidence.sha256
+  });
+  assert.equal(read.ok, true);
+  assert.deepEqual(read.bytes, bytes);
+});
+
+test('rejects identity swaps, classification swaps and digest mismatches', async () => {
+  const bucket = bucketMock();
+  const storage = createProjectEvidenceStorage({ bucket, encryptionSecret: secret, idFactory: () => '0123456789abcdef' });
+  const saved = await storage.put({ ...identity, bytes: new TextEncoder().encode('proof'), contentType: 'text/plain' });
+  const args = { ...identity, storageRef: saved.evidence.storageRef, expectedSha256: saved.evidence.sha256 };
+  assert.equal((await storage.get({ ...args, actorId: 'actor-2' })).code, 'PROJECT_EVIDENCE_DECRYPTION_FAILED');
+  assert.equal((await storage.get({ ...args, classification: 'INTERNAL' })).code, 'PROJECT_EVIDENCE_METADATA_MISMATCH');
+  assert.equal((await storage.get({ ...args, expectedSha256: '0'.repeat(64) })).code, 'PROJECT_EVIDENCE_METADATA_MISMATCH');
+});
+
+test('rejects unsupported types, empty files and oversized uploads', async () => {
+  const storage = createProjectEvidenceStorage({ bucket: bucketMock(), encryptionSecret: secret });
+  assert.equal((await storage.put({ ...identity, bytes: new Uint8Array(), contentType: 'text/plain' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+  assert.equal((await storage.put({ ...identity, bytes: new Uint8Array([1]), contentType: 'text/html' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+  assert.equal((await storage.put({ ...identity, bytes: new Uint8Array(20 * 1024 * 1024 + 1), contentType: 'text/plain' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+});
+
+test('fails closed for missing bucket and weak encryption key', () => {
+  assert.throws(() => createProjectEvidenceStorage({ bucket: bucketMock(), encryptionSecret: 'weak' }), /encryption key/);
+  assert.throws(() => createProjectEvidenceStorage({ encryptionSecret: secret }), /bucket binding/);
+});
