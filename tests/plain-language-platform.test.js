@@ -115,7 +115,7 @@ test('professional questions explain specialist short forms when first introduce
 
   const factory = getWorkHistoryQuestions({ data: { targetRole: 'factory manager' } }).map(item => item.prompt).join(' ');
   assert.match(factory, /personal protective equipment \(PPE\)/);
-  assert.match(factory, /machine-isolation rules/);
+  assert.match(factory, /switching off and locking machines/);
 });
 
 test('payment messages use everyday language and do not claim identity verification', () => {
