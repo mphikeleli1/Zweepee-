@@ -1,3 +1,5 @@
+> **Portfolio decision correction — 18 December 2026:** This benchmark remains useful evidence about incumbent strengths and mrAI's verified implementation gaps. Its statement that no new vertical expansion is approved is superseded by [the authoritative WhatsApp-first Product Constitution](MRAI_PRODUCT_CONSTITUTION_WHATSAPP_FIRST.md). Keep all opportunities with a credible fighting chance; benchmark, differentiate, partner and sequence them. Do not discard a viable opportunity solely because an incumbent is ahead. WhatsApp is the primary customer home, while the whole connected ecosystem is a potential advantage that must be validated.
+
 # mrAI Competitive Benchmark Matrix — 18 December 2026
 
 Status: initial evidence-led desk benchmark. Not a claim of hands-on product trials, customer validation, or production readiness.
