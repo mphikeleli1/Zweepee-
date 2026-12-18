@@ -16,7 +16,7 @@ const entry = (id, name, intent, sourceModules, regressionTests, approval = 'ACT
 });
 
 export const CORE_V2_FEATURE_CATALOG = Object.freeze([
-  entry('memory.personal_vault', 'User-owned encrypted personal memory vault, consent, recall and deletion', ['WORK_ASSISTANT', 'PROFILE_MANAGEMENT'],
+  entry('memory.personal_vault', 'User-owned encrypted personal memory vault, consent, recall and deletion', ['PERSONAL_MEMORY'],
     ['src/memory/personalMemoryStore.js'],
     ['tests/personal-memory-store.test.js'],
     'ACTION_SPECIFIC_WHEN_WRITING', 'PHASE_1_OR_LATER'),
