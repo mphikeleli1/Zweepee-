@@ -138,3 +138,11 @@ test('every configured specialist pack is profile-linked and produces a non-exec
     assert.equal(result.requiresOwnerReview, true, pack.id);
   }
 });
+
+
+test('all current profession operating profiles have at least one specialist depth pack', async () => {
+  const { PROFESSIONAL_OPERATING_PROFILES } = await import('../src/core/planning/professionalOperatingProfiles.js');
+  const covered = new Set(PROFESSIONAL_DEPTH_PACKS.map((pack) => pack.profileId));
+  const missing = PROFESSIONAL_OPERATING_PROFILES.map((profile) => profile.id).filter((id) => !covered.has(id));
+  assert.deepEqual(missing, []);
+});
