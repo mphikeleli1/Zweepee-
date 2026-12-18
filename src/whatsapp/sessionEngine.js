@@ -5314,7 +5314,8 @@ export class WhatsAppSessionEngine {
         fl.found.push(...extracted.found);
         if (validatedEntities.trade) pre.trade = validatedEntities.trade;
       }
-      const st = startFlow(rb, textIn, userProfile.name, pre);
+      const forcedProblem = validatedEntities.business_operation === 'CREATE_INVOICE' ? 'INVOICE' : null;
+      const st = startFlow(rb, textIn, userProfile.name, pre, forcedProblem);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
       if (prof) notes.push(`💾 Using your saved details: ${prettyName(prof.business)}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
