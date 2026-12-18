@@ -84,7 +84,9 @@ export function createBusinessBackOfficeReadAdapter({ taskStore, env } = {}) {
     if (!kv || typeof kv.get !== 'function') {
       return fail('BUSINESS_BACK_OFFICE_STORAGE_UNAVAILABLE', { retrySafe: true });
     }
-    const operation = operationOf(task);
+    // The durable actor-owned task is authoritative. Never trust a caller-supplied
+    // task snapshot for operation selection, even when its task ID matches.
+    const operation = operationOf(found.task);
     if (!operation) return fail('BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED', {
       supportedReadOperations: Object.values(READ_OPERATIONS).filter((v, i, a) => a.indexOf(v) === i)
     });
