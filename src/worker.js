@@ -679,11 +679,18 @@ const worker = {
         });
         if (linked.returnTo === 'GREEN_API' || linked.returnTo === 'META_WEBHOOK') {
           const transport = new WhatsAppTransportAdapter(linked.returnTo, env);
+          const requestedCapability = linked.requestedCapabilities?.[0] || null;
+          const serviceGranted = !!requestedCapability && linked.grantedCapabilities?.includes(requestedCapability);
+          const serviceLabel = requestedCapability === 'gmail' ? 'Gmail'
+            : requestedCapability === 'calendar' ? 'Google Calendar'
+            : requestedCapability === 'drive' ? 'Google Drive and Docs' : 'Google service';
           await transport.sendMessage(linked.userId, {
-            text: `✅ Google account connected: *${linked.email}*\n\nGmail, Calendar, Drive and Docs are now linked. I will still show you each action and ask your approval before sending, booking, editing or sharing anything.`
+            text: serviceGranted
+              ? `✅ ${serviceLabel} connected for *${linked.email}*. Only this service was requested. I will still show you each action and ask your approval before sending, editing or sharing anything.`
+              : `Your Google account identity was linked, but Google did not grant the requested ${serviceLabel} permission. That service is not ready to use. Return to WhatsApp and ask to connect it again if you want to grant access.`
           });
         }
-        return new Response('Google account connected successfully. You can return to WhatsApp.', {
+        return new Response('Google account linking was processed. You can return to WhatsApp.', {
           headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       } catch (error) {
