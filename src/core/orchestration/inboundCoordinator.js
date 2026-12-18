@@ -174,6 +174,7 @@ async function coordinateClaimedInboundMessage({
   eventClaimToken = null,
   messageHash = null,
   validatedEnvelope = null,
+  legacyJourneyContextPresent = false,
   now = () => Date.now()
 }) {
   if (typeof actorId !== 'string' || !actorId.trim() ||
@@ -219,13 +220,14 @@ async function coordinateClaimedInboundMessage({
   if (validatedEnvelope !== null) {
     // The Worker may hand over the exact envelope already validated by Core's
     // WhatsApp bridge. Reuse it only when it was validated in this same isolate,
-    // against a no-journey context. Legacy journey identifiers are not Core
-    // journey authority, so any active Core journey requires fresh interpretation
+    // against a context with no legacy or Core active journey. Legacy journey
+    // identifiers are not Core journey authority, so they must never be silently
+    // treated as absent during a prevalidated handoff.
     // against its exact durable question/version instead.
     if (!isValidatedInterpretation(validatedEnvelope)) {
       return fail('PREVALIDATED_ENVELOPE_NOT_CORE_VALIDATED');
     }
-    if (active.length > 0 || validatedEnvelope.journey?.disposition !== 'NONE') {
+    if (legacyJourneyContextPresent === true || active.length > 0 || validatedEnvelope.journey?.disposition !== 'NONE') {
       return fail('PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED', { retrySafe: true });
     }
     interpretation = { ok: true, value: validatedEnvelope, attempts: [] };
