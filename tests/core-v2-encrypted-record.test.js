@@ -15,7 +15,8 @@ test('Core record encryption never serialises sensitive values as plaintext', as
 test('Core record decryption fails closed for wrong keys, tampering and legacy plaintext', async () => {
   const encrypted = await encryptCoreRecord(record, KEY);
   assert.equal(await decryptCoreRecord(encrypted, 'wrong-key-that-is-long-enough-123'), null);
-  const tampered = encrypted.slice(0, -1) + (encrypted.endsWith('A') ? 'B' : 'A');
+  const tamperIndex = 'core:v1:'.length + 2;
+  const tampered = encrypted.slice(0, tamperIndex) + (encrypted[tamperIndex] === 'A' ? 'B' : 'A') + encrypted.slice(tamperIndex + 1);
   assert.equal(await decryptCoreRecord(tampered, KEY), null);
   assert.equal(await decryptCoreRecord(JSON.stringify(record), KEY), null);
 });
