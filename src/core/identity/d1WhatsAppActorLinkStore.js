@@ -143,6 +143,29 @@ export function createD1WhatsAppActorLinkStore(db) {
       }
     },
 
+    async resolveActorForVerifiedSender({ provider, senderAddress, now } = {}) {
+      if (provider !== 'GREEN_API' || typeof senderAddress !== 'string' ||
+          !/^\d{7,15}(?:@c\.us)?$/.test(senderAddress) || !validTime(now)) {
+        return { ok: false, code: 'WHATSAPP_SENDER_LOOKUP_INVALID' };
+      }
+      const digits = senderAddress.replace(/@c\.us$/, '');
+      try {
+        const row = await db.prepare(`SELECT l.actor_id
+          FROM core_v2_whatsapp_actor_links l
+          JOIN whatsapp_inbound_events e
+            ON e.provider=l.provider AND e.message_id=l.inbound_message_id
+          WHERE l.provider='GREEN_API' AND l.status='ACTIVE'
+            AND e.status='COMPLETED' AND e.identity_verified=1
+            AND e.updated_at>=? AND e.actor_id IN (?, ?)
+          LIMIT 1`)
+          .bind(Math.max(0, now - MAX_PROOF_AGE_MS), digits, digits + '@c.us').first();
+        if (row?.actor_id) return { ok: true, actorId: row.actor_id, linked: true };
+        return { ok: false, code: 'WHATSAPP_SENDER_NOT_LINKED' };
+      } catch (_) {
+        return { ok: false, code: 'WHATSAPP_SENDER_LOOKUP_UNAVAILABLE', retrySafe: true };
+      }
+    },
+
     async resolveRecipient({ actorId, now, maxProofAgeMs = MAX_PROOF_AGE_MS } = {}) {
       if (!ID.test(actorId || '') || !validTime(now) ||
           !Number.isSafeInteger(maxProofAgeMs) || maxProofAgeMs < 60_000 ||
