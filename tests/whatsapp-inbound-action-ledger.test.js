@@ -67,7 +67,7 @@ test('action claim is unique and completed actions are not executed twice', asyn
 
 test('ambiguous action outcome is quarantined and cannot be reclaimed', async () => {
   const db=fakeDb();
-  const first=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request');
+  const first=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request','worker-token-1');
   await markWhatsAppInboundActionUncertain(db,'GREEN_API','m1','send-1',first.token,'network timeout');
   await assert.rejects(
     () => claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request'),
@@ -101,9 +101,9 @@ test('tracked transport marks a failed provider call uncertain and refuses resen
   const db=fakeDb();
   let sends=0;
   const adapter={async sendMessage(){sends++;throw new Error('timeout');}};
-  const tracked=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1');
+  const tracked=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1','worker-token-1');
   await assert.rejects(()=>tracked.sendMessage('+27123456789',{text:'Order received'}),/timeout/);
-  const retry=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1');
+  const retry=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1','worker-token-1');
   await assert.rejects(()=>retry.sendMessage('+27123456789',{text:'Order received'}),/WHATSAPP_ACTION_REQUIRES_RECONCILIATION/);
   assert.equal(sends,1);
 });
