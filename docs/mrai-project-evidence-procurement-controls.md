@@ -86,3 +86,12 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - The D1 evidence ledger can be composed with the audit store. When enabled, record creation and each accepted lifecycle transition append an event containing actor, prior/new state, version, reason code and timestamp.
 - If the audit append cannot be confirmed after a metadata write, the ledger returns `PROJECT_EVIDENCE_AUDIT_UNCERTAIN`; it does not report success. The evidence record may already have advanced, so an operator/reconciliation process must inspect it.
 - The audit store is implemented and tested, but production composition, audit-read authorization/API, integrity monitoring and automated reconciliation are still outstanding. Do not claim a complete audit/recovery pipeline yet.
+
+
+### Project aggregate registration boundary
+
+- The D1 application service now exposes `registerAvailableEvidence`. It resolves the evidence row from the trusted lifecycle ledger using the project/workspace scope and refuses anything not in `AVAILABLE`.
+- Only then does it build the typed `EVIDENCE_REGISTER` project command, using the ledger's storage reference, digest and classification. The caller cannot supply or substitute a storage reference.
+- Normal project authority checks still govern `project.evidence.register`; the project aggregate's version check and command idempotency remain in force.
+- Project read projections now omit internal storage references. Actual evidence retrieval continues through the classification-aware read service.
+- This is a registration bridge, not a complete upload workflow: the intake orchestrator still needs trusted Worker composition, separate private quarantine/final R2 bindings, a real scanner, durable recovery and WhatsApp attachment handling.
