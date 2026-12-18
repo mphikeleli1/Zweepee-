@@ -86,6 +86,22 @@ test('dispatch stops if consent or assignment changes during final validation', 
   assert.equal(calls.send, 0);
 });
 
+test('ordinary reminder consent revoked at final check prevents send', async () => {
+  let validations = 0;
+  const { deps, calls } = setup({
+    async validateBeforeDispatch() {
+      validations += 1;
+      return {
+        ok: true,
+        preference: { enabled: validations === 1, receiveEscalations: false }
+      };
+    }
+  });
+  const result = await dispatchClaimedProjectReminder(deps);
+  assert.equal(result.code, 'PROJECT_REMINDER_CONSENT_REVOKED');
+  assert.equal(calls.send, 0);
+});
+
 test('escalations require explicit escalation consent and current project-read authority', async () => {
   const { deps, calls } = setup({
     reminder: { ...reminder, reminderKind: 'ESCALATION' },
