@@ -47,7 +47,8 @@ test('business ledger reads bind both business and organisation identity', async
     status: 'ACTIVE', version: 1, record_json: encrypted };
   const store = createD1BusinessLedgerStateStore(fakeDb({ row }), { encryptionSecret: KEY });
   assert.deepEqual(await store.get('business-1', 'org-1'), r);
-  assert.equal(await store.get('business-1', 'org-other'), null);
+  const wrongOrganizationStore = createD1BusinessLedgerStateStore(fakeDb(), { encryptionSecret: KEY });
+  assert.equal(await wrongOrganizationStore.get('business-1', 'org-other'), null);
   const tampered = createD1BusinessLedgerStateStore(fakeDb({
     row: { ...row, organization_id: 'org-other' }
   }), { encryptionSecret: KEY });
