@@ -54,13 +54,14 @@ export async function dispatchClaimedProjectReminder({
   formatMessage,
   sendMessage,
   markSent,
+  releaseClaim,
   markUncertain
 } = {}) {
   if (!validClaim(reminder) || !validTime(now) || !ID.test(systemActorId || '') ||
       typeof validateBeforeDispatch !== 'function' ||
       typeof resolveVerifiedRecipient !== 'function' ||
       typeof formatMessage !== 'function' || typeof sendMessage !== 'function' ||
-      typeof markSent !== 'function' || typeof markUncertain !== 'function' ||
+      typeof markSent !== 'function' || typeof releaseClaim !== 'function' || typeof markUncertain !== 'function' ||
       (reminder.reminderKind === 'ESCALATION' && typeof authorizeEscalation !== 'function')) {
     return fail('PROJECT_REMINDER_DELIVERY_INPUT_INVALID');
   }
@@ -70,24 +71,39 @@ export async function dispatchClaimedProjectReminder({
     try {
       await markUncertain({ actorId: systemActorId, dedupeKey: reminder.dedupeKey, errorCode: code });
     } catch (_) {}
-    return fail(code, { retrySafe: false });
+    return fail(code, { retrySafe: false, outcome: 'UNCERTAIN' });
+  };
+  // Before the provider is called, failures are known NOT to have sent a
+  // message. Release the lease with a bounded delay; reconciliation will
+  // cancel stale work or retry once identity/authority becomes available.
+  const releaseNotSent = async (code) => {
+    try {
+      const released = await releaseClaim({
+        actorId: systemActorId,
+        dedupeKey: reminder.dedupeKey,
+        errorCode: code,
+        retryAfterMs: 5 * 60 * 1000
+      });
+      if (released?.ok === true) return fail(code, { retrySafe: true, outcome: 'NOT_SENT' });
+    } catch (_) {}
+    return markAmbiguous('PROJECT_REMINDER_NOT_SENT_RELEASE_UNCONFIRMED');
   };
 
   let firstCheck;
   try {
     firstCheck = await validateBeforeDispatch({ actorId: systemActorId, reminder, now });
   } catch (_) {
-    return markAmbiguous('PROJECT_REMINDER_PREFLIGHT_UNAVAILABLE');
+    return releaseNotSent('PROJECT_REMINDER_PREFLIGHT_UNAVAILABLE');
   }
   if (firstCheck?.ok !== true) {
     return markAmbiguous(firstCheck?.code || 'PROJECT_REMINDER_PREFLIGHT_REJECTED');
   }
   if (firstCheck.preference?.enabled !== true) {
-    return markAmbiguous('PROJECT_REMINDER_CONSENT_REQUIRED');
+    return releaseNotSent('PROJECT_REMINDER_CONSENT_REQUIRED');
   }
   if (reminder.reminderKind === 'ESCALATION') {
     if (firstCheck.preference?.receiveEscalations !== true) {
-      return markAmbiguous('PROJECT_REMINDER_ESCALATION_CONSENT_REQUIRED');
+      return releaseNotSent('PROJECT_REMINDER_ESCALATION_CONSENT_REQUIRED');
     }
     let access;
     try {
@@ -98,10 +114,10 @@ export async function dispatchClaimedProjectReminder({
         now
       });
     } catch (_) {
-      return markAmbiguous('PROJECT_REMINDER_ESCALATION_AUTHORITY_UNAVAILABLE');
+      return releaseNotSent('PROJECT_REMINDER_ESCALATION_AUTHORITY_UNAVAILABLE');
     }
     if (access?.ok !== true || access.allowed !== true) {
-      return markAmbiguous('PROJECT_REMINDER_ESCALATION_NOT_AUTHORIZED');
+      return releaseNotSent('PROJECT_REMINDER_ESCALATION_NOT_AUTHORIZED');
     }
   }
 
@@ -112,20 +128,20 @@ export async function dispatchClaimedProjectReminder({
       channel: 'WHATSAPP'
     });
   } catch (_) {
-    return markAmbiguous('PROJECT_REMINDER_RECIPIENT_RESOLUTION_UNAVAILABLE');
+    return releaseNotSent('PROJECT_REMINDER_RECIPIENT_RESOLUTION_UNAVAILABLE');
   }
   if (!validRecipient(recipient, reminder.recipientActorId)) {
-    return markAmbiguous('PROJECT_REMINDER_RECIPIENT_IDENTITY_UNVERIFIED');
+    return releaseNotSent('PROJECT_REMINDER_RECIPIENT_IDENTITY_UNVERIFIED');
   }
 
   let message;
   try {
     message = await formatMessage({ reminder, validation: firstCheck });
   } catch (_) {
-    return markAmbiguous('PROJECT_REMINDER_MESSAGE_PREPARATION_FAILED');
+    return releaseNotSent('PROJECT_REMINDER_MESSAGE_PREPARATION_FAILED');
   }
   if (typeof message !== 'string' || !message.trim() || message.length > 2000) {
-    return markAmbiguous('PROJECT_REMINDER_MESSAGE_INVALID');
+    return releaseNotSent('PROJECT_REMINDER_MESSAGE_INVALID');
   }
 
   // Re-read consent, assignment, task and project immediately before send.
@@ -138,23 +154,23 @@ export async function dispatchClaimedProjectReminder({
       channel: 'WHATSAPP'
     });
   } catch (_) {
-    return markAmbiguous('PROJECT_REMINDER_FINAL_CHECK_UNAVAILABLE');
+    return releaseNotSent('PROJECT_REMINDER_FINAL_CHECK_UNAVAILABLE');
   }
   if (finalCheck?.ok !== true) {
     return markAmbiguous(finalCheck?.code || 'PROJECT_REMINDER_FINAL_CHECK_REJECTED');
   }
   if (finalCheck.preference?.enabled !== true) {
-    return markAmbiguous('PROJECT_REMINDER_CONSENT_REVOKED');
+    return releaseNotSent('PROJECT_REMINDER_CONSENT_REVOKED');
   }
   if (reminder.reminderKind === 'ESCALATION' &&
       finalCheck.preference?.receiveEscalations !== true) {
-    return markAmbiguous('PROJECT_REMINDER_ESCALATION_CONSENT_REVOKED');
+    return releaseNotSent('PROJECT_REMINDER_ESCALATION_CONSENT_REVOKED');
   }
   if (!validRecipient(finalRecipient, reminder.recipientActorId) ||
       finalRecipient.provider !== recipient.provider ||
       finalRecipient.identityVersion !== recipient.identityVersion ||
       finalRecipient.address !== recipient.address) {
-    return markAmbiguous('PROJECT_REMINDER_RECIPIENT_IDENTITY_CHANGED');
+    return releaseNotSent('PROJECT_REMINDER_RECIPIENT_IDENTITY_CHANGED');
   }
 
   if (reminder.reminderKind === 'ESCALATION') {
@@ -167,10 +183,10 @@ export async function dispatchClaimedProjectReminder({
         now
       });
     } catch (_) {
-      return markAmbiguous('PROJECT_REMINDER_FINAL_ESCALATION_AUTHORITY_UNAVAILABLE');
+      return releaseNotSent('PROJECT_REMINDER_FINAL_ESCALATION_AUTHORITY_UNAVAILABLE');
     }
     if (finalAccess?.ok !== true || finalAccess.allowed !== true) {
-      return markAmbiguous('PROJECT_REMINDER_FINAL_ESCALATION_AUTHORITY_REVOKED');
+      return releaseNotSent('PROJECT_REMINDER_FINAL_ESCALATION_AUTHORITY_REVOKED');
     }
   }
 
