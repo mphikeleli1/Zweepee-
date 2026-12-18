@@ -147,7 +147,7 @@ export async function coordinateTypedInboundEvent({
       try { answerSchema = resolveAnswerSchema(journey); }
       catch (_) { return await defer('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE'); }
       if (!answerSchema || typeof answerSchema.validate !== 'function') {
-        return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
+        return await defer('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
       }
       if (!journey.currentQuestion?.questionId || !journey.currentQuestion?.text ||
           !journey.currentQuestion?.answerContract) {
