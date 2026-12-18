@@ -10,6 +10,7 @@ const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 const CLASSIFICATIONS = new Set(['INTERNAL','CONFIDENTIAL','RESTRICTED']);
 const TYPES = new Set(['application/pdf','image/jpeg','image/png','image/webp','text/plain','text/csv']);
 const HASH = /^[a-f0-9]{64}$/;
+const KINDS = new Set(['DOCUMENT','IMAGE','CERTIFICATE','INSPECTION','PHOTO','REPORT','RECEIPT','OTHER']);
 function detectContentType(bytes, declaredType) {
   if (bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) return 'application/pdf';
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
@@ -40,6 +41,7 @@ export function createProjectEvidenceIntake({
   if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
   if (typeof authorize !== 'function') throw new TypeError('A trusted evidence-upload authorization callback is required');
   if (registerEvidence != null && typeof registerEvidence !== 'function') throw new TypeError('Evidence registration must be a trusted callback');
+  if (registerEvidence && typeof ledger.markRegistered !== 'function') throw new TypeError('Durable evidence registration status tracking is required');
   if (!ID.test(systemActorId || '')) throw new TypeError('A trusted system actor ID is required for automated lifecycle transitions');
   if (typeof now !== 'function' || typeof idFactory !== 'function') throw new TypeError('Trusted clock and ID factory are required');
 
@@ -65,7 +67,7 @@ export function createProjectEvidenceIntake({
   return Object.freeze({
     async ingest({ actorId, workspaceId, projectId, classification='INTERNAL', bytes, contentType, title='Project evidence', kind=null, workItemId=null } = {}) {
       if (![actorId,workspaceId,projectId].every(v => ID.test(v || '')) ||
-          !CLASSIFICATIONS.has(classification) || !TYPES.has(contentType) || typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 240 || (workItemId != null && !ID.test(workItemId)) ||
+          !CLASSIFICATIONS.has(classification) || !TYPES.has(contentType) || typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 240 || (kind != null && !KINDS.has(kind)) || (workItemId != null && !ID.test(workItemId)) ||
           !(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 20*1024*1024 ||
           detectContentType(bytes, contentType) !== contentType) {
         return { ok:false, code:'PROJECT_EVIDENCE_UPLOAD_INVALID' };
@@ -83,12 +85,15 @@ export function createProjectEvidenceIntake({
       try {
         created = await ledger.create({
           evidenceId, projectId, workspaceId, ownerActorId:actorId, classification,
-          status:'INITIATED', version:1, createdAt, updatedAt:createdAt
+          status:'INITIATED', version:1, registrationStatus:registerEvidence ? 'PENDING' : 'NOT_REQUIRED',
+          registrationTitle:registerEvidence ? title.trim() : null,
+          registrationKind:registerEvidence ? (kind || (contentType.startsWith('image/') ? 'IMAGE' : contentType === 'application/pdf' ? 'DOCUMENT' : 'REPORT')) : null,
+          registrationWorkItemId:registerEvidence ? (workItemId || null) : null, createdAt, updatedAt:createdAt
         });
       } catch (_) {
         return { ok:false, code:'PROJECT_EVIDENCE_CREATE_UNCERTAIN', retrySafe:false, evidenceId };
       }
-      if (!created || created.ok !== true || !created.record || created.record.evidenceId !== evidenceId || created.record.projectId !== projectId || created.record.workspaceId !== workspaceId || created.record.ownerActorId !== actorId || created.record.status !== 'INITIATED' || created.record.version !== 1) {
+      if (!created || created.ok !== true || !created.record || created.record.evidenceId !== evidenceId || created.record.projectId !== projectId || created.record.workspaceId !== workspaceId || created.record.ownerActorId !== actorId || created.record.status !== 'INITIATED' || created.record.version !== 1 || (registerEvidence && (created.record.registrationStatus !== 'PENDING' || created.record.registrationTitle !== title.trim()))) {
         return { ok:false, code:created && created.code || 'PROJECT_EVIDENCE_CREATE_UNCERTAIN', retrySafe:false, evidenceId };
       }
 
@@ -181,11 +186,14 @@ export function createProjectEvidenceIntake({
         byteLength:available.record.byteLength
       };
       if (registerEvidence) {
-        const inferredKind = kind || (contentType.startsWith('image/') ? 'PHOTO' : contentType === 'application/pdf' ? 'DOCUMENT' : 'REPORT');
+        const inferredKind = kind || (contentType.startsWith('image/') ? 'IMAGE' : contentType === 'application/pdf' ? 'DOCUMENT' : 'REPORT');
         let registered;
         try { registered = await registerEvidence({ actorId, projectId, evidenceId, commandId:'evidence-register-' + evidenceId, title:title.trim(), kind:inferredKind, workItemId }); }
         catch (_) { registered = { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_UNCERTAIN' }; }
         if (registered?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_PENDING', retrySafe:true, evidence, registrationCode:registered?.code || 'PROJECT_EVIDENCE_REGISTRATION_UNCERTAIN' };
+        let marked;
+        try { marked = await ledger.markRegistered({ evidenceId, projectId, workspaceId }); } catch (_) { marked = null; }
+        if (marked?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_PENDING', retrySafe:true, evidence, registrationCode:marked?.code || 'PROJECT_EVIDENCE_REGISTRATION_STATE_UNCERTAIN' };
       }
       return { ok:true, evidence };
     }
