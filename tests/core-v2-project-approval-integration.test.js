@@ -6,7 +6,7 @@ import { encryptCoreRecord } from '../src/core/persistence/encryptedRecord.js';
 
 const KEY = 'test-only-project-approval-key';
 
-async function setup(verifyProjectApproval) {
+async function setup(verifyProjectApproval, { updateChanges = 1 } = {}) {
   const project = createProjectRecord({
     projectId: 'project-approval-1', workspaceId: 'workspace-1',
     ownerActorId: 'owner-1', profileId: 'construction_project_practice',
@@ -35,7 +35,7 @@ async function setup(verifyProjectApproval) {
           return {
             async first() { return sql.includes('FROM core_v2_projects') ? row : null; },
             async all() { return { results: [{ max_amount_minor: null, currency: null }] }; },
-            async run() { updates.push({ sql, values }); return { meta: { changes: 1 } }; }
+            async run() { updates.push({ sql, values }); return { meta: { changes: updateChanges } }; }
           };
         }
       };
@@ -101,4 +101,14 @@ test('a rejected project approval never persists the proposed baseline', async (
   });
   assert.equal(result.code, 'PROJECT_APPROVAL_NOT_VALID');
   assert.equal(updates.length, 0);
+});
+
+test('consumed approval is not reported as safely retryable when project CAS loses a race', async () => {
+  const { service } = await setup(async () => true, { updateChanges: 0 });
+  const result = await service.applyCommand({
+    actorId: 'owner-1', projectId: 'project-approval-1', command
+  });
+  assert.equal(result.code, 'PROJECT_VERSION_CONFLICT_APPROVAL_CONSUMED');
+  assert.equal(result.retrySafe, false);
+  assert.equal(result.approvalConsumed, true);
 });
