@@ -536,3 +536,10 @@ The coordinator now distinguishes the two cases:
 The real Worker regression uses the exact reported collision: a new drone-specialist-pilot job request arriving during a Store Manager work-history interview. It verifies the old interview answers remain intact and paused, the new role is handled as a new request, Core does not complete or quarantine the event, and the Worker performs final acknowledgement.
 
 The full suite and SQL migration-history validation passed on commit `7e0495ec3bac40274def4675883dd6d7f722429e` (Tests workflow #50274014877). The final assertion-only follow-up commit is `d8d674f03c1399f457e9fcced422842fe0150523`; its CI is being verified separately.
+
+
+### Worker fallback is permitted only on an explicit hand-back result
+
+The test-only Worker composition seam now checks the Core result itself. It continues through the legacy handler only when Core returns `handoffToWorker: true`; a missing result, a Core-owned active journey, or any other outcome fails closed instead of silently falling through to legacy execution.
+
+This makes the tested contract explicit: the Worker does not infer fallback from a generic error code, and Core does not ask the Worker to execute a request after it has taken ownership or quarantined the event. The production Worker still does not instantiate Core; this guard currently hardens the integration harness ahead of any controlled routing cutover.
