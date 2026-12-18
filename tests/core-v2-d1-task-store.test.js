@@ -87,7 +87,7 @@ test('D1 task store requires atomic batch support', () => {
 
 test('D1 task store treats an exact full-batch retry as idempotent', async () => {
   const encrypted = await encryptCoreRecord(task, KEY, context(task));
-  const row = { record_json: encrypted };
+  const row = { actor_id: task.actorId, task_id: task.taskId, status: task.status, version: task.version, record_json: encrypted };
   const db = fakeDb({ row });
   assert.equal(await createD1TaskStore(db, { encryptionSecret: KEY }).createBatch([task]), true);
   assert.equal(db.calls.some((call) => call.batch), false);
@@ -104,7 +104,7 @@ test('D1 task replay remains idempotent after the task has advanced', async () =
     pendingQuestion: { questionId: 'q-2', text: 'Where?', answerContract: { type: 'free_text' } }
   };
   const encrypted = await encryptCoreRecord(advanced, KEY, context(advanced));
-  const db = fakeDb({ row: { record_json: encrypted } });
+  const db = fakeDb({ row: { actor_id: advanced.actorId, task_id: advanced.taskId, status: advanced.status, version: advanced.version, record_json: encrypted } });
   assert.equal(await createD1TaskStore(db, { encryptionSecret: KEY }).createBatch([{
     ...task, inboundEventId: 'event-1', inboundMessageHash: 'message-hash-1'
   }]), true);
