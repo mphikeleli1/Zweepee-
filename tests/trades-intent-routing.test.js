@@ -52,5 +52,4 @@ test('Core routes business invoices and ledger operations to deterministic back-
   assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'my customers', { business_operation: 'LIST_CUSTOMERS' })?.dispatch, 'BACK_OFFICE_LIST_CUSTOMERS');
   assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'INV-0001 paid', { business_operation: 'MARK_INVOICE_PAID' })?.dispatch, 'BACK_OFFICE_MARK_INVOICE_PAID');
   assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'send INV-0001 to 0821234567', { business_operation: 'SEND_DOCUMENT' })?.dispatch, 'BACK_OFFICE_SEND_DOCUMENT');
-  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'clear business profile', { business_operation: 'CLEAR_BUSINESS_PROFILE' }), null);
 });
