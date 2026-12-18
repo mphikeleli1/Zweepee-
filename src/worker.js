@@ -1945,7 +1945,7 @@ const worker = {
         // No session or business state has been mutated at this point.
         if (!buttonPayload && !locationObj && coreInterpretationInput.length > 0 && frontDoorAiFailure) {
           await transportAdapter.sendMessage(sender, {
-            text: 'I could not understand that request reliably just now. Nothing has been started or changed. Please try again in a moment.'
+            text: 'I could not reliably understand that request just now. Nothing has been started or changed. Please try again in a moment.'
           });
           return await inboundResponse(JSON.stringify({
             success: true,
