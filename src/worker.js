@@ -4793,13 +4793,6 @@ const worker = {
       return;
     }
     // The longer maintenance cron runs employment/feed tasks separately.
-      console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
-        runId,
-        dedupeCleanupSuccess: inboundDedupeCleanupTask.success,
-        recoverySuccess: inboundRecoveryTask.success
-      }));
-      return;
-    }
     let draftResult = null;
     let govPostsResult = null;
     let seekerRoleTerms = [];
