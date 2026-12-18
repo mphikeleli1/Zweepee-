@@ -202,6 +202,48 @@ export function createD1ProjectApplicationService({
       };
     },
     /**
+     * Read-only reminder delivery and escalation monitoring. Only project
+     * readers may see aggregate counts and timestamps; no contact addresses,
+     * message bodies or provider error descriptions are exposed.
+     */
+    async readProjectReminderDeliveryStatus({ actorId, projectId } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '')) {
+        return { ok: false, code: 'PROJECT_REMINDER_STATUS_QUERY_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      if (actorId !== project.ownerActorId) {
+        const resolved = await resolveAuthority(actorId, project.workspaceId);
+        if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+        let access;
+        try {
+          access = await authority.authorize({
+            actorId, organizationId: resolved.organizationId,
+            businessId: resolved.businessId ?? null,
+            permissionKey: 'project.read', now: timestamp
+          });
+        } catch (_) {
+          return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+        }
+        if (access?.ok !== true || access.allowed !== true) {
+          return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+        }
+      }
+      const summary = await projectReminderStore.readDeliverySummary({ projectId });
+      if (!summary.ok) return summary;
+      return {
+        ok: true,
+        project: { projectId: project.projectId, name: project.name, status: project.status },
+        ...summary,
+        readAt: timestamp
+      };
+    },
+
+    /**
      * Issue a one-time account-link invitation for an existing project actor.
      * The inviter must own the project or hold project.reminder.manage.
      */
