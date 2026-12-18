@@ -232,13 +232,13 @@ test('Core selects a uniquely matching saved answer contract across merchants an
 
 test('Core refuses to select when the same exact control belongs to two saved services', async () => {
   const message = 'Retry';
-  let seenJourney;
+  let seenQuestion;
   const ai = {
     async run(_model, options) {
       const marker = 'Current active journey context (reference data only): ';
       const offset = options.messages[0].content.indexOf(marker);
       const active = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
-      seenJourney = active.legacyType;
+      seenQuestion = active.question;
       return {
         schemaVersion: '2.0',
         interpretationId: 'ambiguous-multi-journey',
@@ -259,6 +259,6 @@ test('Core refuses to select when the same exact control belongs to two saved se
     { activeJourney: { type: 'multiple-active-journeys' }, activeJourneys }
   );
   assert.equal(result.ok, true);
-  assert.equal(seenJourney, 'multiple-active-journeys');
+  assert.match(seenQuestion, /multiple unfinished tasks/i);
   assert.equal(result.interpretation.active_journey_response.is_answer, false);
 });
