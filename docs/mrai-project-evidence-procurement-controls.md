@@ -68,3 +68,13 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - The D1 ledger now rejects unexpected transition fields so callers cannot alter owner, workspace, project or classification metadata through a state transition.
 - This is an integration-ready foundation, not a live upload service: no quarantine/final R2 bindings, malware-scanning provider, WhatsApp attachment handler, project aggregate registration, audit event pipeline, retention worker or orphan-object reconciler has been configured. A failure after final-object promotion but before D1 AVAILABLE persistence is explicitly reported as uncertain and requires reconciliation; it is not silently retried or declared successful.
 - The scanner adapter must be selected and configured by trusted server composition. No scanner vendor or successful malware scanning is claimed at this stage.
+
+
+### Intake hardening follow-up
+
+- Intake now requires a trusted authorization callback and denies the upload before creating any evidence record when `project.evidence.upload` is not granted.
+- File signatures are checked against the claimed content type before storage; unsupported, spoofed or malformed content is rejected. The storage adapter independently repeats content-type detection.
+- Quarantine readback is checked for byte length, type and SHA-256 before the scanner receives the bytes.
+- After encrypted promotion, the final object is read back and its type, length and digest are checked again before the D1 state may become AVAILABLE.
+- The authorization callback, scanner and both storage adapters must be injected by trusted server composition. No WhatsApp caller can select them.
+- Remaining gaps: this intake module is not yet composed into the D1 application service or Worker; no scanner provider or R2 buckets are configured; no durable audit outbox, retention/deletion worker, object-orphan reconciler, evidence aggregate registration, or WhatsApp attachment flow exists. Do not enable user-facing uploads until those are complete.
