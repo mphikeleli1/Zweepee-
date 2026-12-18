@@ -69,6 +69,7 @@ test('unknown profiles and unsupported practice models fail closed', () => {
 test('profile data and nested workflow definitions are immutable', () => {
   const profile = getProfessionalOperatingProfile('industrial_psychology_practice');
   assert.ok(Object.isFrozen(profile));
+  assert.ok(Object.isFrozen(profile.practiceModels));
   assert.ok(Object.isFrozen(profile.workstreams));
   assert.ok(Object.isFrozen(profile.workstreams[0]));
   assert.ok(Object.isFrozen(profile.dataClasses));
