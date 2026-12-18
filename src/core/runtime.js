@@ -438,6 +438,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       provider,
       eventId,
       eventTimestamp,
+      validatedEnvelope = null,
       now
     } = {}) {
       return coordinateInboundMessage({
@@ -448,6 +449,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         provider,
         eventId,
         eventTimestamp,
+        validatedEnvelope,
         now,
         interpretInbound: interpretInbound || undefined,
         eventStore,
