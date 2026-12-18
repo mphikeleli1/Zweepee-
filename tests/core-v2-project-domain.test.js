@@ -277,6 +277,45 @@ test('professional work items require independent workspace review before accept
   assert.equal(result.project.workItems[0].review.status, 'APPROVED');
 });
 
+test('work assignment and schedule changes are versioned and limited to active workspace members', async () => {
+  let project = base();
+  let result = await apply(project, 'WORK_ITEM_CREATE', {
+    workItem: { workItemId: 'assigned-task', type: 'TASK', title: 'Prepare field report' }
+  });
+  assert.equal(result.ok, true); project = result.project;
+
+  const outsider = await apply(project, 'WORK_ITEM_UPDATE', {
+    workItemId: 'assigned-task', updates: { ownerActorId: 'outsider' }
+  }, { actorId: owner, authorize: auth, isActorInWorkspace: async () => false });
+  assert.equal(outsider.code, 'PROJECT_WORK_ASSIGNEE_NOT_IN_WORKSPACE');
+
+  result = await apply(project, 'WORK_ITEM_UPDATE', {
+    workItemId: 'assigned-task',
+    updates: { ownerActorId: 'member-2', dueAt: 900, priority: 'HIGH', description: 'Prepare the agreed report.' }
+  }, { actorId: owner, authorize: auth, isActorInWorkspace: async ({ actorId }) => actorId === 'member-2' });
+  assert.equal(result.ok, true); project = result.project;
+  const item = project.workItems[0];
+  assert.equal(item.ownerActorId, 'member-2');
+  assert.equal(item.dueAt, 900);
+  assert.equal(item.priority, 'HIGH');
+  assert.equal(item.description, 'Prepare the agreed report.');
+  assert.deepEqual(item.assignmentHistory, [{
+    actorId: owner, assignedFromActorId: null, assignedToActorId: 'member-2', occurredAt: 202
+  }]);
+
+  result = await apply(project, 'WORK_ITEM_UPDATE', {
+    workItemId: 'assigned-task', updates: { ownerActorId: null, dueAt: null }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.project.workItems[0].ownerActorId, null);
+  assert.equal(result.project.workItems[0].dueAt, null);
+  assert.equal(result.project.workItems[0].assignmentHistory.length, 2);
+  const invalid = await apply(result.project, 'WORK_ITEM_UPDATE', {
+    workItemId: 'assigned-task', updates: { status: 'DONE' }
+  });
+  assert.equal(invalid.code, 'PROJECT_WORK_UPDATE_FIELDS_INVALID');
+});
+
 test('professional review rejects self-review and reviewers without workspace membership', async () => {
   let project = base();
   let result = await apply(project, 'WORK_ITEM_CREATE', {
