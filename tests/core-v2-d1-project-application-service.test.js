@@ -143,6 +143,6 @@ test('project application service fails closed when organisation authority is no
     command: { commandId: 'activate-1', expectedVersion: 1, type: 'PROJECT_ACTIVATE' }
   });
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'PROJECT_ACTION_NOT_AUTHORIZED');
+  assert.equal(result.code, 'PROJECT_ACCESS_NOT_AUTHORIZED');
   assert.equal(calls.some(call => /UPDATE core_v2_projects/.test(call.sql)), false);
 });
