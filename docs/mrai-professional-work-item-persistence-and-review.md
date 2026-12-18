@@ -23,3 +23,8 @@ Review request and decision are separate typed, versioned project commands with 
 These fields and review decisions live inside the encrypted project aggregate and are saved through the existing D1 compare-and-swap application service. The separate pure professional work-item kernel is a storage-agnostic domain contract and is not itself a production endpoint.
 
 The project service still requires authenticated actor identity, active membership and permission checks. This extension does not provide specialist judgement, certification, professional advice, evidence-content verification, calendar invitations, reminders, external integrations or automated sign-off. Qualified humans remain responsible for regulated or safety-critical decisions.
+
+
+## Read-only operational work queue
+
+The project work-queue projection derives open work, overdue items, upcoming deadlines, dependency blockers, unassigned tasks and per-owner open workload from an authorised project aggregate. It is deterministic, time-injected for repeatable tests, and read-only. It does not send reminders, create calendar events, reassign work or make professional decisions. Those require separate authenticated, permissioned runtime workflows.
