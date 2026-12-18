@@ -75,6 +75,20 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
       ).bind(evidenceId, projectId, workspaceId).first();
       return rowToRecord(row);
     },
+    async listPendingDeletes({ limit = 50 } = {}) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+        return { ok:false, code:'PROJECT_EVIDENCE_QUERY_INVALID' };
+      }
+      try {
+        const result = await db.prepare(
+          `SELECT * FROM ${TABLE} WHERE status = 'DELETE_PENDING'
+           ORDER BY updated_at ASC LIMIT ?`
+        ).bind(limit).all();
+        return { ok:true, records:(result?.results || []).map(rowToRecord) };
+      } catch (_) {
+        return { ok:false, code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE', retrySafe:true };
+      }
+    },
     async transition({ evidenceId, projectId, workspaceId, expectedVersion, next, now, actorId } = {}) {
       if (![evidenceId, projectId, workspaceId].every(v => ID.test(v || '')) ||
           !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
