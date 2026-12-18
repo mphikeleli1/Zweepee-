@@ -146,8 +146,11 @@ test('project completion requires a complete closeout and action-specific approv
   project = result.project;
   assert.equal(project.status, 'CLOSING');
 
-  let completion = await apply(project, 'PROJECT_COMPLETE', { approvalRef: 'closeout-approval' });
+  let completion = await apply(project, 'PROJECT_COMPLETE');
   assert.equal(completion.code, 'PROJECT_CLOSEOUT_APPROVAL_REQUIRED');
+
+  completion = await apply(project, 'PROJECT_COMPLETE', { approvalRef: 'closeout-approval' });
+  assert.equal(completion.code, 'PROJECT_APPROVAL_VERIFICATION_REQUIRED');
 
   completion = await apply(project, 'PROJECT_COMPLETE', { approvalRef: 'closeout-approval' }, {
     actorId: owner, authorize: auth, verifyApproval: async () => true
