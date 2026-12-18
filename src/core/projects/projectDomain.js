@@ -86,6 +86,7 @@ export function createProjectRecord({
     budgetLines: [],
     costRecords: [],
     scheduleBaselines: [],
+    budgetBaselines: [],
     evidenceRecords: [],
     procurementRequests: [],
     procurementBids: [],
@@ -123,6 +124,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
   project = {
     ...project,
     evidenceRecords: Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [],
+    budgetBaselines: Array.isArray(project.budgetBaselines) ? project.budgetBaselines : [],
     assumptions: Array.isArray(project.assumptions) ? project.assumptions : [],
     procurementRequests: Array.isArray(project.procurementRequests) ? project.procurementRequests : [],
     procurementBids: Array.isArray(project.procurementBids) ? project.procurementBids : [],
@@ -155,6 +157,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     BUDGET_LINE_CREATE: 'project.budget.plan',
     COST_RECORD: 'project.cost.record',
     SCHEDULE_BASELINE_SET: 'project.schedule.baseline',
+    BUDGET_BASELINE_SET: 'project.budget.baseline',
     EVIDENCE_REGISTER: 'project.evidence.register',
     EVIDENCE_UNREGISTER: 'project.evidence.delete',
     PROCUREMENT_REQUEST_CREATE: 'project.procurement.plan',
@@ -527,6 +530,58 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       baselineId: baseline.baselineId, approvalRef: baseline.approvalRef,
       milestones: baseline.milestones.map((item) => ({ ...item })),
       status: 'CURRENT', approvedByActorId: context.actorId, approvedAt: now
+    }];
+  } else if (command.type === 'BUDGET_BASELINE_SET') {
+    const baseline = command.baseline;
+    if (!baseline || !validId(baseline.baselineId) || !validId(baseline.approvalRef) ||
+        !Array.isArray(baseline.lines) || baseline.lines.length === 0 ||
+        project.budgetLines.length === 0) {
+      return fail('PROJECT_BUDGET_BASELINE_INVALID');
+    }
+    if (project.budgetBaselines.some((item) => item.status === 'CURRENT')) {
+      return fail('PROJECT_BUDGET_BASELINE_EXISTS');
+    }
+    const seen = new Set();
+    for (const entry of baseline.lines) {
+      if (!entry || !validId(entry.budgetLineId) ||
+          !Number.isSafeInteger(entry.approvedAmountMinor) || entry.approvedAmountMinor < 0 ||
+          seen.has(entry.budgetLineId) ||
+          !project.budgetLines.some((line) => line.budgetLineId === entry.budgetLineId)) {
+        return fail('PROJECT_BUDGET_BASELINE_LINE_INVALID');
+      }
+      seen.add(entry.budgetLineId);
+    }
+    if (seen.size !== project.budgetLines.length) {
+      return fail('PROJECT_BUDGET_BASELINE_INCOMPLETE');
+    }
+    if (typeof context.verifyApproval !== 'function') {
+      return fail('PROJECT_APPROVAL_VERIFICATION_REQUIRED');
+    }
+    let approved = false;
+    try {
+      approved = await context.verifyApproval({
+        actorId: context.actorId,
+        workspaceId: project.workspaceId,
+        projectId: project.projectId,
+        action: 'project.budget.baseline',
+        approvalRef: baseline.approvalRef,
+        command
+      }) === true;
+    } catch (_) {
+      return fail('PROJECT_APPROVAL_VERIFICATION_UNAVAILABLE', { retrySafe: true });
+    }
+    if (!approved) return fail('PROJECT_APPROVAL_NOT_VALID');
+    changes.budgetBaselines = [...project.budgetBaselines, {
+      baselineId: baseline.baselineId,
+      approvalRef: baseline.approvalRef,
+      currency: project.budgetLines[0].currency,
+      lines: baseline.lines.map((entry) => ({
+        budgetLineId: entry.budgetLineId,
+        approvedAmountMinor: entry.approvedAmountMinor
+      })),
+      approvedByActorId: context.actorId,
+      approvedAt: now,
+      status: 'CURRENT'
     }];
   } else if (command.type === 'EVIDENCE_UNREGISTER') {
     if (!validId(command.evidenceId)) return fail('PROJECT_EVIDENCE_ID_INVALID');
