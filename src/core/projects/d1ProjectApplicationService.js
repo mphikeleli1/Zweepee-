@@ -104,7 +104,7 @@ export function createD1ProjectApplicationService({
      * required; the projection contains task metadata, not evidence content,
      * storage references, financial records or governance records.
      */
-    async readWorkQueue({ actorId, projectId, now: requestedNow, dueSoonWindowMs } = {}) {
+    async readWorkQueue({ actorId, projectId, dueSoonWindowMs } = {}) {
       if (!ID.test(actorId || '') || !ID.test(projectId || '')) {
         return { ok: false, code: 'PROJECT_WORK_QUEUE_QUERY_INVALID' };
       }
@@ -112,7 +112,7 @@ export function createD1ProjectApplicationService({
       if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
       const resolved = await resolveAuthority(actorId, project.workspaceId);
       if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
-      const timestamp = requestedNow === undefined ? now() : requestedNow;
+      const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
         return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
       }
