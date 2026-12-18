@@ -1989,7 +1989,7 @@ test('Google account connection cannot bypass the universal intent gate', async 
 });
 
 test('grounded Google account connection task reaches the OAuth handoff handler', async () => {
-  const message = 'Connect my Google account';
+  const message = 'Connect my Google account for Gmail';
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: completedState(),
