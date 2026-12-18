@@ -77,7 +77,7 @@ export function createProjectEvidenceIntake({
       let staged;
       try { staged = await quarantineStorage.put({
         actorId, workspaceId, projectId, evidenceId, classification, bytes, contentType
-      }); } catch (_) { staged = { ok:false, code:'QUARANTINE_WRITE_FAILED' }; }
+      }); } catch (_) { staged = { ok:false, code:'PROJECT_EVIDENCE_QUARANTINE_FAILED' }; }
       if (!staged?.ok || !staged.evidence || !/^ev:[A-Za-z0-9_-]{16,128}$/.test(staged.evidence.storageRef || '') || !HASH.test(staged.evidence.sha256 || '') || staged.evidence.byteLength !== bytes.byteLength || staged.evidence.contentType !== contentType) {
         const rejected = await transition(created.record, { status:'REJECTED', rejectionCode:staged?.code || 'QUARANTINE_WRITE_FAILED' });
         if (rejected?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_REJECTION_STATE_UNCERTAIN', retrySafe:false, evidenceId };
