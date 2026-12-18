@@ -136,12 +136,12 @@ export function createD1ProjectApplicationService({
                   !['project.schedule.baseline', 'project.procurement.award'].includes(binding.action)) {
                 return false;
               }
-              return verifyProjectApproval({
+              return (await verifyProjectApproval({
                 ...binding,
                 expectedProjectVersion: project.version,
                 organizationId: resolved.organizationId,
                 businessId: resolved.businessId ?? null
-              }) === true;
+              })) === true;
             }
           } : {})
         }
