@@ -679,15 +679,28 @@ const worker = {
         });
         if (linked.returnTo === 'GREEN_API' || linked.returnTo === 'META_WEBHOOK') {
           const transport = new WhatsAppTransportAdapter(linked.returnTo, env);
-          const requestedCapability = linked.requestedCapabilities?.[0] || null;
-          const serviceGranted = !!requestedCapability && linked.grantedCapabilities?.includes(requestedCapability);
-          const serviceLabel = requestedCapability === 'gmail' ? 'Gmail'
-            : requestedCapability === 'calendar' ? 'Google Calendar'
-            : requestedCapability === 'drive' ? 'Google Drive and Docs' : 'Google service';
+          const requestedCapabilities = Array.isArray(linked.requestedCapabilities)
+            ? linked.requestedCapabilities : linked.requestedCapabilities ? [linked.requestedCapabilities] : [];
+          const grantedCapabilities = new Set(Array.isArray(linked.grantedCapabilities) ? linked.grantedCapabilities : []);
+          const serviceLabels = {
+            gmail: 'Gmail',
+            calendar: 'Google Calendar',
+            drive: 'Google Drive and Docs'
+          };
+          const grantedLabels = requestedCapabilities
+            .filter(capability => grantedCapabilities.has(capability))
+            .map(capability => serviceLabels[capability] || 'Google service');
+          const missingLabels = requestedCapabilities
+            .filter(capability => !grantedCapabilities.has(capability))
+            .map(capability => serviceLabels[capability] || 'Google service');
+          const requestedLabels = requestedCapabilities
+            .map(capability => serviceLabels[capability] || 'Google service');
           await transport.sendMessage(linked.userId, {
-            text: serviceGranted
-              ? `✅ ${serviceLabel} connected for *${linked.email}*. Only this service was requested. I will still show you each action and ask your approval before sending, editing or sharing anything.`
-              : `Your Google account identity was linked, but Google did not grant the requested ${serviceLabel} permission. That service is not ready to use. Return to WhatsApp and ask to connect it again if you want to grant access.`
+            text: requestedCapabilities.length > 0 && missingLabels.length === 0
+              ? `✅ ${requestedLabels.join(', ')} connected for *${linked.email}*. Only these services were requested. I will still show you each action and ask your approval before sending, editing or sharing anything.`
+              : requestedCapabilities.length > 0
+                ? `Your Google account identity was linked. Google granted: ${grantedLabels.join(', ') || 'none of the requested services'}. Not granted: ${missingLabels.join(', ')}. Services without permission are not ready to use. You can ask mrAI to connect the missing services later.`
+                : `Your Google account identity was linked for *${linked.email}*. No Google service permissions were requested.`
           });
         }
         return new Response('Google account linking was processed. You can return to WhatsApp.', {
