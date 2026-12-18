@@ -5,6 +5,8 @@ import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { renderRuleBook } from '../src/whatsapp/ruleBookRender.js';
 import { formatOrchestrationPlan, formatOrchestrationStatus } from '../src/intentLayer.js';
 import { HEAVYWEIGHT_GUIDES } from '../src/lib/heavyweightGuides.js';
+import { P2PCommerceEngine } from '../src/trust/p2pFeatures.js';
+import { renderWhatsAppCoreOutcome } from '../src/core/transport/whatsappCoreResponse.js';
 
 test('Google connection messages explain access in everyday language', () => {
   const connected = buildGoogleConnectionResultMessage({
@@ -111,4 +113,27 @@ test('professional questions explain specialist short forms when first introduce
   const factory = getWorkHistoryQuestions({ data: { targetRole: 'factory manager' } }).map(item => item.prompt).join(' ');
   assert.match(factory, /enterprise resource planning \(ERP\)/);
   assert.match(factory, /manufacturing execution systems \(MES\)/);
+});
+
+test('payment messages use everyday language and do not claim identity verification', () => {
+  const engine = new P2PCommerceEngine(null);
+  const hold = engine.createP2PEscrowHold({
+    transactionId: 'deal-1', buyerId: 'buyer-1', sellerId: 'seller-1', amountCents: 25000
+  });
+  assert.match(hold.noticeText, /Payment protection is active/);
+  assert.match(hold.noticeText, /approved courier must deliver/);
+  assert.doesNotMatch(hold.noticeText, /escrow|Paystack Pure|transaction workflow/i);
+
+  for (let i = 0; i < 5; i++) engine.recordCompletedDeal('seller-1');
+  const seller = engine.getSellerTrustProfile('seller-1');
+  assert.equal(seller.isVerifiedSeller, false);
+  assert.equal(seller.hasStrongTransactionHistory, true);
+  assert.match(seller.badgeText, /strong transaction history/i);
+  assert.doesNotMatch(seller.badgeText, /verified|100% safety/i);
+});
+
+test('saved-request replies do not expose internal task wording', () => {
+  const result = renderWhatsAppCoreOutcome({ ok: true, outcome: 'INBOUND_EVENT_TASK_QUEUED' });
+  assert.match(result.text, /saved your new request/);
+  assert.doesNotMatch(result.text, /task/i);
 });

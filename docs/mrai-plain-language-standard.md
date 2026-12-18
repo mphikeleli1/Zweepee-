@@ -68,3 +68,6 @@ The current audit pass has applied the standard to:
 - The shared instructions used by AI features that create or shape user-facing wording.
 
 The audit also adds regression checks for these user-facing paths. This is not permission to assume every older message is compliant: any remaining legacy route, new feature, translated message or voice response must still pass the same review before release. Internal code and records may retain technical names; those names must not be copied into messages people see or hear.
+
+
+The audit also covers the plain-language wording used for payment protection, seller-history labels, saved-request confirmations and business-profile summaries. A transaction history is not identity verification; mrAI must not describe a seller as identity-verified based only on completed transactions.

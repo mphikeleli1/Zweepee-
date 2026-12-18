@@ -102,7 +102,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.hpcsa.co.za/',
     prompt: 'I can help identify the right government office responsible for health and organise the information for a complaint or registration check. Is this about a health professional or a medical scheme? Do not share medical record numbers, ID numbers or sensitive clinical details.',
     checklist: ['Name and type of practitioner, scheme or organisation', 'Plain-language issue and dates', 'Copies of relevant correspondence with personal details removed', 'Any deadline stated in a notice', 'The specific action or response you are requesting'],
-    nextStep: 'Health professional registration and complaints may be handled by different government government bodys. Verify the government office responsible and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
+    nextStep: 'Health professional registration and complaints may be handled by different government offices. Verify the government office responsible and current process on its official website. This guide does not provide a diagnosis or medical or legal advice.'
   },
   LEGAL: {
     steps: [
@@ -191,7 +191,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     ],
     officialUrl: 'https://theppra.org.za/',
     prompt: 'I can help organise property-management information and documents. Tell me your role, property location and what you need help with. Do not send tenant identity documents, bank details, credit reports or private screening information.',
-    checklist: ['Your role and property location', 'Residential or commercial property and stage of the rental agreement', 'Lease, inspection and maintenance records by document type', 'A rent payment record with personal and banking details removed', 'The specific workflow or government office question to resolve'],
+    checklist: ['Your role and property location', 'Residential or commercial property and stage of the rental agreement', 'Lease, inspection and maintenance records by document type', 'A rent payment record with personal and banking details removed', 'The specific process or government office question to resolve'],
     nextStep: 'Property agent registration and rental complaints are handled separately. Verify the applicable requirements with the Property Practitioners Regulatory Authority (PPRA) or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
   }
 
