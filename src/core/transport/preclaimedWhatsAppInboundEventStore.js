@@ -91,19 +91,19 @@ export function createPreclaimedWhatsAppInboundEventStore({
     async recordPreparedResult(input = {}) {
       const owned = await assertOwned(input, input.token);
       if (!owned.ok) return owned;
-      return await recordPreparedResult({ ...input, identity: expected });
+      return await recordPreparedResult({ ...input, identity: { ...expected, messageHash: boundMessageHash } });
     },
 
     async complete(input = {}) {
       const owned = await assertOwned(input, input.token);
       if (!owned.ok) return owned;
-      return await complete({ ...input, identity: expected });
+      return await complete({ ...input, identity: { ...expected, messageHash: boundMessageHash } });
     },
 
     async markRecoveryRequired(input = {}) {
       const owned = await assertOwned(input, input.token);
       if (!owned.ok) return owned;
-      return await markRecoveryRequired({ ...input, identity: expected });
+      return await markRecoveryRequired({ ...input, identity: { ...expected, messageHash: boundMessageHash } });
     },
 
     async reclaimRecovery() {
