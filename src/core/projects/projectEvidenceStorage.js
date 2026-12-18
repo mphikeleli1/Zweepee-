@@ -111,7 +111,7 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
           httpMetadata: { contentType: 'application/octet-stream', cacheControl: 'private, no-store' },
           customMetadata: {
             schema: '1', sha256: await digest(input), contentType,
-            classification, workspaceId, projectId, evidenceId
+            classification, actorId, workspaceId, projectId, evidenceId
           }
         });
         if (!stored) return { ok: false, code: 'PROJECT_EVIDENCE_OBJECT_ID_COLLISION', retrySafe: true };
@@ -138,7 +138,7 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
       catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_STORAGE_UNAVAILABLE', retrySafe:true }; }
       if (!object) return { ok:true, alreadyAbsent:true };
       const metadata = object.customMetadata || {};
-      if (metadata.schema !== '1' || metadata.classification !== classification ||
+      if (metadata.schema !== '1' || metadata.classification !== classification || metadata.actorId !== actorId ||
           metadata.workspaceId !== workspaceId || metadata.projectId !== projectId ||
           metadata.evidenceId !== evidenceId) {
         return { ok:false, code:'PROJECT_EVIDENCE_METADATA_MISMATCH' };
@@ -163,7 +163,7 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
       if (!object) return { ok: false, code: 'PROJECT_EVIDENCE_NOT_FOUND' };
       const metadata = object.customMetadata || {};
       if (metadata.schema !== '1' || metadata.sha256 !== expectedSha256 ||
-          metadata.classification !== classification || metadata.workspaceId !== workspaceId ||
+          metadata.classification !== classification || metadata.actorId !== actorId || metadata.workspaceId !== workspaceId ||
           metadata.projectId !== projectId || metadata.evidenceId !== evidenceId || !TYPES.has(metadata.contentType)) {
         return { ok: false, code: 'PROJECT_EVIDENCE_METADATA_MISMATCH' };
       }
