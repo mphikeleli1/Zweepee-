@@ -12,6 +12,8 @@ import { createD1ApprovalStore } from '../policy/d1ApprovalStore.js';
 import { issueProjectApproval, consumeProjectApproval } from './projectApprovalLedger.js';
 import { createProjectEvidenceStorage } from './projectEvidenceStorage.js';
 import { readProjectEvidence } from './projectEvidenceAccess.js';
+import { createD1ProjectEvidenceLedger } from './d1ProjectEvidenceLedger.js';
+import { createD1ProjectEvidenceAuditStore } from './d1ProjectEvidenceAudit.js';
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 
@@ -33,7 +35,8 @@ export function redactProjectForRead(project, {
   const evidenceRecords = (Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [])
     .filter((item) => item.classification === 'INTERNAL' ||
       (item.classification === 'CONFIDENTIAL' && canReadConfidentialEvidence === true) ||
-      (item.classification === 'RESTRICTED' && canReadRestrictedEvidence === true));
+      (item.classification === 'RESTRICTED' && canReadRestrictedEvidence === true))
+    .map(({ storageRef, ...safeEvidence }) => safeEvidence);
   const events = (Array.isArray(project.events) ? project.events : []).map((event) => {
     const { fingerprint, ...safeEvent } = event || {};
     return safeEvent;
@@ -73,6 +76,7 @@ export function createD1ProjectApplicationService({
   const projects = createD1ProjectStore(db, { encryptionSecret });
   const authority = createD1OrganizationAuthorityStore(db);
   const projectApprovalStore = createD1ApprovalStore(db);
+  const evidenceLedger = createD1ProjectEvidenceLedger(db, { auditStore:createD1ProjectEvidenceAuditStore(db) });
   const evidenceStorage = evidenceBucket
     ? createProjectEvidenceStorage({ bucket: evidenceBucket, encryptionSecret: evidenceEncryptionSecret })
     : null;
@@ -91,7 +95,31 @@ export function createD1ProjectApplicationService({
     return resolved;
   }
 
-  return Object.freeze({
+  const service = {
+    /**
+     * Register only a fully scanned AVAILABLE evidence object into the project aggregate.
+     * Storage references are obtained from the trusted lifecycle ledger, never caller input.
+     */
+    async registerAvailableEvidence({ actorId, projectId, evidenceId, commandId, title, kind, workItemId } = {}) {
+      if (![actorId,projectId,evidenceId,commandId].every(v => ID.test(v || '')) ||
+          typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 240) {
+        return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok:false, code:'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe:true };
+      const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId:project.workspaceId });
+      if (!record || record.status !== 'AVAILABLE' || !record.storageRef || !record.sha256) {
+        return { ok:false, code:'PROJECT_EVIDENCE_NOT_AVAILABLE' };
+      }
+      return service.applyCommand({ actorId, projectId, command:{
+        commandId, type:'EVIDENCE_REGISTER', expectedVersion:project.version,
+        evidence:{ evidenceId, title:title.trim(), kind, storageRef:record.storageRef,
+          sha256:record.sha256, classification:record.classification, workItemId:workItemId || null }
+      }});
+    },
+
     /**
      * Read an existing project evidence object only after project and
      * classification-specific authority checks. No caller-supplied storage key.
@@ -305,5 +333,6 @@ export function createD1ProjectApplicationService({
         : { ok: false, code: 'PROJECT_VERSION_CONFLICT', retrySafe: true };
       return present({ ok: true, duplicate: false, project: applied.project, event: applied.event });
     }
-  });
+  };
+  return Object.freeze(service);
 }
