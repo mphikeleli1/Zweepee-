@@ -247,7 +247,8 @@ export function createD1ProjectApplicationService({
       const add = (evidenceId, code) => discrepancies.push({ evidenceId, code });
       for (const record of ledgerRecords) {
         const aggregate = aggregateById.get(record.evidenceId);
-        if (record.status === 'AVAILABLE' && record.registrationStatus === 'PENDING') add(record.evidenceId,'REGISTRATION_PENDING');\n        if (record.status === 'AVAILABLE' && !aggregate && record.registrationStatus !== 'PENDING') add(record.evidenceId,'AVAILABLE_WITHOUT_PROJECT_REFERENCE');
+        if (record.status === 'AVAILABLE' && record.registrationStatus === 'PENDING') add(record.evidenceId,'REGISTRATION_PENDING');
+        if (record.status === 'AVAILABLE' && !aggregate && record.registrationStatus !== 'PENDING') add(record.evidenceId,'AVAILABLE_WITHOUT_PROJECT_REFERENCE');
         if (record.status === 'AVAILABLE' && record.registrationStatus === 'REGISTERED' && !aggregate) add(record.evidenceId,'REGISTERED_BUT_MISSING_FROM_PROJECT');
         if (aggregate && (aggregate.storageRef !== record.storageRef || aggregate.sha256 !== record.sha256 ||
             aggregate.classification !== record.classification)) add(record.evidenceId,'AGGREGATE_LEDGER_METADATA_MISMATCH');
