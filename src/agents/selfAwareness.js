@@ -8,13 +8,13 @@
 const VERSION = 1;
 const MAX_EVENTS = 40;
 const CAPABILITIES = Object.freeze({
-  understand: { status: 'AVAILABLE', description: 'Classify intent and select a registered destination or workflow.' },
-  prepare: { status: 'AVAILABLE', description: 'Prepare structured packs and guided application data.' },
-  remember: { status: 'AVAILABLE', description: 'Persist supported candidate and journey state when D1 is configured.' },
-  track: { status: 'PARTIAL', description: 'Track recorded journey and provider states; external status depends on connected providers.' },
-  submit: { status: 'CONDITIONAL', description: 'Submit only through a configured provider adapter and required explicit approval.' },
-  browseExternalPortals: { status: 'NOT_UNIVERSAL', description: 'Portal access is destination-specific; unsupported portals require user handoff.' },
-  guaranteeOutcomes: { status: 'UNAVAILABLE', description: 'Cannot guarantee employment, approvals, refunds or third-party decisions.' }
+  understand: { status: 'AVAILABLE', description: 'Understand what you want and choose the right way to help.' },
+  prepare: { status: 'AVAILABLE', description: 'Prepare documents, forms and application details.' },
+  remember: { status: 'AVAILABLE', description: 'Save supported details and your progress when saving is available.' },
+  track: { status: 'PARTIAL', description: 'Track your saved requests and updates from connected services.' },
+  submit: { status: 'CONDITIONAL', description: 'Send something only when the service is connected and you have approved that exact action.' },
+  browseExternalPortals: { status: 'NOT_UNIVERSAL', description: 'Whether mrAI can use a website depends on the service. If it cannot, mrAI will guide you to finish there.' },
+  guaranteeOutcomes: { status: 'UNAVAILABLE', description: 'mrAI cannot promise a job, approval, refund or decision made by another organisation.' }
 });
 
 const safeClone = (value) => JSON.parse(JSON.stringify(value ?? {}));
@@ -39,7 +39,7 @@ export class AgentSelfAwareness {
       identity: {
         name: 'mrAI',
         role: 'WhatsApp-native personal execution assistant',
-        operatingPrinciple: 'AI discovers intent; deterministic rules and verified integrations execute actions.',
+        operatingPrinciple: 'mrAI understands what you ask, then follows clear rules and uses connected services to carry it out.',
         boundary: 'Assistant, not a licensed professional or decision-maker.'
       },
       capabilities: safeClone(CAPABILITIES),
@@ -53,7 +53,7 @@ export class AgentSelfAwareness {
       },
       uncertainty: {
         providerOutcomeUncertain: uncertain,
-        rule: 'When provider confirmation is absent or ambiguous, report UNKNOWN and reconcile before retrying.'
+        rule: 'If a service hasn't confirmed what happened, say so and check before trying again.'
       },
       updatedAt: this.clock()
     };

@@ -47,7 +47,7 @@ export class PayShapPaymentGateway {
         status: 'PAYSHAP_NOT_CONFIGURED',
         waId,
         amountCents,
-        message: 'No payment request was sent. Stitch credentials are not configured.'
+        message: 'No payment request was sent. This payment service isn't connected yet.'
       };
     }
     if (!this.merchantId) {
@@ -131,7 +131,7 @@ export class PayShapPaymentGateway {
           reference,
           waId,
           amountCents: cents,
-          message: 'Stitch returned an error. No payment request is confirmed.'
+          message: 'The payment service returned an error. No payment request has been confirmed.'
         };
       }
 
@@ -155,7 +155,7 @@ export class PayShapPaymentGateway {
           reference,
           waId,
           amountCents: cents,
-          message: 'Stitch did not return a valid payment request ID and secure hosted payment URL. No payment request is confirmed.'
+          message: 'The payment service did not provide a working payment link. No payment request has been confirmed.'
         };
       }
 
@@ -169,7 +169,7 @@ export class PayShapPaymentGateway {
         amountCents: cents,
         description,
         status: 'REQUEST_CREATED',
-        irrevocableNotice: 'The payment is irrevocable only if and when you approve it in your bank app.',
+        irrevocableNotice: 'The payment cannot be reversed after you approve it in your bank app.',
         authorizationUrl: paymentUrl
       };
     } catch (error) {
@@ -179,7 +179,7 @@ export class PayShapPaymentGateway {
         status: 'PROVIDER_UNAVAILABLE',
         waId,
         amountCents: cents,
-        message: 'No payment request is confirmed. Stitch could not be reached; please retry later.'
+        message: 'No payment request was confirmed. The payment service couldn't be reached. Please try again later.'
       };
     }
   }
@@ -191,7 +191,7 @@ export class PayShapPaymentGateway {
       reference,
       amountCents,
       reason,
-      message: 'No refund was issued. A verified payment-provider refund integration is required.'
+      message: 'No refund has been sent. mrAI can't issue refunds through this payment service yet.'
     };
   }
 }
