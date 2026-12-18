@@ -2010,7 +2010,10 @@ const worker = {
             if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
-            const capabilityText = String(googleAccountTask.entities?.capability || '').toLowerCase();
+            const capabilityEntity = Array.isArray(googleAccountTask.entities)
+              ? googleAccountTask.entities.find(entity => entity?.type === 'capability')?.value
+              : googleAccountTask.entities?.capability;
+            const capabilityText = String(capabilityEntity || '').toLowerCase();
             const capability = capabilityText.includes('gmail') ? 'gmail'
               : capabilityText.includes('calendar') ? 'calendar'
               : capabilityText.includes('drive') || capabilityText.includes('doc') ? 'drive'
