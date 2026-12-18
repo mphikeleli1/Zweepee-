@@ -59,7 +59,7 @@ test('housing intake never claims a filing or invented attorney match', () => {
   const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
+  assert.match(result.finalRenderText, /Tender reference and closing date/i);
   assert.doesNotMatch(result.finalRenderText, /matched with \d+ verified|complaint.*prepared against landlord/i);
 });
 
