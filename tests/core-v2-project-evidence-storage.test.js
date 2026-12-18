@@ -73,6 +73,19 @@ test('create-only writes never overwrite an existing evidence object', async () 
   assert.equal(bucket.objects.size, 1);
 });
 
+
+test('rejects declared MIME types that do not match file bytes', async () => {
+  const storage = createProjectEvidenceStorage({ bucket: bucketMock(), encryptionSecret: secret });
+  const fakePdf = new TextEncoder().encode('this is not a PDF');
+  assert.equal((await storage.put({ ...identity, bytes: fakePdf, contentType: 'application/pdf' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+  const realPdfHeader = new TextEncoder().encode('%PDF-1.7\\nvalid-looking fixture');
+  assert.equal((await storage.put({ ...identity, bytes: realPdfHeader, contentType: 'text/plain' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+  const binaryAsText = new Uint8Array([0x00, 0xff, 0x01]);
+  assert.equal((await storage.put({ ...identity, bytes: binaryAsText, contentType: 'text/plain' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+  const zipHeader = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]);
+  assert.equal((await storage.put({ ...identity, bytes: zipHeader, contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+});
+
 test('fails closed for missing bucket and weak encryption key', () => {
   assert.throws(() => createProjectEvidenceStorage({ bucket: bucketMock(), encryptionSecret: 'weak' }), /encryption key/);
   assert.throws(() => createProjectEvidenceStorage({ encryptionSecret: secret }), /bucket binding/);
