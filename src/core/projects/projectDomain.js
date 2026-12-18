@@ -148,6 +148,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     COST_RECORD: 'project.cost.record',
     SCHEDULE_BASELINE_SET: 'project.schedule.baseline',
     EVIDENCE_REGISTER: 'project.evidence.register',
+    EVIDENCE_UNREGISTER: 'project.evidence.delete',
     PROCUREMENT_REQUEST_CREATE: 'project.procurement.plan',
     PROCUREMENT_BID_RECORD: 'project.procurement.evaluate',
     PROCUREMENT_AWARD_PROPOSE: 'project.procurement.award',
@@ -361,6 +362,12 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       milestones: baseline.milestones.map((item) => ({ ...item })),
       status: 'CURRENT', approvedByActorId: context.actorId, approvedAt: now
     }];
+  } else if (command.type === 'EVIDENCE_UNREGISTER') {
+    if (!validId(command.evidenceId)) return fail('PROJECT_EVIDENCE_ID_INVALID');
+    if (!project.evidenceRecords.some((item) => item.evidenceId === command.evidenceId)) {
+      return fail('PROJECT_EVIDENCE_NOT_FOUND');
+    }
+    changes.evidenceRecords = project.evidenceRecords.filter((item) => item.evidenceId !== command.evidenceId);
   } else if (command.type === 'EVIDENCE_REGISTER') {
     const evidence = command.evidence;
     if (!evidence || !validId(evidence.evidenceId) ||
