@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleWebhookRequest } from '../src/worker.js';
+import { handleWebhookRequest, getMetaUnsupportedMediaType } from '../src/worker.js';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
 import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
 import { ExecutionService } from '../src/execution/index.js';
@@ -290,6 +290,17 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     globalThis.fetch = originalFetch;
   }
 }
+
+test('Meta WhatsApp media types are surfaced for Core and unsupported modalities fail closed', () => {
+  for (const type of ['audio', 'document', 'image', 'video', 'sticker']) {
+    assert.equal(getMetaUnsupportedMediaType({ type, [type]: { id: 'media-1' } }), type);
+  }
+  for (const type of ['text', 'interactive', 'location', 'button']) {
+    assert.equal(getMetaUnsupportedMediaType({ type }), null);
+  }
+  assert.equal(getMetaUnsupportedMediaType(null), null);
+  assert.equal(getMetaUnsupportedMediaType({ type: 'x'.repeat(50) }), 'unknown');
+});
 
 const noTask = {
   language: 'en',
