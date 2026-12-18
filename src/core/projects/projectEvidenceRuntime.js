@@ -21,6 +21,7 @@ export function createProjectEvidenceRuntime({
   if (!evidenceBucket || typeof evidenceBucket.put !== 'function' || typeof evidenceBucket.get !== 'function' || typeof evidenceBucket.delete !== 'function') throw new TypeError('A private evidence R2 bucket with delete support is required');
   if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
   if (!applicationService || typeof applicationService.authorizeEvidenceAction !== 'function' || typeof applicationService.authorizeEvidenceRecovery !== 'function' || typeof applicationService.finalizePendingEvidenceDeletion !== 'function' || typeof applicationService.readEvidenceAudit !== 'function') throw new TypeError('The trusted project application service is required');
+  if (!/^[A-Za-z0-9:_-]{1,128}$/.test(systemActorId || '')) throw new TypeError('A configured system actor identity is required');
   if (typeof now !== 'function') throw new TypeError('A trusted clock is required');
 
   const auditStore = createD1ProjectEvidenceAuditStore(db);
@@ -36,7 +37,7 @@ export function createProjectEvidenceRuntime({
     ledger, quarantineStorage, finalStorage,
     authorize:({ actorId, workspaceId, projectId, permission }) => applicationService.authorizeEvidenceAction({ actorId, workspaceId, projectId, permission }),
     authorizeRecovery:({ actorId, workspaceId, projectId, evidenceId }) => applicationService.authorizeEvidenceRecovery({ actorId, workspaceId, projectId, evidenceId }),
-    finalizeDeletion:({ actorId, projectId, evidenceId }) => applicationService.finalizePendingEvidenceDeletion({ actorId, projectId, evidenceId }),
+    finalizeDeletion:({ projectId, evidenceId }) => applicationService.finalizePendingEvidenceDeletion({ actorId:systemActorId, projectId, evidenceId }),
     now
   });
 
