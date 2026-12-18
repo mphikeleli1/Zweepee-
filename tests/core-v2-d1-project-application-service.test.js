@@ -515,3 +515,81 @@ test('reminder dispatch preflight re-reads the claimed row, current project and 
   });
   assert.equal(denied.code, 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED');
 });
+
+test('project WhatsApp link invitations are limited to project actors and delegated managers', async () => {
+  const project = createProjectRecord({
+    projectId: 'project-link', workspaceId: 'workspace-1', ownerActorId: 'owner-1',
+    profileId: 'construction_project_practice', name: 'Clinic project',
+    objective: 'Coordinate delivery', now: 100
+  }).project;
+  project.workItems = [{
+    workItemId: 'task-link', title: 'Prepare report', type: 'TASK',
+    status: 'IN_PROGRESS', priority: 'NORMAL', ownerActorId: 'member-1',
+    dueAt: 1000, dependsOn: []
+  }];
+  const encrypted = await encryptCoreRecord(project, KEY, {
+    table: 'core_v2_projects', actorId: project.ownerActorId,
+    recordId: project.projectId, version: project.version, status: project.status
+  });
+  const projectRow = {
+    project_id: project.projectId, workspace_id: project.workspaceId,
+    owner_actor_id: project.ownerActorId, status: project.status,
+    version: project.version, record_json: encrypted,
+    created_at: project.createdAt, updated_at: project.updatedAt
+  };
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async first() {
+              calls.push({ kind: 'first', sql, values });
+              return sql.includes('FROM core_v2_projects') ? projectRow : null;
+            },
+            async all() {
+              calls.push({ kind: 'all', sql, values });
+              return { results: [] };
+            },
+            async run() {
+              calls.push({ kind: 'run', sql, values });
+              return { meta: { changes: sql.includes('INSERT INTO core_v2_whatsapp_actor_link_invitations') ? 1 : 0 } };
+            }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    }
+  };
+  const service = createD1ProjectApplicationService({
+    db, encryptionSecret: KEY,
+    resolveWorkspaceAuthorityContext: async ({ actorId, workspaceId }) => ({
+      actorId, workspaceId, organizationId: 'org-1', businessId: null
+    }),
+    now: () => 200
+  });
+
+  const issued = await service.createProjectWhatsAppLinkInvitation({
+    actorId: 'owner-1', projectId: 'project-link', targetActorId: 'member-1'
+  });
+  assert.equal(issued.ok, true);
+  assert.match(issued.code, /^[A-F0-9]{24}$/);
+  assert.equal(issued.delivery, 'INVITER_MUST_SHARE_CODE_PRIVATELY');
+
+  const unrelated = await service.createProjectWhatsAppLinkInvitation({
+    actorId: 'owner-1', projectId: 'project-link', targetActorId: 'unrelated-actor'
+  });
+  assert.equal(unrelated.code, 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT');
+
+  const unauthorized = await service.createProjectWhatsAppLinkInvitation({
+    actorId: 'member-1', projectId: 'project-link', targetActorId: 'owner-1'
+  });
+  assert.equal(unauthorized.code, 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED');
+  assert.equal(calls.some(call => call.kind === 'run' &&
+    call.sql.includes('INSERT INTO core_v2_whatsapp_actor_link_invitations') &&
+    call.values.includes('unrelated-actor')), false);
+});
