@@ -2,8 +2,8 @@
  * Pure planner for consented project work-item reminders.
  *
  * The planner creates no messages and performs no delivery. Only an explicitly
- * enabled actor preference can receive reminders, and only for work assigned
- * to that actor. All times are absolute epoch milliseconds.
+ * enabled actor preference receives ordinary reminders only for their own assigned
+ * work; separate escalation consent permits overdue summaries for other work. All times are absolute epoch milliseconds.
  */
 const OPEN = new Set(['NOT_STARTED', 'IN_PROGRESS', 'BLOCKED', 'IN_REVIEW']);
 const MAX_LEAD_TIMES = 5;
@@ -44,6 +44,9 @@ export function planProjectWorkReminders(project, {
   }
 
   const plans = [];
+  if (project.status !== 'ACTIVE') {
+    return { ok: true, projectId: project.projectId, projectVersion: project.version, plans };
+  }
   for (const preference of preferences) {
     const valid = validateProjectReminderPreference(preference);
     if (!valid.ok) return valid;
