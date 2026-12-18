@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createProjectEvidenceDeletion } from '../src/core/projects/projectEvidenceDeletion.js';
+
+function fixture({failFinal=false,authorized=true}={}) {
+ const record={evidenceId:'evidence-1',projectId:'project-1',workspaceId:'workspace-1',
+  ownerActorId:'owner-1',classification:'CONFIDENTIAL',status:'AVAILABLE',version:4,
+  quarantineRef:'ev:quarantineobject01',storageRef:'ev:finalobject00001',sha256:'a'.repeat(64)};
+ const calls={quarantine:0,final:0};
+ const ledger={
+  async get(){return {...record};},
+  async transition(input){
+   if(input.expectedVersion!==record.version||input.next.status==='DELETED'&&record.status!=='DELETE_PENDING')
+    return {ok:false,code:'PROJECT_EVIDENCE_VERSION_CONFLICT'};
+   Object.assign(record,input.next,{status:input.next.status,version:record.version+1});
+   return {ok:true,record:{...record}};
+  }
+ };
+ const quarantineStorage={async delete(input){calls.quarantine++;assert.equal(input.actorId,'owner-1');return {ok:true};}};
+ const finalStorage={async delete(input){calls.final++;assert.equal(input.actorId,'owner-1');return failFinal&&calls.final===1?{ok:false,code:'STORAGE_OFFLINE'}:{ok:true};}};
+ const deletion=createProjectEvidenceDeletion({ledger,quarantineStorage,finalStorage,
+  authorize:async()=>authorized,now:()=>500});
+ return {deletion,record,calls};
+}
+test('deletion requires authority and does not mutate denied evidence',async()=>{
+ const f=fixture({authorized:false});
+ const result=await f.deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',
+  projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
+ assert.equal(result.code,'PROJECT_EVIDENCE_DELETE_NOT_AUTHORIZED');
+ assert.equal(f.record.status,'AVAILABLE');
+ assert.equal(f.calls.quarantine,0);
+});
+test('partial object deletion stays pending and retry safely completes',async()=>{
+ const f=fixture({failFinal:true});
+ const first=await f.deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',
+  projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
+ assert.equal(first.pending,true);
+ assert.equal(f.record.status,'DELETE_PENDING');
+ assert.equal(f.record.version,5);
+ const retry=await f.deletion.retry({actorId:'manager-1',workspaceId:'workspace-1',
+  projectId:'project-1',evidenceId:'evidence-1'});
+ assert.equal(retry.ok,true);
+ assert.equal(retry.status,'DELETED');
+ assert.equal(f.record.storageRef,null);
+ assert.equal(f.record.quarantineRef,null);
+ assert.equal(f.calls.quarantine,2);
+ assert.equal(f.calls.final,2);
+});
+test('completed deletion is idempotent',async()=>{
+ const f=fixture();
+ const args={actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',
+  evidenceId:'evidence-1',expectedVersion:4};
+ assert.equal((await f.deletion.requestScoped(args)).ok,true);
+ assert.equal((await f.deletion.requestScoped(args)).duplicate,true);
+ assert.equal(f.calls.final,1);
+});
