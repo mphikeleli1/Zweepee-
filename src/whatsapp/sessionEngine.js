@@ -5338,10 +5338,20 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') {
+    if (!buttonPayload && !session.flow && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') {
+      if (session.jobOnboardingActive) {
+        session.jobOnboardingActive = false;
+        session.parkedJobOnboarding = true;
+        await this.saveSession(waId, session);
+      }
       return await startBackOffice(TRADES, text, orchestrationDispatch.entities || {});
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'QUOTE_FLOW') {
+    if (!buttonPayload && !session.flow && orchestrationDispatch?.dispatch === 'QUOTE_FLOW') {
+      if (session.jobOnboardingActive) {
+        session.jobOnboardingActive = false;
+        session.parkedJobOnboarding = true;
+        await this.saveSession(waId, session);
+      }
       return await startBackOffice(QUOTE, text, orchestrationDispatch.entities || {});
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
