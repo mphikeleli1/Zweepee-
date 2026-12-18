@@ -24,7 +24,7 @@ const questionFor = (field, candidates = []) => {
   return {
     questionId: field === 'merchant' ? 'merchant-name' : 'collection-area',
     text: field === 'merchant'
-      ? 'Which shop should I check for an order you want to collect in person?'
+      ? 'Which shop or merchant should I check for an order you want to collect in person?'
       : 'Which town, suburb or area should I check for collection?',
     answerContract: { type: 'free_text', maxLength: 160 }
   };
