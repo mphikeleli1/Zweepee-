@@ -72,10 +72,12 @@ export function buildProjectStatusReport({ project, asOf } = {}) {
     severity, openIssues.filter((issue) => issue.severity === severity).length
   ]));
 
-  const currencies = new Set(budgetLines.map((line) => line.currency));
   if (budgetLines.some((line) => !line || !validId(line.budgetLineId) ||
-      !/^[A-Z]{3}$/.test(line.currency || '') || !validAmount(line.plannedAmountMinor)) ||
-      currencies.size > 1) {
+      !/^[A-Z]{3}$/.test(line.currency || '') || !validAmount(line.plannedAmountMinor))) {
+    return { ok: false, code: 'PROJECT_STATUS_REPORT_BUDGET_DATA_INVALID' };
+  }
+  const currencies = new Set(budgetLines.map((line) => line.currency));
+  if (currencies.size > 1) {
     return { ok: false, code: 'PROJECT_STATUS_REPORT_BUDGET_DATA_INVALID' };
   }
   const budgetLineIds = new Set(budgetLines.map((line) => line.budgetLineId));
