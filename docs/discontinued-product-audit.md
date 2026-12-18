@@ -1,3 +1,5 @@
+> **Scope clarification — 18 December 2026:** This is an operational truth and retired-prototype audit, not a final commercial decision to abandon every market named below. A retired prototype or unverified provider path must remain disabled until safe, lawful, evidence-backed implementation exists. The underlying customer opportunity may be reassessed under [the authoritative WhatsApp-first Product Constitution](MRAI_PRODUCT_CONSTITUTION_WHATSAPP_FIRST.md). Keep it on the portfolio when a credible fighting chance exists; do not revive fabricated bookings, providers, prices, drivers or success claims.
+
 # mrAI discontinued-product and legacy-capability audit
 
 **Purpose:** prevent abandoned product ideas and prototype code from appearing as active mrAI services. This is a source-code audit, not proof that any provider is connected.
