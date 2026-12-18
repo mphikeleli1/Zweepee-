@@ -15,7 +15,7 @@ function validIdentity(value) {
   return value && PROVIDERS.has(value.provider) &&
     typeof value.eventId === 'string' && value.eventId.trim() &&
     typeof value.actorId === 'string' && value.actorId.trim() &&
-    typeof value.messageHash === 'string' && HASH.test(value.messageHash) &&
+    (value.messageHash == null || (typeof value.messageHash === 'string' && HASH.test(value.messageHash))) &&
     typeof value.token === 'string' && value.token.trim();
 }
 
