@@ -62,6 +62,15 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
       row?.processing_token === identity.token;
   }
 
+  // Diagnostic only: the completion SQL below is the atomic safety fence.
+  async function hasUnresolvedActions(identity) {
+    const row = await db.prepare(`
+      SELECT COUNT(*) AS total FROM whatsapp_inbound_actions
+      WHERE provider = ? AND message_id = ? AND status IN ('PROCESSING', 'UNCERTAIN')
+    `).bind(identity.provider, identity.eventId).first();
+    return Number(row?.total) > 0;
+  }
+
   async function encryptedResult(result) {
     if (!result || typeof result !== 'object' || Array.isArray(result)) {
       return fail('CORE_INBOUND_RESULT_INVALID');
@@ -141,9 +150,9 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
       identity.eventId, identity.actorId, identity.messageHash, identity.token,
       identity.provider, identity.eventId
     ).run();
-    return Number(updated?.meta?.changes || 0) === 1
-      ? { ok: true }
-      : fail('CORE_INBOUND_COMPLETION_NOT_RECORDED');
+    if (Number(updated?.meta?.changes || 0) === 1) return { ok: true };
+    if (await hasUnresolvedActions(identity)) return fail('CORE_INBOUND_ACTION_RECONCILIATION_REQUIRED');
+    return fail('CORE_INBOUND_COMPLETION_NOT_RECORDED');
   }
 
   async function markRecoveryRequired({ identity, result, now } = {}) {
