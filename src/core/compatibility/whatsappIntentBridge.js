@@ -25,7 +25,10 @@ function makeCoreJourneyCandidate(item = {}) {
   const type = String(item.type || 'legacy-whatsapp-journey');
   const question = String(item.currentQuestion || item.question || item.journeyLabel || type);
   const step = String(item.step ?? 'current');
-  const identity = type + '|' + step + '|' + question;
+  const sourceIdentity = [item.journeyId, item.id, item.operationId, item.selector, item.journeyLabel]
+    .find(value => typeof value === 'string' || typeof value === 'number');
+  const identity = type + '|' + step + '|' + question + '|' +
+    (sourceIdentity == null ? '' : String(sourceIdentity).slice(0, 240));
   const contract = item.answerContract || { type: 'free_text' };
   return {
     journeyId: 'legacy-' + hash(identity),
