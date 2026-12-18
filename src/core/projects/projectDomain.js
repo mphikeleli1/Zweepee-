@@ -206,6 +206,8 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     changes.workItems = next;
   } else if (command.type === 'WORK_ITEM_STATUS_SET') {
     if (!validId(command.workItemId) || !WORK_STATUSES.has(command.status)) return fail('PROJECT_WORK_STATUS_INVALID');
+    // IN_REVIEW is entered only through the named-reviewer request command.
+    if (command.status === 'IN_REVIEW') return fail('PROJECT_WORK_REVIEW_REQUEST_REQUIRED');
     const index = project.workItems.findIndex((item) => item.workItemId === command.workItemId);
     if (index < 0) return fail('PROJECT_WORK_ITEM_NOT_FOUND');
     const item = project.workItems[index];
@@ -483,6 +485,13 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       workItemId: evidence.workItemId || null,
       registeredByActorId: context.actorId, registeredAt: now
     }];
+    // Link registered evidence to its declared work item in the same aggregate
+    // event, so review and acceptance use the same durable evidence references.
+    if (evidence.workItemId) {
+      changes.workItems = project.workItems.map((item) => item.workItemId === evidence.workItemId
+        ? { ...item, evidenceRefs: [...new Set([...(item.evidenceRefs || []), evidence.evidenceId])] }
+        : item);
+    }
   } else if (command.type === 'PROCUREMENT_REQUEST_CREATE') {
     const request = command.request;
     if (!request || !validId(request.requestId) ||
