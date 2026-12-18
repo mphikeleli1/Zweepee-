@@ -293,3 +293,68 @@ Before any domain is described as live, record its exact capability status:
 For every service, maintain a capability register showing the user journey, supported providers, data sources, permissions, deterministic actions, approval points, failure/recovery path, tests, operational owner and current status. A provider catalogue entry or code adapter is not proof of live inventory or booking.
 
 The universal intent gate must handle multi-intent requests and domain switching across all of these domains. AI may interpret and plan; deterministic code must validate the user, workspace, provider, resource, price, exact action, permission and approval before execution. Preserve WhatsApp as the primary interface and do not force an app download for ordinary use.
+
+
+---
+
+## The open-world promise: anything the user needs help with
+
+mrAI's scope is deliberately **open-ended**. The product is not limited to a fixed catalogue of agents, industries, intents or services. The domain map is an organising aid for the company, not a boundary on what a customer may ask.
+
+The promise is: **Whatever the user needs help with, they can ask mrAI first.** mrAI should understand the desired outcome, work out the next useful steps, use relevant authorised context, and either complete the task through a verified route, coordinate a suitable provider, prepare the work for the user, or explain honestly why it cannot yet be done.
+
+A request outside the current catalogue must not be rejected merely because no hardcoded phrase, named agent or predefined category exists. The universal intent layer should recognise new and unusual requests, identify the domain and sub-tasks, ask only for essential missing details, and route to a safe capability or a clear human/provider handoff. It must not invent an adapter, provider, authority, permission or result.
+
+### Broad life coverage
+
+The following examples make the intended breadth concrete. They are examples, not a closed list.
+
+- **Food, drink and everyday purchases:** restaurants, takeaway, KFC and other chains, groceries, convenience shops, flowers, gifts, pharmacy items, pet supplies, liquor where lawful, household goods, electronics, clothing, furniture and other retail.
+- **Health, wellbeing and lifestyle administration:** gym memberships, fitness classes, wellness appointments, finding suitable providers, appointment administration and access to personal records with consent. mrAI must not diagnose, prescribe or replace qualified health professionals.
+- **Travel and mobility:** flights, bus and coach tickets, trains where available, car hire, passenger transport, transfers, accommodation, itineraries, travel insurance, visas, entry permits and travel-document checklists.
+- **Cars and mobility ownership:** buying and selling vehicles, vehicle searches, inspections through qualified providers, maintenance, repairs, tyres, parts, roadworthy bookings, licensing and renewal reminders, fines and administrative queries, insurance quotes, policy administration and claims assistance.
+- **Home, property and living:** rentals, hotels and short stays, property search, landlords and tenants, maintenance, cleaning, security, utilities, moving, storage, garden services and local trades.
+- **Insurance and claims:** motor, home, contents, travel, business and other insurance discovery; comparison of supplied policy terms; renewal reminders; document collection; claim preparation; submission only through an authorised provider workflow; claim-status follow-up. Never promise cover, interpret a disputed policy as a licensed adviser, or guarantee claim acceptance.
+- **Government, licences and permits:** SASSA, SRD, NSFAS, UIF, Home Affairs, municipal services, business registrations, liquor licences, trading permits, professional permits, construction-related applications and other public or regulatory processes. Explain official requirements and fees using current authoritative sources. Do not imply approval or issue authority documents.
+- **Work, education and opportunity:** CVs, jobs, learnerships, education applications, bursaries, training, professional development, tenders, contracts, funding and supplier opportunities.
+- **Professional and business life:** employed professionals doing their daily work; independent practitioners; small and growing businesses; operations, customers, quotes, invoices, documents, projects, teams, compliance administration, procurement, marketing and growth.
+- **Personal and family administration:** calendars, reminders, appointments, events, celebrations, childcare and elder-care service discovery, document organisation, correspondence, subscriptions, household planning and follow-through.
+- **Specialist and unusual requests:** research, technical document organisation, creative and administrative tasks, finding niche providers, coordinating multiple services and new categories not yet anticipated by the product team.
+
+### Four ways mrAI helps
+
+For every request, mrAI should select the most useful honest level of help:
+
+1. **Do it:** complete the task using a tested, authorised and available capability.
+2. **Arrange it:** find and coordinate a real provider, booking or service, with the user's exact approval where required.
+3. **Prepare it:** gather information, organise documents, draft forms or applications, and prepare the user for the next step without claiming submission or approval.
+4. **Guide and hand over:** explain the next steps in plain language and connect the user to the official authority or qualified provider when mrAI cannot safely or lawfully act.
+
+These are not four separate products. They are possible outcomes of the same assistant conversation. The user should not have to know which mode is available before asking.
+
+### Professional, regulated and consequential boundaries
+
+"Anything and everything" describes the breadth of needs mrAI should be ready to help with; it does not mean pretending to hold every professional licence, bypassing rules or taking decisions that belong to the user, an authority or a qualified professional.
+
+- For insurance, visas, liquor licences, permits, vehicle licensing and claims, distinguish information and administration from regulated advice, official decisions and authorised representation.
+- Use current primary government, regulator and provider sources for requirements, forms, fees, deadlines and submission routes. Show the source and when it was checked.
+- Where a licensed intermediary, attorney, accountant, immigration practitioner, broker, health professional, engineer or other expert is required, route the user to an appropriately qualified person. Do not impersonate one.
+- Never fabricate eligibility, legal status, coverage, approvals, licences, permits, bookings, tickets or claim outcomes.
+- Obtain user consent before sharing personal documents with providers. Collect only what the specific task needs.
+- For payments, bookings, applications, policy changes, claims submissions and cancellations, approval must identify the exact action, provider/authority, amount or material payload, and intended account. A general "yes" must never authorise a different action.
+- If the provider's result is uncertain, preserve the state and reconcile it before retrying. Do not create duplicate bookings, payments, claims or applications.
+
+### Open-world product architecture
+
+Keep the user's doorway universal and the execution behind it modular:
+
+- **Universal understanding:** classify intent, extract facts, detect multiple tasks, resolve references and recognise a new request even when phrased unexpectedly.
+- **Capability discovery:** check the live capability register for an actually supported action, provider, permission, region and current operating status.
+- **Plan and clarify:** create a short task plan; ask one useful question at a time only when needed.
+- **Specialist execution:** route to the appropriate deterministic workflow; reuse common identity, profile, documents, payments, approvals and follow-up services.
+- **Fallback:** if direct execution is unavailable, offer a safe preparation route, verified official/provider link or qualified human handoff.
+- **Learning with consent:** use corrections and user feedback to improve future understanding and relevance; never turn an unconfirmed guess into a fact.
+
+The capability register must be extensible. Adding a new category should not require changing the universal front door or teaching customers a new command. New providers and specialist workflows can be added behind stable contracts, tests and explicit permission boundaries.
+
+The standard is not "mrAI has a chatbot for everything." The standard is "the user can ask mrAI for anything, and mrAI reliably takes them as far as it genuinely can."
