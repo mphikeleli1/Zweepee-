@@ -38,7 +38,7 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
     if(!deleted.ok) return {ok:false,code:'PROJECT_EVIDENCE_DELETE_FINALIZE_UNCERTAIN',pending:true,evidenceId:record.evidenceId};
     return {ok:true,evidenceId:record.evidenceId,status:'DELETED',version:deleted.record.version};
   }
-  return Object.freeze({
+  const api = {
     async requestScoped({actorId,workspaceId,projectId,evidenceId,expectedVersion}={}) {
       if(![actorId,workspaceId,projectId,evidenceId].every(v=>ID.test(v||''))||!Number.isSafeInteger(expectedVersion)||expectedVersion<1)
         return {ok:false,code:'PROJECT_EVIDENCE_DELETE_INPUT_INVALID'};
@@ -65,7 +65,7 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
       if(!pending?.ok) return pending;
       const results=[];
       for(const record of pending.records) {
-        results.push(await this.retry({actorId:systemActorId,workspaceId:record.workspaceId,
+        results.push(await api.retry({actorId:systemActorId,workspaceId:record.workspaceId,
           projectId:record.projectId,evidenceId:record.evidenceId}));
       }
       return {ok:true,processed:results.length,results};
@@ -80,5 +80,6 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
       if(!await permitted(actorId,record)) return {ok:false,code:'PROJECT_EVIDENCE_DELETE_NOT_AUTHORIZED'};
       return purge(actorId,record);
     }
-  });
+  };
+  return Object.freeze(api);
 }
