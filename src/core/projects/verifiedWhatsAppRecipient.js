@@ -25,7 +25,7 @@ export async function markWhatsAppInboundIdentityVerified(
       WHERE provider=? AND message_id=? AND status='PROCESSING'
         AND processing_token=? AND actor_id IS NOT NULL
         AND (
-          (provider='GREEN_API' AND (actor_id GLOB '[0-9]*@c.us' OR actor_id GLOB '[0-9]*'))
+          (provider='GREEN_API' AND length(actor_id) BETWEEN 7 AND 20 AND actor_id NOT LIKE '%@g.us')
           OR provider='META_WEBHOOK'
         )`)
       .bind(now, provider, messageId, token).run();
