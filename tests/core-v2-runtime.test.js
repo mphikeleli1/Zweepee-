@@ -26,6 +26,21 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   assert.equal(runtime.capabilityRegistry.getByIntent('CV_REQUEST').capabilityId, 'employment.cv');
 });
 
+test('Core 2.0 composes the encrypted universal execution service when configured', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: {
+      DB: db,
+      AI: { async run() { return { response: '{}' }; } },
+      EXECUTION_DATA_ENCRYPTION_KEY: 'x'.repeat(32)
+    }
+  });
+  assert.ok(runtime.executionService);
+  assert.ok(runtime.executionRegistry);
+  assert.equal(typeof runtime.prepareAction, 'function');
+  assert.equal(typeof runtime.executeAction, 'function');
+});
+
 test('Core 2.0 rechecks the sender fence immediately before its D1 writes', async () => {
   let writes = 0;
   let ownershipChecks = 0;
