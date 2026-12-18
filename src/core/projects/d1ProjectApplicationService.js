@@ -121,6 +121,23 @@ export function createD1ProjectApplicationService({
     },
 
     /**
+     * Remove the project aggregate reference only after the evidence ledger
+     * confirms the underlying quarantine/final objects reached DELETED.
+     */
+    async unregisterDeletedEvidence({ actorId, projectId, evidenceId, commandId } = {}) {
+      if (![actorId,projectId,evidenceId,commandId].every(v => ID.test(v || ''))) {
+        return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
+      const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId:project.workspaceId });
+      if (!record || record.status !== 'DELETED') return { ok:false, code:'PROJECT_EVIDENCE_NOT_DELETED' };
+      return service.applyCommand({ actorId, projectId, command:{
+        commandId, type:'EVIDENCE_UNREGISTER', expectedVersion:project.version, evidenceId
+      }});
+    },
+
+    /**
      * Read an existing project evidence object only after project and
      * classification-specific authority checks. No caller-supplied storage key.
      */
