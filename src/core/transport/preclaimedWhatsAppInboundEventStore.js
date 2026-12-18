@@ -19,15 +19,16 @@ function validIdentity(value) {
     typeof value.token === 'string' && value.token.trim();
 }
 
-function sameIdentity(expected, actual) {
+function sameIdentity(expected, actual, messageHash) {
   return actual?.provider === expected.provider &&
     actual?.eventId === expected.eventId &&
     actual?.actorId === expected.actorId &&
-    actual?.messageHash === expected.messageHash;
+    actual?.messageHash === messageHash;
 }
 
 export function createPreclaimedWhatsAppInboundEventStore({
   identity,
+  bindCoreMessageHash,
   assertClaimOwnership,
   complete,
   markRecoveryRequired,
@@ -37,8 +38,8 @@ export function createPreclaimedWhatsAppInboundEventStore({
     throw new TypeError('A complete provider/event/actor/hash/token preclaim identity is required');
   }
   for (const [name, callback] of Object.entries({
-    assertClaimOwnership, complete, markRecoveryRequired,
-    recordPreparedResult
+    bindCoreMessageHash, assertClaimOwnership, complete,
+    markRecoveryRequired, recordPreparedResult
   })) {
     if (typeof callback !== 'function') {
       throw new TypeError('Preclaimed WhatsApp event store callback required: ' + name);
@@ -46,13 +47,14 @@ export function createPreclaimedWhatsAppInboundEventStore({
   }
 
   const expected = Object.freeze({ ...identity });
+  let boundMessageHash = expected.messageHash || null;
 
   async function assertOwned(actual, token) {
-    if (!sameIdentity(expected, actual) || token !== expected.token) {
+    if (!boundMessageHash || !sameIdentity(expected, actual, boundMessageHash) || token !== expected.token) {
       return { ok: false, code: 'INBOUND_EVENT_PRECLAIM_IDENTITY_CONFLICT' };
     }
     try {
-      const owned = await assertClaimOwnership(expected);
+      const owned = await assertClaimOwnership({ ...expected, messageHash: boundMessageHash });
       return owned === true
         ? { ok: true }
         : { ok: false, code: 'INBOUND_EVENT_PRECLAIM_NOT_OWNED' };
@@ -63,6 +65,23 @@ export function createPreclaimedWhatsAppInboundEventStore({
 
   return Object.freeze({
     async claim(input = {}) {
+      if (input?.provider !== expected.provider || input?.eventId !== expected.eventId ||
+          input?.actorId !== expected.actorId || typeof input?.messageHash !== 'string' ||
+          !HASH.test(input.messageHash) ||
+          (boundMessageHash && boundMessageHash !== input.messageHash)) {
+        return { ok: false, code: 'INBOUND_EVENT_PRECLAIM_IDENTITY_CONFLICT' };
+      }
+      // Bind Core's normalized content hash to the already-claimed Worker event.
+      // The callback must enforce actor + PROCESSING + Worker token in one D1 update.
+      try {
+        const bound = await bindCoreMessageHash({
+          ...expected, messageHash: input.messageHash
+        });
+        if (!bound?.ok) return bound || { ok: false, code: 'INBOUND_EVENT_PRECLAIM_BIND_FAILED' };
+        boundMessageHash = input.messageHash;
+      } catch (_) {
+        return { ok: false, code: 'INBOUND_EVENT_PRECLAIM_BIND_FAILED' };
+      }
       const owned = await assertOwned(input, expected.token);
       if (!owned.ok) return owned;
       // No INSERT, lease acquisition, or second event claim occurs here.
