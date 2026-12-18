@@ -140,30 +140,36 @@ export async function coordinateTypedInboundEvent({
       return await defer('JOURNEY_PERSISTENCE_FAILED');
     }
     const active = journeys.filter((journey) => journey.status === 'ACTIVE');
-    if (active.length > 1) return await defer('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
-    if (active.length === 1) {
-      const journey = active[0];
+    if (active.length > 0) {
       const resolveAnswerSchema = adapterContext.resolveAnswerSchema;
       if (typeof resolveAnswerSchema !== 'function') return await defer('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
-      let answerSchema;
-      try { answerSchema = resolveAnswerSchema(journey); }
-      catch (_) { return await defer('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE'); }
-      if (!answerSchema || typeof answerSchema.validate !== 'function') {
-        return await defer('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
+      const candidates = [];
+      for (const journey of active) {
+        let answerSchema;
+        try { answerSchema = resolveAnswerSchema(journey); }
+        catch (_) { return await defer('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE'); }
+        if (!answerSchema || typeof answerSchema.validate !== 'function') {
+          return await defer('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
+        }
+        if (!journey.currentQuestion?.questionId || !journey.currentQuestion?.text ||
+            !journey.currentQuestion?.answerContract) {
+          return await defer('ACTIVE_JOURNEY_QUESTION_INVALID');
+        }
+        candidates.push({
+          journeyId: journey.journeyId,
+          questionId: journey.currentQuestion.questionId,
+          stateVersion: journey.version,
+          capability: journey.capability,
+          question: journey.currentQuestion.text,
+          answerContract: journey.currentQuestion.answerContract,
+          answerSchema
+        });
       }
-      if (!journey.currentQuestion?.questionId || !journey.currentQuestion?.text ||
-          !journey.currentQuestion?.answerContract) {
-        return await defer('ACTIVE_JOURNEY_QUESTION_INVALID');
+      if (candidates.length === 1) {
+        interpretationContext.activeJourney = candidates[0];
+      } else {
+        interpretationContext.activeJourneys = candidates;
       }
-      interpretationContext.activeJourney = {
-        journeyId: journey.journeyId,
-        questionId: journey.currentQuestion.questionId,
-        stateVersion: journey.version,
-        capability: journey.capability,
-        question: journey.currentQuestion.text,
-        answerContract: journey.currentQuestion.answerContract,
-        answerSchema
-      };
     }
   }
 
