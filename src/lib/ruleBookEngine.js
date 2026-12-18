@@ -17,8 +17,10 @@ export function classifyProblem(rb, text) {
 }
 
 /** `prefill` = answers already known (saved profile, or read from the person's first message). Those questions are skipped. */
-export function startFlow(rb, text, name = 'there', prefill = null) {
-  const problem = classifyProblem(rb, text);
+export function startFlow(rb, text, name = 'there', prefill = null, forcedProblem = null) {
+  const allowedForcedProblem = forcedProblem && rb.problems.some((item) => item.id === forcedProblem)
+    ? forcedProblem : null;
+  const problem = allowedForcedProblem || classifyProblem(rb, text);
   const context = typeof rb.contextFrom === 'function' ? rb.contextFrom(text) : {};
   const state = { rb: rb.id, problem, i: 0, answers: { ...(prefill || {}) }, prefilled: Object.keys(prefill || {}), askedClarify: false, at: Date.now(), ctx: { ...(context || {}) } };
   if (!problem) {
