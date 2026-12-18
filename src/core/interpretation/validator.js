@@ -14,6 +14,15 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 const isText = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const isInteger = Number.isInteger;
 const VALIDATED_ENVELOPES = new WeakSet();
+const PERSONAL_MEMORY_CATEGORIES = new Set([
+  'HOME', 'PURCHASE', 'CAREER', 'EDUCATION', 'BUSINESS', 'TRAVEL',
+  'PREFERENCE', 'GOAL', 'FAMILY'
+]);
+const PERSONAL_MEMORY_SELF_SUBJECTS = new Set([
+  'i', "i'm", "i’m", "i've", "i’ve", 'me', 'my', 'mine', 'myself',
+  'we', 'us', 'our', 'ours', 'ourselves'
+]);
+
 
 export function isValidatedInterpretation(value) {
   return isRecord(value) && VALIDATED_ENVELOPES.has(value);
@@ -156,6 +165,10 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
       if (!Array.isArray(allowedEntityTypes) || !allowedEntityTypes.includes(entity.type)) {
         return failure('ENTITY_NOT_ALLOWED_FOR_INTENT', { intent: rawTask.intent, type: entity.type });
       }
+      const structuredMemoryCategory = rawTask.intent === 'PERSONAL_MEMORY' && entity.type === 'category';
+      if (structuredMemoryCategory && !PERSONAL_MEMORY_CATEGORIES.has(entity.value)) {
+        return failure('INVALID_PERSONAL_MEMORY_CATEGORY', entity.value);
+      }
       if (!validateSpan(entity.evidence, message)) {
         const span = isRecord(entity.evidence) ? entity.evidence : null;
         const offsetsValid = !!span && isInteger(span.start) && isInteger(span.end) &&
@@ -169,7 +182,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
             span.text === message.slice(span.start, span.end)
         });
       }
-      if (entity.value !== entity.evidence.text) return failure('ENTITY_VALUE_NOT_EXACT_EVIDENCE', {
+      if (!structuredMemoryCategory && entity.value !== entity.evidence.text) return failure('ENTITY_VALUE_NOT_EXACT_EVIDENCE', {
         entityIndex: entities.length,
         type: entity.type,
         valueMatchesEvidence: false
@@ -179,6 +192,12 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
         value: entity.value,
         evidence: Object.freeze({ ...entity.evidence })
       }));
+    }
+    if (rawTask.intent === 'PERSONAL_MEMORY') {
+      const category = entities.find(entity => entity.type === 'category')?.value;
+      const subject = entities.find(entity => entity.type === 'subject')?.value?.toLowerCase();
+      if (!PERSONAL_MEMORY_CATEGORIES.has(category)) return failure('PERSONAL_MEMORY_CATEGORY_REQUIRED');
+      if (!PERSONAL_MEMORY_SELF_SUBJECTS.has(subject)) return failure('PERSONAL_MEMORY_NOT_ABOUT_USER');
     }
 
     tasks.push(Object.freeze({
