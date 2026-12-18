@@ -5,6 +5,9 @@ import { isSameVerifiedRestaurantPayment } from '../src/worker.js';
 
 const baseOrder = () => ({
   order_id: 'order-12345678',
+  customer_phone: '27820000000',
+  restaurant_name: 'McDonald’s Sandton',
+  item_name: 'Big Mac Meal',
   payment_reference: 'mrai-food-order-123',
   customer_total_cents: 16000,
   status: 'PAYMENT_PENDING',
@@ -139,6 +142,35 @@ test('operator recovery and a later signed webhook converge on one transaction a
   assert.equal(second.ok, true);
   assert.equal(second.courierBooked, true);
   assert.equal(providerBookings, 1);
+});
+
+test('verified paid food order is copied into the customer personal vault without blocking settlement', async () => {
+  const h = makeHarness();
+  let captured = null;
+  let namespaceId = null;
+  h.env.EXECUTION_DATA_ENCRYPTION_KEY = 'test-personal-vault-encryption-secret-123456789';
+  h.env.USER_PASSPORT_DO = {
+    idFromName(value) { namespaceId = value; return value; },
+    get(id) {
+      assert.equal(id, namespaceId);
+      return {
+        async fetch(url, init) {
+          assert.match(String(url), /\\/vault\\/record$/);
+          captured = JSON.parse(init.body);
+          return Response.json({ success: true, recordId: 'vault-record-1' });
+        }
+      };
+    }
+  };
+  const result = await settleVerifiedFoodOrder(coordinatorArgs(h));
+  assert.equal(result.ok, true);
+  assert.equal(namespaceId, 'whatsapp:27820000000');
+  assert.equal(captured.category, 'purchases_and_orders');
+  assert.equal(captured.source, 'PAID_FOOD_ORDER');
+  assert.equal(captured.sourceId, 'order-12345678');
+  assert.equal(captured.details.merchant, 'McDonald’s Sandton');
+  assert.equal(captured.details.items, 'Big Mac Meal');
+  assert.equal(captured.details.amountCents, 16000);
 });
 
 test('a mismatched split records paid evidence but never starts courier fulfillment', async () => {
