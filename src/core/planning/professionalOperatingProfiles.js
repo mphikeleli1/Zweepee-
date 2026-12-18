@@ -298,6 +298,267 @@ export const PROFESSIONAL_OPERATING_PROFILES = Object.freeze([
       integrations: ['calendar', 'document_storage', 'email', 'accounting'],
       boundaries: ['mrAI manages school administration; it does not certify driving competence, guarantee a licence outcome or replace instructor judgement.', 'Only authorised instructors assess learner readiness and provide driving instruction.', 'Learner and guardian data, vehicle safety records and test arrangements require appropriate access controls and verified official booking channels.']
     }
+    {
+      id: "geology_geoscience_practice", profession: "Geologist / Geoscientist", domain: "earth_sciences",
+      practiceModels: ["INDEPENDENT_GEOLOGIST","EXPLORATION_TEAM","ENVIRONMENTAL_CONSULTANCY","MINING_OR_ENERGY_OPERATOR"],
+      setupAreas: ["project_and_site_intake","fieldwork_and_sampling_plans","mapping_and_geospatial_records","borehole_and_sample_register","laboratory_submissions_and_results","technical_report_versions","permits_and_land_access_tracking","client_and_project_billing"],
+      workstreams: [["fieldwork","Fieldwork and sampling",["field_campaign","sampling_plan","sample_register","chain_of_custody"],["plan_fieldwork","assign_field_team","track_sample_transfer"]],["technical_delivery","Technical data and reports",["map_reference","geological_log","lab_result_reference","technical_report"],["organise_project_data","track_lab_results","prepare_report_pack"]],["project_controls","Project and client controls",["project","milestone","risk","deliverable"],["track_milestones","record_project_risk","prepare_client_update"]]],
+      dataClasses: [["geological_data","RESTRICTED_TECHNICAL","ASSIGNED_GEOLOGY_TEAM"],["site_and_land_access","CONFIDENTIAL_COMMERCIAL","PROJECT_AUTHORITY_ONLY"]],
+      integrations: ["document_storage","calendar","email","accounting"],
+      boundaries: ["mrAI coordinates fieldwork and records; it does not certify reserves, resources, geotechnical safety or environmental compliance.","Qualified geoscientists approve interpretations, technical reports and professional sign-off.","Sampling provenance, chain of custody, land access and sensitive site data require controlled records."]
+    },
+    {
+      id: "accounting_practice", profession: "Accountant / Accounting practice", domain: "professional_finance_services",
+      practiceModels: ["BOOKKEEPER_OR_ACCOUNTANT","SMALL_ACCOUNTING_PRACTICE","OUTSOURCED_FINANCE_TEAM","IN_HOUSE_FINANCE_DEPARTMENT"],
+      setupAreas: ["client_and_entity_onboarding","chart_of_accounts_and_periods","bookkeeping_work_queues","bank_and_control_account_reconciliations","management_accounts_and_reporting","tax_deadline_tracking","payroll_administration","billing_and_wip"],
+      workstreams: [["bookkeeping","Bookkeeping and reconciliations",["client_entity","accounting_period","transaction_batch","reconciliation"],["capture_source_documents","assign_reconciliation","track_unmatched_items"]],["period_close","Month-end and year-end close",["close_checklist","journal_support_pack","review_note","close_status"],["prepare_close_pack","route_journal_for_review","track_close"]],["client_service","Client service and compliance administration",["client_request","filing_deadline","submission_receipt","invoice"],["track_client_request","prepare_support_pack","record_verified_receipt"]]],
+      dataClasses: [["client_financial_records","HIGHLY_RESTRICTED_FINANCIAL","ASSIGNED_CLIENT_TEAM_ONLY"],["payroll_and_identity","RESTRICTED_PERSONAL_FINANCIAL","AUTHORISED_PAYROLL_TEAM"]],
+      integrations: ["accounting","document_storage","calendar","email"],
+      boundaries: ["mrAI coordinates bookkeeping and finance administration; it does not provide accounting, tax, investment or financial advice.","Qualified accountants approve accounting treatments, tax positions, financial statements and statutory submissions.","Never mark a filing or payment complete without authoritative submission or settlement evidence."]
+    },
+    {
+      id: "audit_assurance_practice", profession: "Auditor / Assurance practice", domain: "regulated_assurance_services",
+      practiceModels: ["INDEPENDENT_AUDITOR","SMALL_AUDIT_FIRM","MULTI_PARTNER_AUDIT_FIRM","INTERNAL_AUDIT_DEPARTMENT"],
+      setupAreas: ["engagement_acceptance_and_independence","audit_planning_and_materiality_records","risk_and_control_registers","evidence_requests_and_chain_of_custody","sampling_and_workpaper_index","review_notes_and_clearance","quality_management","report_release_and_retention"],
+      workstreams: [["engagement_planning","Engagement planning and independence",["audit_engagement","independence_declaration","audit_plan","risk_assessment"],["open_engagement","track_independence_declaration","prepare_planning_pack"]],["evidence","Evidence and workpapers",["evidence_request","evidence_item","workpaper_reference","chain_of_custody"],["issue_evidence_request","track_evidence_receipt","index_workpaper"]],["review_reporting","Review and reporting",["review_note","clearance_record","audit_report_version","release_approval"],["route_review_note","track_clearance","request_partner_signoff"]]],
+      dataClasses: [["audit_evidence","HIGHLY_RESTRICTED_ASSURANCE","ENGAGEMENT_TEAM_ONLY"],["independence_and_quality","RESTRICTED_PROFESSIONAL","AUTHORISED_QUALITY_REVIEWERS"]],
+      integrations: ["document_storage","calendar","email","accounting"],
+      boundaries: ["mrAI coordinates audit administration and evidence; it does not perform an audit, determine assurance conclusions or issue an audit opinion.","Only an appropriately authorised auditor signs audit reports and assurance conclusions.","Independence, evidence integrity, reviewer access and retention must be engagement-scoped and auditable."]
+    },
+    {
+      id: "mining_engineering_operations", profession: "Mining engineer / Mine operations", domain: "mining_and_resources",
+      practiceModels: ["INDEPENDENT_CONSULTANT","MINE_OPERATOR","CONTRACT_MINING_TEAM","MULTI_SITE_MINING_GROUP"],
+      setupAreas: ["mine_project_register","production_and_shift_reporting","equipment_and_maintenance_coordination","contractor_and_permit_tracking","risk_and_incident_registers","technical_change_control","environmental_obligation_tracking","cost_and_performance_reporting"],
+      workstreams: [["operations","Mine operations coordination",["shift_report","production_record","equipment_event","handover"],["collect_shift_update","track_equipment_issue","prepare_operations_summary"]],["projects_contractors","Projects and contractors",["work_package","contractor","permit_reference","milestone"],["assign_work_package","track_contractor","escalate_blocker"]],["risk_compliance","Risk and compliance evidence",["risk_record","incident_record","inspection_evidence","action_register"],["record_incident","track_corrective_action","prepare_review_pack"]]],
+      dataClasses: [["operational_and_site_data","RESTRICTED_OPERATIONAL","AUTHORISED_SITE_ROLES"],["safety_and_incident_records","HIGHLY_RESTRICTED_SAFETY","SAFETY_AUTHORITY_ONLY"]],
+      integrations: ["calendar","document_storage","accounting","email"],
+      boundaries: ["mrAI coordinates operational administration only; it does not design mine plans, certify geotechnical conditions or make safety-critical decisions.","Competent authorised professionals retain responsibility for engineering, blasting, ventilation, ground control and statutory sign-off.","Safety incidents and imminent hazards must be escalated through the mine's approved emergency and safety procedures."]
+    },
+    {
+      id: "metallurgy_process_practice", profession: "Metallurgist / Process engineer", domain: "materials_and_process_engineering",
+      practiceModels: ["INDEPENDENT_METALLURGIST","PROCESS_PLANT_TEAM","ENGINEERING_CONSULTANCY","RESEARCH_AND_DEVELOPMENT_TEAM"],
+      setupAreas: ["plant_and_process_register","testwork_and_sample_tracking","metallurgical_balance_versions","process_performance_reporting","equipment_and_maintenance_coordination","technical_change_control","quality_and_environmental_records","client_deliverables"],
+      workstreams: [["testwork","Testwork and sample operations",["testwork_programme","sample_batch","lab_result","chain_of_custody"],["schedule_testwork","track_sample_batch","record_lab_receipt"]],["plant_performance","Plant performance and reporting",["process_dataset_reference","shift_performance","mass_balance_version","exception_record"],["collect_performance_data","track_variance","prepare_technical_review"]],["engineering_delivery","Engineering projects and changes",["design_package","change_request","review_record","milestone"],["coordinate_design_review","track_change","prepare_handover"]]],
+      dataClasses: [["process_and_test_data","RESTRICTED_TECHNICAL","ASSIGNED_PROCESS_TEAM"],["plant_operational_data","CONFIDENTIAL_OPERATIONAL","SITE_AUTHORISED_ROLES"]],
+      integrations: ["document_storage","calendar","email","accounting"],
+      boundaries: ["mrAI coordinates process data and work; it does not approve plant operating parameters or certify process safety or performance.","Qualified metallurgists and engineers approve technical interpretations, designs and operational changes.","Critical plant changes require formal site change control and authorised human approval."]
+    },
+    {
+      id: "land_surveying_practice", profession: "Land surveyor / Geomatics practice", domain: "surveying_and_geospatial_services",
+      practiceModels: ["INDEPENDENT_SURVEYOR","LAND_SURVEYING_FIRM","ENGINEERING_SURVEY_TEAM","GEOSPATIAL_CONSULTANCY"],
+      setupAreas: ["client_and_site_intake","survey_instructions_and_scope","field_team_and_equipment_scheduling","control_points_and_measurement_records","plans_maps_and_data_versions","land_access_and_wayleave_tracking","quality_review_and_signoff","deliverable_and_fee_tracking"],
+      workstreams: [["field_surveys","Field surveys and measurements",["survey_instruction","field_booking","control_point_reference","measurement_dataset"],["schedule_survey","assign_field_team","track_field_upload"]],["mapping_deliverables","Plans, maps and deliverables",["map_version","survey_plan","review_record","delivery_receipt"],["prepare_drawing_pack","route_technical_review","record_delivery"]],["project_controls","Client projects and controls",["project","milestone","land_access_record","invoice"],["track_milestones","chase_access_permission","prepare_status_update"]]],
+      dataClasses: [["survey_measurements","RESTRICTED_TECHNICAL","ASSIGNED_SURVEY_TEAM"],["landowner_and_property_data","RESTRICTED_PERSONAL_COMMERCIAL","PROJECT_SCOPE_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates survey operations; it does not certify cadastral boundaries, measurements or statutory survey plans.","Registered and authorised surveyors retain responsibility for professional work and sign-off.","Location, landowner and infrastructure data must be access-controlled and provenance-preserving."]
+    },
+    {
+      id: "quantity_surveying_practice", profession: "Quantity surveyor / Cost consultant", domain: "construction_commercial_services",
+      practiceModels: ["INDEPENDENT_QUANTITY_SURVEYOR","QS_CONSULTANCY","CONTRACTOR_COMMERCIAL_TEAM","CLIENT_COST_TEAM"],
+      setupAreas: ["project_cost_plans_and_budgets","bill_of_quantities_versions","tender_and_quote_register","valuation_and_payment_certificate_tracking","variation_and_claim_register","procurement_and_commitments","forecast_and_cost_reporting","commercial_closeout"],
+      workstreams: [["cost_planning","Cost planning and estimates",["cost_plan","estimate_version","assumption_register","review_record"],["prepare_cost_plan_pack","track_estimate_revision","request_review"]],["procurement_valuations","Procurement and valuations",["tender_return","bill_of_quantities","valuation","payment_certificate_reference"],["track_tender_return","prepare_valuation_pack","route_certificate_review"]],["change_commercial","Variations and commercial control",["variation","claim_record","change_approval","final_account"],["log_variation","track_approval","prepare_final_account_pack"]]],
+      dataClasses: [["commercial_project_data","RESTRICTED_COMMERCIAL","AUTHORISED_COMMERCIAL_TEAM"],["supplier_and_tender_data","CONFIDENTIAL_COMMERCIAL","TENDER_SCOPE_ONLY"]],
+      integrations: ["accounting","document_storage","calendar","email"],
+      boundaries: ["mrAI coordinates cost records and commercial workflows; it does not provide financial advice, certify quantities or approve valuations.","The appointed quantity surveyor and authorised contract parties retain responsibility for measurements, valuations and certificates.","Tender confidentiality and version-controlled cost evidence must be preserved."]
+    },
+    {
+      id: "civil_engineering_practice", profession: "Civil engineer / Engineering consultancy", domain: "engineering_services",
+      practiceModels: ["SOLE_PRACTITIONER","CIVIL_ENGINEERING_CONSULTANCY","MULTI_DISCIPLINARY_FIRM","INFRASTRUCTURE_DELIVERY_TEAM"],
+      setupAreas: ["project_and_design_briefs","design_packages_and_revision_control","technical_calculation_register","permits_and_stakeholder_tracking","site_instructions_and_inspections","quality_and_nonconformance","procurement_and_contractors","handover_and_asset_records"],
+      workstreams: [["design_delivery","Design and technical review",["design_package","calculation_reference","design_review","revision"],["coordinate_design_review","track_revision","request_engineer_signoff"]],["site_delivery","Site delivery and quality",["site_instruction","inspection_record","nonconformance","photo_evidence"],["log_site_instruction","track_inspection","escalate_nonconformance"]],["project_controls","Project controls and handover",["project","milestone","risk","handover_pack"],["track_milestones","record_risk","prepare_handover_pack"]]],
+      dataClasses: [["engineering_design_data","HIGHLY_RESTRICTED_TECHNICAL","AUTHORISED_DISCIPLINE_TEAM"],["infrastructure_site_data","CONFIDENTIAL_OPERATIONAL","PROJECT_AUTHORITY_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates engineering administration; it does not design, calculate, certify, approve safety or replace the engineer of record.","Qualified engineers approve designs, calculations, inspections and professional sign-off.","Design changes and site instructions require traceable revision and approval records."]
+    },
+    {
+      id: "electrical_engineering_practice", profession: "Electrical engineer / Electrical contractor", domain: "electrical_engineering_services",
+      practiceModels: ["INDEPENDENT_ENGINEER","ELECTRICAL_CONTRACTOR","ENGINEERING_CONSULTANCY","FACILITIES_ELECTRICAL_TEAM"],
+      setupAreas: ["project_intake_and_scope","design_and_drawing_register","equipment_and_material_schedules","site_work_and_isolation_coordination","inspection_and_test_record_tracking","certificate_and_signoff_workflow","maintenance_and_fault_register","handover_and_warranty"],
+      workstreams: [["design_installation","Design and installation coordination",["project","drawing_revision","equipment_schedule","work_package"],["coordinate_design_review","assign_installation_work","track_materials"]],["testing_compliance","Testing and certification records",["test_record","inspection","certificate_reference","signoff"],["schedule_test","collect_certificate_reference","route_authorised_signoff"]],["maintenance","Faults and maintenance",["fault_report","work_order","isolation_record","completion_evidence"],["log_fault","assign_work_order","track_completion"]]],
+      dataClasses: [["electrical_design_and_test_data","RESTRICTED_TECHNICAL","AUTHORISED_ELECTRICAL_PERSONNEL"],["site_safety_records","HIGHLY_RESTRICTED_SAFETY","SAFETY_AUTHORITY_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates electrical work administration; it does not design circuits, issue certificates or authorise electrical isolation.","Only competent authorised persons perform and sign off regulated electrical work.","Safety-critical work requires the site's approved isolation, testing and permit procedures."]
+    },
+    {
+      id: "mechanical_engineering_practice", profession: "Mechanical engineer / Mechanical services", domain: "mechanical_engineering_services",
+      practiceModels: ["INDEPENDENT_ENGINEER","MECHANICAL_CONTRACTOR","ENGINEERING_CONSULTANCY","MAINTENANCE_DEPARTMENT"],
+      setupAreas: ["asset_and_equipment_register","design_and_drawing_control","maintenance_and_reliability_plans","work_orders_and_shutdowns","spares_and_supplier_tracking","inspection_and_test_records","change_and_risk_control","handover_and_warranty"],
+      workstreams: [["asset_maintenance","Assets and maintenance",["asset","maintenance_plan","work_order","downtime_event"],["schedule_maintenance","assign_work_order","track_downtime"]],["engineering_projects","Engineering projects and changes",["design_package","change_request","review_record","commissioning_record"],["coordinate_review","track_change","prepare_commissioning_pack"]],["spares_suppliers","Spares and suppliers",["spare_part","requisition","supplier_order","delivery"],["request_spares","track_delivery","record_receipt"]]],
+      dataClasses: [["asset_and_design_data","RESTRICTED_TECHNICAL","AUTHORISED_ENGINEERING_TEAM"],["maintenance_and_safety_records","CONFIDENTIAL_OPERATIONAL","SITE_AUTHORISED_ROLES"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates mechanical engineering operations; it does not certify equipment, approve designs or make safety-critical engineering decisions.","Competent engineers and technicians retain responsibility for technical work, inspection and sign-off.","Critical maintenance and shutdown activities require formal site approvals and traceable records."]
+    },
+    {
+      id: "environmental_science_practice", profession: "Environmental scientist / Environmental consultant", domain: "environmental_services",
+      practiceModels: ["INDEPENDENT_CONSULTANT","ENVIRONMENTAL_CONSULTANCY","CORPORATE_ESG_TEAM","PUBLIC_OR_RESEARCH_PROGRAMME"],
+      setupAreas: ["project_and_site_register","environmental_aspect_and_impact_register","sampling_and_monitoring_calendar","permit_and_condition_tracking","incident_and_corrective_action_register","stakeholder_and_community_engagement","report_and_evidence_versions","audit_and_submission_tracking"],
+      workstreams: [["monitoring","Environmental monitoring and sampling",["monitoring_plan","sample_record","lab_result","chain_of_custody"],["schedule_monitoring","track_sample","record_lab_result"]],["obligations","Permits and obligations",["permit_reference","condition","due_date","evidence_item"],["track_condition","assign_action","prepare_compliance_pack"]],["reporting","Reporting and stakeholder coordination",["report_version","consultation_record","incident","review_approval"],["coordinate_consultation","prepare_report_pack","route_professional_review"]]],
+      dataClasses: [["environmental_and_site_data","RESTRICTED_TECHNICAL","ASSIGNED_ENVIRONMENTAL_TEAM"],["community_and_personal_data","RESTRICTED_PERSONAL","PURPOSE_LIMITED_PROJECT_ACCESS"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates environmental records and monitoring; it does not certify environmental compliance or provide legal advice.","Qualified environmental professionals approve impact assessments, monitoring interpretations and reports.","Permit conditions, sampling provenance and community information require auditable handling."]
+    },
+    {
+      id: "town_planning_practice", profession: "Town planner / Urban planning practice", domain: "planning_and_built_environment",
+      practiceModels: ["INDEPENDENT_PLANNER","PLANNING_CONSULTANCY","MUNICIPAL_PLANNING_TEAM","DEVELOPMENT_PLANNING_TEAM"],
+      setupAreas: ["client_and_property_intake","land_use_and_zoning_record","application_and_submission_checklists","public_participation_tracking","authority_and_stakeholder_register","planning_report_versions","conditions_and_appeal_deadline_tracking","project_and_fee_management"],
+      workstreams: [["planning_mandates","Planning mandates and land-use records",["property_reference","planning_mandate","zoning_record","site_context"],["open_planning_matter","collect_source_documents","track_land_use_status"]],["applications","Applications and public participation",["application_pack","submission_receipt","public_notice","comment_register"],["prepare_application_pack","track_verified_submission","coordinate_public_notice"]],["conditions","Conditions and project delivery",["approval_condition","milestone","objection_record","report_version"],["track_condition","assign_followup","prepare_status_report"]]],
+      dataClasses: [["property_and_planning_records","RESTRICTED_PERSONAL_COMMERCIAL","ASSIGNED_PLANNING_TEAM"],["public_participation_records","CONFIDENTIAL","PURPOSE_LIMITED_ACCESS"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates planning administration; it does not provide legal advice, determine land-use rights or guarantee approval.","Registered and authorised planners and decision-making authorities retain responsibility for professional opinions and statutory decisions.","Public participation and application records must be complete, versioned and traceable."]
+    },
+    {
+      id: "agronomy_practice", profession: "Agronomist / Agricultural consultant", domain: "agriculture_and_primary_production",
+      practiceModels: ["INDEPENDENT_AGRONOMIST","AGRICULTURAL_CONSULTANCY","FARM_OPERATION","AGRIBUSINESS_TEAM"],
+      setupAreas: ["farm_and_client_register","crop_and_season_plans","field_and_trial_records","soil_and_sample_tracking","input_and_supplier_register","irrigation_and_resource_logs","harvest_and_yield_records","client_reporting"],
+      workstreams: [["crop_programmes","Crop programmes and field operations",["farm","field","crop_plan","season_record"],["open_crop_programme","schedule_field_activity","track_crop_milestone"]],["soil_inputs","Soil, sampling and inputs",["soil_sample","lab_result","input_order","application_record"],["schedule_sampling","track_lab_result","record_input_delivery"]],["production_reporting","Production and client reporting",["yield_record","trial_result","field_observation","report"],["collect_field_update","track_trial","prepare_season_report"]]],
+      dataClasses: [["farm_and_crop_data","CONFIDENTIAL_OPERATIONAL","FARM_TEAM_BY_ROLE"],["land_and_client_records","RESTRICTED_PERSONAL_COMMERCIAL","ASSIGNED_CLIENT_TEAM"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates farm administration; it does not prescribe chemicals, make agronomic recommendations or certify crop safety.","Qualified agronomists and authorised operators approve technical recommendations and regulated applications.","Chemical handling, environmental safeguards and worker safety remain subject to qualified human controls."]
+    },
+    {
+      id: "veterinary_practice_operations", profession: "Veterinarian / Veterinary practice", domain: "regulated_animal_health_services",
+      practiceModels: ["SOLE_PRACTITIONER","VETERINARY_CLINIC","MOBILE_VETERINARY_SERVICE","MULTI_SITE_PRACTICE"],
+      setupAreas: ["client_and_animal_registration","consent_and_authority_records","appointments_and_rosters","vaccination_and_followup_reminders","laboratory_and_referral_tracking","medicine_inventory_administration","billing_and_claims","records_access_and_retention"],
+      workstreams: [["client_animals","Client and animal administration",["client_record","animal_record","consent_record","appointment"],["register_client_animal","record_consent","schedule_visit"]],["care_coordination","Care coordination and referrals",["referral_record","lab_request_reference","followup_event","discharge_document"],["track_referral","record_lab_receipt","schedule_followup"]],["practice_operations","Practice and stock administration",["inventory_item","supplier_order","invoice","payment_reference"],["track_stock","prepare_order","prepare_invoice"]]],
+      dataClasses: [["animal_and_client_records","RESTRICTED_PERSONAL","ASSIGNED_VETERINARY_TEAM"],["clinical_and_medicine_records","HIGHLY_RESTRICTED_PROFESSIONAL","AUTHORISED_VETERINARY_PROFESSIONAL_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI handles veterinary practice administration only; it does not diagnose, prescribe, recommend treatment or make animal-health decisions.","Only appropriately qualified veterinary professionals provide clinical care and approve clinical records and prescriptions.","Client, animal and medicine records require role-based access and auditable disclosure."]
+    },
+    {
+      id: "dental_practice_operations", profession: "Dentist / Dental practice", domain: "regulated_healthcare_administration",
+      practiceModels: ["SOLE_PRACTITIONER","DENTAL_PRACTICE","MULTI_DENTIST_CLINIC","SPECIALIST_DENTAL_ROOMS"],
+      setupAreas: ["patient_registration_and_consent","appointments_and_chair_capacity","treatment_plan_administration","referrals_and_lab_tracking","billing_and_claims","equipment_and_stock_records","staff_and_roster_coordination","records_access_and_retention"],
+      workstreams: [["patient_admin","Patient and appointment administration",["patient_reference","consent_record","appointment","attendance"],["register_patient","record_consent_status","schedule_appointment"]],["lab_referrals","Dental laboratory and referral coordination",["lab_case","referral_record","delivery_status","review_record"],["open_lab_case","track_lab_delivery","route_clinical_review"]],["practice_accounts","Billing and practice operations",["account_item","claim_pack","inventory_item","payment_reference"],["prepare_account_pack","track_claim","track_stock"]]],
+      dataClasses: [["patient_health_data","SPECIAL_PERSONAL_HEALTH","AUTHORISED_DENTAL_CARE_TEAM"],["clinical_and_imaging_records","HIGHLY_RESTRICTED_HEALTH","AUTHORISED_CLINICIAN_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates dental practice administration only; it does not diagnose, prescribe, recommend treatment or interpret imaging.","Qualified dental professionals retain responsibility for treatment plans, clinical decisions and sign-off.","Patient and imaging records require purpose-limited access and secure handling."]
+    },
+    {
+      id: "pharmacy_operations", profession: "Pharmacist / Pharmacy", domain: "regulated_medicine_services",
+      practiceModels: ["INDEPENDENT_PHARMACY","COMMUNITY_PHARMACY","HOSPITAL_PHARMACY","MULTI_BRANCH_PHARMACY"],
+      setupAreas: ["supplier_and_stock_register","expiry_and_batch_tracking","prescription_work_queue_controls","dispensing_admin_and_collection_status","cold_chain_and_storage_logs","staff_and_roster_operations","claims_and_reconciliation","incident_and_recall_tracking"],
+      workstreams: [["stock_control","Stock, batches and suppliers",["stock_item","batch","expiry_record","supplier_order"],["track_stock","flag_expiry","record_delivery"]],["prescription_admin","Prescription administration controls",["prescription_reference","dispensing_status","collection_record","authorisation_reference"],["route_prescription_to_pharmacist","track_collection","record_authorisation_status"]],["quality_incidents","Quality, recalls and incidents",["recall_notice","temperature_log","incident_record","corrective_action"],["track_recall","record_temperature_exception","escalate_incident"]]],
+      dataClasses: [["patient_and_prescription_data","SPECIAL_PERSONAL_HEALTH","AUTHORISED_PHARMACY_TEAM"],["medicine_and_controlled_stock","HIGHLY_RESTRICTED_REGULATED","AUTHORISED_PHARMACIST_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI handles pharmacy administration only; it does not dispense, prescribe, recommend medicines or make clinical decisions.","Only authorised pharmacists and staff perform regulated medicine activities and approve dispensing.","Prescription and controlled-stock information requires strict access, traceability and lawful handling."]
+    },
+    {
+      id: "nursing_practice_operations", profession: "Nurse / Nursing service", domain: "regulated_healthcare_administration",
+      practiceModels: ["INDEPENDENT_NURSE_PRACTITIONER","NURSING_AGENCY","COMMUNITY_NURSING_TEAM","CARE_FACILITY_TEAM"],
+      setupAreas: ["client_and_patient_onboarding","consent_and_care_authority","rosters_and_visit_scheduling","referral_and_handover_tracking","equipment_and_supply_records","billing_and_claims_admin","incident_and_quality_records","confidential_record_access"],
+      workstreams: [["visits_rosters","Visits and roster coordination",["patient_reference","visit","roster","handover"],["schedule_visit","assign_roster","track_handover"]],["referrals","Referrals and follow-ups",["referral_reference","appointment","followup_event","receipt"],["track_referral","schedule_followup","record_receipt"]],["quality_operations","Quality and incident administration",["incident_record","equipment_check","corrective_action","review_record"],["record_incident","track_action","prepare_quality_pack"]]],
+      dataClasses: [["patient_health_data","SPECIAL_PERSONAL_HEALTH","AUTHORISED_CARE_TEAM_ONLY"],["clinical_and_care_records","HIGHLY_RESTRICTED_HEALTH","AUTHORISED_NURSE_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates nursing administration only; it does not triage, diagnose, prescribe or direct patient care.","Registered nurses retain responsibility for clinical judgement, care delivery and professional sign-off.","Patient records and handovers require strict role-based access and secure disclosure controls."]
+    },
+    {
+      id: "psychology_counselling_practice", profession: "Psychologist / Counsellor", domain: "regulated_mental_health_services",
+      practiceModels: ["SOLE_PRACTITIONER","COUNSELLING_PRACTICE","GROUP_PRACTICE","EMPLOYEE_ASSISTANCE_PROVIDER"],
+      setupAreas: ["client_enquiry_and_intake","consent_and_confidentiality_records","appointments_and_capacity","referral_and_followup_tracking","document_and_report_workflows","billing_and_claims_admin","supervision_and_practice_management","record_access_and_retention"],
+      workstreams: [["intake_appointments","Client intake and appointments",["enquiry","client_reference","consent_record","appointment"],["capture_enquiry","record_consent","schedule_intake"]],["practice_delivery","Practice delivery administration",["service_booking","attendance","referral_reference","followup"],["track_attendance","coordinate_referral","schedule_followup"]],["documents_supervision","Documents and supervision",["document_version","review_record","supervision_session","release_approval"],["prepare_document_pack","request_professional_review","record_release_approval"]]],
+      dataClasses: [["client_identity_and_contact","RESTRICTED_CLIENT","ASSIGNED_PRACTITIONER_ONLY"],["therapy_and_assessment_records","HIGHLY_RESTRICTED_HEALTH","AUTHORISED_QUALIFIED_PRACTITIONER_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates practice administration only; it does not provide counselling, diagnosis, psychological assessment or treatment advice.","Only qualified professionals provide services, interpret assessments and approve professional reports.","Confidential client information must not be exposed to administrative delegates by default."]
+    },
+    {
+      id: "social_work_ngopractice", profession: "Social worker / NGO casework practice", domain: "social_services_and_nonprofit",
+      practiceModels: ["INDEPENDENT_SOCIAL_WORKER","SOCIAL_WORK_PRACTICE","NGO_PROGRAMME_TEAM","COMMUNITY_SERVICE_ORGANISATION"],
+      setupAreas: ["referral_and_intake_register","consent_and_safeguarding_records","case_and_service_workflows","beneficiary_and_household_support_tracking","programme_and_funder_deliverables","volunteer_and_partner_coordination","incident_and_escalation_tracking","outcome_and_impact_reporting"],
+      workstreams: [["intake_referrals","Intake and referrals",["referral","beneficiary_reference","consent_record","eligibility_document_reference"],["log_referral","record_consent","route_to_authorised_worker"]],["case_programme","Casework and programme delivery",["case_record","service_plan","appointment","milestone"],["assign_case_admin","track_service_milestone","coordinate_partner"]],["safeguarding_reporting","Safeguarding and reporting",["safeguarding_alert","incident_record","funder_deliverable","outcome_report"],["route_safeguarding_alert","track_action","prepare_aggregate_report"]]],
+      dataClasses: [["beneficiary_personal_data","HIGHLY_RESTRICTED_PERSONAL","ASSIGNED_CASEWORKER_ONLY"],["safeguarding_and_case_notes","HIGHLY_RESTRICTED_SAFEGUARDING","AUTHORISED_PROFESSIONAL_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates service administration; it does not make child-protection, social-work, eligibility or safeguarding decisions.","Qualified social workers and designated safeguarding leads retain professional judgement and statutory responsibilities.","Beneficiary identities and case notes require strict confidentiality; aggregate reporting should avoid unnecessary personal data."]
+    },
+    {
+      id: "school_operations", profession: "Teacher / School operations", domain: "education_services",
+      practiceModels: ["INDEPENDENT_EDUCATOR","TUTORING_CENTRE","SCHOOL_DEPARTMENT","SCHOOL_OR_CAMPUS"],
+      setupAreas: ["learner_and_guardian_register","consent_and_permissions","class_and_timetable_planning","attendance_and_progress_records","assessment_calendar_administration","staff_and_substitute_rosters","parent_communication","school_events_and_reporting"],
+      workstreams: [["learner_admin","Learner and guardian administration",["learner_reference","guardian_contact","consent_record","enrolment"],["register_learner","record_guardian_consent","route_admin_request"]],["teaching_delivery","Class, timetable and progress coordination",["class_group","timetable","attendance","progress_record"],["schedule_class","record_attendance","prepare_progress_summary"]],["school_communications","Parent communication and events",["message_draft","event","meeting","communication_receipt"],["prepare_parent_update","coordinate_event","request_approval_to_send"]]],
+      dataClasses: [["learner_and_family_data","SPECIAL_PERSONAL_CHILD","AUTHORISED_EDUCATION_STAFF_ONLY"],["assessment_and_support_records","HIGHLY_RESTRICTED_EDUCATION","DESIGNATED_STAFF_ONLY"]],
+      integrations: ["calendar","document_storage","email"],
+      boundaries: ["mrAI coordinates school administration; it does not teach in place of educators, grade learners or make learner-support decisions.","Educators and school leaders approve curriculum, assessment, learner progress and safeguarding decisions.","Child data, guardian permissions and educational records require strict access and retention controls."]
+    },
+    {
+      id: "hr_people_practice", profession: "HR consultant / Human resources team", domain: "people_and_workplace_services",
+      practiceModels: ["INDEPENDENT_HR_CONSULTANT","HR_CONSULTANCY","IN_HOUSE_HR_DEPARTMENT","MULTI_SITE_PEOPLE_TEAM"],
+      setupAreas: ["employee_and_candidate_admin","recruitment_and_onboarding_workflows","leave_and_roster_records","training_and_performance_cycle_tracking","policy_acknowledgement_records","employee_relations_case_admin","payroll_input_coordination","people_reporting"],
+      workstreams: [["people_operations","People operations and lifecycle",["employee_reference","onboarding_checklist","leave_request","training_record"],["coordinate_onboarding","track_leave_request","schedule_training"]],["recruitment","Recruitment coordination",["vacancy","candidate_reference","interview","selection_approval"],["coordinate_interview","track_candidate_stage","route_hiring_decision"]],["employee_relations","Employee relations administration",["case_reference","meeting_record","document_version","action_log"],["schedule_meeting","track_action","route_to_authorised_hr_lead"]]],
+      dataClasses: [["employee_personal_data","RESTRICTED_PERSONAL_EMPLOYMENT","AUTHORISED_HR_ONLY"],["employee_relations_cases","HIGHLY_RESTRICTED_EMPLOYMENT","ASSIGNED_HR_LEAD_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates HR administration; it does not give employment-law advice, make hiring or disciplinary decisions, or determine employee rights.","Authorised HR professionals and employers approve employment decisions, policies, outcomes and formal communications.","Employee records and sensitive case material require strict role-based access and audit trails."]
+    },
+    {
+      id: "procurement_supply_chain_practice", profession: "Procurement / Supply-chain professional", domain: "procurement_and_supply_chain",
+      practiceModels: ["INDEPENDENT_PROCUREMENT_CONSULTANT","PROCUREMENT_DEPARTMENT","CENTRAL_SUPPLY_CHAIN_TEAM","MULTI_SITE_BUYING_ORGANISATION"],
+      setupAreas: ["demand_and_requisition_intake","supplier_onboarding_and_due_diligence_tracking","tender_and_rfq_workflows","bid_evaluation_recordkeeping","purchase_order_and_contract_register","delivery_and_inventory_tracking","supplier_performance","spend_and_audit_reporting"],
+      workstreams: [["sourcing","Sourcing and RFQs",["requisition","rfq","supplier_invitation","bid_submission"],["open_sourcing_event","track_supplier_response","prepare_comparison_pack"]],["purchase_delivery","Purchase orders and delivery",["purchase_order","contract_reference","delivery","goods_receipt"],["prepare_purchase_order","track_delivery","record_goods_receipt"]],["supplier_governance","Supplier governance and reporting",["supplier_record","due_diligence_checklist","performance_review","audit_trail"],["track_supplier_documents","schedule_review","prepare_audit_pack"]]],
+      dataClasses: [["supplier_and_bid_data","RESTRICTED_COMMERCIAL","PROCUREMENT_AUTHORITY_ONLY"],["conflicts_and_due_diligence","HIGHLY_RESTRICTED_GOVERNANCE","AUTHORISED_REVIEWERS_ONLY"]],
+      integrations: ["document_storage","calendar","email","accounting"],
+      boundaries: ["mrAI coordinates procurement administration; it does not select suppliers, manipulate bids or make award decisions.","Authorised procurement committees and accountable officials approve evaluations, awards and contract changes.","Conflicts, bid confidentiality, segregation of duties and audit trails must be preserved."]
+    },
+    {
+      id: "logistics_fleet_operations", profession: "Logistics / Fleet operator", domain: "logistics_and_transport_operations",
+      practiceModels: ["INDEPENDENT_OPERATOR","FLEET_BUSINESS","THIRD_PARTY_LOGISTICS_PROVIDER","DISTRIBUTION_CENTRE"],
+      setupAreas: ["fleet_and_driver_register","route_and_dispatch_planning_records","vehicle_maintenance_and_licence_tracking","load_and_delivery_register","proof_of_delivery_and_exception_tracking","fuel_and_cost_records","customer_and_supplier_coordination","performance_reporting"],
+      workstreams: [["dispatch","Dispatch and delivery operations",["load","route_plan","dispatch_record","proof_of_delivery"],["prepare_dispatch","assign_driver","track_delivery"]],["fleet_maintenance","Fleet and maintenance",["vehicle","maintenance_event","licence_expiry","inspection_record"],["schedule_maintenance","track_expiry","record_inspection"]],["customer_exceptions","Customer and delivery exceptions",["delivery_exception","customer_request","incident_record","resolution"],["log_exception","assign_followup","prepare_customer_update"]]],
+      dataClasses: [["driver_and_customer_personal_data","RESTRICTED_PERSONAL","AUTHORISED_OPERATIONS_TEAM"],["fleet_and_route_security","CONFIDENTIAL_OPERATIONAL","DISPATCH_AUTHORITY_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates fleet and logistics administration; it does not certify vehicle roadworthiness or make safety-critical dispatch decisions.","Operators and authorised safety personnel retain responsibility for driver fitness, load safety and legal compliance.","Driver identity, route and customer information require purpose-limited access."]
+    },
+    {
+      id: "marketing_agency_operations", profession: "Marketing / Communications professional", domain: "marketing_and_communications",
+      practiceModels: ["INDEPENDENT_MARKETER","CREATIVE_AGENCY","IN_HOUSE_MARKETING_TEAM","MULTI_BRAND_MARKETING_GROUP"],
+      setupAreas: ["client_and_brand_onboarding","campaign_briefs_and_objectives","content_calendar_and_approval","creative_asset_and_version_control","channel_and_budget_tracking","supplier_and_creator_coordination","campaign_performance_reporting","brand_and_permission_register"],
+      workstreams: [["campaign_planning","Campaigns and briefs",["campaign","brief","audience_definition","milestone"],["open_campaign","assign_deliverable","track_approval"]],["content_production","Content and creative production",["content_item","asset_version","rights_permission","publication_approval"],["prepare_content_schedule","route_asset_review","record_approval"]],["performance","Performance and client reporting",["channel_metric","campaign_result","client_report","invoice"],["collect_performance_data","prepare_campaign_report","track_client_review"]]],
+      dataClasses: [["client_and_campaign_data","CONFIDENTIAL_COMMERCIAL","ASSIGNED_ACCOUNT_TEAM"],["audience_and_contact_data","RESTRICTED_PERSONAL","PURPOSE_LIMITED_MARKETING_ACCESS"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates marketing work; it does not guarantee campaign outcomes or send public content without approval.","Clients and authorised brand owners approve claims, creative, audience use and publication.","Consent, intellectual-property rights and platform rules must be checked before distribution."]
+    },
+    {
+      id: "media_journalism_operations", profession: "Journalist / Media organisation", domain: "media_and_publishing",
+      practiceModels: ["FREELANCE_JOURNALIST","NEWSROOM_TEAM","PUBLISHING_HOUSE","BROADCAST_OR_DIGITAL_MEDIA"],
+      setupAreas: ["story_pitch_and_assignment_register","source_and_contact_management","research_and_fact_check_tracking","editorial_calendar_and_deadlines","draft_and_revision_control","legal_and_editorial_review_tracking","publication_and_correction_log","freelancer_and_expense_admin"],
+      workstreams: [["editorial_assignments","Editorial assignments and deadlines",["story_pitch","assignment","editorial_deadline","editor"],["assign_story","track_deadline","prepare_editor_update"]],["research_verification","Research and verification workflow",["source_reference","fact_check_item","evidence_link","verification_status"],["organise_source_material","track_verification","route_editorial_review"]],["publication","Publication and corrections",["draft_version","approval_record","publication_reference","correction_record"],["track_revision","request_editor_approval","record_correction"]]],
+      dataClasses: [["source_identity_and_notes","HIGHLY_RESTRICTED_CONFIDENTIAL","JOURNALIST_AND_EDITOR_ONLY"],["unpublished_editorial_material","CONFIDENTIAL","ASSIGNED_NEWSROOM_ONLY"]],
+      integrations: ["calendar","document_storage","email"],
+      boundaries: ["mrAI coordinates editorial administration; it does not invent sources, fabricate quotes or decide what is true.","Journalists and editors retain responsibility for verification, fairness, editorial judgement and publication.","Confidential sources and unpublished material require strict access restrictions and secure handling."]
+    },
+    {
+      id: "design_creative_practice", profession: "Designer / Creative studio", domain: "design_and_creative_services",
+      practiceModels: ["INDEPENDENT_DESIGNER","SMALL_STUDIO","CREATIVE_AGENCY","IN_HOUSE_DESIGN_TEAM"],
+      setupAreas: ["client_and_brand_briefs","scope_and_revision_limits","creative_work_and_review_boards","asset_library_and_versioning","rights_and_licence_tracking","supplier_and_freelancer_coordination","delivery_and_acceptance","billing_and_portfolio_permissions"],
+      workstreams: [["creative_projects","Creative briefs and projects",["client_brief","project","deliverable","milestone"],["open_creative_project","assign_deliverable","track_feedback"]],["assets_approvals","Assets and approvals",["asset_version","rights_record","review_comment","approval"],["upload_asset_reference","route_review","record_approval"]],["delivery_accounts","Delivery and client administration",["delivery_pack","acceptance_record","invoice","portfolio_permission"],["prepare_delivery_pack","track_acceptance","request_portfolio_permission"]]],
+      dataClasses: [["client_brand_assets","CONFIDENTIAL_COMMERCIAL","ASSIGNED_CLIENT_TEAM"],["licensed_and_third_party_assets","RESTRICTED_INTELLECTUAL_PROPERTY","EXPLICIT_LICENCE_SCOPE"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates creative production; it does not warrant ownership or licensing of third-party assets.","Clients and authorised creative leads approve final deliverables and public use.","Asset licences, releases and portfolio permissions must be recorded before reuse or publication."]
+    },
+    {
+      id: "security_services_operations", profession: "Security services operator", domain: "security_and_guarding_services",
+      practiceModels: ["INDEPENDENT_SECURITY_PROVIDER","GUARDING_COMPANY","CONTROL_ROOM_TEAM","MULTI_SITE_SECURITY_OPERATOR"],
+      setupAreas: ["client_and_site_register","staff_and_guard_rosters","licence_and_training_expiry_tracking","post_orders_and_site_instructions","incident_and_escalation_register","equipment_and_patrol_records","contract_and_service_level_tracking","confidential_reporting"],
+      workstreams: [["staff_sites","Staffing and site operations",["site","guard_roster","training_record","licence_reference"],["prepare_roster","track_expiry","assign_site_admin"]],["incidents","Incident and escalation administration",["incident_record","evidence_reference","escalation","corrective_action"],["log_incident","route_escalation","track_followup"]],["contracts_reporting","Contracts and reporting",["client_contract","service_level","inspection_record","report"],["track_service_level","prepare_client_report","record_review"]]],
+      dataClasses: [["incident_and_personnel_data","HIGHLY_RESTRICTED_SECURITY","AUTHORISED_SECURITY_MANAGEMENT"],["site_layout_and_access_data","SECRET_OPERATIONAL","NEED_TO_KNOW_ONLY"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates security administration; it does not conduct surveillance, direct force, assess threats or make emergency response decisions.","Licensed and authorised security personnel retain responsibility for operational decisions and statutory compliance.","Site layouts, access credentials, incident evidence and personnel records require strict need-to-know controls."]
+    },
+    {
+      id: "hospitality_tourism_operations", profession: "Hospitality / Tourism operator", domain: "hospitality_and_tourism",
+      practiceModels: ["GUESTHOUSE_OR_BNB","HOTEL","TOUR_OPERATOR","RESTAURANT_OR_VENUE_GROUP"],
+      setupAreas: ["guest_and_booking_register","availability_and_capacity","checkin_and_checkout_workflows","housekeeping_and_maintenance","supplier_and_inventory_tracking","guest_communication_and_requests","payments_and_reconciliation","service_quality_and_reporting"],
+      workstreams: [["reservations","Reservations and guest coordination",["reservation","guest_reference","availability","booking_change"],["prepare_reservation","track_booking_status","coordinate_guest_request"]],["service_delivery","Housekeeping and service delivery",["room_or_service_unit","housekeeping_task","maintenance_request","completion_record"],["assign_service_task","track_maintenance","record_completion"]],["guest_accounts","Guest accounts and reporting",["invoice","payment_reference","refund_request","guest_feedback"],["prepare_invoice","track_payment_evidence","prepare_guest_update"]]],
+      dataClasses: [["guest_personal_data","RESTRICTED_PERSONAL","ASSIGNED_HOSPITALITY_TEAM"],["payment_and_booking_records","RESTRICTED_FINANCIAL","AUTHORISED_ACCOUNTS_TEAM"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates hospitality operations; it does not guarantee third-party reservations or override provider terms.","Managers approve refunds, guest exceptions, safety responses and public communications.","Guest identity and payment records require purpose-limited access and verified payment evidence."]
+    },
+    {
+      id: "funeral_services_operations", profession: "Funeral services operator", domain: "funeral_and_memorial_services",
+      practiceModels: ["INDEPENDENT_FUNERAL_DIRECTOR","FUNERAL_HOME","MULTI_BRANCH_FUNERAL_GROUP","MEMORIAL_SERVICE_PROVIDER"],
+      setupAreas: ["family_and_authorised_contact_intake","consent_and_identity_document_checklists","service_and_venue_coordination","supplier_and_transport_scheduling","official_document_and_certificate_tracking","memorial_and_programme_preparation","billing_and_payment_tracking","sensitive_record_retention"],
+      workstreams: [["family_intake","Family intake and authorised contacts",["case_reference","authorised_contact","consent_record","document_checklist"],["open_service_case","record_authorised_contact","track_document_checklist"]],["service_coordination","Service and supplier coordination",["service_booking","venue","supplier_order","transport_request"],["coordinate_service","track_supplier","prepare_schedule"]],["documents_accounts","Documents and accounts administration",["official_document_reference","programme_version","invoice","payment_evidence"],["track_official_document","prepare_programme","reconcile_payment_evidence"]]],
+      dataClasses: [["deceased_and_family_personal_data","HIGHLY_RESTRICTED_PERSONAL","AUTHORISED_CASE_TEAM_ONLY"],["official_and_identity_documents","RESTRICTED_PERSONAL","PURPOSE_LIMITED_CASE_ACCESS"]],
+      integrations: ["calendar","document_storage","email","accounting"],
+      boundaries: ["mrAI coordinates funeral administration with care and sensitivity; it does not provide legal, medical or bereavement counselling advice.","Only authorised officials and professionals issue official certificates and make statutory determinations.","Family consent, identity documents and deceased-person records require exceptional care and restricted access."]
+    },
   ].map((config) => freezeProfile({
     ...config,
     workstreams: config.workstreams.map(([id, name, records, actions]) => ({ id, name, records, actions })),
