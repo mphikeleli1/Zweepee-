@@ -17,7 +17,7 @@ test('Google connection messages explain access in everyday language', () => {
     requestedCapabilities: ['gmail', 'drive'],
     grantedCapabilities: ['gmail', 'drive']
   });
-  assert.match(connected, /Your Gmail, Google Drive and Docs access is ready/);
+  assert.match(connected, /Your Gmail, Google Drive and Docs are connected/);
   assert.match(connected, /ask you first/);
   assert.doesNotMatch(connected, /permission|identity linked|OAuth|API/i);
 
