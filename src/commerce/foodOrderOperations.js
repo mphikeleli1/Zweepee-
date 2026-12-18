@@ -13,7 +13,7 @@ const CUSTOMER_STATUS_MESSAGES = Object.freeze({
   IN_TRANSIT: 'Your order is on its way.',
   DELIVERED: 'Your order has been delivered.',
   DELIVERY_FAILED: 'The courier reported a delivery problem. Support needs to help.',
-  REJECTED_BY_RESTAURANT: 'The restaurant couldn't accept your order. No payment was taken.',
+  REJECTED_BY_RESTAURANT: 'The restaurant couldn’t accept your order. No payment was taken.',
   CANCELLED: 'Your order was cancelled.',
   EXPIRED: 'The delivery price estimate expired before payment was completed. No payment was taken.'
 });
