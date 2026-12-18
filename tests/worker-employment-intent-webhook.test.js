@@ -1994,7 +1994,7 @@ test('grounded Google account connection task reaches the OAuth handoff handler'
     text: message,
     initialState: completedState(),
     aiResults: [{
-      language: 'en', tasks: [task('GOOGLE_ACCOUNT_CONNECT', message, 'connect Google account')],
+      language: 'en', tasks: [{...task('GOOGLE_ACCOUNT_CONNECT', message, 'connect Google account'),entities:{capability:'Gmail'}}],
       active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
       clarifying_question: null
     }]
@@ -2002,6 +2002,22 @@ test('grounded Google account connection task reaches the OAuth handoff handler'
   assert.ok(result.aiCalls >= 1);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /Google connection is not configured yet/i);
+});
+
+test('generic Google connection asks which service before requesting permissions', async () => {
+  const message = 'Connect my Google account';
+  const result = await sendWhatsAppMessage({
+    text:message,
+    initialState:completedState(),
+    aiResults:[{
+      language:'en',tasks:[task('GOOGLE_ACCOUNT_CONNECT',message,'connect Google account')],
+      active_journey_response:{is_answer:false,is_help_request:false,evidence:''},
+      clarifying_question:null
+    }]
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply,/Gmail, Drive\\/Docs, or Calendar/i);
+  assert.doesNotMatch(reply,/accounts.google.com|authorization code/i);
 });
 
 test('unvalidated Google Drive request cannot fall through to a legacy raw-text handler', async () => {
