@@ -5098,7 +5098,10 @@ export class WhatsAppSessionEngine {
 
     // 4. New User Onboarding Check
     let userProfile = await this.onboardingEngine.getUserProfile(waId);
-    if (!userProfile) {
+    const isPendingBusinessClarificationAnswer =
+      !!session.pendingBusinessOperationClarification &&
+      activeJourneyAnswer('business-operation-clarification');
+    if (!userProfile && !isPendingBusinessClarificationAnswer) {
       if (!session.onboardingStep) {
         session.onboardingStep = 'ONBOARDING_START';
       }
@@ -5329,7 +5332,7 @@ export class WhatsAppSessionEngine {
       }
       const forcedProblem = validatedEntities.business_operation === 'CREATE_INVOICE' ? 'INVOICE' :
         ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'].includes(validatedEntities.business_operation) ? 'QUOTE' : null;
-      const st = startFlow(rb, textIn, userProfile.name, pre, forcedProblem);
+      const st = startFlow(rb, textIn, userProfile?.name || 'there', pre, forcedProblem);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
       if (prof) notes.push(`💾 Using your saved details: ${prettyName(prof.business)}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
