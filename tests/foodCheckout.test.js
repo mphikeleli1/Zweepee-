@@ -132,7 +132,7 @@ test('delivery option shows the customer only the marked-up delivery price', () 
   assert.doesNotMatch(screen.text, /courier cost|provider name|markup|R100/i);
   assert.throws(() => new WhatsAppUIBuilder().renderDeliveryScreen({
     vehicleClass: 'BIKE', customerDeliveryPriceCents: 0, etaMinutes: 35
-  }));
+  }), /I couldn’t confirm the delivery price/);
 });
 
 test('food split payment refuses mock keys and missing payout subaccounts', async () => {
