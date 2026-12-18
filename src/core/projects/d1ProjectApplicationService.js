@@ -299,6 +299,15 @@ export function createD1ProjectApplicationService({
       return projectReminderStore.claimDue({ now: now(), ...(leaseMs === undefined ? {} : { leaseMs }) });
     },
 
+    async releaseProjectReminderClaim({ actorId, dedupeKey, errorCode, retryAfterMs } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId) {
+        return { ok: false, code: 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED' };
+      }
+      return projectReminderStore.releaseClaim({
+        dedupeKey, errorCode, retryAfterMs, now: now()
+      });
+    },
+
     async markProjectReminderSent({ actorId, dedupeKey, providerMessageId } = {}) {
       if (!ID.test(systemActorId || '') || actorId !== systemActorId) {
         return { ok: false, code: 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED' };
