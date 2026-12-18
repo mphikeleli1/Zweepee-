@@ -14,6 +14,8 @@ import { createProjectEvidenceStorage } from './projectEvidenceStorage.js';
 import { readProjectEvidence } from './projectEvidenceAccess.js';
 import { buildProjectWorkQueue } from './projectWorkQueue.js';
 import { buildProjectScheduleCalendar } from './projectScheduleCalendar.js';
+import { planProjectWorkReminders } from './projectReminderPolicy.js';
+import { createD1ProjectReminderStore } from './d1ProjectReminderStore.js';
 import { createD1ProjectEvidenceLedger } from './d1ProjectEvidenceLedger.js';
 import { createD1ProjectEvidenceAuditStore } from './d1ProjectEvidenceAudit.js';
 
@@ -80,6 +82,7 @@ export function createD1ProjectApplicationService({
   const authority = createD1OrganizationAuthorityStore(db);
   const projectApprovalStore = createD1ApprovalStore(db);
   const evidenceAuditStore = createD1ProjectEvidenceAuditStore(db);
+  const projectReminderStore = createD1ProjectReminderStore(db);
   const evidenceLedger = createD1ProjectEvidenceLedger(db, { auditStore:evidenceAuditStore });
   const evidenceStorage = evidenceBucket
     ? createProjectEvidenceStorage({ bucket: evidenceBucket, encryptionSecret: evidenceEncryptionSecret })
@@ -194,6 +197,107 @@ export function createD1ProjectApplicationService({
         queue
       };
     },
+    /**
+     * Actor-scoped opt-in for project reminders. Enabling requires fresh,
+     * explicit consent; disabling revokes consent and cancels pending reminders.
+     */
+    async configureWorkReminders({
+      actorId, projectId, enabled, consent = false, channel = 'WHATSAPP',
+      timeZone = 'Africa/Johannesburg',
+      leadTimesMs = [24 * 60 * 60 * 1000, 0]
+    } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') ||
+          typeof enabled !== 'boolean' || typeof consent !== 'boolean') {
+        return { ok: false, code: 'PROJECT_REMINDER_CONFIGURATION_INVALID' };
+      }
+      if (enabled && consent !== true) {
+        return { ok: false, code: 'PROJECT_REMINDER_CONSENT_REQUIRED' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      let access;
+      try {
+        access = await authority.authorize({
+          actorId, organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null,
+          permissionKey: 'project.reminder.manage', now: timestamp
+        });
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      }
+      if (access.ok !== true || access.allowed !== true) {
+        return { ok: false, code: 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
+      }
+      const saved = await projectReminderStore.setPreference({
+        projectId, workspaceId: project.workspaceId, actorId, enabled,
+        channel, timeZone, leadTimesMs,
+        consentedAt: enabled ? timestamp : null,
+        revokedAt: enabled ? null : timestamp,
+        now: timestamp
+      });
+      if (!saved.ok) return saved;
+      if (!enabled) {
+        const cancelled = await projectReminderStore.cancelPendingForActor({
+          projectId, actorId, now: timestamp
+        });
+        if (!cancelled.ok) return { ok: false, code: cancelled.code, preferenceSaved: true };
+      }
+      return { ok: true, projectId, enabled, channel, timeZone, leadTimesMs };
+    },
+
+    /**
+     * Trusted scheduled reconciliation. It only writes durable reminder intents;
+     * it never sends WhatsApp messages or performs external actions.
+     */
+    async reconcileProjectReminders({ actorId, projectId } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId ||
+          !ID.test(projectId || '')) {
+        return { ok: false, code: 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      const preferences = await projectReminderStore.listEnabledPreferences(projectId);
+      const plan = planProjectWorkReminders(project, { preferences, now: timestamp });
+      if (!plan.ok) return plan;
+      return projectReminderStore.reconcileProject({
+        projectId, workspaceId: project.workspaceId, plans: plan.plans, now: timestamp
+      });
+    },
+
+    /** System-only single-claim queue operation; no delivery occurs here. */
+    async claimDueProjectReminder({ actorId, leaseMs } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId) {
+        return { ok: false, code: 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED' };
+      }
+      return projectReminderStore.claimDue({ now: now(), ...(leaseMs === undefined ? {} : { leaseMs }) });
+    },
+
+    async markProjectReminderSent({ actorId, dedupeKey, providerMessageId } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId) {
+        return { ok: false, code: 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED' };
+      }
+      return projectReminderStore.markSent({ dedupeKey, providerMessageId, now: now() });
+    },
+
+    async markProjectReminderUncertain({ actorId, dedupeKey, errorCode } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId) {
+        return { ok: false, code: 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED' };
+      }
+      return projectReminderStore.markUncertain({
+        dedupeKey, errorCode, now: now()
+      });
+    },
+
     /**
      * Resolve evidence upload/delete authority against the project's actual workspace.
      * The caller cannot select an organisation or business authority context.
