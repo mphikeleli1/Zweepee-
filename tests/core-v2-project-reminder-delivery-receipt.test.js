@@ -30,9 +30,9 @@ function fakeDb() {
           },
           async run() {
             if (sql.includes('INSERT OR IGNORE INTO core_v2_project_reminder_delivery_receipts')) {
-              const [key, provider, messageId, dedupeKey, status, providerTimestamp, receivedAt, failureCode] = values;
+              const [key, messageId, dedupeKey, status, providerTimestamp, receivedAt, failureCode] = values;
               if (receipts.has(key)) return { meta: { changes: 0 } };
-              receipts.set(key, { provider, messageId, dedupeKey, status, providerTimestamp, receivedAt, failureCode });
+              receipts.set(key, { provider: 'GREEN_API', messageId, dedupeKey, status, providerTimestamp, receivedAt, failureCode });
               return { meta: { changes: 1 } };
             }
             if (sql.includes('UPDATE core_v2_project_reminder_outbox') &&
