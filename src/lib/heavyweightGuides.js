@@ -31,7 +31,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   SASSA: {
     steps: [
       { key: 'grantType', question: 'Which grant is this about: Social Relief of Distress (SRD), older persons, disability, child support or another grant?' },
-      { key: 'requestType', question: 'Is this a new application, status check, review, reconsideration or appeal?' },
+      { key: 'requestType', question: 'Is this a new application, checking progress, asking for the decision to be looked at again or an appeal?' },
       { key: 'province', question: 'Which province are you in?' },
       { key: 'notice', question: 'Have you received a message or decision notice from the South African Social Security Agency (SASSA)? Summarise it without names, ID numbers or reference numbers.' }
     ],
@@ -61,7 +61,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     ],
     officialUrl: 'https://www.cipc.co.za/',
     prompt: 'Is this company registration, annual returns, who owns or controls the company, director changes, company status or deregistration/reinstatement? Tell me the company type and the task. Do not send director ID numbers, customer codes, passwords or payment details.',
-    checklist: ['Company type and requested CIPC task', 'Whether the company is active, in deregistration or deregistered (if known)', 'Relevant tax period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
+    checklist: ['Company type and requested CIPC task', 'Whether the company is active, being closed or already closed (if known)', 'Relevant tax period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
     nextStep: 'Use the Companies and Intellectual Property Commission's official online services for current filings. mrAI must not say a filing has been submitted until the Commission confirms it.'
   },
   TENDERS: {
@@ -72,8 +72,8 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'tenderRef', question: 'Do you have a tender reference already, or are you looking for suitable opportunities? Do not send passwords or banking details.' }
     ],
     officialUrl: 'https://www.etenders.gov.za/',
-    prompt: 'Are you looking for tenders, checking whether you qualify, preparing a bid or registering as a supplier? Tell me your province, goods/services category and business size/type. Do not send tax passwords, bank details or director ID numbers.',
-    checklist: ['Goods/services category and delivery province', 'Business registration and whether the business is on the government's supplier list (yes/no only)', 'Relevant capability, experience and certifications', 'Tender reference and closing date, if you already have one'],
+    prompt: 'Are you looking for tenders, checking whether you qualify, preparing a bid or registering as a supplier? Tell me your province, what your business sells or does and business size and type. Do not send tax passwords, bank details or director ID numbers.',
+    checklist: ['Goods/services category and delivery province', 'Business registration and whether the business is on the government's supplier list (yes/no only)', 'What your business can supply, work it has done and any certificates', 'Tender reference and closing date, if you already have one'],
     nextStep: 'Use the National Treasury's eTenders website to check the current notice, closing date, documents and any changes before preparing a bid.'
   }
   ,
@@ -108,14 +108,14 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     steps: [
       { key: 'matter', question: 'What is the matter about: a contract, family matter, debt, eviction, court papers, business dispute or something else?' },
       { key: 'location', question: 'Which town or province is the matter connected to?' },
-      { key: 'stage', question: 'Is this an early enquiry, a formal demand, an existing case or court papers already served?' },
+      { key: 'stage', question: 'Is this an early enquiry, a formal demand, an existing case or court documents already received?' },
       { key: 'dates', question: 'Are there any court dates or response deadlines? Give dates only.' },
       { key: 'documents', question: 'What papers or records do you have? Describe them without sharing identity numbers, account details or private information.' },
       { key: 'support', question: 'Do you need help finding a legal practitioner, locating legal aid or organising a document pack?' }
     ],
     officialUrl: 'https://www.lpc.org.za/',
     prompt: 'I can help organise the facts and identify an appropriate South African legal-support route. I am not a lawyer and cannot advise on your legal rights or represent you. Tell me the matter type, location and any deadlines. Do not share confidential or identifying details.',
-    checklist: ['Matter type and location', 'Short dated chronology of events', 'Current stage and any court or response deadlines', 'Relevant documents with private details covered', 'Whether you need Legal Aid or a registered legal practitioner'],
+    checklist: ['Matter type and location', 'Short dated chronology of events', 'Current stage and any court or response deadlines', 'Relevant documents with private details covered', 'Whether you need Legal Aid or a qualified lawyer'],
     nextStep: 'Verify practitioner status through the Legal Practice Council and check Legal Aid South Africa whether you qualify where relevant. If court papers or a deadline are involved, seek qualified legal assistance promptly; this preparation does not file papers or extend deadlines.'
   }
 
@@ -123,7 +123,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   MUNICIPAL: {
     steps: [
       { key: 'municipality', question: 'Which municipality and town is this about?' },
-      { key: 'service', question: 'Is the issue about water, electricity, rates, refuse, billing, valuation, traffic fines, indigent support or another service?' },
+      { key: 'service', question: 'Is the issue about water, electricity, rates, refuse, billing, valuation, traffic fines, help with bills if you cannot afford them or another service?' },
       { key: 'issue', question: 'What happened, and when did it start? Do not share account numbers, meter numbers or identity numbers.' },
       { key: 'notice', question: 'Have you received a bill, disconnection notice, valuation notice or complaint response? Summarise it without reference numbers.' },
       { key: 'history', question: 'Have you already complained to the municipality? If yes, when and what response did you receive?' },
@@ -157,12 +157,12 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'province', question: 'Which province will the business operate in?' },
       { key: 'stage', question: 'Is this a new application, renewal, upgrade, compliance return or response to a notice?' },
       { key: 'readiness', question: 'Which supporting items do you already have: company documents, tax status, premises details, qualifications, insurance or financial statements? Answer by document type only.' },
-      { key: 'deadline', question: 'Is there a tender closing date, renewal date or government body deadline? Give the date only.' }
+      { key: 'deadline', question: 'Is there a tender closing date, renewal date or government office deadline? Give the date only.' }
     ],
     officialUrl: 'https://www.gov.za/services',
-    prompt: 'I can organise the requirements for a South African business registration or government bodyy approval. Tell me the approval type, entity type, province and application stage. Do not share director ID numbers, tax passwords, bank details or confidential records.',
-    checklist: ['Exact government body, licence or approval required', 'Entity type and province of operation', 'Company and tax compliance status (yes/no only)', 'Relevant premises, qualifications, insurance or financial documents', 'Renewal, tender or government body deadlines'],
-    nextStep: 'Requirements differ between the construction-business government body, private security government body, liquor authorities and skills-training bodies. Verify the current checklist, fees and submission route with the responsible government body. This guide prepares information only and does not grant approval or registration.'
+    prompt: 'I can organise the requirements for a South African business registration or government approval. Tell me the approval type, entity type, province and application stage. Do not share director ID numbers, tax passwords, bank details or confidential records.',
+    checklist: ['Exact government office, licence or approval required', 'Entity type and province of operation', 'Company and tax compliance status (yes/no only)', 'Relevant premises, qualifications, insurance or financial documents', 'Renewal, tender or government office deadlines'],
+    nextStep: 'Requirements differ between the government body for construction businesses, government body for private security businesses, liquor authorities and skills-training bodies. Verify the current checklist, fees and submission route with the government office responsible. This guide prepares information only and does not grant approval or registration.'
   }
 
   ,
@@ -172,27 +172,27 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'province', question: 'Which province and municipality is the farm in?' },
       { key: 'applicant', question: 'Are you an individual farmer, company, cooperative or emerging farmer?' },
       { key: 'land', question: 'Do you own, lease or use communal/traditional land? Do not share title-deed or identity numbers.' },
-      { key: 'support', question: 'What support or approval do you need: grant, water-use authorisation, export/phytosanitary documents, livestock registration or another service?' },
+      { key: 'support', question: 'What support or approval do you need: grant, permission to use water, export papers showing that plants and produce meet health requirements, livestock registration or another service?' },
       { key: 'stage', question: 'Is this a new application, renewal, compliance issue or response to a notice? Give any deadline date only.' }
     ],
     officialUrl: 'https://www.dalrrd.gov.za/',
     prompt: 'I can organise a South African agriculture support or approval checklist. Tell me your farming activity, province, applicant type and the approval or support you need. Do not send ID numbers, bank details, passwords or title-deed references.',
-    checklist: ['Farming activity and province', 'Applicant type and land-use arrangement', 'Exact grant, permit, water-use or export requirement', 'Relevant production, business or land-use documents by type only', 'Any government body notice or application deadline'],
-    nextStep: 'Agricultural grants, water-use authorisations, export controls and provincial support have different responsible authorities and whether you qualify rules. Verify the current programme, forms, dates and responsible office with DALRRD or the relevant authority. This guide does not approve funding or issue permits.'
+    checklist: ['Farming activity and province', 'Applicant type and land-use arrangement', 'Exact grant, permit, water-use or export requirement', 'Relevant production, business or land-use documents by type only', 'Any government office notice or application deadline'],
+    nextStep: 'Agricultural grants, permission to use water, export rules and provincial support each have different requirements and government offices. Check the current programme, forms and dates with the Department of Agriculture or the relevant government office. This guide does not approve funding or issue permits.'
   },
   PROPERTY_RENTALS: {
     steps: [
       { key: 'role', question: 'Are you the property owner, managing agent, tenant or an authorised representative?' },
       { key: 'property', question: 'Which town or municipality is the property in, and is it residential or commercial?' },
-      { key: 'task', question: 'What do you need: manage rent records, prepare a lease pack, handle maintenance, organise tenant onboarding or check an agent/property-practitioner requirement?' },
+      { key: 'task', question: 'What do you need: manage rent records, prepare a lease pack, handle maintenance, bring a new tenant in or check an agent/property-practitioner requirement?' },
       { key: 'status', question: 'Is this a new tenancy, an existing tenancy or a property-management process already under way?' },
       { key: 'records', question: 'Which records do you have: signed lease, inspection report, maintenance log, payment ledger or correspondence? Do not share tenant ID numbers, bank details or screening reports.' },
       { key: 'outcome', question: 'What should be prepared next: a document checklist, maintenance process, rent payment record or referral to the government body responsible?' }
     ],
     officialUrl: 'https://theppra.org.za/',
     prompt: 'I can help organise property-management information and documents. Tell me your role, property location and what you need help with. Do not send tenant identity documents, bank details, credit reports or private screening information.',
-    checklist: ['Your role and property location', 'Residential or commercial property and tenancy stage', 'Lease, inspection and maintenance records by document type', 'A rent ledger with personal and banking details removed', 'The specific workflow or government body question to resolve'],
-    nextStep: 'Property-practitioner registration and rental dispute process are separate matters. Verify the applicable requirements with the Property Practitioners Regulatory Authority (PPRA) or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
+    checklist: ['Your role and property location', 'Residential or commercial property and tenancy stage', 'Lease, inspection and maintenance records by document type', 'A rent payment record with personal and banking details removed', 'The specific workflow or government office question to resolve'],
+    nextStep: 'Property agent registration and rental complaints are handled separately. Verify the applicable requirements with the Property Practitioners Regulatory Authority (PPRA) or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
   }
 
   ,
@@ -201,13 +201,13 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'service', question: 'Is this about insurance, funeral cover, credit, a loan, a financial adviser, a policy complaint or verifying a financial-services company?' },
       { key: 'company', question: 'What is the company or product name? Share its public name only.' },
       { key: 'registration', question: 'Do you have the company's registration number with the Financial Sector Conduct Authority (FSCA), if known? Share only the public registration number, never account or policy numbers.' },
-      { key: 'issue', question: 'What do you need: verify authorisation, understand a disclosure document, prepare a complaint or find the right independent complaints office?' },
+      { key: 'issue', question: 'What do you need: check that the company has permission to offer the service, understand its information document, prepare a complaint or find the right independent complaints office?' },
       { key: 'history', question: 'Have you already contacted the company or received a written response? Summarise it without personal or financial identifiers.' },
       { key: 'outcome', question: 'What would you like prepared next: a checklist, questions for the company or a complaint evidence pack?' }
     ],
     officialUrl: 'https://www.fsca.co.za/',
     prompt: 'I can help you verify a South African financial-services company and organise questions or a complaint. I do not recommend loans, insurance or investments. Share only public company details; never send account numbers, policy numbers, ID numbers, passwords or banking details.',
-    checklist: ['Company and product names', 'Public company registration details, if available, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and company's response', 'Questions or complaint outcome you want to raise'],
+    checklist: ['Company and product names', 'Public company registration details, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and company's response', 'Questions or complaint outcome you want to raise'],
     nextStep: 'Check the company and the financial services it is allowed to offer on the Financial Sector Conduct Authority (FSCA) website. The right independent complaints office depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
   }
 
@@ -238,7 +238,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.southafrica.net/',
     prompt: 'I can organise your accommodation needs and help compare real options when I can check a live booking website. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time codes in chat.',
     checklist: ['Destination and preferred area', 'Check-in and check-out dates', 'Number of guests and room requirements', 'Total budget including taxes and fees', 'Cancellation/refund terms, exact address and recent independent reviews to verify before paying'],
-    nextStep: 'I can't check current room availability or book a room from here yet. I can't check current room availability or book a room from here yet. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the company’s official platform before paying. No room has been reserved and no payment has been made.'
+    nextStep: 'I can't check current room availability or book a room from here yet. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the company’s official platform before paying. No room has been reserved and no payment has been made.'
   },
   SUBSCRIPTIONS: {
     steps: [

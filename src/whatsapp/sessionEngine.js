@@ -638,7 +638,7 @@ export class WhatsAppSessionEngine {
           session.heavyweightJourney = null;
           return {
             type: 'HEAVYWEIGHT_GUIDE',
-            text: `*Your ${activeJourney.destinationLabel || 'your saved request'} preparation summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is only a summary to help you get ready. I haven't sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
+            text: `*Your ${activeJourney.destinationLabel || 'request'} summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is only a summary to help you get ready. I haven't sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
           };
         }
       }

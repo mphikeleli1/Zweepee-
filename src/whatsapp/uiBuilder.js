@@ -15,7 +15,7 @@ const ORDER_STATUS_LABELS = Object.freeze({
 });
 const friendlyOrderStatus = (status) => {
   const key = String(status || '').trim().toUpperCase();
-  return ORDER_STATUS_LABELS[key] || String(status || 'Being updated').replace(/[_-]+/g, ' ').toLowerCase();
+  return ORDER_STATUS_LABELS[key] || 'Being updated';
 };
 
 export class WhatsAppUIBuilder {
