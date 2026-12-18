@@ -146,3 +146,54 @@ test('all current profession operating profiles have at least one specialist dep
   const missing = PROFESSIONAL_OPERATING_PROFILES.map((profile) => profile.id).filter((id) => !covered.has(id));
   assert.deepEqual(missing, []);
 });
+
+
+test('professional blueprint adapts to objectives, deliverables, standards, constraints, phase and team shape', () => {
+  const result = buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice',
+    specialisationId: 'mineral_exploration',
+    complexity: 'PROGRAMME',
+    experienceLevel: 'LEAD',
+    context: {
+      objectives: ['Evaluate priority copper targets'],
+      deliverables: [{
+        id: 'field-programme',
+        description: 'Approved field mapping and sampling programme',
+        acceptanceCriteria: ['Sample IDs reconciled', 'Laboratory custody evidence retained'],
+        ownerRole: 'Chief Geologist'
+      }],
+      standards: ['Client exploration reporting standard v2'],
+      constraints: ['Seasonal access window', 'Approved field budget'],
+      phase: 'PLANNING',
+      teamModel: 'MULTIDISCIPLINARY_TEAM',
+      jurisdiction: 'South Africa',
+      disciplines: ['Geology', 'Geophysics', 'Environmental']
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.context.objectives, ['Evaluate priority copper targets']);
+  assert.equal(result.context.deliverables[0].ownerRole, 'Chief Geologist');
+  assert.ok(result.contextAdaptation.controls.includes('outcome_and_success_criteria_traceability'));
+  assert.ok(result.contextAdaptation.controls.includes('deliverable_owners_and_acceptance_criteria'));
+  assert.ok(result.contextAdaptation.controls.includes('standards_reference_and_evidence_register'));
+  assert.ok(result.contextAdaptation.controls.includes('constraints_and_assumptions_review'));
+  assert.ok(result.contextAdaptation.controls.includes('discipline_interface_register'));
+  assert.ok(result.contextAdaptation.controls.includes('baseline_preparation_and_plan_approval'));
+  assert.equal(result.contextAdaptation.standardsAreUserSuppliedReferencesOnly, true);
+  assert.equal(result.contextAdaptation.jurisdictionalRulesAutomaticallyApplied, false);
+});
+
+test('structured project context is bounded and rejects unknown fields or malformed deliverables', () => {
+  assert.deepEqual(buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice',
+    context: { objectives: [''] }
+  }), { ok: false, code: 'INVALID_STRUCTURED_PROJECT_CONTEXT' });
+  assert.deepEqual(buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice',
+    context: { unapprovedField: 'must not be ignored' }
+  }), { ok: false, code: 'INVALID_STRUCTURED_PROJECT_CONTEXT' });
+  assert.deepEqual(buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice',
+    context: { deliverables: [{ id: 'D1', description: 'Report', acceptanceCriteria: [''] }] }
+  }), { ok: false, code: 'INVALID_STRUCTURED_PROJECT_CONTEXT' });
+});
