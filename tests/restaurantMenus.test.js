@@ -920,7 +920,7 @@ test('food order status warns against paying an expired Paystack link', () => {
     quote_expires_at: 999
   }, 1000);
   assert.equal(result.expiredUnpaidLink, true);
-  assert.match(result.message, /Don’t use the old link/);
+  assert.match(result.message, /Do not pay the old link/);
 });
 
 test('food order status rejects missing orders and invalid evaluation times', () => {
