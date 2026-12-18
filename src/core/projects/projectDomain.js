@@ -163,7 +163,8 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     PROJECT_ACTIVATE: 'project.lifecycle.activate',
     PROJECT_PAUSE: 'project.lifecycle.pause',
     PROJECT_RESUME: 'project.lifecycle.resume',
-    PROJECT_CLOSE: 'project.lifecycle.close'
+    PROJECT_CLOSE: 'project.lifecycle.close',
+    PROJECT_COMPLETE: 'project.lifecycle.complete'
   };
   const permission = permissionByType[command.type];
   if (!permission) return fail('PROJECT_COMMAND_UNSUPPORTED');
@@ -661,10 +662,46 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       PROJECT_ACTIVATE: ['PROPOSED', 'ACTIVE'],
       PROJECT_PAUSE: ['ACTIVE', 'PAUSED'],
       PROJECT_RESUME: ['PAUSED', 'ACTIVE'],
-      PROJECT_CLOSE: ['ACTIVE', 'CLOSING']
+      PROJECT_CLOSE: ['ACTIVE', 'CLOSING'],
+      PROJECT_COMPLETE: ['CLOSING', 'COMPLETED']
     };
     const transition = transitions[command.type];
     if (!transition || project.status !== transition[0]) return fail('PROJECT_LIFECYCLE_TRANSITION_INVALID');
+
+    if (command.type === 'PROJECT_COMPLETE') {
+      if (!validId(command.approvalRef)) return fail('PROJECT_CLOSEOUT_APPROVAL_REQUIRED');
+      if (project.workItems.some((item) => !['DONE', 'CANCELLED'].includes(item.status))) {
+        return fail('PROJECT_CLOSEOUT_WORK_REMAINS');
+      }
+      if (project.workItems.some((item) => item.type === 'DELIVERABLE' && item.status !== 'DONE')) {
+        return fail('PROJECT_CLOSEOUT_DELIVERABLES_INCOMPLETE');
+      }
+      if (project.workItems.some((item) => item.review?.status === 'PENDING')) {
+        return fail('PROJECT_CLOSEOUT_REVIEW_PENDING');
+      }
+      if (project.issues.some((item) => item.status === 'OPEN')) {
+        return fail('PROJECT_CLOSEOUT_ISSUES_OPEN');
+      }
+      if (typeof context.verifyApproval !== 'function') return fail('PROJECT_APPROVAL_VERIFICATION_REQUIRED');
+      let approved = false;
+      try {
+        approved = await context.verifyApproval({
+          actorId: context.actorId, workspaceId: project.workspaceId,
+          projectId: project.projectId, action: 'project.lifecycle.complete',
+          approvalRef: command.approvalRef, command
+        }) === true;
+      } catch (_) {
+        return fail('PROJECT_APPROVAL_VERIFICATION_UNAVAILABLE', { retrySafe: true });
+      }
+      if (!approved) return fail('PROJECT_APPROVAL_NOT_VALID');
+      changes.closeout = {
+        approvalRef: command.approvalRef,
+        completedByActorId: context.actorId,
+        completedAt: now,
+        workItemCount: project.workItems.length,
+        completedDeliverableCount: project.workItems.filter((item) => item.type === 'DELIVERABLE' && item.status === 'DONE').length
+      };
+    }
     changes.status = transition[1];
   }
 
