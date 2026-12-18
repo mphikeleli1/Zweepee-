@@ -3857,7 +3857,7 @@ export class WhatsAppSessionEngine {
               pendingSession.pendingAgentExecution.portalUrl = portalUrl;
               await this.saveSession(waId, pendingSession);
               return {
-                text: `Your submission pack is ready and approved. mrAI cannot submit this application directly yet. Nothing has been submitted or lodged. I cannot sign in to the authority’s account for you. Open the official website below, sign in there, and complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI’ll first record the reference you give me. I’ll only mark it as confirmed when the authority confirms it.`,
+                text: `Your application documents are ready and approved. mrAI cannot send this application directly yet. Nothing has been sent to the authority. I cannot sign in to the authority’s account for you. Open the official website below, sign in there, and finish the application and come back here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official website:* ${portalUrl}\n\n${channel.note || ''}\n\nI’ll first record the reference you give me. I’ll only mark it as confirmed when the authority confirms it.`,
                 execution: { ...result, handoff }
               };
             }
