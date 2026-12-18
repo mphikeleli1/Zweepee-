@@ -2070,12 +2070,12 @@ const worker = {
                   : 'I couldn't create the invitation. Please check the project and team member's details with the project owner. Nothing was linked.');
             }
             return await reply('🔐 One-time WhatsApp code: *' + invitation.code +
-              '*\nExpires: ' + new Date(invitation.expiresAt).toISOString() +
+              '*\nUse before: ' + new Intl.DateTimeFormat('en-ZA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Johannesburg' }).format(new Date(invitation.expiresAt)) +
               '\nShare this code privately with the intended project member. They must send the code to mrAI from their own WhatsApp account. The code is single-use; do not post it in a group.');
           }
           if (whatsappUnlinkTask) {
             if (actorResolution?.ok !== true) {
-              return await reply('I couldn't confirm that this WhatsApp account is linked to the right person. Nothing was changed.');
+              return await reply('I couldn't confirm that this WhatsApp number is linked to the right person. Nothing was changed.');
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
@@ -2086,7 +2086,7 @@ const worker = {
               actorId: actorResolution.actorId
             });
             return await reply(revoked.ok
-              ? 'Your WhatsApp account is no longer linked to this project. mrAI won't send project reminders to this account.'
+              ? 'Your WhatsApp number is no longer linked to this project. mrAI won't send project reminders to this account.'
               : 'This WhatsApp number isn't linked to the project, so there's nothing to disconnect. No other project information was changed.');
           }
           if (reminderStatusTask) {

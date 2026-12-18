@@ -22,7 +22,8 @@ const PROJECT_REMINDER_STATE_LABELS = Object.freeze({
   SCHEDULED: 'Scheduled',
   CLAIMED: 'Being sent',
   SENT: 'Sent',
-  FAILED: 'Could not be sent'
+  FAILED: 'Could not be sent',
+  CANCELLED: 'Cancelled'
 });
 const PROJECT_REMINDER_DELIVERY_LABELS = Object.freeze({
   SENT: 'Sent to WhatsApp',
