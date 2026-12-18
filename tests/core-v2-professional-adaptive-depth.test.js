@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { getProfessionalOperatingProfile } from '../src/core/planning/professionalOperatingProfiles.js';
 import assert from 'node:assert/strict';
 import {
   PROFESSIONAL_DEPTH_PACKS,
@@ -8,7 +9,6 @@ import {
 } from '../src/core/planning/professionalAdaptiveDepth.js';
 
 test('specialist depth packs are unique, immutable and attached to known profession profiles', async () => {
-  const { getProfessionalOperatingProfile } = await import('../src/core/planning/professionalOperatingProfiles.js');
   assert.ok(PROFESSIONAL_DEPTH_PACKS.length >= 30);
   assert.equal(new Set(PROFESSIONAL_DEPTH_PACKS.map((pack) => pack.id)).size, PROFESSIONAL_DEPTH_PACKS.length);
   for (const pack of PROFESSIONAL_DEPTH_PACKS) {
@@ -120,7 +120,6 @@ test('invalid project context and complexity fail closed', () => {
 
 
 test('every configured specialist pack is profile-linked and produces a non-executing tailored blueprint', async () => {
-  const { getProfessionalOperatingProfile } = await import('../src/core/planning/professionalOperatingProfiles.js');
   for (const pack of PROFESSIONAL_DEPTH_PACKS) {
     const profile = getProfessionalOperatingProfile(pack.profileId);
     assert.ok(profile, pack.id);
@@ -204,7 +203,7 @@ test('science disciplines and specialist branches have explicit depth packs', ()
     'virology','microbiology','molecular_biology_genetics','immunology','cell_biology',
     'biochemistry','bioinformatics','chemistry_analytical','physics_research','materials_science',
     'food_science','clinical_research_operations','ecology_conservation_biology',
-    'agricultural_biotechnology'
+    'agricultural_biotechnology','laboratory_quality_operations'
   ];
   const ids = new Set(PROFESSIONAL_DEPTH_PACKS.map((pack) => pack.id));
   for (const id of required) assert.ok(ids.has(id), id);
