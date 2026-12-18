@@ -72,6 +72,28 @@ test('public tenders have a distinct canonical capability and fail closed until 
   assert.equal(result.intent, 'PUBLIC_TENDERS');
 });
 
+test('public tender entities remain exact evidence-bound fields', () => {
+  const message = 'Find tender TND-2026-001 from City of Joburg';
+  const ref = 'TND-2026-001';
+  const buyer = 'City of Joburg';
+  const refStart = message.indexOf(ref);
+  const buyerStart = message.indexOf(buyer);
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'tender-evidence', language: 'en',
+    tasks: [{
+      taskId: 'tender-task', intent: 'PUBLIC_TENDERS',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [
+        { type: 'tender_reference', value: ref, evidence: { start: refStart, end: refStart + ref.length, text: ref } },
+        { type: 'buyer', value: buyer, evidence: { start: buyerStart, end: buyerStart + buyer.length, text: buyer } }
+      ], missing: [], confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, message);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.value.tasks[0].entities.map(item => item.type), ['tender_reference', 'buyer']);
+});
+
 test('planner maps a validated job request to the employment capability without executing it', () => {
   const message = 'Find me a job';
   const envelope = validated(message, [task(message, 't-1', 'JOB_SEEKING')]);
