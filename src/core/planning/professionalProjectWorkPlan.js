@@ -24,6 +24,9 @@ export function buildProfessionalProjectWorkPlan({
   });
   if (!blueprint.ok) return blueprint;
 
+  const workItemIdByStream = new Map(blueprint.workstreams.map((stream) => [
+    stream.id, `${commandIdPrefix}-wi-${stream.id.replace(/[^A-Za-z0-9:_-]/g, '-')}`
+  ]));
   const workItems = blueprint.workstreams.map((stream) => {
     const suffix = stream.id.replace(/[^A-Za-z0-9:_-]/g, '-');
     return {
@@ -34,7 +37,7 @@ export function buildProfessionalProjectWorkPlan({
       title: stream.name,
       description: `Professional workstream: ${stream.name}. Records: ${stream.records.join(', ')}. Actions: ${stream.actions.join(', ')}.`,
       ownerActorId: actorId,
-      dependsOn: [],
+      dependsOn: (stream.dependsOn || []).map((dependencyId) => workItemIdByStream.get(dependencyId) || null),
       acceptanceCriteria: [
         `Required records are identified and maintained: ${stream.records.join(', ')}.`,
         `Workflow actions are tracked: ${stream.actions.join(', ')}.`,
@@ -43,7 +46,8 @@ export function buildProfessionalProjectWorkPlan({
     };
   });
 
-  if (workItems.some((item) => !ID.test(item.commandId) || !ID.test(item.workItemId))) {
+  if (workItems.some((item) => !ID.test(item.commandId) || !ID.test(item.workItemId) ||
+      item.dependsOn.some((dependencyId) => !ID.test(dependencyId)))) {
     return { ok: false, code: 'PROFESSIONAL_PROJECT_PLAN_IDENTIFIER_TOO_LONG' };
   }
 
@@ -91,11 +95,13 @@ export async function applyProfessionalProjectWorkPlan({
   let version = expectedProjectVersion;
   let completed = 0;
   const results = [];
+  const persistedWorkItemIds = new Set();
   for (const item of plan.workItems) {
     if (!ID.test(item.commandId || '') || !ID.test(item.workItemId || '') ||
         !ID.test(item.ownerActorId || '') || typeof item.title !== 'string' ||
         !item.title.trim() || item.type !== 'WORK_PACKAGE' ||
-        !Array.isArray(item.dependsOn) || !Array.isArray(item.acceptanceCriteria)) {
+        !Array.isArray(item.dependsOn) || !Array.isArray(item.acceptanceCriteria) ||
+        item.dependsOn.some((dependencyId) => !persistedWorkItemIds.has(dependencyId))) {
       return { ok: false, code: 'PROFESSIONAL_PROJECT_PLAN_ITEM_INVALID', completed, results };
     }
     let result;
@@ -135,6 +141,7 @@ export async function applyProfessionalProjectWorkPlan({
     }
     version = result.project.version;
     completed += 1;
+    persistedWorkItemIds.add(item.workItemId);
     results.push({
       workstreamId: item.workstreamId,
       workItemId: item.workItemId,
