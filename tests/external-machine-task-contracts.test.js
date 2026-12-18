@@ -64,7 +64,13 @@ test('MCP accepts a valid structured discovery task and rejects invalid negotiat
     params: { name: 'negotiate_a2a_deal', arguments: { buyerMaxCents: 330000, askingPriceCents: 350000, sellerMinCents: 320000 } }
   });
   assert.equal(negotiationCalls, 1);
-  assert.equal(JSON.parse(validNegotiation.result.content[0].text).agreed, true);
+  const proposal = JSON.parse(validNegotiation.result.content[0].text);
+  assert.equal(proposal.status, 'PRICE_PROPOSAL_ONLY');
+  assert.equal(proposal.proposedPriceCents, 325000);
+  assert.equal(proposal.withinSuppliedLimits, true);
+  assert.equal(proposal.bindingAgreement, false);
+  assert.equal(proposal.transactionCreated, false);
+  assert.equal(proposal.requiresHumanApprovalGate, true);
 });
 
 test('A2A rejects unsupported or malformed machine tasks before matching', async () => {
