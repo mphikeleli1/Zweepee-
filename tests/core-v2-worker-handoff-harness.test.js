@@ -46,7 +46,7 @@ test('Worker handoff harness binds the exact bridge envelope to one existing Wor
     async markPhase() { calls.phase += 1; return { ok: true }; },
     async recordPreparedResult() { calls.prepared += 1; return { ok: true }; },
     async complete() { calls.complete += 1; return { ok: true }; },
-    async markRecoveryRequired(input) { calls.recovery.push(input.result); return { ok: true }; }
+    async markRecoveryRequired() { calls.recovery += 1; return { ok: true }; }
   });
 
   const bridge = await interpretWhatsAppWithCore({
