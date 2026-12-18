@@ -57,6 +57,7 @@ import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
+import { isCoreAuthorizedCvDocumentIntake } from './core/compatibility/documentIntakeGate.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
@@ -1963,6 +1964,13 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media?.kind === 'document') {
+          // A document event is not an authorization signal. The legacy intake
+          // path currently stores candidate documents, so require Core to have
+          // identified a CV/job request before touching resume storage or state.
+          if (!isCoreAuthorizedCvDocumentIntake(frontDoorInterpretation)) {
+            await transportAdapter.sendMessage(sender, { text: 'I received the document, but I have not stored it as a CV. Tell me you are uploading your CV, or explain what you want done with this document.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-intake-not-authorized-by-core', status: 'NO_STORAGE' }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
