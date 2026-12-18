@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
+import { CORE_V2_FEATURE_CATALOG, getFeaturesForIntent } from '../src/core/planning/featureCatalog.js';
+import { CORE_INTENTS } from '../src/core/interpretation/schema.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { HEAVYWEIGHT_VERTICALS, PARKED_HEAVYWEIGHT_WORKFLOWS, getHeavyweightVertical } from '../src/core/planning/heavyweightVerticals.js';
 
@@ -20,6 +21,7 @@ test('all 18 named heavyweight verticals are represented exactly once', () => {
 test('every heavyweight vertical is attached to existing Core capabilities and preserved feature entries', () => {
   const featureIds = new Set(CORE_V2_FEATURE_CATALOG.map((feature) => feature.id));
   for (const vertical of HEAVYWEIGHT_VERTICALS) {
+    assert.ok(vertical.intentIds.length > 0, vertical.id + ': canonical intent mapping required');
     assert.ok(vertical.capabilityIds.length > 0, vertical.id + ': capability mapping required');
     assert.ok(vertical.featureIds.length > 0, vertical.id + ': preserved feature mapping required');
     for (const featureId of vertical.featureIds) {
@@ -32,6 +34,23 @@ test('every heavyweight vertical is attached to existing Core capabilities and p
       const capability = DEFAULT_CAPABILITY_REGISTRY.list().find((item) => item.capabilityId === capabilityId);
       assert.ok(capability, vertical.id + ': unknown Core capability ' + capabilityId);
       assert.ok(capability.verticalIds.includes(vertical.id), vertical.id + ': capability crosswalk missing');
+    }
+  }
+});
+
+
+test('every heavyweight has explicit canonical intents, Core capability routing and preserved feature coverage', () => {
+  const intentSet = new Set(CORE_INTENTS);
+  for (const vertical of HEAVYWEIGHT_VERTICALS) {
+    for (const intent of vertical.intentIds) {
+      assert.ok(intentSet.has(intent), vertical.id + ': intent missing from Core schema: ' + intent);
+      const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent(intent);
+      assert.ok(capability, vertical.id + ': intent has no Core capability: ' + intent);
+      assert.ok(vertical.capabilityIds.includes(capability.capabilityId),
+        vertical.id + ': intent routes outside its declared capability crosswalk: ' + intent);
+      const mappedFeatures = getFeaturesForIntent(intent).map((feature) => feature.id);
+      assert.ok(vertical.featureIds.some((featureId) => mappedFeatures.includes(featureId)),
+        vertical.id + ': intent has no matching preserved feature mapping: ' + intent);
     }
   }
 });
