@@ -81,3 +81,18 @@ test('aggregate unlink failure leaves deletion pending and retry completes it',a
 test('requires a recoverable aggregate unlink callback',()=>{
  assert.throws(()=>createProjectEvidenceDeletion({ledger:{get(){},transition(){},listPendingDeletes(){}},quarantineStorage:{delete(){}},finalStorage:{delete(){}},authorize:()=>true}),/aggregate unlink callback/);
 });
+
+
+test('storage deletion exceptions remain pending and are retryable',async()=>{
+ const f=fixture(); let calls=0;
+ const deletion=createProjectEvidenceDeletion({ledger:{get:async()=>({...f.record}),listPendingDeletes:async()=>({ok:true,records:[]}),transition:async input=>{Object.assign(f.record,input.next,{version:f.record.version+1});return {ok:true,record:{...f.record}};}},quarantineStorage:{delete:async()=>{calls++;throw Error('R2 offline');}},finalStorage:{delete:async()=>({ok:true})},authorize:async()=>true,finalizeDeletion:async()=>({ok:true}),now:()=>600});
+ const result=await deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
+ assert.equal(result.pending,true); assert.equal(result.retrySafe,true); assert.equal(f.record.status,'DELETE_PENDING'); assert.equal(calls,1);
+});
+
+test('ledger read exceptions return a retryable failure without mutation',async()=>{
+ const f=fixture();
+ const deletion=createProjectEvidenceDeletion({ledger:{get:async()=>{throw Error('D1 unavailable');},transition:async()=>{throw Error('must not mutate');},listPendingDeletes:async()=>({ok:true,records:[]})},quarantineStorage:{delete:async()=>({ok:true})},finalStorage:{delete:async()=>({ok:true})},authorize:async()=>true,finalizeDeletion:async()=>({ok:true})});
+ const result=await deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
+ assert.equal(result.code,'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE'); assert.equal(result.retrySafe,true); assert.equal(f.record.status,'AVAILABLE');
+});
