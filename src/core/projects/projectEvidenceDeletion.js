@@ -58,9 +58,10 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
       if(record.status!=='DELETE_PENDING') {
         const timestamp=now();
         if(!Number.isSafeInteger(timestamp)||timestamp<0) return {ok:false,code:'PROJECT_CLOCK_INVALID'};
-        const transition=await ledger.transition({evidenceId,projectId,workspaceId,expectedVersion:record.version,
-          actorId,now:timestamp,next:{status:'DELETE_PENDING'}});
-        if(!transition.ok) return {ok:false,code:transition.code||'PROJECT_EVIDENCE_DELETE_PENDING_FAILED'};
+        let transition;
+        try { transition=await ledger.transition({evidenceId,projectId,workspaceId,expectedVersion:record.version,
+          actorId,now:timestamp,next:{status:'DELETE_PENDING'}}); } catch(_) { transition=null; }
+        if(transition?.ok!==true) return {ok:false,code:transition?.code||'PROJECT_EVIDENCE_DELETE_PENDING_UNCERTAIN',retrySafe:true};
         pending=transition.record;
       }
       return purge(actorId,pending);
