@@ -1493,7 +1493,7 @@ const worker = {
             const started = await setupRequest({ action: 'begin' });
             if (!started.ok) throw new Error('PERSONAL_VAULT_SETUP_COULD_NOT_START');
             await transportAdapter.sendMessage(sender, {
-              text: 'Welcome to mrAI. Your personal vault is switched on and will grow with you as we help with everyday life, work, business, learning, purchases and plans. It helps me remember useful details and spot opportunities. Your information stays under your control.\n\nFirst, choose a private 6-digit PIN. Do not use your bank card PIN. Reply with six digits.'
+              text: 'Welcome to mrAI. Your personal memory is ready to set up. When you confirm your PIN, memory turns on. mrAI will keep useful non-sensitive details you share and verified activity from connected services, so I can connect the dots and spot opportunities. Your memory is private to your account.\n\nChoose a private 6-digit PIN. Do not use your bank card PIN. Reply with six digits.'
             });
           } else if (vaultStatus.setupStep === 'CREATE_PIN') {
             if (!/^\d{6}$/.test(typedPin)) {
