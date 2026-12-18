@@ -177,3 +177,119 @@ Add further sources, professions and connected tools based on source reliability
 ## Product truth
 
 This blueprint is the target architecture and implementation contract. It is not evidence that Pulse, a universal digital profile, every professional workspace, every source feed or every provider action is already operational. Each stage must be implemented, tested and verified before being described as live.
+
+
+---
+
+## Whole-mrAI product organisation — one assistant, many life domains
+
+This section expands the blueprint into the product-wide organising model. It is part of the same target architecture, not a separate product or a claim that every service is already live.
+
+### The user's experience
+
+The user speaks to one assistant in WhatsApp. They do not need to know which internal service, specialist agent, provider or workflow is responsible. mrAI interprets the outcome, uses relevant authorised context, asks only for essential missing details, and coordinates the appropriate capability.
+
+Examples:
+- "Get me KFC."
+- "Find flights to Cape Town next Friday."
+- "Book two bus tickets to Durban."
+- "I need a rental car when I land."
+- "Find somewhere to stay near the conference."
+- "Help me apply for a job."
+- "Check my SASSA status."
+- "Help me do my engineering work."
+- "Run my accounting practice."
+- "Remind me when my invoice is overdue."
+- "Tell me if a tender comes up that suits my company."
+
+The user should be able to move naturally between these topics in the same conversation. A new request must not accidentally continue an unrelated old journey. Active tasks must have clear ownership, and a fresh intent must be able to start or switch journeys safely.
+
+### Product domains behind the single assistant
+
+Organise capabilities into these connected domains. These are product boundaries and navigation concepts, not separate WhatsApp bots.
+
+1. **Everyday needs and ordering:** restaurant discovery and ordering (including KFC and other chains), groceries, convenience retail, pharmacy/health-product access where lawful, flowers, gifts and pet supplies.
+2. **Travel and getting around:** flights, bus and coach tickets, passenger transport, car rental, accommodation, itinerary planning, travel changes and trip reminders.
+3. **Home and property:** accommodation search, rentals, property services, household repairs, moving and local service providers.
+4. **Money, grants and essential public services:** SASSA and SRD, NSFAS, UIF, Home Affairs, municipal services, housing support, public notices and other lawful public-service assistance. Officially free services stay free; employment and essential-access assistance are not made conditional on buying something.
+5. **Jobs and career:** CV creation, candidate profiles, job discovery, matching and supported applications. Employment remains free to users in the current product strategy.
+6. **Personal administration:** calendar, reminders, documents, forms, appointments, family commitments, subscriptions, correspondence and follow-through.
+7. **Work and professions:** "Help me do my work" for employed professionals, independent professionals and consultants. Specialist depth should cover the real breadth of professions, not only business owners.
+8. **Business and practice operations:** "Run my practice/business" for entrepreneurs, sole practitioners and small firms, with tailored workflows and records.
+9. **Projects and teams:** planning, tasks, schedules, meetings, document control, responsibilities, reporting and project follow-through.
+10. **Opportunities and growth:** tenders, contracts, funding, grants, training, professional development, suitable jobs, property and commercial opportunities through Pulse.
+11. **Commerce and marketplaces:** trusted provider discovery, quotes, bookings, payments, fulfilment, delivery and after-sales support where provider access and economics are proven.
+
+Domains must share the same identity, conversation continuity, user-approved profile context, notification preferences and action-safety rules. They must not share confidential records indiscriminately. A travel provider should not receive professional client files; an employer workflow should not see unrelated family records.
+
+### Two professional experiences, one foundation
+
+**Help me do my work** is for an employed professional who wants help with daily responsibilities without needing to own a business or persuade an employer to buy enterprise software. Examples include preparing a project report, summarising permitted technical documents, tracking meeting actions, organising revisions, preparing a presentation, monitoring deliverables and finding relevant standards or research.
+
+**Run my practice/business** is for an owner, consultant or small firm that wants a tailored operating system for clients, projects, staff, workflows, documents, proposals, finance administration and growth.
+
+Both experiences use the same profile, memory, Pulse, specialist knowledge and execution foundation. A person can move from employee to consultant or owner without starting again. Employer and client confidentiality, workplace rules, intellectual property and professional responsibilities remain explicit boundaries.
+
+### Travel and commerce must be real end-to-end services
+
+For flights, buses, car rentals, accommodation, restaurants and other bookings, mrAI should progressively support the full journey:
+- Understand destination, dates, passengers, luggage, pickup/drop-off, vehicle needs, room needs and other relevant preferences without asking for irrelevant details.
+- Search current provider inventory or approved booking sources and clearly identify the source and time checked.
+- Compare the total price, mandatory fees, baggage/seat/insurance conditions, cancellation rules and material restrictions where the provider supplies them.
+- Present suitable choices in plain language.
+- Collect only the information required by the selected provider.
+- Keep the user in control of account linking, payment methods and permissions.
+- Obtain exact approval before payment, booking, cancellation, modification or other consequential action.
+- Verify the provider's final confirmation and retain the booking reference and relevant trip details with the user's permission.
+- Handle changes, cancellations, refunds and disruptions only to the extent supported by a real provider workflow; otherwise give a clear handoff and track what remains unresolved.
+
+Do not describe a search, quote, estimate, deep link or prepared booking as a completed reservation or ticket. Do not invent live fares, seats, availability, provider partnerships or booking APIs. If a provider does not permit direct booking, offer the official booking route and preserve useful context so the user does not have to start over.
+
+Food ordering follows the same pattern: accurate menu and store availability, transparent item and delivery costs, explicit substitutions, exact order approval, payment/fulfilment verification and clear recovery when a provider response is uncertain. KFC is a priority example, but the architecture must support multiple merchants without hardcoding one chain into the universal intent gate.
+
+### The profile should make every domain smarter
+
+With the user's permission, a single evolving profile can connect useful facts across domains:
+- Home and work locations can improve travel, local-service and job relevance.
+- Dietary and ordering preferences can improve food suggestions.
+- Travel preferences and past trips can improve future trip planning.
+- Work skills, qualifications and project history can improve job and tender matching.
+- Calendar commitments can prevent unsuitable booking suggestions and improve reminders.
+- Business services, capacity and past work can improve commercial opportunity matching.
+- Booking references, invoices, applications and project records can support follow-through.
+
+These connections must be explainable and controllable. The user can see what information was used and why. A preference inferred from repeated behaviour remains a suggestion until confirmed when it materially affects a consequential choice. Do not use sensitive or unrelated information to target offers.
+
+### Pulse spans the whole user's world
+
+Pulse should not be a tender-only feature. Subject to user-selected categories and source permissions, it can surface:
+- A flight price or travel option that fits a planned trip.
+- A bus route or car rental option relevant to a saved itinerary.
+- A suitable accommodation option near an upcoming event.
+- A job matching the user's declared skills and goals.
+- A tender or contract matching a business's verified capabilities.
+- A funding or training opportunity with clearly stated eligibility gaps.
+- An upcoming deadline, appointment, expiring document or overdue invoice.
+- A project dependency or commitment that needs attention.
+
+Each alert must say why it matters, where the information came from, when it was checked, what is confirmed, what is uncertain and what the user can do next. No generic spam, fabricated urgency or hidden paid placement. Sponsored results, if ever introduced, must be clearly labelled and must not distort the relevance explanation.
+
+### Commercial model and trust boundary
+
+Public-service and essential-access services, including SASSA, NSFAS, municipal assistance and employment access, are trust-building acquisition services and remain free where the official service is free. Do not make free assistance conditional on buying another product.
+
+Commercial revenue may come from transparent, sustainable fees or provider commissions on genuinely commercial services such as bookings, delivery, accommodation, marketplaces, business tools and substantial preparation work. Research actual market prices and disclose official charges, provider charges and mrAI fees separately. Do not add hidden markups or imply that a provider fee is an official government charge.
+
+### Whole-platform quality gates
+
+Before any domain is described as live, record its exact capability status:
+- **Planned:** documented only.
+- **Built:** code exists.
+- **Tested:** relevant automated tests pass.
+- **Connected:** the required provider/account connection works.
+- **End-to-end verified:** a real workflow completed and its result was checked.
+- **Production proven:** deployed and monitored with real users and safe recovery.
+
+For every service, maintain a capability register showing the user journey, supported providers, data sources, permissions, deterministic actions, approval points, failure/recovery path, tests, operational owner and current status. A provider catalogue entry or code adapter is not proof of live inventory or booking.
+
+The universal intent gate must handle multi-intent requests and domain switching across all of these domains. AI may interpret and plan; deterministic code must validate the user, workspace, provider, resource, price, exact action, permission and approval before execution. Preserve WhatsApp as the primary interface and do not force an app download for ordinary use.
