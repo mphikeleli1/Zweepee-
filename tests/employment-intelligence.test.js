@@ -162,7 +162,7 @@ test('all employment AI features receive the shared platform-wide plain-language
   assert.ok(systemPrompts.length >= 3);
   for (const prompt of systemPrompts) {
     assert.match(prompt, /mrAI speaks human, thinks deeply and works precisely/);
-    assert.match(prompt, /Every message a person sees or hears must use plain, everyday language/);
+    assert.match(prompt, /Every message a person sees or hears must use natural, everyday language/);
     assert.match(prompt, /Never expose technical jargon/);
     assert.match(prompt, /Ask only one clear question at a time/);
     assert.match(prompt, /whole platform, every profession, service, feature and channel/);
