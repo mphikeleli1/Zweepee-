@@ -221,10 +221,17 @@ export function getWhatsAppDuplicateInboundResponse(lock) {
 
 export async function completeWhatsAppInboundEvent(db, provider, messageId, token) {
   if (!token) return;
+  // Completion and the absence of unresolved outbound actions are checked in
+  // one SQLite statement. Action claims independently require this event to
+  // remain PROCESSING, so whichever write wins closes the other race.
   await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
     processing_token=NULL, completed_at=?, updated_at=?
-    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
-    .bind(Date.now(), Date.now(), provider, messageId, token).run();
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?
+      AND NOT EXISTS (
+        SELECT 1 FROM whatsapp_inbound_actions
+        WHERE provider=? AND message_id=? AND status IN ('PROCESSING','UNCERTAIN')
+      )`)
+    .bind(Date.now(), Date.now(), provider, messageId, token, provider, messageId).run();
 }
 
 export async function markWhatsAppInboundEventPhase(db, provider, messageId, token, phase) {
