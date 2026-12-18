@@ -25,20 +25,22 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
       {storage:finalStorage,ref:record.storageRef}
     ].filter(item=>item.ref);
     for(const item of refs) {
-      const result=await item.storage.delete({...identity,storageRef:item.ref});
-      if(result?.ok!==true) return {ok:false,code:result?.code||'PROJECT_EVIDENCE_DELETE_FAILED',pending:true,evidenceId:record.evidenceId};
+      let result;
+      try { result=await item.storage.delete({...identity,storageRef:item.ref}); } catch(_) { result=null; }
+      if(result?.ok!==true) return {ok:false,code:result?.code||'PROJECT_EVIDENCE_DELETE_FAILED',pending:true,evidenceId:record.evidenceId,retrySafe:true};
     }
     let finalized;
     try { finalized=await finalizeDeletion({actorId,workspaceId:record.workspaceId,projectId:record.projectId,evidenceId:record.evidenceId}); } catch(_) { finalized=null; }
     if(finalized?.ok!==true) return {ok:false,code:finalized?.code||'PROJECT_EVIDENCE_AGGREGATE_UNLINK_PENDING',pending:true,evidenceId:record.evidenceId,retrySafe:true};
     const timestamp=now();
     if(!Number.isSafeInteger(timestamp)||timestamp<0) return {ok:false,code:'PROJECT_CLOCK_INVALID',pending:true,evidenceId:record.evidenceId};
-    const deleted=await ledger.transition({
+    let deleted;
+    try { deleted=await ledger.transition({
       evidenceId:record.evidenceId,projectId:record.projectId,workspaceId:record.workspaceId,
       expectedVersion:record.version,actorId,now:timestamp,
       next:{status:'DELETED',quarantineRef:null,storageRef:null,sha256:null,contentType:null,
         byteLength:null,scanProvider:null,scanResult:null}
-    });
+    }); } catch(_) { deleted=null; }
     if(!deleted.ok) return {ok:false,code:'PROJECT_EVIDENCE_DELETE_FINALIZE_UNCERTAIN',pending:true,evidenceId:record.evidenceId};
     return {ok:true,evidenceId:record.evidenceId,status:'DELETED',version:deleted.record.version};
   }
@@ -46,7 +48,8 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
     async requestScoped({actorId,workspaceId,projectId,evidenceId,expectedVersion}={}) {
       if(![actorId,workspaceId,projectId,evidenceId].every(v=>ID.test(v||''))||!Number.isSafeInteger(expectedVersion)||expectedVersion<1)
         return {ok:false,code:'PROJECT_EVIDENCE_DELETE_INPUT_INVALID'};
-      const record=await ledger.get({evidenceId,projectId,workspaceId});
+      let record;
+      try { record=await ledger.get({evidenceId,projectId,workspaceId}); } catch(_) { return {ok:false,code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE',retrySafe:true}; }
       if(!record) return {ok:false,code:'PROJECT_EVIDENCE_NOT_FOUND'};
       if(record.status==='DELETED') return {ok:true,duplicate:true,evidenceId,status:'DELETED'};
       if(record.version!==expectedVersion) return {ok:false,code:'PROJECT_EVIDENCE_VERSION_CONFLICT'};
@@ -65,7 +68,8 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
     async recoverPending({systemActorId,limit=50}={}) {
       if(!ID.test(systemActorId||'')||!Number.isSafeInteger(limit)||limit<1||limit>200)
         return {ok:false,code:'PROJECT_EVIDENCE_RECOVERY_INPUT_INVALID'};
-      const pending=await ledger.listPendingDeletes({limit});
+      let pending;
+      try { pending=await ledger.listPendingDeletes({limit}); } catch(_) { return {ok:false,code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE',retrySafe:true}; }
       if(!pending?.ok) return pending;
       const results=[];
       for(const record of pending.records) {
@@ -77,7 +81,8 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
     async retry({actorId,workspaceId,projectId,evidenceId}={}) {
       if(![actorId,workspaceId,projectId,evidenceId].every(v=>ID.test(v||'')))
         return {ok:false,code:'PROJECT_EVIDENCE_DELETE_INPUT_INVALID'};
-      const record=await ledger.get({evidenceId,projectId,workspaceId});
+      let record;
+      try { record=await ledger.get({evidenceId,projectId,workspaceId}); } catch(_) { return {ok:false,code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE',retrySafe:true}; }
       if(!record) return {ok:false,code:'PROJECT_EVIDENCE_NOT_FOUND'};
       if(record.status==='DELETED') return {ok:true,duplicate:true,evidenceId,status:'DELETED'};
       if(record.status!=='DELETE_PENDING') return {ok:false,code:'PROJECT_EVIDENCE_DELETE_NOT_PENDING'};
