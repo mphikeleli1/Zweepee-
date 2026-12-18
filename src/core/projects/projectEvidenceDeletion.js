@@ -44,8 +44,8 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
         return {ok:false,code:'PROJECT_EVIDENCE_DELETE_INPUT_INVALID'};
       const record=await ledger.get({evidenceId,projectId,workspaceId});
       if(!record) return {ok:false,code:'PROJECT_EVIDENCE_NOT_FOUND'};
-      if(record.version!==expectedVersion) return {ok:false,code:'PROJECT_EVIDENCE_VERSION_CONFLICT'};
       if(record.status==='DELETED') return {ok:true,duplicate:true,evidenceId,status:'DELETED'};
+      if(record.version!==expectedVersion) return {ok:false,code:'PROJECT_EVIDENCE_VERSION_CONFLICT'};
       if(!await permitted(actorId,record)) return {ok:false,code:'PROJECT_EVIDENCE_DELETE_NOT_AUTHORIZED'};
       let pending=record;
       if(record.status!=='DELETE_PENDING') {
