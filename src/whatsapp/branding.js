@@ -1,7 +1,9 @@
 export const MRAI_BRAND = Object.freeze({
   name: 'mrAI™',
   tagline: 'Ask • Get It • Done',
-  descriptor: 'Your personal AI assistant on WhatsApp'
+  descriptor: 'Your Personal AI Assistant on WhatsApp',
+  primaryChannel: 'whatsapp',
+  customerHome: 'whatsapp'
 });
 
 export function brandWhatsAppText(value, { signature = true } = {}) {
@@ -16,12 +18,12 @@ export function renderMrAIWelcome() {
     '*mrAI™*',
     '*Ask • Get It • Done*',
     '',
-    'Welcome. Your personal AI assistant on WhatsApp.',
+    'Your Personal AI Assistant on WhatsApp.',
     '',
-    'Tell me what you need. I can help you find opportunities, make bookings, shop, handle paperwork and much more.',
+    'Tell me what you need. I can help with everyday life, family, work and business.',
     '',
-    'No complicated apps. Just WhatsApp.',
+    'Just ask in your own words. I will help you take it forward, explain any steps that need your approval, and keep you updated here on WhatsApp.',
     '',
-    'First, what should I call you?'
+    'What should I call you?'
   ].join('\n');
 }
