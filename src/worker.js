@@ -100,7 +100,7 @@ export function buildGoogleConnectionResultMessage(linked = {}) {
     .map(capability => serviceLabels[capability] || 'Google service');
   const requestedLabels = requestedCapabilities.map(capability => serviceLabels[capability] || 'Google service');
   if (requestedCapabilities.length > 0 && missingLabels.length === 0) {
-    return `✅ Your ${requestedLabels.join(', ')} access is ready for *${linked.email}*. I can use only the services you chose. Before I send, change or share anything, I'll show you what I plan to do and ask you first.`;
+    return `✅ Your ${requestedLabels.join(', ')} are connected for *${linked.email}*. I can use only the services you chose. Before I send, change or share anything, I'll show you what I plan to do and ask you first.`;
   }
   if (requestedCapabilities.length > 0) {
     const available = grantedLabels.length ? `I can use: ${grantedLabels.join(', ')}.` : "I couldn't get access to any of the services you chose.";
