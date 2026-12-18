@@ -66,7 +66,7 @@ test('specialist adaptation changes review scaffolding by experience and project
 test('research, accounting, engineering and software profiles receive distinct specialist depth', () => {
   const cases = [
     ['academic_research_practice', 'academic_research', 'RESEARCH_GROUP'],
-    ['accounting_practice', 'accounting_bookkeeping', 'ACCOUNTING_PRACTICE'],
+    ['accounting_practice', 'accounting_bookkeeping', 'BOOKKEEPER_OR_ACCOUNTANT'],
     ['civil_engineering_practice', 'civil_structural_engineering', null],
     ['it_services_operations', 'software_product_delivery', 'MANAGED_SERVICE_PROVIDER']
   ];
