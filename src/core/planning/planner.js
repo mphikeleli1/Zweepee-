@@ -54,7 +54,7 @@ export function planValidatedTasks(validatedInterpretation, registry, options = 
       availability: capability.availability,
       requiresApproval: capability.requiresApproval,
       featureIds: capability.featureIds,
-      verticalIds: Object.freeze([...(capability.verticalIds || [])]),
+      capabilityVerticalIds: Object.freeze([...(capability.verticalIds || [])]),
       evidence: task.evidence,
       entities: task.entities,
       missing: task.missing,
