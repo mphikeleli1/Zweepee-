@@ -650,3 +650,8 @@ The interaction contract now explicitly covers professional practices and instit
 The intended experience is ordinary WhatsApp conversation for permitted office coordination: scheduling, reminders, document preparation, filing, follow-ups and administration. The authority model must separate administrative access from confidential patient/client/student/case content and from professional judgement. An office administrator's role does not itself permit access to every record, diagnosis, prescription, legal opinion, signature or regulated decision. Sensitive record access must be purpose-bound, minimal, auditable and checked again at execution time.
 
 These are scope and safety requirements, not claims that these integrations or regulated workflows are live or legally compliant. Applicable privacy, professional and records-management controls must be reviewed before enabling sensitive data workflows.
+
+
+### Membership suspension safety correction (18 December 2026)
+
+A follow-up source review found that membership revocation removed active grants, but suspension did not. That was inconsistent with the intended immediate access cutoff. The membership status transition now revokes active grants for both SUSPENDED and REVOKED memberships. Reactivating a suspended membership does not silently restore old grants; the owner must explicitly grant the required access again. A regression test covers suspension. CI for this correction is pending on the latest draft head.
