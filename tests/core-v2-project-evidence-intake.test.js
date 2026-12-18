@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createProjectEvidenceIntake } from '../src/core/projects/projectEvidenceIntake.js';
+
+function fixture({clean=true, scannerThrows=false}={}) {
+  const records = new Map();
+  const objects = new Map();
+  let seq=0, time=100;
+  const ledger={
+    async create(r){ if(records.has(r.evidenceId)) return {ok:false,code:'duplicate'}; records.set(r.evidenceId,{...r}); return {ok:true,record:{...r}}; },
+    async get({evidenceId}){ return records.has(evidenceId)?{...records.get(evidenceId)}:null; },
+    async transition({evidenceId,expectedVersion,next,now}) {
+      const r=records.get(evidenceId);
+      if(!r || r.version!==expectedVersion) return {ok:false,code:'conflict'};
+      const allowed={INITIATED:['QUARANTINED','REJECTED'],QUARANTINED:['SCANNING','REJECTED'],SCANNING:['AVAILABLE','QUARANTINED','REJECTED']};
+      if(!allowed[r.status]?.includes(next.status)) return {ok:false,code:'transition'};
+      const updated={...r,...next,version:r.version+1,updatedAt:now}; records.set(evidenceId,updated);
+      return {ok:true,record:{...updated}};
+    }
+  };
+  const makeStorage=(prefix)=>({
+    async put(input){const id=prefix+'_'+String(++seq).padStart(16,'0'); const hash='b'.repeat(64);
+      objects.set(id,{bytes:new Uint8Array(input.bytes),contentType:input.contentType,sha256:hash});
+      return {ok:true,evidence:{storageRef:'ev:'+id,sha256:hash,byteLength:input.bytes.length,contentType:input.contentType}};},
+    async get(input){const id=input.storageRef.slice(3),o=objects.get(id); return o?{ok:true,bytes:o.bytes,contentType:o.contentType,sha256:o.sha256,byteLength:o.bytes.length}:{ok:false};}
+  });
+  const intake=createProjectEvidenceIntake({
+    ledger,quarantineStorage:makeStorage('q'),finalStorage:makeStorage('f'),
+    scanner:{async scan(){if(scannerThrows) throw Error('offline'); return {clean,provider:'test-scanner'};}},
+    now:()=>++time,idFactory:()=> 'evidence-'+String(++seq)
+  });
+  return {intake,records};
+}
+const bytes=new Uint8Array([1,2,3,4]);
+const input={actorId:'actor-1',workspaceId:'workspace-1',projectId:'project-1',classification:'INTERNAL',bytes,contentType:'application/pdf'};
+
+test('only clean scan results reach AVAILABLE',async()=>{
+ const {intake,records}=fixture();
+ const result=await intake.ingest(input);
+ assert.equal(result.ok,true);
+ assert.equal(result.evidence.status,'AVAILABLE');
+ assert.equal(records.get(result.evidence.evidenceId).scanResult,'CLEAN');
+});
+test('malicious and unavailable scans never promote to AVAILABLE',async()=>{
+ const bad=fixture({clean:false});
+ const rejected=await bad.intake.ingest(input);
+ assert.equal(rejected.code,'PROJECT_EVIDENCE_REJECTED');
+ assert.equal([...bad.records.values()][0].status,'REJECTED');
+ const offline=fixture({scannerThrows:true});
+ const retry=await offline.intake.ingest(input);
+ assert.equal(retry.code,'PROJECT_EVIDENCE_SCANNER_UNAVAILABLE');
+ assert.equal([...offline.records.values()][0].status,'QUARANTINED');
+});
+test('rejects invalid upload identity and type before creating ledger record',async()=>{
+ const {intake,records}=fixture();
+ const result=await intake.ingest({...input,contentType:'application/x-msdownload'});
+ assert.equal(result.code,'PROJECT_EVIDENCE_UPLOAD_INVALID');
+ assert.equal(records.size,0);
+});
