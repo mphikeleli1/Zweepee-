@@ -58,7 +58,7 @@ async function vaultRequest(instance, path, method = 'GET', body = undefined) {
 
 test('personal vault starts requiring PIN setup and enables all memory areas after confirmation', async () => {
   const state = makeVaultState();
-  const durable = new UserPassportDO(state, {});
+  const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789' });
   let response = await vaultRequest(durable, '/vault/status');
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
@@ -91,7 +91,7 @@ test('personal vault starts requiring PIN setup and enables all memory areas aft
 
 test('personal vault requires matching PIN confirmation and does not enable on mismatch', async () => {
   const state = makeVaultState();
-  const durable = new UserPassportDO(state, {});
+  const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
   const mismatch = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482710' });
@@ -103,7 +103,7 @@ test('personal vault requires matching PIN confirmation and does not enable on m
 
 test('personal vault PIN verification rate-limits repeated failures', async () => {
   const state = makeVaultState();
-  const durable = new UserPassportDO(state, {});
+  const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719' });
