@@ -163,3 +163,15 @@ test('project read projections never expose internal evidence storage references
  assert.equal(projected.evidenceRecords.length,1);
  assert.equal(Object.hasOwn(projected.evidenceRecords[0],'storageRef'),false);
 });
+
+
+test('evidence audit history rejects invalid scope and limits before reading project state',async()=>{
+ let reads=0;
+ const db={prepare(){return {bind(){return {async first(){reads++;return null;},async all(){return {results:[]};}};}}},batch(){return Promise.resolve([]);}};
+ const service=createD1ProjectApplicationService({db,encryptionSecret:KEY,resolveWorkspaceAuthorityContext:async()=>null,now:()=>100});
+ const invalid=await service.readEvidenceAudit({actorId:'actor-1',projectId:'project-1',evidenceId:'',limit:100});
+ const excessive=await service.readEvidenceAudit({actorId:'actor-1',projectId:'project-1',evidenceId:'evidence-1',limit:501});
+ assert.equal(invalid.code,'PROJECT_EVIDENCE_AUDIT_QUERY_INVALID');
+ assert.equal(excessive.code,'PROJECT_EVIDENCE_AUDIT_QUERY_INVALID');
+ assert.equal(reads,0);
+});
