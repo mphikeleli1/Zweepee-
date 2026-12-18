@@ -63,16 +63,16 @@ test('project approval is pending until exact command confirmation consumes it o
 
 test('project approval cannot be replayed by another actor, project, action or version', async () => {
   for (const changed of [
-    { actorId: 'wa:other' },
-    { projectId: 'project-b' },
-    { action: 'project.procurement.award' },
-    { expectedProjectVersion: 8 }
+    { actorId: 'wa:other', expectedCode: 'APPROVAL_NOT_FOUND' },
+    { projectId: 'project-b', expectedCode: 'APPROVAL_BINDING_MISMATCH' },
+    { action: 'project.procurement.award', command: { commandId: 'award-command', expectedVersion: 7, type: 'PROCUREMENT_AWARD_PROPOSE', award: { awardId: 'award-a', requestId: 'request-a', bidId: 'bid-a', approvalRef: 'approval-a' } }, expectedCode: 'APPROVAL_BINDING_MISMATCH' },
+    { expectedProjectVersion: 8, expectedCode: 'APPROVAL_BINDING_MISMATCH' }
   ]) {
     const store = memoryStore();
     const input = approvalInput();
     assert.equal((await issueProjectApproval(store, input, 100)).ok, true);
     const result = await consumeProjectApproval(store, { ...input, ...changed }, 200);
-    assert.equal(result.code, 'APPROVAL_BINDING_MISMATCH');
+    assert.equal(result.code, changed.expectedCode);
   }
 });
 
