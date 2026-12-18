@@ -299,3 +299,44 @@ test('Core recognises a separate new request while multiple legacy journeys rema
   assert.equal(result.interpretation.active_journey_response.is_answer, false);
   assert.equal(result.interpretation.clarifying_question, null);
 });
+
+
+test('same-type active journeys retain distinct stable references when their saved operations differ', async () => {
+  const message = 'Retry';
+  let candidates = [];
+  const ai = {
+    async run(_model, options) {
+      const marker = 'All active journey candidates (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      candidates = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      const selected = candidates.find(candidate => candidate.question.includes('McDonald'));
+      assert.ok(selected);
+      return {
+        schemaVersion: '2.0',
+        interpretationId: 'same-type-distinct-journeys',
+        language: 'en',
+        tasks: [],
+        journey: {
+          disposition: 'ANSWER',
+          journeyId: selected.journeyId,
+          questionId: selected.questionId,
+          stateVersion: selected.stateVersion,
+          answer: { value: 'yes', evidence: span(message, message) }
+        }
+      };
+    }
+  };
+  const activeJourneys = ['KFC', 'McDonald'].map(merchant => ({
+    type: 'blocked-operation-expiry-confirmation',
+    selector: merchant,
+    currentQuestion: 'The saved ' + merchant + ' order expired. Retry this exact order?',
+    answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry'] } }
+  }));
+  const result = await interpretWhatsAppWithCore({ AI: ai }, message, { activeJourneys });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(candidates.length, 2);
+  assert.notEqual(candidates[0].journeyId, candidates[1].journeyId);
+  assert.notEqual(candidates[0].questionId, candidates[1].questionId);
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.journey_type, 'blocked-operation-expiry-confirmation');
+});
