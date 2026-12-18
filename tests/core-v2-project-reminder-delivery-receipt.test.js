@@ -15,6 +15,12 @@ function fakeDb() {
       return { bind(...values) {
         return {
           async first() {
+            if (sql.includes('SELECT MAX(provider_timestamp) AS latest_timestamp')) {
+              const timestamps = [...receipts.values()]
+                .filter(item => item.dedupeKey === values[0])
+                .map(item => item.providerTimestamp);
+              return { latest_timestamp: timestamps.length ? Math.max(...timestamps) : null };
+            }
             if (sql.includes('SELECT dedupe_key FROM core_v2_project_reminder_outbox')) {
               const row = [...reminders.values()].find(item =>
                 item.provider_message_id === values[0] && item.state === 'SENT');
@@ -84,6 +90,7 @@ test('Green-API delivery receipts progress from accepted to delivered and read w
     providerTimestamp: 3500, receivedAt: 4200, failureCode: 'PROVIDER_SEND_FAILED'
   });
   assert.equal(lateFailure.ok, true);
+  assert.equal(lateFailure.stale, true);
   assert.equal(db.reminders.get('reminder-1').delivery_status, 'READ');
   assert.equal(db.receipts.size, 4);
 });
