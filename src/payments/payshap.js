@@ -179,7 +179,7 @@ export class PayShapPaymentGateway {
         status: 'PROVIDER_UNAVAILABLE',
         waId,
         amountCents: cents,
-        message: 'No payment request was confirmed. The payment service couldn't be reached. Please try again later.'
+        message: 'No payment request was confirmed. The payment service couldn’t be reached. Please try again later.'
       };
     }
   }
