@@ -2822,6 +2822,7 @@ test('real Worker claim hands an unsupported Core NSFAS request back to the lega
       });
       assert.equal(coreResult.code, 'CAPABILITY_UNAVAILABLE');
       assert.equal(coreResult.handoffToWorker, true);
+      return coreResult;
     }
   });
 
@@ -2912,6 +2913,7 @@ test('real Worker handoff preserves an active work-history journey while routing
       });
       assert.equal(coreResult.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
       assert.equal(coreResult.handoffToWorker, true);
+      return coreResult;
     }
   });
 
