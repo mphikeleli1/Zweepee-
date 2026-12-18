@@ -90,6 +90,25 @@ export async function collectCore2ArchitectureAudit() {
     "if (greenMessage?.media?.kind === 'document')",
     "if (unsupportedMedia)"
   ].filter(marker => worker.includes(marker));
+
+  // Back-office is a required service family. Keep its legacy write paths
+  // explicit until each is moved into a Core-owned typed action lifecycle.
+  const backOfficeAdapter = get('src/core/adapters/businessBackOfficeReadAdapter.js');
+  const legacyBackOfficeWriteMarkers = [
+    'addDoc(ledger,',
+    'saveLedger(this.kvUsers, waId, ledger)',
+    'markPaid(ledger, ptext)',
+    "action: 'SEND_DOCUMENT'",
+    'clearBizProfile(this.kvUsers, waId)',
+    'saveBizProfile(this.kvUsers, waId,'
+  ].filter(marker => session.includes(marker));
+  const legacyBackOfficePersistenceErrorsAreSwallowed =
+    session.includes("console.error('[ledger] save failed'") &&
+    session.includes("console.error('[bizprofile] save failed'");
+  const coreBackOfficeWriteBoundaryIsReadOnly =
+    backOfficeAdapter.includes("readOnly: true") &&
+    backOfficeAdapter.includes("BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED") &&
+    backOfficeAdapter.includes("return fail('BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED'");
   const coreFailureGateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
   const documentDispatchIndex = worker.indexOf("if (greenMessage?.media?.kind === 'document')");
   const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
@@ -228,6 +247,9 @@ export async function collectCore2ArchitectureAudit() {
     workerLegacyDispatchMarkers,
     workerPreCoreDomainDispatchMarkers,
     workerPostCoreDomainDispatchMarkers,
+    legacyBackOfficeWriteMarkers,
+    legacyBackOfficePersistenceErrorsAreSwallowed,
+    coreBackOfficeWriteBoundaryIsReadOnly,
     legacySessionCalls,
     independentExecutionAuthorities: executionAuthorities,
     status: 'LEGACY_ORCHESTRATION_REMAINS',
@@ -240,7 +262,8 @@ export async function collectCore2ArchitectureAudit() {
 
   const hasLegacy = Object.values(legacyPhraseCounts).some(Boolean) ||
     workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 ||
-    workerPreCoreDomainDispatchMarkers.length > 0 || workerPostCoreDomainDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
+    workerPreCoreDomainDispatchMarkers.length > 0 || workerPostCoreDomainDispatchMarkers.length > 0 ||
+    legacyBackOfficeWriteMarkers.length > 0 || legacySessionCalls.length > 0 ||
     executionAuthorities.length > 1 || !report.core2RuntimeEntrypointPresent;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
