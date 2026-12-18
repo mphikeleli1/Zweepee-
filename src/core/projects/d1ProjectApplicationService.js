@@ -120,18 +120,20 @@ export function createD1ProjectApplicationService({
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
         return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
       }
-      let access;
-      try {
-        access = await authority.authorize({
-          actorId, organizationId: resolved.organizationId,
-          businessId: resolved.businessId ?? null,
-          permissionKey: 'project.read', now: timestamp
-        });
-      } catch (_) {
-        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
-      }
-      if (access.ok !== true || access.allowed !== true) {
-        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      if (actorId !== project.ownerActorId) {
+        let access;
+        try {
+          access = await authority.authorize({
+            actorId, organizationId: resolved.organizationId,
+            businessId: resolved.businessId ?? null,
+            permissionKey: 'project.read', now: timestamp
+          });
+        } catch (_) {
+          return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+        }
+        if (access.ok !== true || access.allowed !== true) {
+          return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+        }
       }
       const calendar = buildProjectScheduleCalendar(project, {
         now: timestamp, timeZone, windowStartAt, windowEndAt
@@ -166,20 +168,20 @@ export function createD1ProjectApplicationService({
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
         return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
       }
-      let access;
-      try {
-        access = await authority.authorize({
-          actorId,
-          organizationId: resolved.organizationId,
-          businessId: resolved.businessId ?? null,
-          permissionKey: 'project.read',
-          now: timestamp
-        });
-      } catch (_) {
-        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
-      }
-      if (access.ok !== true || access.allowed !== true) {
-        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      if (actorId !== project.ownerActorId) {
+        let access;
+        try {
+          access = await authority.authorize({
+            actorId, organizationId: resolved.organizationId,
+            businessId: resolved.businessId ?? null,
+            permissionKey: 'project.read', now: timestamp
+          });
+        } catch (_) {
+          return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+        }
+        if (access.ok !== true || access.allowed !== true) {
+          return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+        }
       }
       const queue = buildProjectWorkQueue(project, {
         now: timestamp,
@@ -226,22 +228,26 @@ export function createD1ProjectApplicationService({
       if (enabled) {
         const resolved = await resolveAuthority(actorId, project.workspaceId);
         if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
-        try {
-          const permissions = ['project.reminder.manage'];
-          if (receiveEscalations) permissions.push('project.read');
-          for (const permissionKey of permissions) {
-            const access = await authority.authorize({
-              actorId, organizationId: resolved.organizationId,
-              businessId: resolved.businessId ?? null, permissionKey, now: timestamp
-            });
-            if (access.ok !== true || access.allowed !== true) {
-              return { ok: false, code: permissionKey === 'project.read'
-                ? 'PROJECT_ESCALATION_READ_AUTHORITY_REQUIRED'
-                : 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
+        // Project ownership itself grants control of the owner's own reminder
+        // preferences. Other team members need explicit delegated grants.
+        if (actorId !== project.ownerActorId) {
+          try {
+            const permissions = ['project.reminder.manage'];
+            if (receiveEscalations) permissions.push('project.read');
+            for (const permissionKey of permissions) {
+              const access = await authority.authorize({
+                actorId, organizationId: resolved.organizationId,
+                businessId: resolved.businessId ?? null, permissionKey, now: timestamp
+              });
+              if (access.ok !== true || access.allowed !== true) {
+                return { ok: false, code: permissionKey === 'project.read'
+                  ? 'PROJECT_ESCALATION_READ_AUTHORITY_REQUIRED'
+                  : 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
+              }
             }
+          } catch (_) {
+            return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
           }
-        } catch (_) {
-          return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
         }
       }
 
