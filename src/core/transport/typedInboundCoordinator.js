@@ -14,7 +14,7 @@ async function sha256(value) {
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const TYPES = new Set(['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE']);
+const TYPES = new Set(['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE', 'VIDEO', 'STICKER']);
 const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
 
 export async function coordinateTypedInboundEvent({
