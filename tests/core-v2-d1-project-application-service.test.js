@@ -241,7 +241,7 @@ test('project reminders require explicit consent and the dedicated manage permis
     version: project.version, record_json: encrypted,
     created_at: project.createdAt, updated_at: project.updatedAt
   };
-  let canManage = false;
+  const allowedPermissions = new Set();
   const writes = [];
   const db = {
     prepare(sql) {
@@ -250,7 +250,7 @@ test('project reminders require explicit consent and the dedicated manage permis
           return {
             async first() { return sql.includes('FROM core_v2_projects') ? row : null; },
             async all() {
-              return { results: sql.includes('FROM core_v2_authority_grants') && canManage
+              return { results: sql.includes('FROM core_v2_authority_grants') && allowedPermissions.has(values[2])
                 ? [{ max_amount_minor: null, currency: null }] : [] };
             },
             async run() {
@@ -278,7 +278,13 @@ test('project reminders require explicit consent and the dedicated manage permis
     actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true
   });
   assert.equal(denied.code, 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED');
-  canManage = true;
+  allowedPermissions.add('project.reminder.manage');
+  const noReadAuthority = await service.configureWorkReminders({
+    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true,
+    receiveEscalations: true, timeZone: 'Africa/Johannesburg', leadTimesMs: [3600000, 0]
+  });
+  assert.equal(noReadAuthority.code, 'PROJECT_ESCALATION_READ_AUTHORITY_REQUIRED');
+  allowedPermissions.add('project.read');
   const enabled = await service.configureWorkReminders({
     actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true,
     receiveEscalations: true, timeZone: 'Africa/Johannesburg', leadTimesMs: [3600000, 0]
