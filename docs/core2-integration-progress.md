@@ -433,3 +433,18 @@ After binding the normalized Core message hash and rechecking persisted ownershi
 Regression coverage verifies normal preclaims remain unchanged, Worker-owned recovery enters the Core recovery branch with the exact token and prior result, invalid recovery identities are rejected, and the adapter never reclaims a token itself.
 
 This closes a handoff-contract gap only. The production Worker does not yet construct this adapter or instantiate `createCoreV2Runtime`; legacy execution remains in place, and no production routing, merge or deployment has changed.
+
+
+## Inbound acknowledgement now requires durable completion (18 December 2026)
+
+A further Worker boundary review found that the inbound response wrapper attempted to complete the parent event but ignored whether the atomic completion update actually succeeded. That could return a successful webhook acknowledgement while an outbound action remained PROCESSING/UNCERTAIN or while the event claim had been lost.
+
+The Worker now:
+- returns an explicit completion result from `completeWhatsAppInboundEvent`;
+- accepts an already-COMPLETED event as an idempotent success (including when Core has completed it first);
+- reports unresolved outbound actions as `INBOUND_ACTION_RECONCILIATION_REQUIRED`;
+- returns HTTP 503 with retry guidance instead of the intended success response whenever durable completion cannot be proven.
+
+The completion SQL remains atomic with the unresolved-action check. Outbound action insertion independently requires the parent event to remain PROCESSING under the exact Worker token, so the two competing writes remain fenced whichever wins.
+
+Regression tests cover unresolved-action refusal, idempotent completion after Core completion, and stale/missing claim refusal. This is transport acknowledgement hardening; it does not activate the Core runtime or change production routing.
