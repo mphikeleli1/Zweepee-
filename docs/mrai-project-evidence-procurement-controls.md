@@ -95,3 +95,13 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - Normal project authority checks still govern `project.evidence.register`; the project aggregate's version check and command idempotency remain in force.
 - Project read projections now omit internal storage references. Actual evidence retrieval continues through the classification-aware read service.
 - This is a registration bridge, not a complete upload workflow: the intake orchestrator still needs trusted Worker composition, separate private quarantine/final R2 bindings, a real scanner, durable recovery and WhatsApp attachment handling.
+
+
+### Authorized deletion and bounded recovery
+
+- Storage adapters expose identity-scoped deletion. Before deleting an R2 object they verify its evidence, project, workspace, classification and original uploader metadata; an absent object is treated as an idempotent success.
+- Evidence may enter `DELETE_PENDING` from any nonterminal intake state. The deletion coordinator requires the explicit `project.evidence.delete` permission and records the lifecycle transition through the audited D1 ledger.
+- Both quarantine and final objects are deleted. If either deletion fails, the record remains `DELETE_PENDING`; retry safely rechecks both objects. Only after both are confirmed absent does the ledger transition to `DELETED` and clear storage references and content metadata.
+- A bounded ledger query and recovery method process at most 200 pending deletions per call. The scheduled Worker must supply a trusted system actor whose authority callback grants only the required deletion permission.
+- This is a recovery primitive, not yet a scheduled production cleanup job. It is not wired to a Worker cron, user-facing delete request, or project aggregate unlink operation. Evidence references already registered in a project aggregate still need a separately authorized unlink/tombstone command before enabling deletion in the product.
+- Retention periods, legal holds, immutable audit retention, and verified backup/purge policies still require explicit policy decisions. No automatic retention policy is assumed.
