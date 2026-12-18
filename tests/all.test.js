@@ -291,7 +291,7 @@ test('11. Sentinel Self-Healing & Jargon-Free Owner Notification', async () => {
   const report = await sentinel.runHealthCheckAndSelfHeal();
 
   assert.equal(report.status, 'HEALTHY');
-  assert.ok(report.ownerAlertMessage.includes('Everything is running smoothly!'));
+  assert.ok(report.ownerAlertMessage.includes('no problems with orders, deliveries or payments'));
   assert.ok(!report.ownerAlertMessage.includes('database'));
   assert.ok(!report.ownerAlertMessage.includes('SQL'));
   assert.ok(!report.ownerAlertMessage.includes('HTTP'));
