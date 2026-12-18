@@ -138,6 +138,36 @@ test('project lifecycle transitions are explicit and versioned', async () => {
   assert.equal(invalid.code, 'PROJECT_LIFECYCLE_TRANSITION_INVALID');
 });
 
+test('project completion requires a complete closeout and action-specific approval', async () => {
+  let project = base();
+  let result = await apply(project, 'PROJECT_ACTIVATE');
+  project = result.project;
+  result = await apply(project, 'PROJECT_CLOSE');
+  project = result.project;
+  assert.equal(project.status, 'CLOSING');
+
+  let completion = await apply(project, 'PROJECT_COMPLETE', { approvalRef: 'closeout-approval' });
+  assert.equal(completion.code, 'PROJECT_CLOSEOUT_APPROVAL_REQUIRED');
+
+  completion = await apply(project, 'PROJECT_COMPLETE', { approvalRef: 'closeout-approval' }, {
+    actorId: owner, authorize: auth, verifyApproval: async () => true
+  });
+  assert.equal(completion.ok, true);
+  assert.equal(completion.project.status, 'COMPLETED');
+  assert.equal(completion.project.closeout.approvalRef, 'closeout-approval');
+
+  let blocked = base();
+  let activated = await apply(blocked, 'PROJECT_ACTIVATE');
+  blocked = (await apply(activated.project, 'WORK_ITEM_CREATE', {
+    workItem: { workItemId: 'unfinished', type: 'TASK', title: 'Outstanding work' }
+  })).project;
+  blocked = (await apply(blocked, 'PROJECT_CLOSE')).project;
+  const rejected = await apply(blocked, 'PROJECT_COMPLETE', { approvalRef: 'closeout-approval' }, {
+    actorId: owner, authorize: auth, verifyApproval: async () => true
+  });
+  assert.equal(rejected.code, 'PROJECT_CLOSEOUT_WORK_REMAINS');
+});
+
 test('unregisters project evidence only with the dedicated deletion permission',async()=>{
  const project={...base(),evidenceRecords:[{evidenceId:'evidence-1',title:'Inspection',storageRef:'ev:internal-reference',
    sha256:'a'.repeat(64),classification:'INTERNAL'}]};
