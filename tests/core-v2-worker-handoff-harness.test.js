@@ -160,3 +160,73 @@ test('Worker handoff refuses a legacy active journey before binding or completin
   assert.equal(calls.bind, 0);
   assert.equal(calls.complete, 0);
 });
+
+test('Worker handoff does not consume an intent whose Core capability is disabled', async () => {
+  const message = 'Help me apply for NSFAS';
+  const calls = { bind: 0, complete: 0, prepared: 0, interpreter: 0 };
+  const workerIdentity = {
+    provider: 'GREEN_API',
+    eventId: 'worker-message-unsupported-capability',
+    actorId: '27820000000',
+    token: 'worker-claim-token-unsupported'
+  };
+  const eventStore = createPreclaimedWhatsAppInboundEventStore({
+    identity: workerIdentity,
+    async bindCoreMessageHash() { calls.bind += 1; return { ok: true }; },
+    async assertClaimOwnership() { return true; },
+    async markPhase() { return { ok: true }; },
+    async recordPreparedResult() { calls.prepared += 1; return { ok: true }; },
+    async complete() { calls.complete += 1; return { ok: true }; },
+    async markRecoveryRequired() { return { ok: true }; }
+  });
+  const bridge = await interpretWhatsAppWithCore({
+    AI: {
+      async run() {
+        calls.interpreter += 1;
+        return { response: JSON.stringify({
+          schemaVersion: '2.0',
+          interpretationId: 'unsupported-capability-envelope',
+          language: 'en',
+          tasks: [{
+            taskId: 'nsfas-task-1',
+            intent: 'NSFAS',
+            evidence: [{ start: 0, end: message.length, text: message }],
+            entities: [],
+            missing: [],
+            confidence: 0.99
+          }],
+          journey: { disposition: 'NONE' }
+        }) };
+      }
+    }
+  }, message);
+  assert.equal(bridge.ok, true);
+
+  const runtime = createCoreV2Runtime({
+    env: {
+      DB: makeDb(),
+      AI: { async run() { throw new Error('A second interpretation is forbidden'); } },
+      EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456'
+    },
+    interpretInbound: async () => {
+      throw new Error('The Worker-validated envelope must be reused exactly');
+    },
+    inboundEventStore: eventStore
+  });
+  const result = await runtime.coordinateInbound({
+    message,
+    actorId: workerIdentity.actorId,
+    provider: workerIdentity.provider,
+    eventId: workerIdentity.eventId,
+    eventTimestamp: Date.now(),
+    validatedEnvelope: bridge.validatedEnvelope,
+    legacyJourneyContextPresent: false
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'CAPABILITY_UNAVAILABLE');
+  assert.equal(result.intent, 'NSFAS');
+  assert.equal(calls.interpreter, 1);
+  assert.equal(calls.complete, 0);
+  assert.equal(calls.prepared, 0);
+});
