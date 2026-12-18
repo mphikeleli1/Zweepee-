@@ -577,7 +577,7 @@ export class GoogleWorkspaceAdapter {
   }
 
   async getGmailMessage({ userId, email, messageId }) {
-    const token = await this.oauth.getAccessToken({ userId, email });
+    const token = await this.oauth.getAccessToken({ userId, email, requiredScopes:[GOOGLE_REQUIRED_SCOPES.gmail] });
     const id = need(messageId, 'Gmail message ID');
     const message = await googleFetch(token,
       `/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`, {}, this.fetchImpl);
