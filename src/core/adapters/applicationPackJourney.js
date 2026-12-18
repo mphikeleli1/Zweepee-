@@ -985,7 +985,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         data.stage = 'AWAITING_APPLICATION_APPROVAL';
         nextQuestion = {
           questionId: 'application:approval:' + data.applicationRef,
-          text: 'You've confirmed that you’ve checked the documents. To approve this application only, reply APPROVE ' +
+          text: 'You’ve confirmed that you’ve checked the documents. To approve this application only, reply APPROVE ' +
             data.applicationRef + '. To decline only this application, reply DECLINE ' +
             data.applicationRef + '. A plain YES is not approval. Nothing is submitted until the exact approval is confirmed.',
           answerContract: { type: 'free_text', maxLength: 100 }
