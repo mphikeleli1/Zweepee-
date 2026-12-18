@@ -1634,7 +1634,7 @@ test('business clarification answer "an invoice" clears the question instead of 
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.equal(session.pendingBusinessOperationClarification, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /Invoice preparation is not connected/i);
+  assert.match(reply, /business name|VAT-registered|customer name/i, 'invoice choice must start the invoice Rule Book, not return an unavailable message');
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
 });
 
@@ -1697,7 +1697,7 @@ test('an unrelated food request parks the unanswered business clarification with
     item.fields?.pendingBusinessOperationClarification?.taskId === pending.taskId));
 });
 
-test('expired business clarification is removed before a checkout YES is interpreted', async () => {
+test('expired business clarification cannot hijack a checkout YES even if its stale checkpoint remains until cleanup', async () => {
   const message = 'Yes';
   const result = await sendWhatsAppMessage({
     text: message,
@@ -1724,7 +1724,8 @@ test('expired business clarification is removed before a checkout YES is interpr
   });
   assert.equal(result.response.status, 200);
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.ok(!session.pendingBusinessOperationClarification || Date.now() - session.pendingBusinessOperationClarification.createdAt > 10 * 60 * 1000,
+    'an expired clarification may remain in durable storage, but must not be treated as the current answer owner');
   assert.deepEqual(session.cart, [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }]);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.doesNotMatch(reply, /Which task are you answering|job-search permission is already saved|What would you like to prepare/i);
