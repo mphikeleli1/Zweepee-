@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { planProjectWorkReminders, validateProjectReminderPreference } from '../src/core/projects/projectReminderPolicy.js';
 
 const project = () => ({
-  schemaVersion: 1, projectId: 'project-1', workspaceId: 'workspace-1', version: 4,
+  schemaVersion: 1, projectId: 'project-1', workspaceId: 'workspace-1', version: 4, status: 'ACTIVE',
   workItems: [
     { workItemId: 'task-1', title: 'Prepare report', status: 'IN_PROGRESS',
       ownerActorId: 'actor-1', dueAt: 10 * 60 * 60 * 1000 },
@@ -14,7 +14,7 @@ const project = () => ({
   ]
 });
 const preference = (overrides = {}) => ({
-  projectId: 'project-1', actorId: 'actor-1', enabled: true, channel: 'WHATSAPP',
+  projectId: 'project-1', actorId: 'actor-1', enabled: true, receiveEscalations: false, channel: 'WHATSAPP',
   timeZone: 'Africa/Johannesburg', leadTimesMs: [60 * 60 * 1000, 0],
   consentedAt: 1, ...overrides
 });
@@ -68,4 +68,25 @@ test('reminder planner is deterministic and includes due date in idempotency key
   changed.workItems[0].dueAt += 1000;
   const revised = planProjectWorkReminders(changed, { now: 0, preferences: [preference()] });
   assert.notEqual(first.plans[0].dedupeKey, revised.plans[0].dedupeKey);
+});
+
+test('escalations are separate, explicit opt-in and wait until a task is overdue by 24 hours', () => {
+  const taskDue = 10 * 60 * 60 * 1000;
+  const result = planProjectWorkReminders(project(), {
+    now: taskDue + 25 * 60 * 60 * 1000,
+    preferences: [preference({ actorId: 'project-lead', receiveEscalations: true, leadTimesMs: [] })]
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.plans.length, 1);
+  assert.equal(result.plans[0].reminderKind, 'ESCALATION');
+  assert.equal(result.plans[0].recipientActorId, 'project-lead');
+  assert.equal(result.plans[0].scheduledAt, taskDue + 24 * 60 * 60 * 1000);
+});
+
+test('paused or completed projects produce no reminder or escalation plans', () => {
+  const paused = { ...project(), status: 'PAUSED' };
+  const result = planProjectWorkReminders(paused, {
+    now: 0, preferences: [preference({ receiveEscalations: true })]
+  });
+  assert.deepEqual(result.plans, []);
 });
