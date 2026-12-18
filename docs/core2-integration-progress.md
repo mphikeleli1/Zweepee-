@@ -244,3 +244,8 @@ Validation on commit 2dcfc2c8dd55839ed57fbe95e00bce3190bd2c6c completed successf
 - Cloudflare Worker dry-run build run ID 50244833157: success.
 
 This is an improvement to the production Worker's current Core interpretation bridge, not a cutover to the Core task/runtime execution layer. Legacy deterministic handlers still own downstream execution; production typed-media ingress and full durable journey migration remain outstanding.
+
+
+A follow-up regression test on commit b2fbe7abefef52944e4d4eaaa0c15420ac9698d9 verifies that a genuinely new request (including the existing KFC typo example) is still recognised as a separate task while multiple legacy journeys remain active, without marking any old journey as answered. Validation:
+- Tests workflow run ID 50244963579: success.
+- Cloudflare Worker dry-run build run ID 50244963517: success.
