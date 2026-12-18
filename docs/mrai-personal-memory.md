@@ -1,0 +1,7 @@
+# mrAI Personal Memory — foundation
+
+This adds an encrypted, owner-scoped memory store with explicit PERSONAL_MEMORY consent. Each record preserves its category, statement, source type, optional source reference, and whether it was user-provided or explicitly confirmed. AES-GCM encrypts each payload before D1 storage; HMAC pseudonyms support owner-scoped indexing. Ciphertext is authenticated against the owner and record ID.
+
+The store supports granting and revoking consent, recording a fact only after consent, listing only while consent remains active, deleting one fact, and deleting all facts while revoking consent. The authenticated actor ID must come from trusted WhatsApp identity, never from message text.
+
+IMPORTANT: this is a storage foundation, not a live WhatsApp feature. It does not automatically ingest conversations, infer life events, build opportunities, or send proactive messages. Before rollout, add a plain-language WhatsApp consent/review/correction/export/deletion flow, bind trusted identity in the Worker, provision a dedicated MRAI_PERSONAL_MEMORY_KEY secret, apply migration 0065, add retention/audit/key-rotation controls, and review POPIA requirements. The future opportunity engine must use only facts explicitly authorised for that purpose and explain every suggestion.
