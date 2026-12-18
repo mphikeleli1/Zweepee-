@@ -260,40 +260,22 @@ export function createD1ProjectApplicationService({
     },
 
     /**
-     * A linked actor may always revoke their own WhatsApp binding. A project
-     * owner or reminder manager may revoke another project actor's binding.
+     * WhatsApp identity is controlled by its owner. Project managers can
+     * remove project assignments/consent, but cannot revoke another person's
+     * global account-to-contact binding.
      */
     async revokeProjectWhatsAppActorLink({
-      actorId, targetActorId = actorId, projectId = null
+      actorId, targetActorId = actorId
     } = {}) {
       if (!ID.test(actorId || '') || !ID.test(targetActorId || '')) {
         return { ok: false, code: 'WHATSAPP_ACTOR_LINK_REVOCATION_INVALID' };
       }
+      if (actorId !== targetActorId) {
+        return { ok: false, code: 'WHATSAPP_ACTOR_LINK_SELF_REVOCATION_ONLY' };
+      }
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
         return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
-      }
-      if (actorId !== targetActorId) {
-        if (!ID.test(projectId || '')) {
-          return { ok: false, code: 'WHATSAPP_ACTOR_LINK_REVOCATION_SCOPE_REQUIRED' };
-        }
-        const project = await projects.getByProjectId(projectId);
-        if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
-        if (actorId !== project.ownerActorId) {
-          const resolved = await resolveAuthority(actorId, project.workspaceId);
-          if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
-          const access = await authority.authorize({
-            actorId, organizationId: resolved.organizationId,
-            businessId: resolved.businessId ?? null,
-            permissionKey: 'project.reminder.manage', now: timestamp
-          });
-          if (access?.ok !== true || access.allowed !== true) {
-            return { ok: false, code: 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
-          }
-        }
-        const isProjectActor = targetActorId === project.ownerActorId ||
-          project.workItems.some((item) => item.ownerActorId === targetActorId);
-        if (!isProjectActor) return { ok: false, code: 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT' };
       }
       return whatsappActorLinkStore.revokeLink({
         actorId: targetActorId, revokedByActorId: actorId, now: timestamp
