@@ -21,7 +21,7 @@ function randomHex(byteLength) {
 async function readBoundedJson(request, maxBytes) {
   if (!request.body) return { ok: false, status: 400 };
   const declared = request.headers.get('content-length');
-  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > maxBytes)) {
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
     return { ok: false, status: Number(declared) > maxBytes ? 413 : 400 };
   }
   const reader = request.body.getReader();
@@ -153,7 +153,7 @@ export class UserPassportDO {
         return new Response(JSON.stringify({ success: false, code: 'SETUP_EXPIRED' }), { status: 409 });
       }
       if (body.action === 'create_pin') {
-        if (setup.step !== 'CREATE_PIN' || !/^\\d{6}$/.test(String(body.pin || ''))) {
+        if (setup.step !== 'CREATE_PIN' || !/^\d{6}$/.test(String(body.pin || ''))) {
           return new Response(JSON.stringify({ success: false, code: 'PIN_MUST_BE_SIX_DIGITS' }), { status: 400 });
         }
         const salt = randomHex(16);
@@ -163,7 +163,7 @@ export class UserPassportDO {
         return jsonNoStore({ success: true, step: 'CONFIRM_PIN' });
       }
       if (body.action === 'confirm_pin') {
-        if (setup.step !== 'CONFIRM_PIN' || !/^\\d{6}$/.test(String(body.pin || ''))) {
+        if (setup.step !== 'CONFIRM_PIN' || !/^\d{6}$/.test(String(body.pin || ''))) {
           return new Response(JSON.stringify({ success: false, code: 'PIN_CONFIRMATION_REQUIRED' }), { status: 400 });
         }
         const suppliedHash = await hashVaultPin(String(body.pin), setup.pendingSalt);
@@ -204,7 +204,7 @@ export class UserPassportDO {
         return new Response(JSON.stringify({ success: false, code: 'PIN_TEMPORARILY_LOCKED', retryAfterMs: security.lockedUntil - now }), { status: 429 });
       }
       const pin = String(bodyResult.value.pin || '');
-      if (!/^\\d{6}$/.test(pin)) return new Response(JSON.stringify({ success: false, code: 'INVALID_PIN_FORMAT' }), { status: 400 });
+      if (!/^\d{6}$/.test(pin)) return new Response(JSON.stringify({ success: false, code: 'INVALID_PIN_FORMAT' }), { status: 400 });
       const suppliedHash = await hashVaultPin(pin, security.pinSalt);
       if (!constantTimeHexEqual(suppliedHash, security.pinHash)) {
         const failedAttempts = Number(security.failedAttempts || 0) + 1;
