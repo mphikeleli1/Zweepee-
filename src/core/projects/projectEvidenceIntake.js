@@ -45,7 +45,7 @@ export function createProjectEvidenceIntake({
     if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
     return ledger.transition({
       evidenceId:record.evidenceId, projectId:record.projectId, workspaceId:record.workspaceId,
-      expectedVersion:record.version, next, now:timestamp
+      expectedVersion:record.version, next, now:timestamp, actorId:record.ownerActorId
     });
   }
 
