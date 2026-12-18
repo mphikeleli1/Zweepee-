@@ -1106,3 +1106,74 @@ test('a new request is not arbitrarily attached to or used to park one of multip
   const remaining = await journeys.listByActor(base.actorId);
   assert.deepEqual(remaining.map((item) => item.status), ['ACTIVE', 'ACTIVE']);
 });
+
+
+test('passes the current Worker recovery claim token into the recovery callback', async () => {
+  let receivedIdentity = null;
+  let completedToken = null;
+  const store = {
+    async claim() {
+      return {
+        ok: true, recovery: true, token: 'worker-recovery-token',
+        previousResult: { recoveryPayload: { code: 'TASK_ADAPTER_START_PENDING', taskId: 'task-1' } }
+      };
+    },
+    async complete(input) { completedToken = input.token; return { ok: true }; },
+    async markRecoveryRequired() { throw new Error('unexpected pending recovery'); }
+  };
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: store,
+    message: 'Continue my saved task',
+    eventTimestamp: 1000,
+    actorId: base.actorId,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: taskStore(),
+    recoverInboundEvent: async (input) => {
+      receivedIdentity = input;
+      return { ok: true, outcome: 'RECOVERED' };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(receivedIdentity.eventClaimToken, 'worker-recovery-token');
+  assert.equal(receivedIdentity.provider, base.provider);
+  assert.equal(receivedIdentity.eventId, base.eventId);
+  assert.equal(completedToken, 'worker-recovery-token');
+});
+
+test('passes the Worker-owned reclaimed token into replay recovery callback', async () => {
+  let receivedIdentity = null;
+  let completedToken = null;
+  const store = {
+    async claim() {
+      return {
+        ok: true, replay: true, recoveryRequired: true,
+        result: { recoveryPayload: { code: 'TASK_ADAPTER_START_PENDING', taskId: 'task-1' } }
+      };
+    },
+    async reclaimRecovery() {
+      return {
+        ok: true, claimed: true, token: 'worker-reclaimed-token',
+        previousResult: { recoveryPayload: { code: 'TASK_ADAPTER_START_PENDING', taskId: 'task-1' } }
+      };
+    },
+    async complete(input) { completedToken = input.token; return { ok: true }; },
+    async markRecoveryRequired() { throw new Error('unexpected pending recovery'); }
+  };
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: store,
+    message: 'Continue my saved task',
+    eventTimestamp: 1000,
+    actorId: base.actorId,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: taskStore(),
+    recoverInboundEvent: async (input) => {
+      receivedIdentity = input;
+      return { ok: true, outcome: 'RECOVERED' };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(receivedIdentity.eventClaimToken, 'worker-reclaimed-token');
+  assert.equal(completedToken, 'worker-reclaimed-token');
+});
