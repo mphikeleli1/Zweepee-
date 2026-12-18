@@ -253,3 +253,57 @@ test('account deletion is a Core intent with a deterministic privacy capability'
   assert.equal(capability.capabilityId, 'privacy.account_management');
   assert.ok(capability.featureIds.includes('privacy.account_management'));
 });
+
+
+test('personal memory requires a grounded self-reference and a supported non-sensitive category', () => {
+  const memoryMessage = 'I moved into a new apartment';
+  const span = (value, source = memoryMessage) => {
+    const start = source.indexOf(value);
+    assert.notEqual(start, -1);
+    return { start, end: start + value.length, text: value };
+  };
+  const accepted = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'personal-memory-1',
+    language: 'en',
+    tasks: [{
+      taskId: 'memory-task-1',
+      intent: 'PERSONAL_MEMORY',
+      evidence: [span(memoryMessage)],
+      entities: [
+        { type: 'subject', value: 'I', evidence: span('I') },
+        { type: 'category', value: 'HOME', evidence: span('apartment') }
+      ],
+      missing: [],
+      confidence: 0.96
+    }],
+    journey: { disposition: 'NONE' }
+  }, memoryMessage, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.value.tasks[0].intent, 'PERSONAL_MEMORY');
+
+  const thirdPartyMessage = 'He moved into a new apartment';
+  const thirdPartySpan = value => {
+    const start = thirdPartyMessage.indexOf(value);
+    return { start, end: start + value.length, text: value };
+  };
+  const rejected = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'personal-memory-2',
+    language: 'en',
+    tasks: [{
+      taskId: 'memory-task-2',
+      intent: 'PERSONAL_MEMORY',
+      evidence: [thirdPartySpan(thirdPartyMessage)],
+      entities: [
+        { type: 'subject', value: 'He', evidence: thirdPartySpan('He') },
+        { type: 'category', value: 'HOME', evidence: thirdPartySpan('apartment') }
+      ],
+      missing: [],
+      confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, thirdPartyMessage, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.code, 'PERSONAL_MEMORY_NOT_ABOUT_USER');
+});
