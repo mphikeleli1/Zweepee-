@@ -214,6 +214,9 @@ function makeDb() {
           };
         }
       };
+    },
+    async batch(statements) {
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
     }
   };
 }
