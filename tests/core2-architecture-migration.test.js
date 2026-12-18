@@ -18,6 +18,8 @@ test('Core 2.0 migration guard detects the currently reachable legacy architectu
   assert.ok(report.workerPostCoreDomainDispatchMarkers.includes("if (greenMessage?.media?.kind === 'document')"));
   assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("sessionEngine.universalExecution?.googleOAuth"));
   assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("fulfillVerifiedFoodOrder({ env, restaurantOrders"));
+  assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("new MCPServerAdapter(matching, p2p, a2a)"));
+  assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("new ExternalAgentInteropAdapter(matching)"));
   assert.ok(report.legacySessionCalls.length > 0);
   assert.ok(report.independentExecutionAuthorities.length > 1);
 });
