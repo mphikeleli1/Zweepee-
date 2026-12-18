@@ -141,13 +141,20 @@ export function createD1ProjectApplicationService({
           existing.classification === record.classification && existing.title === title.trim() &&
           existing.kind === kind && (existing.workItemId || null) === (workItemId || null);
         if (!same) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_CONFLICT' };
-        // Re-enter the normal command path: it rechecks project.read and
-        // project.evidence.register authority before returning an idempotent retry.
-        return service.applyCommand({ actorId, projectId, command:{
-          commandId, type:'EVIDENCE_REGISTER', expectedVersion:project.version,
-          evidence:{ evidenceId, title:title.trim(), kind, storageRef:record.storageRef,
-            sha256:record.sha256, classification:record.classification, workItemId:workItemId || null }
-        }});
+        // A matching aggregate record is an idempotent retry, but it must
+        // still pass the same read and registration authority checks.
+        const timestamp = now();
+        if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+        for (const permissionKey of ['project.read','project.evidence.register']) {
+          const permission = await authority.authorize({
+            actorId, organizationId:resolved.organizationId,
+            businessId:resolved.businessId ?? null, permissionKey, now:timestamp
+          });
+          if (permission.ok !== true || permission.allowed !== true) {
+            return { ok:false, code:'PROJECT_ACTION_NOT_AUTHORIZED', permission:permissionKey };
+          }
+        }
+        return { ok:true, duplicate:true, evidenceId, projectVersion:project.version };
       }
       return service.applyCommand({ actorId, projectId, command:{
         commandId, type:'EVIDENCE_REGISTER', expectedVersion:project.version,
