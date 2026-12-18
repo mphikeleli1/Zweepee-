@@ -31,6 +31,16 @@ test('preclaimed WhatsApp store verifies the Worker claim and never performs a s
   assert.deepEqual(cb.calls, ['bind', 'verify']);
 });
 
+
+test('preclaimed adapter binds the Core hash after receiving the Worker claim token', async () => {
+  const cb = callbacks();
+  const { messageHash, ...workerIdentity } = identity;
+  const store = createPreclaimedWhatsAppInboundEventStore({ identity: workerIdentity, ...cb });
+  const result = await store.claim({ ...workerIdentity, messageHash, message: 'hello' });
+  assert.equal(result.ok, true);
+  assert.deepEqual(cb.calls, ['bind', 'verify']);
+});
+
 test('preclaimed WhatsApp store rejects a mismatched actor, event, provider or hash', async () => {
   const cb = callbacks();
   const store = createPreclaimedWhatsAppInboundEventStore({ identity, ...cb });
