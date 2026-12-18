@@ -5,8 +5,8 @@ import { createProjectEvidenceRuntime } from '../src/core/projects/projectEviden
 function dependencies(overrides={}) {
   const bucket={put:async()=>({}),get:async()=>null,delete:async()=>{}};
   const db={prepare(){return {bind(){return {run:async()=>({meta:{changes:1}}),first:async()=>null,all:async()=>({results:[]})};}};}};
-  const applicationService={finalizePendingEvidenceDeletion:async()=>({ok:true}),readEvidenceAudit:async()=>({ok:true,events:[]})};
-  return {db,encryptionSecret:'a-dedicated-test-evidence-secret-long-enough',quarantineBucket:{...bucket},evidenceBucket:{...bucket},scanner:{scan:async()=>({clean:true,provider:'test-scanner'})},authorizeUpload:async()=>true,authorizeDelete:async()=>true,applicationService,systemActorId:'mrai-system-evidence',now:()=>100,...overrides};
+  const applicationService={authorizeEvidenceAction:async()=>true,finalizePendingEvidenceDeletion:async()=>({ok:true}),readEvidenceAudit:async()=>({ok:true,events:[]})};
+  return {db,encryptionSecret:'a-dedicated-test-evidence-secret-long-enough',quarantineBucket:{...bucket},evidenceBucket:{...bucket},scanner:{scan:async()=>({clean:true,provider:'test-scanner'})},applicationService,systemActorId:'mrai-system-evidence',now:()=>100,...overrides};
 }
 
 test('evidence runtime requires a real trusted scanner dependency',()=>{
