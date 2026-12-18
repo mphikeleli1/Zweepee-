@@ -103,8 +103,8 @@ test('planned Core tasks carry the heavyweight vertical ownership crosswalk', ()
   ]);
   const result = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
   assert.equal(result.ok, true);
-  assert.ok(result.tasks[0].verticalIds.includes('tenders'));
-  assert.ok(result.tasks[1].verticalIds.includes('jobs_careers'));
+  assert.ok(result.tasks[0].capabilityVerticalIds.includes('tenders'));
+  assert.ok(result.tasks[1].capabilityVerticalIds.includes('jobs_careers'));
 });
 
 test('planner maps a validated job request to the employment capability without executing it', () => {
