@@ -149,13 +149,24 @@ export function createD1ProjectApplicationService({
       if (!applied.ok) return applied;
       if (applied.duplicate) return present(applied);
 
-      const saved = await projects.compareAndSwapInWorkspace(
-        project.workspaceId,
-        project.projectId,
-        project.version,
-        applied.project
-      );
-      if (!saved) return { ok: false, code: 'PROJECT_VERSION_CONFLICT', retrySafe: true };
+      const approvalRequired = command.type === 'SCHEDULE_BASELINE_SET' ||
+        command.type === 'PROCUREMENT_AWARD_PROPOSE';
+      let saved = false;
+      try {
+        saved = await projects.compareAndSwapInWorkspace(
+          project.workspaceId,
+          project.projectId,
+          project.version,
+          applied.project
+        );
+      } catch (_) {
+        return approvalRequired
+          ? { ok: false, code: 'PROJECT_PERSISTENCE_UNCERTAIN_AFTER_APPROVAL_CONSUMPTION', retrySafe: false, approvalConsumed: true }
+          : { ok: false, code: 'PROJECT_PERSISTENCE_UNAVAILABLE', retrySafe: true };
+      }
+      if (!saved) return approvalRequired
+        ? { ok: false, code: 'PROJECT_VERSION_CONFLICT_APPROVAL_CONSUMED', retrySafe: false, approvalConsumed: true }
+        : { ok: false, code: 'PROJECT_VERSION_CONFLICT', retrySafe: true };
       return present({ ok: true, duplicate: false, project: applied.project, event: applied.event });
     }
   });
