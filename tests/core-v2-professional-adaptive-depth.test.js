@@ -215,4 +215,8 @@ test('science disciplines and specialist branches have explicit depth packs', ()
   assert.ok(virology.workflow.some((step) => step[0] === 'specimens'));
   assert.ok(virology.artifacts.some((artifact) => artifact[0] === 'sequence_dataset'));
   assert.ok(virology.boundaries.some((boundary) => boundary.includes('No pathogen handling')));
+  const additional = ['general_practice_operations','specialist_medical_practice_operations','surgical_practice_administration','radiology_imaging_operations','psychiatry_clinical_practice','clinical_psychology_practice','physiotherapy_practice_operations','discrete_manufacturing','process_manufacturing','food_manufacturing','pharmaceutical_manufacturing','manufacturing_quality_management','manufacturing_maintenance_reliability'];
+  for (const id of additional) assert.ok(ids.has(id), id);
+  assert.ok(getProfessionalOperatingProfile('psychiatry_practice_operations'));
+  assert.ok(getProfessionalOperatingProfile('manufacturing_operations'));
 });
