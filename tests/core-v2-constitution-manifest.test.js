@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MRAI_CONSTITUTION_PILLARS, MRAI_CROSS_CUTTING_LOCK, PROFESSIONAL_WORK_OS_PROFESSIONS,
+import { MRAI_BRAND_IDENTITY, MRAI_CONSTITUTION_PILLARS, MRAI_CROSS_CUTTING_LOCK, PROFESSIONAL_WORK_OS_PROFESSIONS,
   MRAI_RULE_BOOKS, MRAI_RULE_BOOK_REGISTRY_EVIDENCE, MRAI_HEAVYWEIGHT_ANCHOR_IDS,
   MRAI_CORE_MIGRATION_INVARIANTS } from '../src/core/planning/constitutionManifest.js';
 import { HEAVYWEIGHT_GUIDES } from '../src/lib/heavyweightGuides.js';
@@ -54,4 +54,23 @@ test('Core migration invariants preserve the universal gate, deterministic execu
   ]) assert.ok(MRAI_CORE_MIGRATION_INVARIANTS.includes(invariant), invariant);
   assert.equal(MRAI_RULE_BOOKS.find((item) => item.id === 'e_hailing').status, 'PARKED');
   assert.ok(MRAI_RULE_BOOKS.some((item) => item.id === 'trade_back_office'));
+});
+
+
+test('brand identity makes WhatsApp the primary customer home and share extension optional', () => {
+  assert.deepEqual(MRAI_BRAND_IDENTITY, {
+    name: 'mrAI™',
+    tagline: 'Ask • Get It • Done',
+    descriptor: 'Your Personal AI Assistant on WhatsApp',
+    primaryCustomerChannel: 'whatsapp',
+    ordinaryUseRequiresSeparateApp: false
+  });
+  assert.equal(MRAI_CONSTITUTION_PILLARS.find((item) => item.id === 'whatsapp_native').name, 'The Primary WhatsApp Customer Home');
+  assert.equal(MRAI_CONSTITUTION_PILLARS.find((item) => item.id === 'share_extension').role, 'OPTIONAL_SUPPORTING_ENTRY_POINT');
+  for (const invariant of [
+    'WHATSAPP_IS_THE_PRIMARY_CUSTOMER_HOME',
+    'ORDINARY_CUSTOMER_USE_DOES_NOT_REQUIRE_A_SEPARATE_MRAI_APP',
+    'EXTERNAL_HANDOFFS_RETURN_THE_CUSTOMER_TO_WHATSAPP_WHEN_POSSIBLE',
+    'BROAD_PORTFOLIO_REMAINS_IN_SCOPE_WHEN_LAWFUL_AND_VIABLE'
+  ]) assert.ok(MRAI_CORE_MIGRATION_INVARIANTS.includes(invariant), invariant);
 });
