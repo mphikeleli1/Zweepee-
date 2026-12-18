@@ -579,7 +579,7 @@ const packs = [
     capabilities: ['project.work','project.resources','project.evidence','project.reports'], tools: ['microsoft_365'],
     boundaries: ['No learner diagnosis, disciplinary determination or high-stakes academic decision.','Learner records require strict privacy controls; educators and school leadership retain professional decisions.']
   }
-].map((pack) => freeze(pack)));
+].map((pack) => freeze(pack));
 
 const PACK_BY_ID = new Map(packs.map((pack) => [pack.id, pack]));
 const PACKS_BY_PROFILE = new Map();
