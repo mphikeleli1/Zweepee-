@@ -134,3 +134,24 @@ test('quarantine storage exceptions become an explicit rejected state instead of
  assert.equal(result.code,'PROJECT_EVIDENCE_QUARANTINE_FAILED');
  assert.equal(records.get('evidence-storage-error').status,'REJECTED');
 });
+
+test('D1 transition exceptions return an explicit uncertain intake state',async()=>{
+ let puts=0;
+ const ledger={create:async record=>({ok:true,record}),transition:async()=>{throw Error('D1 timeout');},get:async()=>null};
+ const storage={put:async ({bytes,contentType})=>{puts++;return {ok:true,evidence:{storageRef:'ev:abcdefghijklmnop',sha256:await hashBytes(bytes),byteLength:bytes.length,contentType}};},get:async()=>({ok:false})};
+ const intake=createProjectEvidenceIntake({ledger,quarantineStorage:storage,finalStorage:storage,scanner:{scan:async()=>({clean:true,provider:'scanner'})},authorize:async()=>true,systemActorId:'mrai-system-evidence',now:()=>300,idFactory:()=> 'evidence-transition-error'});
+ const result=await intake.ingest(input);
+ assert.equal(result.code,'PROJECT_EVIDENCE_QUARANTINE_STATE_UNCERTAIN');
+ assert.equal(result.retrySafe,false);
+ assert.equal(puts,1);
+});
+
+test('D1 create exceptions return an explicit uncertain result without storing bytes',async()=>{
+ let puts=0;
+ const storage={put:async()=>{puts++;return {ok:false};},get:async()=>({ok:false})};
+ const intake=createProjectEvidenceIntake({ledger:{create:async()=>{throw Error('D1 timeout');},transition:async()=>({ok:false}),get:async()=>null},quarantineStorage:storage,finalStorage:storage,scanner:{scan:async()=>({clean:true,provider:'scanner'})},authorize:async()=>true,systemActorId:'mrai-system-evidence',now:()=>300,idFactory:()=> 'evidence-create-error'});
+ const result=await intake.ingest(input);
+ assert.equal(result.code,'PROJECT_EVIDENCE_CREATE_UNCERTAIN');
+ assert.equal(result.retrySafe,false);
+ assert.equal(puts,0);
+});
