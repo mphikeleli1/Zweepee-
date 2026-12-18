@@ -259,11 +259,22 @@ export function createD1ProjectApplicationService({
         } else {
           let previous = null;
           let valid = events.length > 0;
+          const allowedTransitions = {
+            INITIATED:['QUARANTINED','REJECTED','DELETE_PENDING'],
+            QUARANTINED:['SCANNING','REJECTED','DELETE_PENDING'],
+            SCANNING:['AVAILABLE','QUARANTINED','REJECTED','DELETE_PENDING'],
+            AVAILABLE:['DELETE_PENDING'], REJECTED:['DELETE_PENDING'],
+            DELETE_PENDING:['DELETED'], DELETED:[]
+          };
           for (let i=0;i<events.length;i++) {
             const event=events[i];
-            if (event.evidence_version !== i+1 ||
-                (i===0 ? event.from_status !== null || event.to_status !== 'INITIATED'
-                  : event.from_status !== previous)) valid=false;
+            const identityMatches = event.evidence_id === record.evidenceId &&
+              event.project_id === projectId && event.workspace_id === project.workspaceId;
+            const initialEvent = i===0 && event.from_status === null && event.to_status === 'INITIATED';
+            const transitionValid = i>0 && event.from_status === previous &&
+              (allowedTransitions[previous] || []).includes(event.to_status);
+            if (!identityMatches || event.evidence_version !== i+1 ||
+                !(initialEvent || transitionValid)) valid=false;
             previous=event.to_status;
           }
           if (!valid || previous !== record.status) add(record.evidenceId,'AUDIT_LEDGER_STATE_MISMATCH');
