@@ -76,7 +76,7 @@ export class MCPServerAdapter {
       },
       {
         name: 'post_supply_offer',
-        description: 'Allows external Personal or Business Agents to register structured offers in the myAI open network.',
+        description: 'Reserved tool. Offer registration is not implemented; calls create no offer.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -105,7 +105,7 @@ export class MCPServerAdapter {
       },
       {
         name: 'request_transaction_checkout',
-        description: 'Triggers Paystack/PayFast escrow checkout requiring mandatory 1-tap human approval on WhatsApp.',
+        description: 'Reserved tool. Checkout is not implemented; calls create no transaction.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -142,7 +142,8 @@ export class MCPServerAdapter {
     }
 
     if (method === 'tools/call') {
-      if (!isRecord(params) || !hasOnlyKeys(params, ['name', 'arguments']) ||
+      if (!isRecord(params) || !hasOnlyKeys(params, ['name', 'arguments', '_meta']) ||
+          (params?._meta !== undefined && !isRecord(params._meta)) ||
           typeof params.name !== 'string' || !params.name.trim()) {
         return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: tool name and arguments are required.' } };
       }
