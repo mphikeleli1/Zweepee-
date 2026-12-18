@@ -100,7 +100,7 @@ test('D1 evidence state and its audit event commit atomically',async()=>{
   };
   const ledger=createD1ProjectEvidenceLedger(db,{auditStore:createD1ProjectEvidenceAuditStore(db)});
   failAudit=true;
-  await assert.rejects(()=>ledger.create(base));
+  assert.equal((await ledger.create(base)).code,'PROJECT_EVIDENCE_CREATE_FAILED');
   assert.equal(db.rows.size,0);
   assert.equal(events.size,0);
   failAudit=false;
