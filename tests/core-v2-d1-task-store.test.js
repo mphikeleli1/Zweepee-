@@ -86,7 +86,7 @@ test('D1 task store requires atomic batch support', () => {
 
 
 test('D1 task store treats an exact full-batch retry as idempotent', async () => {
-  const encrypted = await encryptCoreRecord(task, KEY);
+  const encrypted = await encryptCoreRecord(task, KEY, context(task));
   const row = { record_json: encrypted };
   const db = fakeDb({ row });
   assert.equal(await createD1TaskStore(db, { encryptionSecret: KEY }).createBatch([task]), true);
@@ -133,7 +133,7 @@ test('D1 task replay rejects changed intent evidence even when task ID is unchan
     inboundEventId: 'event-1',
     inboundMessageHash: 'message-hash-1'
   };
-  const encrypted = await encryptCoreRecord(existing, KEY);
+  const encrypted = await encryptCoreRecord(existing, KEY, context(existing));
   const db = fakeDb({ row: { record_json: encrypted } });
   assert.equal(await createD1TaskStore(db, { encryptionSecret: KEY }).createBatch([{
     ...existing,
