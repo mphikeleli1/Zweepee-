@@ -295,9 +295,10 @@ export function normalizeInterpretation(parsed, userText, context = null) {
 }
 
 function matchActiveJourneyChoiceAnswer(userText, context = null) {
-  const journeys = Array.isArray(context?.activeJourneys)
-    ? context.activeJourneys
-    : (context?.activeJourney ? [context.activeJourney] : []);
+  const primaryJourney = context?.activeJourney;
+  const journeys = primaryJourney && primaryJourney.type !== 'multiple-active-journeys'
+    ? [primaryJourney]
+    : (Array.isArray(context?.activeJourneys) ? context.activeJourneys : []);
   const matches = [];
   for (const journey of journeys) {
     const contract = journey?.answerContract;
@@ -371,6 +372,11 @@ export async function interpretMessage(env, userText, context = null) {
   const matchedJourneyChoice = matchActiveJourneyChoiceAnswer(userText, context);
   if (matchedJourneyChoice) {
     const journeyType = String(matchedJourneyChoice.journey?.type || '');
+    const journeyTypeIsLegacyOwned = [
+      'business-operation-clarification',
+      'blocked-operation-expiry-confirmation',
+      'public-restaurant-branch-selection'
+    ].includes(journeyType);
     return {
       ok: true,
       interpretation: {
@@ -381,7 +387,7 @@ export async function interpretMessage(env, userText, context = null) {
           is_answer: true,
           evidence: String(userText).trim(),
           answer_value: String(matchedJourneyChoice.answerValue).toLowerCase(),
-          ...(journeyType ? { journey_type: journeyType } : {})
+          ...(journeyTypeIsLegacyOwned ? { journey_type: journeyType } : {})
         },
         clarifying_question: null
       },
