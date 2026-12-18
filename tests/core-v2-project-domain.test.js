@@ -459,3 +459,54 @@ test('approved budget baselines capture every planned line and cannot be silentl
   }, { actorId: owner, authorize: auth, verifyApproval: async () => true });
   assert.equal(replacement.code, 'PROJECT_BUDGET_BASELINE_EXISTS');
 });
+
+
+test('resource assignments can be released with an audit trail and capacity becomes available again', async () => {
+  let project = base();
+  const memberContext = {
+    actorId: owner, authorize: async () => true,
+    isActorInWorkspace: async ({ actorId, workspaceId }) =>
+      actorId === 'member-1' && workspaceId === 'workspace-1'
+  };
+  let result = await apply(project, 'RESOURCE_ASSIGN', {
+    assignment: { assignmentId: 'resource-a1', actorId: 'member-1', role: 'Site engineer',
+      allocationPercent: 80, startAt: 1000, endAt: 2000 }
+  }, memberContext);
+  assert.equal(result.ok, true);
+  project = result.project;
+  assert.equal(project.resourceAssignments[0].status, 'ACTIVE');
+
+  result = await apply(project, 'RESOURCE_ASSIGN', {
+    assignment: { assignmentId: 'resource-a2', actorId: 'member-1', role: 'Project reviewer',
+      allocationPercent: 30, startAt: 1500, endAt: 1800 }
+  }, memberContext);
+  assert.equal(result.code, 'PROJECT_RESOURCE_CAPACITY_EXCEEDED');
+
+  result = await apply(project, 'RESOURCE_ASSIGNMENT_RELEASE', {
+    assignmentId: 'resource-a1', reason: 'Assignment completed'
+  });
+  assert.equal(result.ok, true);
+  project = result.project;
+  assert.deepEqual({
+    status: project.resourceAssignments[0].status,
+    releasedByActorId: project.resourceAssignments[0].releasedByActorId,
+    releasedAt: project.resourceAssignments[0].releasedAt,
+    releaseReason: project.resourceAssignments[0].releaseReason
+  }, {
+    status: 'RELEASED', releasedByActorId: owner,
+    releasedAt: 203, releaseReason: 'Assignment completed'
+  });
+
+  result = await apply(project, 'RESOURCE_ASSIGN', {
+    assignment: { assignmentId: 'resource-a2', actorId: 'member-1', role: 'Project reviewer',
+      allocationPercent: 100, startAt: 1500, endAt: 1800 }
+  }, memberContext);
+  assert.equal(result.ok, true);
+  assert.equal(result.project.resourceAssignments.length, 2);
+  assert.equal(result.project.resourceAssignments[1].status, 'ACTIVE');
+
+  const duplicateRelease = await apply(result.project, 'RESOURCE_ASSIGNMENT_RELEASE', {
+    assignmentId: 'resource-a1', reason: 'Repeated release'
+  });
+  assert.equal(duplicateRelease.code, 'PROJECT_RESOURCE_ASSIGNMENT_ALREADY_RELEASED');
+});
