@@ -137,7 +137,7 @@ export class ExecutionService {
           updatedAt: this.clock()
         });
       } else if (current?.state === EXECUTION_STATES.SUBMITTED) {
-        await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.SUBMITTED, executorToken, {
+        await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.SUBMITTED, executorToken, this.clock(), {
           state: EXECUTION_STATES.UNKNOWN,
           errorCode: providerCode || 'PROVIDER_VERIFICATION_FAILED',
           evidence: {
