@@ -1488,7 +1488,7 @@ const worker = {
               text: 'Welcome to mrAI. Your personal vault is switched on and will grow with you as we help with everyday life, work, business, learning, purchases and plans. It helps me remember useful details and spot opportunities. Your information stays under your control.\n\nFirst, choose a private 6-digit PIN. Do not use your bank card PIN. Reply with six digits.'
             });
           } else if (vaultStatus.setupStep === 'CREATE_PIN') {
-            if (!/^\\d{6}$/.test(typedPin)) {
+            if (!/^\d{6}$/.test(typedPin)) {
               await transportAdapter.sendMessage(sender, { text: 'Please choose a private 6-digit PIN and send only the six digits. Do not use your bank card PIN.' });
             } else {
               const created = await setupRequest({ action: 'create_pin', pin: typedPin });
@@ -1500,7 +1500,7 @@ const worker = {
               });
             }
           } else if (vaultStatus.setupStep === 'CONFIRM_PIN') {
-            if (!/^\\d{6}$/.test(typedPin)) {
+            if (!/^\d{6}$/.test(typedPin)) {
               await transportAdapter.sendMessage(sender, { text: 'Please send the same six digits again to confirm your PIN.' });
             } else {
               const confirmed = await setupRequest({ action: 'confirm_pin', pin: typedPin });
