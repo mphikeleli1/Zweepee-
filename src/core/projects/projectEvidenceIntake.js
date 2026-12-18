@@ -1,0 +1,124 @@
+/**
+ * Trusted project evidence intake orchestrator.
+ *
+ * Both object adapters must encrypt bytes at rest. The quarantine adapter must
+ * target a private quarantine bucket; the final adapter targets the private
+ * evidence bucket. Scanner is a trusted server-side integration, never caller input.
+ * This module does not expose public URLs or accept object keys from users.
+ */
+const ID = /^[A-Za-z0-9:_-]{1,128}$/;
+const CLASSIFICATIONS = new Set(['INTERNAL','CONFIDENTIAL','RESTRICTED']);
+const TYPES = new Set(['application/pdf','image/jpeg','image/png','image/webp','text/plain','text/csv']);
+const HASH = /^[a-f0-9]{64}$/;
+
+export function createProjectEvidenceIntake({
+  ledger, quarantineStorage, finalStorage, scanner, now = () => Date.now(), idFactory = () => crypto.randomUUID()
+} = {}) {
+  if (!ledger || typeof ledger.create !== 'function' || typeof ledger.transition !== 'function' || typeof ledger.get !== 'function') {
+    throw new TypeError('A durable evidence ledger is required');
+  }
+  if (!quarantineStorage || typeof quarantineStorage.put !== 'function' || typeof quarantineStorage.get !== 'function' ||
+      !finalStorage || typeof finalStorage.put !== 'function' || typeof finalStorage.get !== 'function') {
+    throw new TypeError('Encrypted quarantine and final storage adapters are required');
+  }
+  if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
+  if (typeof now !== 'function' || typeof idFactory !== 'function') throw new TypeError('Trusted clock and ID factory are required');
+
+  async function transition(record, next) {
+    const timestamp = now();
+    if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+    return ledger.transition({
+      evidenceId:record.evidenceId, projectId:record.projectId, workspaceId:record.workspaceId,
+      expectedVersion:record.version, next, now:timestamp
+    });
+  }
+
+  return Object.freeze({
+    async ingest({ actorId, workspaceId, projectId, classification='INTERNAL', bytes, contentType } = {}) {
+      if (![actorId,workspaceId,projectId].every(v => ID.test(v || '')) ||
+          !CLASSIFICATIONS.has(classification) || !TYPES.has(contentType) ||
+          !(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 20*1024*1024) {
+        return { ok:false, code:'PROJECT_EVIDENCE_UPLOAD_INVALID' };
+      }
+      const evidenceId = idFactory();
+      if (!ID.test(evidenceId || '')) return { ok:false, code:'PROJECT_EVIDENCE_ID_INVALID' };
+      const createdAt = now();
+      if (!Number.isSafeInteger(createdAt) || createdAt < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+      const created = await ledger.create({
+        evidenceId, projectId, workspaceId, ownerActorId:actorId, classification,
+        status:'INITIATED', version:1, createdAt, updatedAt:createdAt
+      });
+      if (!created.ok) return created;
+
+      const staged = await quarantineStorage.put({
+        actorId, workspaceId, projectId, evidenceId, classification, bytes, contentType
+      });
+      if (!staged.ok) {
+        await transition(created.record, { status:'REJECTED', rejectionCode:staged.code || 'QUARANTINE_WRITE_FAILED' });
+        return { ok:false, code:staged.code || 'PROJECT_EVIDENCE_QUARANTINE_FAILED' };
+      }
+      let current = (await transition(created.record, { status:'QUARANTINED', quarantineRef:staged.evidence.storageRef })).record;
+      if (!current) return { ok:false, code:'PROJECT_EVIDENCE_QUARANTINE_STATE_UNCERTAIN', retrySafe:false, evidenceId };
+
+      const scanning = await transition(current, { status:'SCANNING' });
+      if (!scanning.ok) return { ok:false, code:'PROJECT_EVIDENCE_SCAN_STATE_UNCERTAIN', retrySafe:false, evidenceId };
+      current = scanning.record;
+
+      const stagedRead = await quarantineStorage.get({
+        actorId, workspaceId, projectId, evidenceId, classification,
+        storageRef:current.quarantineRef, expectedSha256:staged.evidence.sha256
+      });
+      if (!stagedRead.ok) {
+        await transition(current, { status:'QUARANTINED' });
+        return { ok:false, code:'PROJECT_EVIDENCE_QUARANTINE_READ_FAILED', retrySafe:true, evidenceId };
+      }
+
+      let verdict;
+      try {
+        verdict = await scanner.scan({
+          bytes:stagedRead.bytes, contentType:stagedRead.contentType,
+          sha256:stagedRead.sha256, evidenceId, projectId
+        });
+      } catch (_) {
+        await transition(current, { status:'QUARANTINED' });
+        return { ok:false, code:'PROJECT_EVIDENCE_SCANNER_UNAVAILABLE', retrySafe:true, evidenceId };
+      }
+      if (!verdict || verdict.clean !== true || typeof verdict.provider !== 'string' || !verdict.provider.trim()) {
+        const rejected = await transition(current, {
+          status:'REJECTED', scanProvider:typeof verdict?.provider === 'string' ? verdict.provider : 'unknown',
+          scanResult:verdict?.clean === false ? 'MALICIOUS' : 'UNSCANNABLE',
+          rejectionCode:verdict?.clean === false ? 'MALWARE_DETECTED' : 'SCAN_NOT_CLEAN'
+        });
+        return { ok:false, code:'PROJECT_EVIDENCE_REJECTED', evidenceId, stateRecorded:rejected.ok };
+      }
+
+      const promoted = await finalStorage.put({
+        actorId, workspaceId, projectId, evidenceId, classification,
+        bytes:stagedRead.bytes, contentType:stagedRead.contentType
+      });
+      if (!promoted.ok) {
+        await transition(current, { status:'QUARANTINED' });
+        return { ok:false, code:'PROJECT_EVIDENCE_PROMOTION_FAILED', retrySafe:true, evidenceId };
+      }
+      if (promoted.evidence.sha256 !== stagedRead.sha256 || promoted.evidence.byteLength !== stagedRead.byteLength ||
+          promoted.evidence.contentType !== stagedRead.contentType) {
+        return { ok:false, code:'PROJECT_EVIDENCE_PROMOTION_INTEGRITY_MISMATCH', retrySafe:false, evidenceId };
+      }
+      const available = await transition(current, {
+        status:'AVAILABLE', storageRef:promoted.evidence.storageRef, sha256:promoted.evidence.sha256,
+        contentType:promoted.evidence.contentType, byteLength:promoted.evidence.byteLength,
+        scanProvider:verdict.provider, scanResult:'CLEAN'
+      });
+      if (!available.ok) {
+        return { ok:false, code:'PROJECT_EVIDENCE_PERSISTENCE_UNCERTAIN', retrySafe:false, evidenceId };
+      }
+      return {
+        ok:true, evidence:{
+          evidenceId, projectId, classification, status:'AVAILABLE', version:available.record.version,
+          sha256:available.record.sha256, contentType:available.record.contentType,
+          byteLength:available.record.byteLength
+        }
+      };
+    }
+  });
+}
