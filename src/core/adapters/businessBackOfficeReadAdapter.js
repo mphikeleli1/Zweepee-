@@ -51,7 +51,7 @@ function render(operation, ledger, profile) {
       'Business: ' + profile.business,
       'VAT: ' + String(profile.vat || 'Not supplied'),
       ...(profile.trade ? ['Trade: ' + profile.trade] : [])
-    ].join('\\n');
+    ].join('\n');
   }
   return null;
 }
