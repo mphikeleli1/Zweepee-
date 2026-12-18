@@ -423,6 +423,11 @@ test('a clear personal life event is saved to the encrypted user-owned memory va
   const db = makeDb();
   const senderNamespace = makeSenderNamespace({ vaultReady: true, db });
   const message = 'I moved into a new apartment';
+  const span = value => {
+    const start = message.indexOf(value);
+    assert.notEqual(start, -1);
+    return { start, end: start + value.length, text: value };
+  };
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: {},
@@ -430,17 +435,21 @@ test('a clear personal life event is saved to the encrypted user-owned memory va
     db,
     useCoreInterpreter: true,
     aiResults: [{
+      schemaVersion: '2.0',
+      interpretationId: 'worker-personal-memory',
       language: 'en',
       tasks: [{
+        taskId: 'personal-memory-1',
         intent: 'PERSONAL_MEMORY',
-        summary: 'The user moved into a new apartment',
-        evidence: message,
-        entities: { category: 'HOME', subject: 'SELF' },
+        evidence: [span(message)],
+        entities: [
+          { type: 'subject', value: 'I', evidence: span('I') },
+          { type: 'category', value: 'HOME', evidence: span('apartment') }
+        ],
         missing: [],
         confidence: 0.96
       }],
-      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-      clarifying_question: null
+      journey: { disposition: 'NONE' }
     }]
   });
   assert.equal(result.response.status, 200);
