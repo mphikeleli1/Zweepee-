@@ -138,8 +138,26 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   ));
 
   async function recoverInboundEvent({
-    actorId, provider, eventId, messageHash, previousResult, now = Date.now()
+    actorId, provider, eventId, messageHash, eventClaimToken = null,
+    previousResult, now = Date.now()
   } = {}) {
+    const recoveryIdentity = eventClaimToken
+      ? { provider, eventId, actorId, messageHash, token: eventClaimToken }
+      : null;
+    const markRecoveryPhase = async (phase) => {
+      if (!recoveryIdentity) return { ok: true, skipped: true };
+      if (typeof eventStore?.markPhase !== 'function') {
+        return { ok: false, code: 'RECOVERY_PHASE_STORE_UNAVAILABLE' };
+      }
+      try { return await eventStore.markPhase({ ...recoveryIdentity, phase, now }); }
+      catch (_) { return { ok: false, code: 'RECOVERY_PHASE_WRITE_FAILED' }; }
+    };
+    const dispatchRecoveryTasks = () => dispatchPlannedTasks({
+      actorId, taskStore, taskAdapters, journeyStore,
+      eventStore: recoveryIdentity ? eventStore : null,
+      eventIdentity: recoveryIdentity,
+      now: () => now
+    });
     if (previousResult == null) {
       const inboundEventKey = provider + ':' + eventId;
       if (typeof taskStore.listByInboundEvent === 'function') {
@@ -175,7 +193,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
               activeJourneyId: activeJourney.journeyId
             };
           }
-          const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+          const dispatch = await dispatchRecoveryTasks();
           if (!dispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
             reason: dispatch.code, retrySafe: dispatch.retrySafe === true
@@ -205,10 +223,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         if (answered.status === 'COMPLETED' &&
             answered.data?.candidateProfileSaved !== true &&
             typeof adapter.reconcile === 'function') {
+          const phase = await markRecoveryPhase('SIDE_EFFECT');
+          if (!phase.ok) return { ok: false, code: 'RECOVERY_RECONCILE_PHASE_NOT_RECORDED', retrySafe: true };
           reconciled = await adapter.reconcile({
             actorId, journeyId: answered.journeyId, now
           });
         } else if (typeof adapter.advance === 'function') {
+          const phase = await markRecoveryPhase('SESSION_MUTATION');
+          if (!phase.ok) return { ok: false, code: 'RECOVERY_ANSWER_PHASE_NOT_RECORDED', retrySafe: true };
           reconciled = await adapter.advance({
             actorId,
             journey: answered,
@@ -228,7 +250,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         };
         let followOnDispatch = null;
         if (reconciled.outcome === 'CANDIDATE_PROFILE_SAVED' || answered.status === 'COMPLETED') {
-          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+          followOnDispatch = await dispatchRecoveryTasks();
           if (!followOnDispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
             reason: followOnDispatch.code, retrySafe: true
@@ -315,8 +337,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       let advanced;
       if (journey.status === 'COMPLETED' && journey.data?.candidateProfileSaved !== true &&
           typeof adapter.reconcile === 'function') {
+        const phase = await markRecoveryPhase('SIDE_EFFECT');
+        if (!phase.ok) return { ok: false, code: 'RECOVERY_RECONCILE_PHASE_NOT_RECORDED', retrySafe: true };
         advanced = await adapter.reconcile({ actorId, journeyId: journey.journeyId, now });
       } else if (typeof adapter.advance === 'function') {
+        const phase = await markRecoveryPhase('SESSION_MUTATION');
+        if (!phase.ok) return { ok: false, code: 'RECOVERY_ANSWER_PHASE_NOT_RECORDED', retrySafe: true };
         advanced = await adapter.advance({
           actorId,
           journey,
