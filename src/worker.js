@@ -3482,7 +3482,7 @@ const worker = {
                 employmentReply = result.success
                   ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. Your application is ready to be sent. I'll tell you once the employer confirms it has received the application.`
                   : result.status === 'VACANCY_STALE'
-                    ? 'That job listing is no longer current or I can't confirm it, so I did not approve or send an application. Send *find jobs* to see current listings.'
+                    ? 'That job listing is no longer current or I can’t confirm it, so I did not approve or send an application. Send *find jobs* to see current listings.'
                     : result.status === 'APPLICATION_NOT_FOUND'
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
                       : 'This application is no longer waiting for your approval. Send *my job applications* to check its status.';
@@ -3495,13 +3495,13 @@ const worker = {
                 ? `I have recorded your report of ${outcomeLabels[result.outcome] || 'an application update'} for *${result.title}* at *${result.companyName}*. This is your update; the employer has not independently confirmed it.`
                 : result.status === 'APPLICATION_NOT_SUBMITTED'
                   ? 'I can only record an interview, rejection, offer or withdrawal after the application has been sent to the employer.'
-                  : 'I couldn't find an application sent to the employer with that reference. Please check the reference and try again.';
+                  : 'I couldn’t find an application sent to the employer with that reference. Please check the reference and try again.';
             } else if (appliedMatch) {
               const result = await employment.recordCandidateReportedApplication(sender, appliedMatch[1]);
               employmentReply = result.success
-                ? `Thanks. I have recorded that you reported completing the application on the employer's website for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
+                ? `Thanks. I have recorded that you reported completing the application on the employer’s website for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
                 : result.status === 'NOT_REPORTABLE'
-                  ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your sending it through the employer's website.'
+                  ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your sending it through the employer’s website.'
                   : 'I could not find an approved application that is ready for you to send through the employer website. Check the reference and try again.';
                           } else if (/^reapply\\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
               const previousRef = incoming.match(/^reapply\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
@@ -3515,13 +3515,13 @@ const worker = {
                     ? `A fresh application documents for *${result.title}* at *${result.companyName}* is ready. Reference: *${result.applicationRef}*. Review it from the beginning. Your previous decision and approval have not been reused.`
                     : 'I created a fresh application draft, but could not deliver its pack. Send *find jobs* to refresh it.';
                 } else {
-                  employmentReply = 'I started a new application draft, but couldn't open the documents for you to check. Nothing has been approved or sent.';
+                  employmentReply = 'I started a new application draft, but couldn’t open the documents for you to check. Nothing has been approved or sent.';
                 }
               } else {
                 employmentReply = result.status === 'APPLICATION_ALREADY_IN_PROGRESS'
-                  ? 'You already have an application in progress for this job. Continue with its existing reference; I won't create another one.'
+                  ? 'You already have an application in progress for this job. Continue with its existing reference; I won’t create another one.'
                   : result.status === 'VACANCY_STALE'
-                    ? 'That job listing is no longer current or I can't confirm it, so I can't prepare a new application for it.'
+                    ? 'That job listing is no longer current or I can’t confirm it, so I can’t prepare a new application for it.'
                     : result.status === 'JOB_SEARCH_PERMISSION_REQUIRED'
                       ? 'Please enable job-application permission first. No application has been created.'
                       : 'I could not find that previous application under your WhatsApp number.';
@@ -3713,7 +3713,7 @@ const worker = {
           }
           } catch (employmentError) {
             console.error('[employment-whatsapp] job-search handler failed:', JSON.stringify({ stage: employmentStage, error: employmentError?.message || 'unknown error' }));
-            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but something went wrong and I couldn't search for jobs. Your saved profile and choices are unchanged. No application was sent. Please try again shortly.' });
+            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but something went wrong and I couldn’t search for jobs. Your saved profile and choices are unchanged. No application was sent. Please try again shortly.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp-error', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
