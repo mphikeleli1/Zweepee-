@@ -73,3 +73,18 @@ This section records the state of draft PR #296 on `core2-final-selection-contra
 - Important execution boundary: composing the universal `ExecutionService` does not itself register business back-office, food, retail, transport or payment providers. The runtime registers Google Workspace only when all required OAuth/encryption bindings are present. Until each provider adapter is implemented, tested and connected through the approval gateway, its consequential operations remain unavailable. This is intentional fail-closed behavior, not completed service migration.
 
 - Newly identified execution-recovery blocker: `ExecutionService.approveAndExecute()` atomically moves a record to `APPROVED` before calling the provider, but `recoverUnknown()` and the durable recovery lease currently claim only `UNKNOWN` records. A hard Worker termination after the APPROVED claim can therefore leave the action stranded before the error handler converts it to UNKNOWN. Do not enable consequential back-office or other provider writes until recovery can safely reconcile stale APPROVED records using a lease and provider idempotency lookup, without racing a still-running executor.
+
+
+### Recovery safety audit — 18 December 2026
+
+The crash-recovery blocker has been traced to the actual state transitions in `src/execution/index.js` and `src/execution/d1Store.js`:
+
+- The initial `PREPARED → APPROVED` compare-and-set does not assign a recovery owner token or lease.
+- The original executor's later `APPROVED → SUBMITTED`, `SUBMITTED → SUCCEEDED/UNKNOWN`, and exception transitions compare only the state, not an owner token.
+- The D1 lease methods and in-memory equivalents claim, finish and release only rows already in `UNKNOWN`. They do not claim stale `APPROVED` rows.
+- The execution store does not currently expose a token-owned compare-and-set transition for the original executor. A lease added only to the recovery worker would therefore not prevent a still-running original executor from racing a takeover.
+- The existing provider lookup/idempotency contract is optional per adapter. Stale-APPROVED recovery must remain disabled unless the provider explicitly supports idempotency and authoritative lookup; unsupported providers require manual reconciliation, never blind replay.
+
+**Required implementation before consequential writes:** atomically assign an owner token and lease when approval claims PREPARED; require that token on every subsequent transition by the original executor; permit takeover of an expired APPROVED lease only through an atomic conditional claim; reconcile through provider lookup; retry only on definitive NOT_FOUND with the identical idempotency key; and ensure a worker that loses ownership cannot write a later state. The lease must be renewable or safely bounded, and provider idempotency is still required because a timed-out original provider call may remain in flight. Add race tests covering a live slow executor, lease expiry/takeover, stale-owner writes, provider FOUND, definitive NOT_FOUND, ambiguous lookup, and providers without idempotency.
+
+No code change has been made to widen recovery to APPROVED: doing so without the ownership protocol would introduce a duplicate-action risk. Existing UNKNOWN recovery remains separate. PR #296 stays draft, unmerged and undeployed.
