@@ -164,7 +164,7 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 ### Read-only evidence consistency inspection
 
 - The evidence ledger now exposes a project/workspace-scoped listing capped at 200 records and reports when the result is truncated.
-- The application service exposes `inspectEvidenceConsistency`, requiring both `project.read` and `audit.read`. It compares project references with lifecycle ledger identity/status/digest/classification and checks the event-history version chain against the current ledger state.
+- The application service exposes `inspectEvidenceConsistency`, requiring `project.read`, `audit.read`, and read authority for both CONFIDENTIAL and RESTRICTED evidence. This avoids leaking the existence or count of records the caller cannot inspect. It compares project references with lifecycle ledger identity/status/digest/classification and checks the event-history version chain against the current ledger state.
 - Results contain evidence IDs and discrepancy codes only. They do not expose storage references, file contents or confidential evidence payloads.
 - The inspection is read-only: it does not repair, delete, re-register or otherwise mutate evidence. A truncated inspection is explicitly marked incomplete; operators must not treat it as a full-project clearance.
 - This is a service-layer diagnostic, not a scheduled reconciliation job or user-facing Worker route. It does not make evidence upload live.
