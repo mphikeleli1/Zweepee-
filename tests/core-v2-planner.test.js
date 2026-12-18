@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { planValidatedTasks } from '../src/core/planning/planner.js';
+import { ENTITY_SCHEMAS } from '../src/core/interpretation/entitySchemas.js';
 
 function validated(message, tasks) {
   const result = validateInterpretationEnvelope({
@@ -89,7 +90,7 @@ test('public tender entities remain exact evidence-bound fields', () => {
       ], missing: [], confidence: 0.99
     }],
     journey: { disposition: 'NONE' }
-  }, message);
+  }, message, { entitySchemas: ENTITY_SCHEMAS });
   assert.equal(result.ok, true);
   assert.deepEqual(result.value.tasks[0].entities.map(item => item.type), ['tender_reference', 'buyer']);
 });
