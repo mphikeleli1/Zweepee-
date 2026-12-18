@@ -743,8 +743,12 @@ test('29. Model Context Protocol (MCP) Server Adapter & JSON-RPC 2.0 Interop', a
   });
 
   const negObj = JSON.parse(negCall.result.content[0].text);
-  assert.equal(negObj.agreed, true);
-  assert.equal(negObj.agreedPriceCents, 325000);
+  assert.equal(negObj.status, 'PRICE_PROPOSAL_ONLY');
+  assert.equal(negObj.proposedPriceCents, 325000);
+  assert.equal(negObj.withinSuppliedLimits, true);
+  assert.equal(negObj.bindingAgreement, false);
+  assert.equal(negObj.transactionCreated, false);
+  assert.equal(negObj.requiresHumanApprovalGate, true);
 });
 
 test('30. Consultative Business Agent Creation Isolation & Factory Interview', async () => {
