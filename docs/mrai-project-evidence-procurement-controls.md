@@ -78,3 +78,11 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - After encrypted promotion, the final object is read back and its type, length and digest are checked again before the D1 state may become AVAILABLE.
 - The authorization callback, scanner and both storage adapters must be injected by trusted server composition. No WhatsApp caller can select them.
 - Remaining gaps: this intake module is not yet composed into the D1 application service or Worker; no scanner provider or R2 buckets are configured; no durable audit outbox, retention/deletion worker, object-orphan reconciler, evidence aggregate registration, or WhatsApp attachment flow exists. Do not enable user-facing uploads until those are complete.
+
+
+### Durable lifecycle audit
+
+- Migration `0071_core_v2_project_evidence_audit.sql` adds a scoped append-only event table. Each evidence version has one deterministic event identity (`evidenceId:version`), allowing exact retries while rejecting conflicting event reuse.
+- The D1 evidence ledger can be composed with the audit store. When enabled, record creation and each accepted lifecycle transition append an event containing actor, prior/new state, version, reason code and timestamp.
+- If the audit append cannot be confirmed after a metadata write, the ledger returns `PROJECT_EVIDENCE_AUDIT_UNCERTAIN`; it does not report success. The evidence record may already have advanced, so an operator/reconciliation process must inspect it.
+- The audit store is implemented and tested, but production composition, audit-read authorization/API, integrity monitoring and automated reconciliation are still outstanding. Do not claim a complete audit/recovery pipeline yet.
