@@ -239,8 +239,10 @@ export function createD1ProjectApplicationService({
       if (listed?.ok !== true) return listed;
       const ledgerRecords = listed.records || [];
       const aggregateRecords = Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [];
-      const ledgerById = new Map(ledgerRecords.map(record => [record.evidenceId,record]));
-      const aggregateById = new Map(aggregateRecords.map(record => [record.evidenceId,record]));
+      const visibleLedgerRecords = ledgerRecords.filter(canSee);
+      const visibleAggregateRecords = aggregateRecords.filter(canSee);
+      const ledgerById = new Map(visibleLedgerRecords.map(record => [record.evidenceId,record]));
+      const aggregateById = new Map(visibleAggregateRecords.map(record => [record.evidenceId,record]));
       const discrepancies = [];
       const add = (evidenceId, code) => discrepancies.push({ evidenceId, code });
       for (const record of ledgerRecords) {
