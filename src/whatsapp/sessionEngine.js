@@ -5287,7 +5287,7 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && hasCoreOperation('BUSINESS_HELP', 'CLEAR_BUSINESS_PROFILE') && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && coreBusinessOperation === 'CLEAR_BUSINESS_PROFILE' && CLEAR_PROFILE_COMMAND.test(text)) {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
