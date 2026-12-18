@@ -420,3 +420,98 @@ test('evidence consistency inspection does not reveal whether another project ex
  assert.deepEqual(result,{ok:false,code:'PROJECT_NOT_FOUND'});
  assert.equal(resolverCalls,0);
 });
+
+test('reminder dispatch preflight re-reads the claimed row, current project and explicit consent', async () => {
+  const project = createProjectRecord({
+    projectId: 'project-delivery', workspaceId: 'workspace-1', ownerActorId: 'owner-1',
+    profileId: 'construction_project_practice', name: 'Clinic project',
+    objective: 'Coordinate delivery', now: 50
+  }).project;
+  project.status = 'ACTIVE';
+  project.workItems = [{
+    workItemId: 'task-1', title: 'Prepare report', type: 'TASK',
+    status: 'IN_PROGRESS', priority: 'NORMAL', ownerActorId: 'owner-1',
+    dueAt: 1000, dependsOn: []
+  }];
+  const encrypted = await encryptCoreRecord(project, KEY, {
+    table: 'core_v2_projects', actorId: project.ownerActorId,
+    recordId: project.projectId, version: project.version, status: project.status
+  });
+  const projectRow = {
+    project_id: project.projectId, workspace_id: project.workspaceId,
+    owner_actor_id: project.ownerActorId, status: project.status,
+    version: project.version, record_json: encrypted,
+    created_at: project.createdAt, updated_at: project.updatedAt
+  };
+  const claimed = {
+    dedupe_key: 'project-delivery|task-1|owner-1|1000|900',
+    project_id: 'project-delivery', workspace_id: 'workspace-1',
+    work_item_id: 'task-1', recipient_actor_id: 'owner-1',
+    reminder_kind: 'LEAD_TIME', due_at: 1000, scheduled_at: 100, state: 'CLAIMED'
+  };
+  const preference = {
+    project_id: 'project-delivery', actor_id: 'owner-1', enabled: 1,
+    receive_escalations: 0, channel: 'WHATSAPP', time_zone: 'Africa/Johannesburg',
+    lead_times_json: '[900]', consented_at: 50, revoked_at: null, updated_at: 50
+  };
+  let preferencesEnabled = true;
+  let claimedState = 'CLAIMED';
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async first() {
+              if (sql.includes('FROM core_v2_projects')) return projectRow;
+              if (sql.includes('FROM core_v2_project_reminder_outbox')) {
+                return claimedState === 'CLAIMED' ? claimed : null;
+              }
+              return null;
+            },
+            async all() {
+              if (sql.includes('FROM core_v2_project_reminder_preferences')) {
+                return { results: preferencesEnabled ? [preference] : [] };
+              }
+              return { results: [] };
+            },
+            async run() { return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  const service = createD1ProjectApplicationService({
+    db, encryptionSecret: KEY, systemActorId: 'system-actor',
+    resolveWorkspaceAuthorityContext: async () => null, now: () => 200
+  });
+  const reminder = {
+    dedupeKey: claimed.dedupe_key, projectId: claimed.project_id,
+    workspaceId: claimed.workspace_id, workItemId: claimed.work_item_id,
+    recipientActorId: claimed.recipient_actor_id, reminderKind: claimed.reminder_kind,
+    dueAt: claimed.due_at, scheduledAt: claimed.scheduled_at
+  };
+  const valid = await service.validateProjectReminderBeforeDispatch({
+    actorId: 'system-actor', reminder
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.preference.actorId, 'owner-1');
+
+  preferencesEnabled = false;
+  const revoked = await service.validateProjectReminderBeforeDispatch({
+    actorId: 'system-actor', reminder
+  });
+  assert.equal(revoked.code, 'PROJECT_REMINDER_CONSENT_REVOKED');
+
+  preferencesEnabled = true;
+  claimedState = 'PENDING';
+  const noLongerClaimed = await service.validateProjectReminderBeforeDispatch({
+    actorId: 'system-actor', reminder
+  });
+  assert.equal(noLongerClaimed.code, 'PROJECT_REMINDER_CLAIM_CHANGED');
+
+  const denied = await service.validateProjectReminderBeforeDispatch({
+    actorId: 'attacker', reminder
+  });
+  assert.equal(denied.code, 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED');
+});
