@@ -89,6 +89,12 @@ Default lifecycle:
 
 Projects can have domain-specific stage gates and parallel workstreams. The lifecycle profile must define permitted transitions, mandatory evidence, approval roles and closure conditions. A project cannot become completed merely because every task is marked done.
 
+## 4A. Assumption register (implemented domain capability)
+
+Assumptions are first-class project records, separate from risks and issues. Each record may capture its statement, rationale, validation plan, accountable owner and review time. It begins OPEN and can be resolved as VALIDATED or INVALIDATED only with an explanatory note, or marked SUPERSEDED only when the replacement assumption already exists. Resolution records the acting user and timestamp. Changes use dedicated project permissions, optimistic project versions and the normal immutable command event history.
+
+This is a universal planning primitive: for example, a geologist can track an assumption about site access or seasonal conditions; a researcher can track a study premise; a construction team can track a utilities or supplier assumption; and a business team can track a customer or delivery premise. It does not validate scientific, engineering, legal or financial truth. The responsible person supplies and confirms the evidence.
+
 ## 5. Universal planning capabilities
 
 The engine must model:
