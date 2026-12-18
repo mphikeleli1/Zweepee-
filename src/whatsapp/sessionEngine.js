@@ -4198,7 +4198,7 @@ export class WhatsAppSessionEngine {
       if (choice === 'invoice') {
         session.orchestrationDispatch = { taskId: pendingBusinessChoice.taskId, intent: 'BUSINESS_HELP', evidence: pendingBusinessChoice.evidence, entities: { business_operation: 'CREATE_INVOICE' }, dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE' };
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
+        return await this.handleIncomingMessage(waId, text, null, null);
       }
       if (choice === 'other') {
         return { text: 'No problem. What would you like to prepare or do for your business?' };
