@@ -10,6 +10,21 @@ const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 const CLASSIFICATIONS = new Set(['INTERNAL','CONFIDENTIAL','RESTRICTED']);
 const TYPES = new Set(['application/pdf','image/jpeg','image/png','image/webp','text/plain','text/csv']);
 const HASH = /^[a-f0-9]{64}$/;
+function detectContentType(bytes) {
+  if (bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) return 'application/pdf';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0,4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8,12)) === 'WEBP') return 'image/webp';
+  try {
+    const value = new TextDecoder('utf-8', { fatal:true }).decode(bytes);
+    if (/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]/.test(value)) return null;
+    return value.includes(',') ? 'text/csv' : 'text/plain';
+  } catch (_) { return null; }
+}
+async function sha256(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2,'0')).join('');
+}
 
 export function createProjectEvidenceIntake({
   ledger, quarantineStorage, finalStorage, scanner, now = () => Date.now(), idFactory = () => crypto.randomUUID()
@@ -37,7 +52,8 @@ export function createProjectEvidenceIntake({
     async ingest({ actorId, workspaceId, projectId, classification='INTERNAL', bytes, contentType } = {}) {
       if (![actorId,workspaceId,projectId].every(v => ID.test(v || '')) ||
           !CLASSIFICATIONS.has(classification) || !TYPES.has(contentType) ||
-          !(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 20*1024*1024) {
+          !(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 20*1024*1024 ||
+          detectContentType(bytes) !== contentType) {
         return { ok:false, code:'PROJECT_EVIDENCE_UPLOAD_INVALID' };
       }
       const evidenceId = idFactory();
@@ -53,7 +69,7 @@ export function createProjectEvidenceIntake({
       const staged = await quarantineStorage.put({
         actorId, workspaceId, projectId, evidenceId, classification, bytes, contentType
       });
-      if (!staged.ok) {
+      if (!staged?.ok || !staged.evidence || !/^ev:[A-Za-z0-9_-]{16,128}$/.test(staged.evidence.storageRef || '') || !HASH.test(staged.evidence.sha256 || '') || staged.evidence.byteLength !== bytes.byteLength || staged.evidence.contentType !== contentType) {
         await transition(created.record, { status:'REJECTED', rejectionCode:staged.code || 'QUARANTINE_WRITE_FAILED' });
         return { ok:false, code:staged.code || 'PROJECT_EVIDENCE_QUARANTINE_FAILED' };
       }
@@ -68,7 +84,9 @@ export function createProjectEvidenceIntake({
         actorId, workspaceId, projectId, evidenceId, classification,
         storageRef:current.quarantineRef, expectedSha256:staged.evidence.sha256
       });
-      if (!stagedRead.ok) {
+      if (!stagedRead?.ok || !(stagedRead.bytes instanceof Uint8Array) ||
+          stagedRead.contentType !== contentType || stagedRead.byteLength !== bytes.byteLength ||
+          stagedRead.sha256 !== staged.evidence.sha256 || await sha256(stagedRead.bytes) !== staged.evidence.sha256) {
         await transition(current, { status:'QUARANTINED' });
         return { ok:false, code:'PROJECT_EVIDENCE_QUARANTINE_READ_FAILED', retrySafe:true, evidenceId };
       }
@@ -100,9 +118,19 @@ export function createProjectEvidenceIntake({
         await transition(current, { status:'QUARANTINED' });
         return { ok:false, code:'PROJECT_EVIDENCE_PROMOTION_FAILED', retrySafe:true, evidenceId };
       }
-      if (promoted.evidence.sha256 !== stagedRead.sha256 || promoted.evidence.byteLength !== stagedRead.byteLength ||
+      if (!promoted.evidence || !/^ev:[A-Za-z0-9_-]{16,128}$/.test(promoted.evidence.storageRef || '') ||
+          promoted.evidence.sha256 !== stagedRead.sha256 || promoted.evidence.byteLength !== stagedRead.byteLength ||
           promoted.evidence.contentType !== stagedRead.contentType) {
         return { ok:false, code:'PROJECT_EVIDENCE_PROMOTION_INTEGRITY_MISMATCH', retrySafe:false, evidenceId };
+      }
+      const finalRead = await finalStorage.get({
+        actorId, workspaceId, projectId, evidenceId, classification,
+        storageRef:promoted.evidence.storageRef, expectedSha256:promoted.evidence.sha256
+      });
+      if (!finalRead?.ok || !(finalRead.bytes instanceof Uint8Array) ||
+          finalRead.contentType !== stagedRead.contentType || finalRead.sha256 !== stagedRead.sha256 ||
+          finalRead.byteLength !== stagedRead.byteLength || await sha256(finalRead.bytes) !== stagedRead.sha256) {
+        return { ok:false, code:'PROJECT_EVIDENCE_FINAL_READBACK_FAILED', retrySafe:false, evidenceId };
       }
       const available = await transition(current, {
         status:'AVAILABLE', storageRef:promoted.evidence.storageRef, sha256:promoted.evidence.sha256,
