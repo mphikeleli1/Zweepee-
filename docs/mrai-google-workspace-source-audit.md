@@ -158,3 +158,35 @@ The OAuth request includes Sheets, Slides, Contacts and Tasks, while the inspect
 ## Validation and release boundary
 
 This document records source inspection and design findings only. It does not change OAuth scopes, revoke grants, alter connected accounts, migrate user data, change production routing, or deploy the Worker. The reviewed PR remains draft/open/unmerged. Any code remediation must be separately tested on the branch; no merge or deployment is authorised by this audit.
+
+
+## Implementation follow-up — 18 December 2026
+
+The first remediation pass is now committed in the same draft PR:
+
+- The default OAuth request now asks only for identity, Gmail `gmail.modify`, Calendar `calendar.events`, and Drive `drive.file`. Unimplemented Contacts, Tasks, Sheets and Slides scopes were removed. The broad Drive `drive` scope and separate redundant Gmail `gmail.send` scope were removed.
+- The OAuth state now stores the exact requested scope set in migration `0069_google_oauth_requested_scopes.sql`.
+- The callback stores the scope set returned by Google. If Google omits the optional scope field, it uses only the exact scope set recorded for that authorization request; it no longer substitutes the product's full scope catalogue.
+- Tokens are marked with a verified scope set. Legacy token records without trustworthy scope metadata fail closed and need a fresh Google authorization before mrAI can use them.
+- Every Gmail, Calendar, Drive and Docs read/write/verification call now checks the relevant stored grant before calling the provider.
+- Docs creation verification now reads the document body and checks the requested text hash as well as the document title and ID. If the content-insertion response fails or is lost, the adapter retains the created document ID and attempts provider read-back; a document that merely exists cannot be marked successful.
+- Tests cover reduced OAuth scopes, rejected ungranted scopes, the OAuth no-scope-field fallback, successful Docs content verification and a partial Docs write that must remain unverified.
+
+### Scope limitations and remaining work
+
+- Gmail `gmail.modify` remains a restricted scope because the current feature set reads, sends, archives and trashes messages. Google lists `gmail.modify` as restricted; if mrAI stores or transmits restricted-scope data, the applicable Google security assessment requirements remain relevant.
+- Calendar `calendar.events` is narrower than full-calendar access but still grants event read/write access across the user's calendars. A future read-only Calendar connection can use `calendar.events.readonly` separately.
+- Drive `drive.file` limits access to files the user opens/shares with the app or that the app creates. It does not provide unrestricted whole-Drive search. The WhatsApp flow does not yet provide a Google Picker-based file selection experience, so mrAI must not imply it can search every existing Drive file under this scope.
+- The current WhatsApp connect entry point requests the three implemented service scopes together. The `createAuthorizationUrl` method accepts an explicit scope subset, but the user-facing flow does not yet choose and request one service at a time. Per-capability consent is still required before treating the scope work as complete.
+- A lost response during the initial `documents.create` request can still leave an unlocated document because Google assigns its ID in the response. The current remediation handles the subsequent batchUpdate uncertainty only. Stable preallocated Drive file IDs or a durable two-stage create protocol should be evaluated before enabling automatic Docs recovery.
+- This work does not solve organisation/project resource authority, delegated access to private mailboxes, external Drive-sharing policy, or per-operation reconciliation for Gmail/Drive writes.
+
+### Validation
+
+For commit `f28b0779fcef3aef05db986634f760820118a70e`:
+
+- Tests workflow #6381: **1,482 passed, 0 failed**.
+- Full SQL migration history: **all 70 migrations applied; foreign-key check clean**.
+- Cloudflare Worker dry-run build #1127: **success**.
+
+These are branch CI results only. No live Google OAuth grant, production data, production Worker, or deployment was changed. The PR remains draft/open/unmerged.
