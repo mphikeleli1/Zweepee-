@@ -327,6 +327,26 @@ The project operating system is not complete until tests demonstrate:
 
 ## 14. Current truth
 
-At the time of this specification, mrAI has a generic Core 2.0 planning/task/journey foundation and early organisation/authority groundwork, but it does not yet have a universal project-management adapter, project data model, schedule/dependency engine, baseline/change-control engine or production Worker integration.
+The Core 2.0 development branch now contains an early, typed project foundation:
 
-This document is a design target, not a claim that those capabilities are live.
+- encrypted D1 project aggregates with version-checked compare-and-swap persistence;
+- lifecycle commands, work items, dependency-cycle checks and evidence-backed deliverable completion;
+- project-local resource allocations with active organisation-membership checks (not yet cross-project capacity planning);
+- budget lines and commitment/actual cost records (not an accounting ledger or payment system);
+- milestone-based schedule baseline snapshots, guarded by an injected trusted approval verifier;
+- evidence metadata registration, classification-aware response redaction and explicit read permissions for finance, procurement, governance, risk, resources and evidence;
+- procurement request and supplier-bid records, plus approval-gated award proposals;
+- regression tests for authority, evidence, approval ordering, concurrency conflicts and compatibility.
+
+These are foundations, not a complete project operating system. The following remain unimplemented or not wired end-to-end:
+
+- production R2 file upload/download, malware scanning, content hashing against stored bytes, retention and scoped sharing;
+- real approval-ledger consumption wired into the Worker composition; the application service only exposes a trusted verifier injection point and fails closed when none is supplied;
+- organisation/project role templates, invitation and acceptance, WhatsApp actor binding, and automated provisioning of project grants;
+- cross-project resource calendars, workload leveling, deterministic schedule forecasting/critical-path calculations and earned-value reporting;
+- full procurement policy, RFQ/supplier communication, purchase orders, delivery confirmation, invoice reconciliation and payments;
+- a universal natural-language project adapter dispatched through the production Worker and interruption/resume support across project workflows.
+
+The project OS is therefore **not live in production**. PR #296 remains a draft development PR. CI success validates the tested code and dry-run build only; it does not constitute production readiness, a merge or deployment.
+
+This document describes the architecture and current implementation boundary.
