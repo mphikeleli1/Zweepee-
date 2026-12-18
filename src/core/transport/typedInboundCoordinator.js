@@ -97,8 +97,10 @@ export async function coordinateTypedInboundEvent({
     return fail('INBOUND_EVENT_CLAIM_INVALID');
   }
   const defer = async (code) => {
+    // No modality handler has run yet. Persist this safe failure as completed:
+    // duplicate provider deliveries must replay it, not reinterpret the same event.
     const result = fail(code, { retrySafe: true });
-    const saved = await eventStore.markRecoveryRequired({
+    const saved = await eventStore.complete({
       provider, eventId, actorId, messageHash, token: claimed.token, result, now: now()
     });
     return saved?.ok ? result : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
