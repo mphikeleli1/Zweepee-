@@ -424,7 +424,7 @@ export class WhatsAppUIBuilder {
   renderDeliveryScreen({ vehicleClass, customerDeliveryPriceCents, etaMinutes }) {
     const vehicleIcon = vehicleClass === 'BIKE' ? '🏍️' : '🚛';
     if (!Number.isSafeInteger(customerDeliveryPriceCents) || customerDeliveryPriceCents <= 0) {
-      throw new TypeError('A verified customer delivery price is required.');
+      throw new TypeError('I couldn’t confirm the delivery price. Please ask me to check it again before continuing.');
     }
 
     const text = `🚚 *DELIVERY OPTION*\n` +
