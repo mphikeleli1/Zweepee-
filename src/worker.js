@@ -1388,13 +1388,12 @@ const worker = {
         // A completed employment profile can still have an open CV review queue,
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
-        // Business-operation clarification is short-lived. Expire it before it
-        // can compete with a later checkout or approval response.
-        if (s.pendingBusinessOperationClarification) {
-          if (!isPendingBusinessOperationClarificationFresh(s.pendingBusinessOperationClarification)) {
-            delete s.pendingBusinessOperationClarification;
-            await sessionEngine.saveSession(sender, s);
-          }
+        // Expire stale clarification context in memory before Core classifies
+        // this message. Do not persist any session mutation before the universal
+        // intent gate; a clarification or safe failure must leave stored state intact.
+        if (s.pendingBusinessOperationClarification &&
+            !isPendingBusinessOperationClarificationFresh(s.pendingBusinessOperationClarification)) {
+          delete s.pendingBusinessOperationClarification;
         }
         const activeJourneyContexts = [];
         const savedPendingDocuments = Array.isArray(savedDocumentProfile.pendingDocuments)
@@ -1636,8 +1635,9 @@ const worker = {
                   : 'TARGET_ROLE';
                 savedEmploymentState.isPaused = false;
               }
-              await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
-              console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
+              // Hydrate the in-memory context for Core classification only.
+              // Persistence is deferred until a Core-authorized downstream action.
+              console.log('[employment-profile] restored durable candidate fields in memory for Core classification');
             }
           } catch (error) {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
