@@ -274,6 +274,9 @@ test('rejects a prevalidated envelope when Core has an active journey', async ()
   });
   assert.equal(result.ok, false);
   assert.equal(result.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+  assert.equal(result.handoffToWorker, undefined,
+    'a Core-owned active journey must not be handed to legacy Worker handlers');
+  assert.equal(result.retrySafe, true);
 });
 
 test('parks the exact active journey only after new tasks are durably created', async () => {
