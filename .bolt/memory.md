@@ -8,11 +8,17 @@
 
 ## Brand personality & voice
 
-- Not yet inferred.
+- Brand: mrAI™.
+- Tagline: Ask • Get It • Done.
+- Descriptor: Your Personal AI Assistant on WhatsApp.
+- Voice: plain, warm, direct, reassuring and action-oriented; no customer-facing jargon.
+- Promise: the user asks naturally, mrAI does the work it is authorised and able to do, follows through and explains the result honestly.
 
 ## Visual design & UX direction
 
-- Not yet inferred.
+- WhatsApp is the primary customer home and default interface. Do not require a separate mrAI app or portal for ordinary customer use.
+- Optional operator consoles, provider pages and legally required external steps may exist, but must not replace WhatsApp as the customer home; explain handoffs and return the customer to WhatsApp.
+- Brand reference supplied by founder: circular dark navy badge, electric cyan-to-green ring and orbit, white mrAI lettering with green AI, WhatsApp mark, and the exact brand lines above. Use the supplied logo as the visual reference; do not invent a different identity.
 
 ## Decisions, constraints & rationale
 
@@ -34,3 +40,12 @@
 - Assumption: the three Green API credentials already exist as Cloudflare Worker secrets; if not, values must come from the user and be set via `wrangler secret put`.
 - Assumption: Copilot has access to the full current codebase and wrangler.json; unresolved if the user's Copilot session lacks the local repo.
 - Assumption: Green API instance is (or will be) QR-authorized; setup response reports authorization state if not.
+
+## Authoritative product strategy
+
+- Follow `docs/MRAI_PRODUCT_CONSTITUTION_WHATSAPP_FIRST.md` for the whole product and repository.
+- mrAI is one personal AI assistant across a broad ecosystem, not a set of disconnected bots. Keep every opportunity with a credible lawful, commercial and delivery path; sequence work without silently cancelling viable products.
+- WhatsApp is the primary customer home. Backend APIs, databases, specialist tools and justified external handoffs are allowed; do not force customers into another app for the core experience.
+- Build and own differentiated software and workflows; integrate specialists where they are stronger. Test against incumbents rather than assuming WhatsApp alone wins.
+- The cumulative ecosystem, familiar WhatsApp access and consent-based continuity are potential advantages that must be proven through reliable outcomes and repeat use.
+- Never overstate capability or external completion. Distinguish planned, designed, implemented, tested, integrated, production-verified and customer-proven.
