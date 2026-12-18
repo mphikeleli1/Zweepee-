@@ -1,3 +1,4 @@
+import { createPersonalMemoryStore } from './memory/personalMemoryStore.js';
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { createD1ProjectApplicationService } from './core/projects/d1ProjectApplicationService.js';
@@ -2030,7 +2031,7 @@ const worker = {
         const frontDoorRawTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks
           : [];
-        const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        let frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
 
         // Fail closed when the universal interpreter is unavailable or returns an
         // invalid result. Never let an older phrase/session handler consume a new
@@ -2045,6 +2046,58 @@ const worker = {
             handled: 'intent-gate-unavailable',
             status: 'SAFE_FAILURE'
           }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        // Save only high-confidence, user-grounded, non-sensitive facts that the
+        // classifier identifies as being about the user themselves. The model
+        // classifies; the encrypted memory store validates consent and owns storage.
+        const personalMemoryTasks = frontDoorTasks.filter(task => task.intent === 'PERSONAL_MEMORY');
+        if (personalMemoryTasks.length && !buttonPayload && !locationObj) {
+          let savedMemoryCount = 0;
+          const allowedMemoryCategories = new Set(['HOME', 'PURCHASE', 'CAREER', 'EDUCATION', 'BUSINESS', 'TRAVEL', 'PREFERENCE', 'GOAL', 'FAMILY']);
+          for (const task of personalMemoryTasks) {
+            const evidence = String(task.evidence || '').trim();
+            const category = String(task.entities?.category || '');
+            const owner = String(sender || '').replace(/[^0-9]/g, '');
+            if (task.confidence < 0.85 || task.entities?.subject !== 'SELF' ||
+                !allowedMemoryCategories.has(category) || !evidence || evidence.length > 500 ||
+                !owner || !inboundMessageId) continue;
+            try {
+              const memoryStore = createPersonalMemoryStore({
+                db: env?.DB,
+                encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY
+              });
+              const remembered = await memoryStore.remember(owner, {
+                category,
+                statement: evidence,
+                sourceType: 'WHATSAPP_MESSAGE',
+                sourceRef: inboundMessageId,
+                status: 'USER_PROVIDED'
+              });
+              if (remembered.ok) savedMemoryCount += 1;
+              else console.warn('[personal-memory] user fact was not saved:', remembered.code);
+            } catch (memoryError) {
+              console.warn('[personal-memory] user fact capture failed:', memoryError?.message || 'unknown');
+            }
+          }
+          frontDoorTasks = frontDoorTasks.filter(task => task.intent !== 'PERSONAL_MEMORY');
+          const remainingActionTasks = frontDoorTasks.filter(task =>
+            !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+          );
+          if (!remainingActionTasks.length) {
+            await transportAdapter.sendMessage(sender, {
+              text: savedMemoryCount
+                ? 'I’ll remember that and use it to make future help more relevant.'
+                : 'I couldn’t safely save that detail just now, so I haven’t stored it. You can tell me again later.'
+            });
+            return await inboundResponse(JSON.stringify({
+              success: true,
+              handled: savedMemoryCount ? 'personal-memory-saved' : 'personal-memory-not-saved',
+              savedCount: savedMemoryCount
+            }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          if (savedMemoryCount) {
+            await transportAdapter.sendMessage(sender, { text: 'I’ll remember that and use it to make future help more relevant.' });
+          }
         }
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
