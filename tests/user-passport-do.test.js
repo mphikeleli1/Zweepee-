@@ -34,3 +34,89 @@ test('passport Durable Object rejects unsupported methods', async () => {
   const response = await durable.fetch(new Request('https://mrai.test/passport', { method: 'DELETE' }));
   assert.equal(response.status, 405);
 });
+
+
+function makeVaultState() {
+  const values = new Map();
+  return {
+    values,
+    storage: {
+      async get(key) { return values.get(key); },
+      async put(key, value) { values.set(key, structuredClone(value)); },
+      async delete(key) { values.delete(key); }
+    }
+  };
+}
+
+async function vaultRequest(instance, path, method = 'GET', body = undefined) {
+  return instance.fetch(new Request('https://mrai.test' + path, {
+    method,
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  }));
+}
+
+test('personal vault starts requiring PIN setup and enables all memory areas after confirmation', async () => {
+  const state = makeVaultState();
+  const durable = new UserPassportDO(state, {});
+  let response = await vaultRequest(durable, '/vault/status');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    setupRequired: true, setupStep: null, enabled: false, categories: {}
+  });
+
+  response = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).step, 'CREATE_PIN');
+
+  response = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).step, 'CONFIRM_PIN');
+
+  response = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719' });
+  const completed = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(completed.success, true);
+  assert.equal(completed.enabled, true);
+  assert.ok(Object.values(completed.categories).every(value => value === true));
+  assert.equal(state.values.get('vault_security').pinHash.includes('482719'), false);
+  assert.equal(state.values.get('vault_setup'), undefined);
+
+  response = await vaultRequest(durable, '/vault/status');
+  const status = await response.json();
+  assert.equal(status.setupRequired, false);
+  assert.equal(status.enabled, true);
+  assert.ok(Object.keys(status.categories).length >= 10);
+});
+
+test('personal vault requires matching PIN confirmation and does not enable on mismatch', async () => {
+  const state = makeVaultState();
+  const durable = new UserPassportDO(state, {});
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
+  const mismatch = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482710' });
+  assert.equal(mismatch.status, 400);
+  assert.equal((await mismatch.json()).code, 'PIN_DOES_NOT_MATCH');
+  assert.equal(state.values.get('vault_security'), undefined);
+  assert.equal(state.values.get('vault_setup').step, 'CREATE_PIN');
+});
+
+test('personal vault PIN verification rate-limits repeated failures', async () => {
+  const state = makeVaultState();
+  const durable = new UserPassportDO(state, {});
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719' });
+
+  let response = await vaultRequest(durable, '/vault/unlock', 'POST', { pin: '111111' });
+  assert.equal(response.status, 401);
+  response = await vaultRequest(durable, '/vault/unlock', 'POST', { pin: '482719' });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).unlocked, true);
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    response = await vaultRequest(durable, '/vault/unlock', 'POST', { pin: '000000' });
+  }
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).code, 'PIN_TEMPORARILY_LOCKED');
+});
