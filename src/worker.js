@@ -1,5 +1,7 @@
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
+import { createD1ProjectApplicationService } from './core/projects/d1ProjectApplicationService.js';
+import { runProjectReminderReconciliationPage } from './core/projects/projectReminderScheduler.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
@@ -4753,9 +4755,44 @@ const worker = {
       })
     });
     tasks.push(inboundRecoveryTask);
-    // The five-minute cron exists only to recover WhatsApp events. Do not run
-    // the six-hour employment/feed maintenance jobs on every recovery tick.
+    // The five-minute cron also reconciles durable, consent-scoped project
+    // reminder intents. It does not send WhatsApp messages.
     if (event?.cron === '*/5 * * * *') {
+      const projectReminderTask = await runScheduledTask({
+        db: env?.DB, runId, taskName: 'project_reminder_reconciliation', scheduledAt,
+        work: async () => {
+          if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') {
+            throw new Error('PROJECT_REMINDER_D1_UNAVAILABLE');
+          }
+          if (typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+              env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) {
+            throw new Error('PROJECT_REMINDER_ENCRYPTION_KEY_UNAVAILABLE');
+          }
+          const systemActorId = 'mrai-project-reminder-system';
+          const projectService = createD1ProjectApplicationService({
+            db: env.DB,
+            encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
+            resolveWorkspaceAuthorityContext: async () => null,
+            systemActorId,
+            now: () => Date.now()
+          });
+          return runProjectReminderReconciliationPage({
+            db: env.DB, service: projectService, systemActorId,
+            now: Date.now(), pageSize: 50
+          });
+        }
+      });
+      tasks.push(projectReminderTask);
+      console.log('[scheduled] five-minute recovery and project reminder reconciliation completed', JSON.stringify({
+        runId,
+        dedupeCleanupSuccess: inboundDedupeCleanupTask.success,
+        recoverySuccess: inboundRecoveryTask.success,
+        projectReminderReconciliationSuccess: projectReminderTask.success,
+        projectReminderReconciliation: projectReminderTask.result?.result || null
+      }));
+      return;
+    }
+    // The longer maintenance cron runs employment/feed tasks separately.
       console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
         runId,
         dedupeCleanupSuccess: inboundDedupeCleanupTask.success,
