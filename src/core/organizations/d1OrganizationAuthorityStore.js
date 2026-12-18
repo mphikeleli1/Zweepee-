@@ -13,7 +13,8 @@ const OWNER_ADMIN_PERMISSIONS = [
   'business.manage',
   'membership.manage',
   'authority.manage',
-  'audit.read'
+  'audit.read',
+  'project.create'
 ];
 
 function validId(value) { return typeof value === 'string' && ID.test(value); }
