@@ -46,7 +46,7 @@ test('Worker handoff harness binds the exact bridge envelope to one existing Wor
     async markPhase() { calls.phase += 1; return { ok: true }; },
     async recordPreparedResult() { calls.prepared += 1; return { ok: true }; },
     async complete() { calls.complete += 1; return { ok: true }; },
-    async markRecoveryRequired() { calls.recovery += 1; return { ok: true }; }
+    async markRecoveryRequired(input) { calls.recovery.push(input.result); return { ok: true }; }
   });
 
   const bridge = await interpretWhatsAppWithCore({
@@ -165,7 +165,7 @@ test('Worker handoff refuses a legacy active journey before binding or completin
 
 test('Worker handoff does not consume an intent whose Core capability is disabled', async () => {
   const message = 'Help me apply for NSFAS';
-  const calls = { bind: 0, complete: 0, recovery: 0, prepared: 0, interpreter: 0 };
+  const calls = { bind: 0, complete: 0, recovery: [], prepared: 0, interpreter: 0 };
   const workerIdentity = {
     provider: 'GREEN_API',
     eventId: 'worker-message-unsupported-capability',
@@ -233,6 +233,8 @@ test('Worker handoff does not consume an intent whose Core capability is disable
   // proves the exact bridge envelope was reused rather than interpreted again.
   assert.ok(calls.interpreter >= 1);
   assert.equal(calls.complete, 0);
-  assert.equal(calls.recovery, 1);
+  assert.equal(calls.recovery.length, 1);
+  assert.equal(calls.recovery[0].code, 'CAPABILITY_UNAVAILABLE');
+  assert.equal(calls.recovery[0].retrySafe, true);
   assert.equal(calls.prepared, 0);
 });
