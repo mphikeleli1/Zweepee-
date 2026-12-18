@@ -8,6 +8,9 @@ import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { buildOrchestrationTasks, normalizeInterpretation, interpretMessage } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
+import { createCoreV2Runtime } from '../src/core/runtime.js';
+import { createPreclaimedWhatsAppInboundEventStore } from '../src/core/transport/preclaimedWhatsAppInboundEventStore.js';
+import { createWhatsAppCoreInboundEventCallbacks } from '../src/whatsapp/coreInboundEventCallbacks.js';
 
 function makeKv(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -94,6 +97,18 @@ function makeDb() {
                   payload_json: payloadJson, actor_id: actorId, processing_phase: 'SAFE_PREPARATION' });
                 return { success: true, meta: { changes: 1 } };
               }
+              if (query.startsWith('UPDATE whatsapp_inbound_events') && query.includes('SET core_message_hash =')) {
+                const [messageHash, coreUpdatedAt, provider, messageId, actorId, token, expectedHash] = args;
+                const row = inboundEvents.get(provider + ':' + messageId);
+                if (!row || row.actor_id !== actorId || row.status !== 'PROCESSING' ||
+                    row.processing_token !== token ||
+                    (row.core_message_hash != null && row.core_message_hash !== expectedHash)) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                row.core_message_hash = messageHash;
+                row.core_updated_at = coreUpdatedAt;
+                return { success: true, meta: { changes: 1 } };
+              }
               if (query.startsWith("UPDATE whatsapp_inbound_events SET status='COMPLETED'")) {
                 const [completedAt, updatedAt, provider, messageId, token, actionProvider, actionMessageId] = args;
                 const row = inboundEvents.get(provider + ':' + messageId);
@@ -162,6 +177,16 @@ function makeDb() {
               const query = sql.trimStart();
               if (query.includes('FROM mrai_journey_state')) {
                 return journeyStates.get(args[0]) || null;
+              }
+              if (query.includes('FROM whatsapp_inbound_events') &&
+                  query.includes('SELECT actor_id, core_message_hash, status, processing_token')) {
+                const row = inboundEvents.get(args[0] + ':' + args[1]);
+                return row ? {
+                  actor_id: row.actor_id,
+                  core_message_hash: row.core_message_hash ?? null,
+                  status: row.status,
+                  processing_token: row.processing_token
+                } : null;
               }
               if (query.includes('FROM whatsapp_inbound_events') && query.includes('SELECT status, processing_token')) {
                 const row = inboundEvents.get(args[0] + ':' + args[1]);
@@ -246,7 +271,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null, coordinateCoreInboundForTest = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -270,6 +295,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-data-encryption-key-123456789',
     ...(browserBinding ? { BROWSER: browserBinding } : {}),
     ...(googleEnabled ? {
       GOOGLE_CLIENT_ID: 'test-client-id',
@@ -317,6 +343,9 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
         return result;
       }
     };
+    if (typeof coordinateCoreInboundForTest === 'function') {
+      deps.coordinateCoreInboundForTest = coordinateCoreInboundForTest;
+    }
     const response = await handleWebhookRequest(request, env, ctx, deps);
     await Promise.all(pending);
     return {
