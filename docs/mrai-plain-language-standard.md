@@ -54,3 +54,17 @@ Every user-facing surface, including:
 - Internal code and specialist-facing work products may use precise technical language where required. The user-facing explanation must remain understandable.
 
 This standard applies to existing features as they are touched and to every feature built from now on.
+
+
+## Platform-wide audit implementation
+
+The current audit pass has applied the standard to:
+- Google account connection and access explanations.
+- WhatsApp saved-request recovery, interruption and retry messages.
+- Flight booking, payment, delivery, job-matching and order-status screens.
+- Older preparation-route replies, so internal labels and connection names are not shown.
+- Multi-request summaries and saved-request progress messages.
+- South African public-service guides, including explanations for common government and industry short forms.
+- The shared instructions used by AI features that create or shape user-facing wording.
+
+The audit also adds regression checks for these user-facing paths. This is not permission to assume every older message is compliant: any remaining legacy route, new feature, translated message or voice response must still pass the same review before release. Internal code and records may retain technical names; those names must not be copied into messages people see or hear.

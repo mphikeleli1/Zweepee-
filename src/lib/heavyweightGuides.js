@@ -30,51 +30,51 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   },
   SASSA: {
     steps: [
-      { key: 'grantType', question: 'Which grant is this about: SRD, older persons, disability, child support or another grant?' },
+      { key: 'grantType', question: 'Which grant is this about: Social Relief of Distress (SRD), older persons, disability, child support or another grant?' },
       { key: 'requestType', question: 'Is this a new application, status check, review, reconsideration or appeal?' },
       { key: 'province', question: 'Which province are you in?' },
-      { key: 'notice', question: 'Have you received a SASSA message or decision notice? Summarise it without names, ID numbers or reference numbers.' }
+      { key: 'notice', question: 'Have you received a message or decision notice from the South African Social Security Agency (SASSA)? Summarise it without names, ID numbers or reference numbers.' }
     ],
     officialUrl: 'https://services.sassa.gov.za/portal/r/sassa/sassa/home',
-    prompt: 'Which grant do you need help with: SRD, older persons, disability, child support or another grant? Is this a new application, status check, review or appeal? Do not send your ID number, OTP, bank details or documents in this chat.',
+    prompt: 'Which grant do you need help with: Social Relief of Distress (SRD), older persons, disability, child support or another grant? Is this a new application, status check, review or appeal? Do not send your ID number, OTP, bank details or documents in this chat.',
     checklist: ['Grant type and whether application, status, review or appeal', 'Any notice or message received (remove personal numbers)', 'Relevant supporting documents for the grant type; official SASSA may request identity and financial evidence'],
     nextStep: 'Use the official SASSA Services Portal. For identity verification, continue only on SASSA’s official channel.'
   },
   SARS: {
     steps: [
-      { key: 'taxType', question: 'Is this personal income tax, company tax, VAT, PAYE, tax compliance or customs?' },
-      { key: 'period', question: 'Which tax year or filing period is involved?' },
-      { key: 'issue', question: 'What do you need to do, or what error/notice did SARS give you? Leave out tax references and personal numbers.' },
+      { key: 'taxType', question: 'Is this personal income tax, company tax, value-added tax (VAT), employees' tax (PAYE), tax compliance or customs?' },
+      { key: 'period', question: 'Which tax year or period are you dealing with?' },
+      { key: 'issue', question: 'What do you need to do, or what message or notice did the South African Revenue Service (SARS) give you? Leave out tax references and personal numbers.' },
       { key: 'deadline', question: 'Is there a deadline on the notice? If yes, tell me the date only.' }
     ],
     officialUrl: 'https://www.sars.gov.za/',
     prompt: 'Is this personal tax, company tax, VAT/PAYE, tax compliance, eFiling access or customs/imports? Tell me the tax period or transaction type and what notice/error you received. Never share your password, OTP, tax reference or banking details here.',
-    checklist: ['Tax type and relevant tax year/period', 'Plain-language description of the issue and any deadline', 'Redacted SARS notice or error wording', 'Whether you can access your own SARS eFiling account'],
-    nextStep: 'Use SARS eFiling or the official SARS website for account-specific actions and submissions.'
+    checklist: ['Tax type and relevant tax year/period', 'Plain-language description of the issue and any deadline', 'A copy of the SARS notice with personal details covered', 'Whether you can sign in to SARS's online tax service'],
+    nextStep: 'Use SARS's online tax service or official website for actions on your tax account and for submissions.'
   },
   CIPC: {
     steps: [
-      { key: 'task', question: 'What CIPC task is this: company registration, annual returns, beneficial ownership, director changes, status, or deregistration?' },
-      { key: 'companyType', question: 'What type of entity is involved: private company, NPC, co-operative or another type?' },
+      { key: 'task', question: 'What do you need to do with the Companies and Intellectual Property Commission (CIPC): register a company, file annual returns, report who owns or controls it, change directors, check its status or close it?' },
+      { key: 'companyType', question: 'What type of organisation is involved: private company, non-profit company, co-operative or another type?' },
       { key: 'status', question: 'Is the entity active, in deregistration, or already deregistered (if known)?' },
-      { key: 'notice', question: 'Have you received a CIPC notice? Summarise the wording without company customer codes or personal details.' }
+      { key: 'notice', question: 'Have you received a notice from the Companies and Intellectual Property Commission (CIPC)? Summarise the wording without company customer codes or personal details.' }
     ],
     officialUrl: 'https://www.cipc.co.za/',
     prompt: 'Is this company registration, annual returns, beneficial ownership, director changes, company status or deregistration/reinstatement? Tell me the company type and the task. Do not send director ID numbers, customer codes, passwords or payment details.',
     checklist: ['Company type and requested CIPC task', 'Whether the company is active, in deregistration or deregistered (if known)', 'Relevant filing period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
-    nextStep: 'Use CIPC BizPortal or eServices for current filings. CIPC APIVerse currently documents a read-only Companies API; its Filing API is marked Coming Soon. mrAI must use an authorised filing channel and must not claim a filing is lodged until CIPC confirms it.'
+    nextStep: 'Use the Companies and Intellectual Property Commission's official online services for current filings. mrAI must not say a filing has been submitted until the Commission confirms it.'
   },
   TENDERS: {
     steps: [
       { key: 'category', question: 'What goods or services does your business supply?' },
       { key: 'province', question: 'Which province can you deliver or provide services in?' },
-      { key: 'business', question: 'Is your business registered and on the Central Supplier Database (CSD)? Reply yes, no or not sure.' },
+      { key: 'business', question: 'Is your business registered on the government's supplier list, called the Central Supplier Database (CSD)? Reply yes, no or not sure.' },
       { key: 'tenderRef', question: 'Do you have a tender reference already, or are you looking for suitable opportunities? Do not send passwords or banking details.' }
     ],
     officialUrl: 'https://www.etenders.gov.za/',
     prompt: 'Are you looking for tenders, checking eligibility, preparing a bid or registering as a supplier? Tell me your province, goods/services category and business size/type. Do not send tax passwords, bank details or director ID numbers.',
     checklist: ['Goods/services category and delivery province', 'Business registration and CSD status (yes/no only)', 'Relevant capability, experience and certifications', 'Tender reference and closing date, if you already have one'],
-    nextStep: 'Use the National Treasury eTenders portal to verify the live notice, closing date, documents and amendments before preparing a bid.'
+    nextStep: 'Use the National Treasury's eTenders website to check the current notice, closing date, documents and any changes before preparing a bid.'
   }
   ,
   CCMA: {
@@ -89,20 +89,20 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.ccma.org.za/',
     prompt: 'I can help organise your workplace dispute information and prepare a referral checklist. Tell me your province, role, dispute type and key dates. Do not share ID numbers, passwords or banking details.',
     checklist: ['Workplace location and your role', 'Type of dispute and a dated timeline', 'Employment contract and relevant policies', 'Dismissal, disciplinary or retrenchment notices, if applicable', 'Payslips, messages and other relevant evidence with personal details redacted', 'The outcome you are seeking'],
-    nextStep: 'Check the CCMA website for the current referral form, jurisdiction rules and time limits. Many disputes have strict referral deadlines; verify the applicable deadline promptly. This preparation is not a legal finding or a filed referral. No referral is filed here; your explicit approval is required before lodging anything through an authorised channel.'
+    nextStep: 'Check the CCMA website for the current referral form, which types of cases it can handle and time limits. Many disputes have strict referral deadlines; verify the applicable deadline promptly. This preparation is not a legal finding or a filed referral. No referral is filed here; your explicit approval is required before lodging anything through an authorised channel.'
   },
   HEALTH: {
     steps: [
-      { key: 'service', question: 'What do you need help with: checking a practitioner register, a medical-scheme complaint, a PMB dispute or finding the correct health regulator?' },
+      { key: 'service', question: 'What do you need help with: checking whether a health professional is registered, making a complaint about a medical scheme, disputing cover for essential medical treatment, or finding the right health regulator?' },
       { key: 'provider', question: 'Which practitioner, medical scheme or organisation is involved? Share its public name only.' },
       { key: 'issue', question: 'Briefly describe the issue and what response you have already received. Leave out patient numbers and medical record identifiers.' },
       { key: 'dates', question: 'When did this happen, and is there a response or appeal deadline?' },
       { key: 'outcome', question: 'What do you want to happen next: verify registration, request reasons, prepare a complaint or identify the correct regulator?' }
     ],
     officialUrl: 'https://www.hpcsa.co.za/',
-    prompt: 'I can help identify the relevant South African health regulator and organise a complaint or verification pack. Tell me whether this concerns a practitioner, medical scheme or PMB issue. Do not share medical record numbers, ID numbers or sensitive clinical details.',
+    prompt: 'I can help identify the right South African health regulator and organise the information for a complaint or registration check. Is this about a health professional or a medical scheme? Do not share medical record numbers, ID numbers or sensitive clinical details.',
     checklist: ['Name and type of practitioner, scheme or organisation', 'Plain-language issue and dates', 'Copies of relevant correspondence with personal details removed', 'Any deadline stated in a notice', 'The specific action or response you are requesting'],
-    nextStep: 'Practitioner registration and professional complaints may fall under different statutory bodies. Verify the correct regulator and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
+    nextStep: 'Health professional registration and complaints may be handled by different government regulators. Verify the correct regulator and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
   },
   LEGAL: {
     steps: [
@@ -152,7 +152,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   },
   BUSINESS_REGULATORY: {
     steps: [
-      { key: 'registration', question: 'What do you need: CIDB grading, PSIRA registration, NPO registration, liquor licence, SETA/QCTO accreditation, SABS certification or another business approval?' },
+      { key: 'registration', question: 'What do you need: a construction-business rating from the Construction Industry Development Board (CIDB), private security registration with the Private Security Industry Regulatory Authority (PSIRA), non-profit registration, a liquor licence, skills-training accreditation, standards certification from the South African Bureau of Standards (SABS), or another business approval?' },
       { key: 'entity', question: 'What type of applicant is it: sole proprietor, registered company, non-profit or individual?' },
       { key: 'province', question: 'Which province will the business operate in?' },
       { key: 'stage', question: 'Is this a new application, renewal, upgrade, compliance return or response to a notice?' },
@@ -162,7 +162,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.gov.za/services',
     prompt: 'I can organise the requirements for a South African business registration or regulatory approval. Tell me the approval type, entity type, province and application stage. Do not share director ID numbers, tax passwords, bank details or confidential records.',
     checklist: ['Exact regulator, licence or accreditation required', 'Entity type and province of operation', 'Company and tax compliance status (yes/no only)', 'Relevant premises, qualifications, insurance or financial documents', 'Renewal, tender or regulator deadlines'],
-    nextStep: 'Requirements differ significantly between regulators such as CIDB, PSIRA, liquor authorities, SETAs and QCTO. Verify the current checklist, fees and submission route with the responsible regulator. This guide prepares information only and does not grant accreditation or registration.'
+    nextStep: 'Requirements differ between the construction-business regulator, private security regulator, liquor authorities and skills-training bodies. Verify the current checklist, fees and submission route with the responsible regulator. This guide prepares information only and does not grant accreditation or registration.'
   }
 
   ,

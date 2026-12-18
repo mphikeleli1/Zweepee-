@@ -92,26 +92,21 @@ export function buildGoogleConnectionResultMessage(linked = {}) {
   const requestedCapabilities = Array.isArray(linked.requestedCapabilities)
     ? linked.requestedCapabilities : linked.requestedCapabilities ? [linked.requestedCapabilities] : [];
   const grantedCapabilities = new Set(Array.isArray(linked.grantedCapabilities) ? linked.grantedCapabilities : []);
-  const serviceLabels = {
-    gmail: 'Gmail',
-    calendar: 'Google Calendar',
-    drive: 'Google Drive and Docs'
-  };
-  const grantedLabels = requestedCapabilities
-    .filter(capability => grantedCapabilities.has(capability))
+  const serviceLabels = { gmail: 'Gmail', calendar: 'Google Calendar', drive: 'Google Drive and Docs' };
+  const grantedLabels = requestedCapabilities.filter(capability => grantedCapabilities.has(capability))
     .map(capability => serviceLabels[capability] || 'Google service');
-  const missingLabels = requestedCapabilities
-    .filter(capability => !grantedCapabilities.has(capability))
+  const missingLabels = requestedCapabilities.filter(capability => !grantedCapabilities.has(capability))
     .map(capability => serviceLabels[capability] || 'Google service');
-  const requestedLabels = requestedCapabilities
-    .map(capability => serviceLabels[capability] || 'Google service');
+  const requestedLabels = requestedCapabilities.map(capability => serviceLabels[capability] || 'Google service');
   if (requestedCapabilities.length > 0 && missingLabels.length === 0) {
-    return `✅ ${requestedLabels.join(', ')} connected for *${linked.email}*. Only these services were requested. I will still show you each action and ask your approval before sending, editing or sharing anything.`;
+    return `✅ Your ${requestedLabels.join(', ')} access is ready for *${linked.email}*. I can use only the services you chose. Before I send, change or share anything, I'll show you what I plan to do and ask you first.`;
   }
   if (requestedCapabilities.length > 0) {
-    return `Your Google account identity was linked. Google granted: ${grantedLabels.join(', ') || 'none of the requested services'}. Not granted: ${missingLabels.join(', ')}. Services without permission are not ready to use. You can ask mrAI to connect the missing services later.`;
+    const available = grantedLabels.length ? `I can use: ${grantedLabels.join(', ')}.` : "I couldn't get access to any of the services you chose.";
+    const unavailable = missingLabels.length ? `I can't use: ${missingLabels.join(', ')} yet.` : '';
+    return `Your Google account is connected. ${available} ${unavailable} You can ask me to connect the other services later.`;
   }
-  return `Your Google account identity was linked for *${linked.email}*. No Google service permissions were requested.`;
+  return `Your Google account is connected for *${linked.email}*. You have not asked me to use Gmail, Calendar, Drive or Docs.`;
 }
 
 export async function readJsonBodyLimited(request, maxBytes = 256 * 1024) {

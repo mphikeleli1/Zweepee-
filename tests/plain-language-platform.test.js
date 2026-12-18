@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildGoogleConnectionResultMessage } from '../src/worker.js';
+import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
+import { renderRuleBook } from '../src/whatsapp/ruleBookRender.js';
+import { formatOrchestrationPlan, formatOrchestrationStatus } from '../src/intentLayer.js';
+import { HEAVYWEIGHT_GUIDES } from '../src/lib/heavyweightGuides.js';
+
+test('Google connection messages explain access in everyday language', () => {
+  const connected = buildGoogleConnectionResultMessage({
+    email: 'person@example.com',
+    requestedCapabilities: ['gmail', 'drive'],
+    grantedCapabilities: ['gmail', 'drive']
+  });
+  assert.match(connected, /Your Gmail, Google Drive and Docs access is ready/);
+  assert.match(connected, /ask you first/);
+  assert.doesNotMatch(connected, /permission|identity linked|OAuth|API/i);
+
+  const partial = buildGoogleConnectionResultMessage({
+    email: 'person@example.com',
+    requestedCapabilities: ['gmail', 'calendar'],
+    grantedCapabilities: ['gmail']
+  });
+  assert.match(partial, /I can use: Gmail/);
+  assert.match(partial, /I can't use: Google Calendar yet/);
+});
+
+test('flight and order screens avoid internal booking and delivery terms', () => {
+  const ui = new WhatsAppUIBuilder();
+  const options = ui.renderFlightOptionsScreen({
+    flight: { priceCents: 100000, airline: 'Airlink', route: 'JNB to CPT', departureTime: '08:00', offerId: 'offer-1' }
+  });
+  assert.match(options.text, /Booking help/);
+  assert.doesNotMatch(options.text, /concierge|provider/i);
+  assert.match(options.buttons[1].reply.title, /Booking help/);
+
+  const booked = ui.renderFlightBookedScreen({ pnr: 'ABC123', eTicketUrl: null });
+  assert.match(booked.text, /booking is confirmed/);
+  assert.doesNotMatch(booked.text, /provider/i);
+
+  const live = ui.renderLiveOrderScreen({
+    orderId: 'order-1', status: 'PAYMENT_PENDING', courierName: 'Courier', driverName: 'Driver', etaMinutes: 5
+  });
+  assert.match(live.text, /Waiting for payment/);
+  assert.match(live.text, /Estimated arrival/);
+  assert.doesNotMatch(live.text, /PAYMENT_PENDING|ETA/i);
+
+  const confirm = ui.renderConfirmScreen({ transactionId: 'order-1', totalCustomerPaysCents: 10000, isP2P: true });
+  assert.match(confirm.text, /Both the buyer and seller must approve/);
+  assert.match(confirm.text, /payment release code/);
+  assert.doesNotMatch(confirm.text, /escrow|authorize/i);
+});
+
+test('employment screens use job-seeker language, not recruitment jargon', () => {
+  const ui = new WhatsAppUIBuilder();
+  const screen = ui.renderEmploymentPackScreen({ candidateName: 'Sam', transactionId: null });
+  assert.match(screen.text, /Job seeker/);
+  assert.match(screen.text, /Job-specific application documents/);
+  assert.doesNotMatch(screen.text, /Candidate service|vacancy-specific/i);
+});
+
+test('older preparation routes never display internal rule-book or connection labels', () => {
+  const rendered = renderRuleBook({
+    fourVerbs: {
+      understand: 'SARS Schedule 3 customs duty rebate pack',
+      locate: 'SARS EDI Gateway API',
+      prepare: 'Customs payload',
+      track: 'Provider status'
+    },
+    fetcherOutputOrGap: 'SARS API (DECLARED_GAP)',
+    sentinelPause: 'Y',
+    sentinelPauseLocation: 'Before filing'
+  });
+  assert.match(rendered, /I can help organise the information/);
+  assert.match(rendered, /Nothing has been filed, sent or paid/);
+  assert.doesNotMatch(rendered, /Schedule 3|Gateway|API|Provider|DECLARED_GAP|Sentinel/i);
+});
+
+test('multi-request summaries translate internal service states into plain language', () => {
+  const plan = { tasks: [{
+    id: 1, summary: 'Prepare my tax documents', destination: 'INTERNAL_DESTINATION',
+    providerStatus: 'NO_VERIFIED_ROUTE', missing: ['tax year']
+  }] };
+  const formatted = formatOrchestrationPlan(plan);
+  assert.match(formatted, /No working connection is ready yet/);
+  assert.match(formatted, /I still need: tax year/);
+  assert.doesNotMatch(formatted, /INTERNAL_DESTINATION|NO_VERIFIED_ROUTE|Execution status|Destination:/);
+
+  const status = formatOrchestrationStatus({ tasks: [{
+    id: 1, summary: 'Prepare my tax documents', destination: 'INTERNAL_DESTINATION',
+    providerStatus: 'INTERNAL_STATE', status: 'PREPARATION_READY', missing: []
+  }] });
+  assert.match(status, /Ready for you to review/);
+  assert.doesNotMatch(status, /INTERNAL_DESTINATION|INTERNAL_STATE|PREPARATION_READY/);
+});
+
+test('public-service guides explain common short forms instead of assuming prior knowledge', () => {
+  assert.match(HEAVYWEIGHT_GUIDES.SASSA.steps[0].question, /Social Relief of Distress \(SRD\)/);
+  assert.match(HEAVYWEIGHT_GUIDES.TENDERS.steps[2].question, /government's supplier list/);
+  assert.match(HEAVYWEIGHT_GUIDES.HEALTH.steps[0].question, /essential medical treatment/);
+  assert.match(HEAVYWEIGHT_GUIDES.BUSINESS_REGULATORY.steps[0].question, /Construction Industry Development Board \(CIDB\)/);
+});

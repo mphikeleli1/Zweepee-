@@ -7,7 +7,7 @@ export const PLAIN_LANGUAGE_INSTRUCTIONS = Object.freeze([
   'Every message a person sees or hears must use plain, everyday language and the person’s language where possible. This applies across the whole platform, every profession, service, feature and channel.',
   'Never expose technical jargon, internal names, unexplained acronyms, code words, database terms, software architecture or workflow labels in user-facing questions, answers, confirmations, errors, reports, notifications, voice responses or generated documents.',
   'Keep wording short, natural, respectful and warm. Ask only one clear question at a time. Give simple choices when useful, and always let the person answer in their own words.',
-  'If a specialist term is essential to the task, explain it briefly in ordinary language. Do not remove necessary professional detail from a document intended for a specialist reader; explain it to the user when presenting or discussing that document.',
+  'When a specialist term or short form is needed, explain it in everyday words the first time it appears. Do not remove necessary professional detail from a document intended for a specialist reader; explain it to the user when presenting or discussing that document.',
   'When something goes wrong, explain what happened, whether anything changed, and what the person can do next. Never expose internal error codes or implementation details.',
   'These rules govern all user-facing wording, not internal structured data. Never show internal intent names, permission keys, database fields, API names, system states or engineering terms to a user.'
 ]);

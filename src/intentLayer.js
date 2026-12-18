@@ -840,17 +840,33 @@ export function buildOrchestrationPlan(interpretation) {
   return tasks.length >= 2 ? { version: 1, tasks, status: 'AWAITING_TASK_SELECTION' } : null;
 }
 
+const friendlyAvailability = (status) => {
+  const value = String(status || '').toUpperCase();
+  if (value === 'LIVE' || value === 'AVAILABLE') return 'Available';
+  if (value === 'PREPARATION_ONLY') return 'I can help prepare this, but cannot submit it yet';
+  if (value === 'NOT_CONFIGURED' || value === 'DECLARED_GAP') return 'Not connected yet';
+  if (value === 'NO_VERIFIED_ROUTE') return 'No working connection is ready yet';
+  return 'Needs checking before I can continue';
+};
+
 export function formatOrchestrationPlan(plan) {
-  const lines = plan.tasks.map((task) =>
-    `${task.id}. *${task.summary}*\n   Destination: ${task.destination}\n   Execution status: ${task.providerStatus || 'NO_VERIFIED_ROUTE'}${task.missing.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
+  const lines = plan.tasks.map((item) =>
+    `${item.id}. *${item.summary}*\n   What I can do: ${friendlyAvailability(item.providerStatus)}${item.missing.length ? `\n   I still need: ${item.missing.join('; ')}` : ''}`
   );
-  return `🎼 *I've separated your request into ${plan.tasks.length} tasks.*\n\n${lines.join('\n\n')}\n\nI'll use the relevant mrAI service and its rules for each task. Nothing has been booked, cancelled, sent or paid.\n\nReply with the task number you'd like me to start with. The other tasks will remain on your list.`;
+  return `🎼 *I've split your request into ${plan.tasks.length} parts.*\n\n${lines.join('\n\n')}\n\nI'll handle each part separately and check with you before anything is sent or paid. Nothing has been booked, cancelled, sent or paid.\n\nReply with the number of the part you'd like me to start with. The others will stay saved.`;
 }
 
 export function formatOrchestrationStatus(plan) {
-  const labels = { PENDING: 'Waiting', ACTIVE: 'In progress', PAUSED: 'Paused', PREPARATION_READY: 'Preparation ready', USER_CONFIRMED_COMPLETE: 'Marked complete by you', CANCELLED: 'Cancelled' };
-  const lines = plan.tasks.map((task) =>
-    `${task.id}. *${task.summary}* — ${labels[task.status] || 'Waiting'}${task.destination ? `\n   ${task.destination}` : ''}${task.providerStatus ? `\n   Execution status: ${task.providerStatus}` : ''}${task.missing?.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
+  const labels = {
+    PENDING: 'Waiting to start',
+    ACTIVE: 'In progress',
+    PAUSED: 'Paused',
+    PREPARATION_READY: 'Ready for you to review',
+    USER_CONFIRMED_COMPLETE: 'You marked this as complete',
+    CANCELLED: 'Cancelled'
+  };
+  const lines = plan.tasks.map((item) =>
+    `${item.id}. *${item.summary}* — ${labels[item.status] || 'Waiting to start'}${item.missing?.length ? `\n   I still need: ${item.missing.join('; ')}` : ''}`
   );
-  return `📋 *Your mrAI task list*\n\n${lines.join('\n\n')}\n\nReply with a task number to start or resume it. Say *next task* to start the next waiting task, *pause task* to pause the current one, or *add request: ...* to add more work.`;
+  return `📋 *Your saved requests*\n\n${lines.join('\n\n')}\n\nReply with a number to start or continue something. Say *pause* to pause it, or tell me what else you'd like me to do.`;
 }

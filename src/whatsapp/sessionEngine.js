@@ -295,7 +295,7 @@ export class WhatsAppSessionEngine {
       return { text: 'I couldn't find that saved request to try again. Your other saved work is untouched.' };
     }
     if (operation.status === 'UNCERTAIN') {
-      return { text: 'I can't tell whether that action went through. I won't try again because it might do the same thing twice. We need to check with the service first.' };
+      return { text: 'I can't tell whether that action worked. I won't try again because it might happen twice. We need to check with the service first.' };
     }
     const now = Date.now();
     if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > now) {
@@ -303,7 +303,7 @@ export class WhatsAppSessionEngine {
     }
     if (operation.status !== 'BLOCKED' &&
         !(operation.status === 'CLAIMED' && Number(operation.leaseUntil) <= now)) {
-      return { text: 'I could not find that saved operation in a retryable state. Your other saved work has been left untouched.' };
+      return { text: 'I couldn't safely try that request again. Your other saved work has been left untouched.' };
     }
     if (Number(operation.expiresAt || 0) <= now) {
       operation.status = 'BLOCKED';
@@ -411,7 +411,7 @@ export class WhatsAppSessionEngine {
           waId, operation.id, operation.claimToken, Date.now()
         );
         if (!renewed.success) {
-          return { text: 'I couldn't safely keep this attempt separate from others, so I haven't checked the menu again. Please try again shortly.' };
+          return { text: 'I couldn't make sure this was the only request being handled, so I haven't checked the menu again. Please try again shortly.' };
         }
         Object.assign(operation, renewed.operation);
         await this.saveSession(waId, session);
@@ -551,12 +551,12 @@ export class WhatsAppSessionEngine {
       if (currentStep) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `Welcome back. I've saved your progress with ${activeJourney.destinationLabel || activeJourney.destinationId}.\n\n${currentStep.question}\n\nYour earlier answers are still saved. Reply *CANCEL* to pause this task.`
+          text: `Welcome back. I've saved your progress with ${activeJourney.destinationLabel || 'your earlier request' }.\n\n${currentStep.question}\n\nYour earlier answers are still saved. Reply *CANCEL* to pause this task.`
         };
       }
     }
     if (activeJourney?.destinationId && (!hasMatchingClassification || !cachedJourneyIntent)) {
-      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I couldn't understand that message. Your saved answers are unchanged. Please try again shortly.' };
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I couldn't understand that. Your saved answers are unchanged. Please say it another way.' };
     }
     if (activeJourney?.destinationId) {
       if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
@@ -570,7 +570,7 @@ export class WhatsAppSessionEngine {
           plan.status = 'AWAITING_TASK_SELECTION';
         }
         session.heavyweightJourney = null;
-        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I've paused this task. You can continue it later from your task list. Nothing was sent or changed on the official website or service.' };
+        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I've paused this request. You can continue it later. Nothing was sent or changed on the official website or service.' };
       }
       if (cachedJourneyIntent?.active_journey_response?.is_help_request === true) {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
@@ -586,7 +586,7 @@ export class WhatsAppSessionEngine {
       if (classifiedNewTasks.length && activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `You're working on task ${activeJourney.orchestrationTaskId}. To keep your progress safe, reply *CANCEL* to pause it. Then choose another task from *my tasks*. I won't switch to something else until you pause this task.`
+          text: `You're in the middle of a saved request. To keep your progress safe, reply *CANCEL* to pause it. Then tell me what you'd like to do next. I won't switch until you've paused this request.`
         };
       }
       if (classifiedNewTasks.length) {
@@ -765,10 +765,10 @@ export class WhatsAppSessionEngine {
         finalRenderText: `🚛 *20-Step Job Seeker Flow (FREE - R0.00)*\n` +
           `───────────────\n\n` +
           `Let's find you permanent Code 14 driver work in Ekurhuleni!\n\n` +
-          `Step 1: What is your PrDP expiry date?\n` +
+          `Step 1: When does your professional driving permit (PrDP) expire?\n` +
           `Step 2: Upload or state your driving experience.\n` +
           `Step 3: Prepare a CV from your details. The official Z83 form is not connected.\n` +
-          `Step 4: No live, source-verified Code 14 vacancy has been matched yet. I will only show real listings from a connected source.\n\n` +
+          `Step 4: I haven't found a current Code 14 driving job that I can confirm yet. I'll show you only real job listings from trusted job sites.\n\n` +
           `🆓 *Candidate Fee:* Free by law (R0.00).`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
