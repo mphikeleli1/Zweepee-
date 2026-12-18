@@ -65,6 +65,12 @@ test('every canonical destination maps to existing preserved Core feature entrie
   }
 });
 
+test('the tender destination maps to the dedicated public procurement feature as well as its preserved guide', () => {
+  assert.ok(CORE_V2_DESTINATION_FEATURE_MAP.TENDERS.includes('public.tenders'));
+  assert.ok(CORE_V2_DESTINATION_FEATURE_MAP.TENDERS.includes('business.tenders'));
+  assert.deepEqual(getFeaturesForIntent('PUBLIC_TENDERS').map((feature) => feature.id), ['public.tenders']);
+});
+
 test('every canonical Core intent is represented in the feature preservation catalogue', () => {
   const uncovered = CORE_INTENTS.filter((intent) => getFeaturesForIntent(intent).length === 0);
   assert.deepEqual(uncovered, []);
