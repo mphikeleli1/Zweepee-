@@ -2,6 +2,9 @@ import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { createD1ProjectApplicationService } from './core/projects/d1ProjectApplicationService.js';
 import { runProjectReminderReconciliationPage } from './core/projects/projectReminderScheduler.js';
+import { runGreenApiProjectReminderDeliveryPage } from './core/projects/projectReminderDeliveryRunner.js';
+import { createD1ProjectReminderStore } from './core/projects/d1ProjectReminderStore.js';
+import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
@@ -1085,6 +1088,44 @@ const worker = {
           providerType = 'GREEN_API';
         }
         const body = JSON.parse(rawWebhookBody);
+        // Green-API status callbacks are authenticated separately from inbound
+        // chat messages and update only reminder rows carrying our provider ID.
+        if (providerType === 'GREEN_API' && body?.typeWebhook === 'outgoingMessageStatus') {
+          if (typeof env?.GREEN_API_WEBHOOK_TOKEN !== 'string' ||
+              env.GREEN_API_WEBHOOK_TOKEN.length < 24 || body.sendByApi !== true ||
+              !env?.DB?.prepare) {
+            return new Response(JSON.stringify({ success: true, ignored: true }), {
+              headers: { 'Content-Type': 'application/json' }
+            });
+          }
+          const providerTimestamp = Number(body.timestamp) * 1000;
+          const statusStore = createD1ProjectReminderStore(env.DB);
+          const failureCodes = {
+            failed: 'PROVIDER_SEND_FAILED',
+            noAccount: 'WHATSAPP_ACCOUNT_NOT_FOUND',
+            notInGroup: 'RECIPIENT_NOT_IN_CHAT',
+            suspended: 'PROVIDER_SUSPENDED',
+            yellowCard: 'PROVIDER_SUSPENDED',
+            noActiveSession: 'SESSION_WINDOW_CLOSED'
+          };
+          const receipt = await statusStore.recordGreenApiDeliveryReceipt({
+            providerMessageId: body.idMessage,
+            status: body.status,
+            providerTimestamp,
+            receivedAt: Date.now(),
+            failureCode: failureCodes[body.status] || null
+          });
+          if (receipt?.ok !== true) {
+            return new Response(JSON.stringify({ success: false, retry: true, error: receipt?.code || 'REMINDER_RECEIPT_FAILED' }), {
+              status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
+            });
+          }
+          return new Response(JSON.stringify({
+            success: true, handled: 'project-reminder-delivery-receipt',
+            matched: receipt.matched === true, duplicate: receipt.duplicate === true,
+            status: receipt.status || null
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
         const greenMessage = providerType === 'GREEN_API' ? parseGreenApiIncoming(body) : null;
         if (providerType === 'GREEN_API' && !greenMessage) {
           return new Response(JSON.stringify({ success: true, ignored: true }), { headers: { 'Content-Type': 'application/json' } });
@@ -1829,7 +1870,12 @@ const worker = {
                 activeJourney: coreActiveJourneyContext,
                 activeJourneys: coreActiveJourneyContexts
               });
-              try { await logInterpretation(env?.SESSIONS_KV, sender, coreInterpretationInput, frontDoorInterpretation); } catch (_) {}
+              // One-time WhatsApp account-link codes are credentials. Do not persist
+              // their plaintext in the interpretation debug history.
+              const containsLinkCredential = /\\b[A-F0-9]{24}\\b/i.test(coreInterpretationInput);
+              if (!containsLinkCredential) {
+                try { await logInterpretation(env?.SESSIONS_KV, sender, coreInterpretationInput, frontDoorInterpretation); } catch (_) {}
+              }
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
             } catch (error) {
               frontDoorAiFailure = error?.message || 'AI intent classification failed';
@@ -1936,7 +1982,7 @@ const worker = {
             success: true, handled: 'work-history-interview-continue', status: 'UNCHANGED'
           }), { headers: { 'Content-Type': 'application/json' } });
         }
-        const replaySafeIntents = new Set(['GOOGLE_ACCOUNT_STATUS','SMALL_TALK_GREETING']);
+        const replaySafeIntents = new Set(['GOOGLE_ACCOUNT_STATUS','SMALL_TALK_GREETING','PROJECT_REMINDER_STATUS']);
         const hasPotentialSideEffectTask = frontDoorTasks.some(task => {
           if (replaySafeIntents.has(task.intent)) return false;
           if (task.intent === 'JOB_SEEKING' && task.entities?.operation === 'RESUME_WORK_HISTORY') return false;
@@ -1963,6 +2009,124 @@ const worker = {
               ? 'I can help with that. Could you clarify: ' + incompleteFrontDoorTask.missing.slice(0, 3).join(', ') + '?'
               : ''))
           : '';
+        const whatsappLinkTask = frontDoorTasks.length === 1 &&
+          frontDoorTasks[0].intent === 'WHATSAPP_ACCOUNT_LINK' ? frontDoorTasks[0] : null;
+        const whatsappUnlinkTask = frontDoorTasks.length === 1 &&
+          frontDoorTasks[0].intent === 'WHATSAPP_ACCOUNT_UNLINK' ? frontDoorTasks[0] : null;
+        const reminderStatusTask = frontDoorTasks.length === 1 &&
+          frontDoorTasks[0].intent === 'PROJECT_REMINDER_STATUS' ? frontDoorTasks[0] : null;
+        if (whatsappLinkTask || whatsappUnlinkTask || reminderStatusTask) {
+          const reply = async (text) => {
+            await transportAdapter.sendMessage(sender, { text });
+            return inboundResponse(JSON.stringify({
+              success: true,
+              handled: whatsappLinkTask ? 'whatsapp-account-link' :
+                whatsappUnlinkTask ? 'whatsapp-account-unlink' : 'project-reminder-status'
+            }), { headers: { 'Content-Type': 'application/json' } });
+          };
+          if (providerType !== 'GREEN_API' || !env?.DB?.prepare ||
+              typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+              env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32 ||
+              !inboundEventClaim?.token || !inboundMessageId) {
+            return await reply('This WhatsApp account operation is not available on this connection yet. No account or project settings were changed.');
+          }
+          const systemActorId = 'mrai-project-reminder-system';
+          const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
+          const actorResolution = await actorLinks.resolveActorForInbound({
+            provider: providerType, messageId: inboundMessageId,
+            processingToken: inboundEventClaim.token, senderAddress: sender, now: Date.now()
+          });
+          if (whatsappLinkTask) {
+            const code = String(whatsappLinkTask.entities?.invitation_code || '').trim().toUpperCase();
+            const projectId = String(whatsappLinkTask.entities?.project_id || '').trim();
+            const targetActorId = String(whatsappLinkTask.entities?.actor_id || '').trim();
+            const projectService = createD1ProjectApplicationService({
+              db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
+              resolveWorkspaceAuthorityContext: async () => null,
+              systemActorId, now: () => Date.now()
+            });
+            if (/^[A-F0-9]{24}$/.test(code)) {
+              const redeemed = await projectService.redeemProjectWhatsAppLinkInvitation({
+                actorId: systemActorId, code, provider: providerType,
+                messageId: inboundMessageId, processingToken: inboundEventClaim.token
+              });
+              return await reply(redeemed.ok
+                ? '✅ Your WhatsApp account is now linked to your mrAI project identity. You can receive project reminders only where you have separately opted in.'
+                : redeemed.code === 'WHATSAPP_LINK_CODE_INVALID' || redeemed.code === 'WHATSAPP_LINK_INVITATION_EXPIRED'
+                  ? 'That linking code is invalid or has expired. Ask the project owner to issue a new one. No account was linked.'
+                  : 'I could not complete that account link safely. The code may already have been used or this WhatsApp identity may not be verified. No reminder has been sent.');
+            }
+            if (actorResolution?.ok !== true) {
+              return await reply('I could not verify your WhatsApp identity for this project action. Check that the Green-API webhook verification token is configured, then try again. Nothing was changed.');
+            }
+            if (!projectId || !targetActorId) {
+              return await reply('To invite a project member, send the project ID and that member’s exact internal actor ID. I will create a one-time code for you to share privately with them.');
+            }
+            const invitation = await projectService.createProjectWhatsAppLinkInvitation({
+              actorId: actorResolution.actorId, projectId, targetActorId
+            });
+            if (!invitation.ok) {
+              return await reply(invitation.code === 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT'
+                ? 'That actor is not the project owner or an assigned work-item owner. No invitation was created.'
+                : invitation.code === 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED'
+                  ? 'You do not have permission to invite this project member.'
+                  : 'I could not create that invitation. Check the project ID, member actor ID and your project permissions. Nothing was linked.');
+            }
+            return await reply('🔐 One-time WhatsApp link code: *' + invitation.code +
+              '*\nExpires: ' + new Date(invitation.expiresAt).toISOString() +
+              '\nShare this code privately with the intended project member. They must send the code to mrAI from their own Green-API WhatsApp chat. The code is single-use; do not post it in a group.');
+          }
+          if (whatsappUnlinkTask) {
+            if (actorResolution?.ok !== true) {
+              return await reply('I could not verify a linked WhatsApp account for this sender. No account link was changed.');
+            }
+            const projectService = createD1ProjectApplicationService({
+              db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
+              resolveWorkspaceAuthorityContext: async () => null,
+              systemActorId, now: () => Date.now()
+            });
+            const revoked = await projectService.revokeProjectWhatsAppActorLink({
+              actorId: actorResolution.actorId
+            });
+            return await reply(revoked.ok
+              ? 'Your WhatsApp account link has been revoked. mrAI will no longer send project reminders to this account.'
+              : 'No active WhatsApp account link was found to revoke. No other project data was changed.');
+          }
+          if (reminderStatusTask) {
+            const projectId = String(reminderStatusTask.entities?.project_id || '').trim();
+            if (!projectId) return await reply('Which project ID should I check?');
+            if (actorResolution?.ok !== true) {
+              return await reply('I could not verify your WhatsApp identity for this project status request. No project data was changed.');
+            }
+            const projectService = createD1ProjectApplicationService({
+              db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
+              resolveWorkspaceAuthorityContext: async () => null,
+              systemActorId, now: () => Date.now()
+            });
+            const status = await projectService.readProjectReminderDeliveryStatus({
+              actorId: actorResolution.actorId, projectId
+            });
+            if (!status.ok) {
+              return await reply(status.code === 'PROJECT_ACCESS_NOT_AUTHORIZED'
+                ? 'You do not have permission to view reminder status for that project.'
+                : 'I could not retrieve reminder status. Check the project ID and try again.');
+            }
+            const totals = new Map();
+            for (const item of status.counts) {
+              const key = item.deliveryStatus || item.state;
+              totals.set(key, (totals.get(key) || 0) + item.count);
+            }
+            const lines = [...totals.entries()].map(([key, count]) => '• ' + key + ': ' + count);
+            const latest = status.recent.slice(0, 5).map(item =>
+              '• ' + item.reminderKind + ' — ' + item.state + ' / ' + item.deliveryStatus
+            );
+            return await reply('📊 *Project reminder status*\n' +
+              (lines.length ? lines.join('\n') : 'No reminders recorded yet.') +
+              (latest.length ? '\n\n*Latest activity*\n' + latest.join('\n') : '') +
+              '\n\nSENT means the provider accepted the message; DELIVERED means it reached WhatsApp; READ means WhatsApp reported it read. Read receipts may be unavailable when the recipient disables them.');
+          }
+        }
+
         if (!buttonPayload && !locationObj && frontDoorClarification &&
             frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           await transportAdapter.sendMessage(sender, { text: frontDoorClarification });
