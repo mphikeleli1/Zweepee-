@@ -207,3 +207,121 @@ The following are confirmed in the current branch source, not hypothetical desig
 5. A person chatting on behalf of a team must remain individually accountable. The system must record both the human actor and the organisational principal/context, without treating the team name as an authenticated person.
 
 These findings reinforce the reset decision: build a generic organisation/resource/policy/work model before enabling team invitations or shared execution.
+
+
+## 15. Project and team operating system
+
+Project management is a first-class mrAI capability, not a thin task-list feature and not a separate isolated product. It must work for a two-person team, a department, a school, a construction project, a professional practice, a company programme or a cross-organisation partnership.
+
+### 15.1 Conversational experience
+
+A person can start with an ordinary request such as:
+- "We need to open a new branch."
+- "Organise the school fundraiser."
+- "Plan the clinic's vaccination day."
+- "We have a building project. Keep everyone on track."
+- "Help our team launch this product."
+- "Show me what is overdue."
+
+mrAI should clarify only what materially affects safe planning, using one short question at a time. It should propose a plain-language project outline, outcomes, workstreams, tasks, owners, due dates, dependencies, milestones, resources and check-ins. It should distinguish confirmed facts from suggestions and never silently invent commitments, budgets, dates or assignments.
+
+People should be able to update work naturally: "I've finished the site inspection", "Move my deadline to Friday", "The supplier is delayed", "I need help", "Who is waiting on me?", "What changed since yesterday?" The system translates these into validated state transitions, asks for clarification when ambiguous, and shows a concise confirmation.
+
+### 15.2 Project domain model
+
+Keep separate, durable entities for:
+- project and programme, with purpose, outcomes, sponsor, owning organisation/legal entity, scope, status and version;
+- workstream and phase;
+- milestone and deliverable, with acceptance criteria and evidence;
+- work item/task, with accountable owner, responsible assignees, collaborators, priority, estimate, due date, status and version;
+- dependency and blocker, including typed relationships and cycle detection;
+- team, role assignment and project-specific membership;
+- decision, approval and change request;
+- risk, issue, assumption and dependency register (RAID);
+- budget, cost commitment, purchase request and resource allocation, each with separate authority and approval controls;
+- document, communication, meeting, action item and report;
+- schedule, calendar event, reminder and notification preference;
+- immutable event history and current-state projection.
+
+A task is not the same as a project; a team is not the same as an organisation; a milestone is not a due date; a suggestion is not an approved commitment; and a status message is not proof of completion.
+
+### 15.3 Project lifecycle and orchestration
+
+Support configurable but deterministic project lifecycle states such as proposed, planning, awaiting approval, active, paused, at risk, blocked, completed, cancelled and archived. State transitions must have explicit preconditions and evidence where needed.
+
+mrAI should:
+- turn an agreed outcome into a proposed work breakdown structure;
+- identify missing information, unrealistic sequencing and dependencies;
+- let accountable people approve the plan before it becomes commitments;
+- assign tasks only with explicit agreement or a previously authorised assignment policy;
+- coordinate cross-team hand-offs and queues;
+- track progress against milestones and accepted deliverables, not merely optimistic chat messages;
+- detect overdue work, blocked dependencies, resource conflicts and schedule risk;
+- request updates from the right people without spamming everyone;
+- escalate according to an approved escalation policy;
+- record decisions, scope changes and their impact on time/cost/resources;
+- prepare status reports from verified project state and identify unknowns;
+- support pause, resume, cancellation and orderly closure with outstanding work accounted for.
+
+AI may propose task decomposition, estimates, schedules, risks and summaries. Deterministic services validate identities, permissions, dates, dependencies, budgets, approvals, status transitions, notifications and execution. Human owners approve material commitments and changes.
+
+### 15.4 Collaboration and accountability
+
+A project can include internal teams, external contractors, clients, suppliers and partner organisations. Their access must be limited to the specific project work and resources they need. External collaboration must not grant access to the host organisation's unrelated records.
+
+For each work item retain:
+- who requested it;
+- who is accountable;
+- who is responsible for doing it;
+- who may collaborate or observe;
+- who approved it and under what authority;
+- who changed its scope, due date, status or assignment;
+- what evidence supports completion;
+- when the change occurred and which version it replaced.
+
+Support workload views and progress reporting without exposing confidential content. Allow private work notes only where the relevant policy permits; do not confuse private notes with the shared project record.
+
+### 15.5 Scheduling, reminders and communication
+
+Scheduling must account for time zones, working calendars, holidays, availability, dependencies and user notification preferences. A reminder is not an assignment, a delivery receipt is not acknowledgement, and acknowledgement is not completion.
+
+Use durable, idempotent notification jobs with retry and delivery status. Provide sensible defaults and quiet, relevant reminders. Escalation and group notifications require policy and user preference controls. Never create calendar events, contact external participants or send consequential communications merely because a model suggested them.
+
+### 15.6 Project governance and controls
+
+Support project-specific authority without making every project manager an organisation administrator. A project lead may coordinate work but cannot automatically approve spend, change employment records, access professional files or bind a legal entity.
+
+Budget and procurement controls must include exact currency, limits, cost centre/legal entity, approval chain, separation of duties, version-bound approvals and reconciliation. Scope, budget, deadline and deliverable changes must be explicit, with impact previews and authorised approval.
+
+Project completion requires accepted deliverables and closure checks appropriate to the project type. A chat statement such as "done" can update a reported status, but must not be treated as verified evidence where objective acceptance is required.
+
+### 15.7 Project UX acceptance tests
+
+- A non-technical person can start, understand and update a project through short WhatsApp messages without training.
+- mrAI asks one useful question at a time and does not force a lengthy project setup form.
+- A project plan is visibly a proposal until an authorised person approves it.
+- Tasks can be owned by people or teams while preserving individual accountability.
+- Cross-team dependencies and hand-offs remain visible to authorised participants.
+- A participant sees only their permitted work and project information.
+- External partners cannot discover unrelated organisational data.
+- Deadline, scope, budget and assignment changes are versioned and approved where required.
+- Blockers, overdue tasks and risks are surfaced with actionable next steps.
+- Reports distinguish verified progress, user-reported progress, estimates and unknowns.
+- Reminders are relevant, idempotent, preference-aware and auditable.
+- Project pause, interruption, staff departure and handover do not lose work history.
+- Concurrent updates cannot silently overwrite one another.
+- AI suggestions never become commitments, payments, procurement, messages or schedule changes without deterministic validation and required approval.
+
+### 15.8 Delivery order
+
+Build the project operating system only after the shared organisation, resource policy, identity and work-item foundations are settled. Then deliver a vertical slice:
+1. Create project and approve a simple plan.
+2. Create and assign work items to named people/team queues.
+3. Update status and attach completion evidence.
+4. Track dependency and blocker states.
+5. Produce a verified progress summary.
+6. Add controlled reminders and escalation.
+7. Add scope/change approvals, resources and budget controls.
+8. Add cross-organisation/external collaboration and specialised templates.
+
+Do not begin by implementing a large Gantt chart or copying the surface of a traditional project-management app. The core product is reliable coordination and follow-through through conversation.
