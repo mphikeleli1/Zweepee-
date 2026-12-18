@@ -107,6 +107,19 @@ test('Core hash binds once to the exact Worker actor and processing token', asyn
   });
 });
 
+test('phase markers are claim-token-bound and never downgrade SIDE_EFFECT', async () => {
+  const db = statefulD1();
+  const callbacks = callbacksFor(db);
+  await callbacks.bindCoreMessageHash(identity);
+  assert.deepEqual(await callbacks.markPhase({ identity, phase: 'SESSION_MUTATION' }), { ok: true, phase: 'SESSION_MUTATION' });
+  assert.deepEqual(await callbacks.markPhase({ identity, phase: 'SIDE_EFFECT' }), { ok: true, phase: 'SIDE_EFFECT' });
+  assert.deepEqual(await callbacks.markPhase({ identity, phase: 'SAFE_PREPARATION' }), { ok: true, phase: 'SAFE_PREPARATION' });
+  assert.equal(db.row.processing_phase, 'SIDE_EFFECT');
+  assert.deepEqual(await callbacks.markPhase({ identity: { ...identity, token: 'stale-token' }, phase: 'SESSION_MUTATION' }), {
+    ok: false, code: 'CORE_INBOUND_PHASE_NOT_RECORDED'
+  });
+});
+
 test('prepared Core results are encrypted and token-bound in the Worker event row', async () => {
   const db = statefulD1();
   const callbacks = callbacksFor(db);
