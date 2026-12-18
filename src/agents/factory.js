@@ -12,7 +12,7 @@ export class RuleBookDataLoader {
       problem: options.problem || '',
       core_functions: options.core_functions || [],
       price_fetchers: options.price_fetchers || [],
-      boundary: options.boundary || 'mrAI prepares, routes, evidences. Registered professional certifies/advises.',
+      boundary: options.boundary || 'mrAI helps organise and prepare the work. A suitably qualified professional provides advice and signs off work that requires professional judgement.',
       monetisation: options.monetisation || 'free or flat preparation fee',
       line: options.line || '',
       evidence_chain: options.evidence_chain || [],
