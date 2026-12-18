@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { GoogleWorkspaceOAuth, GOOGLE_WORKSPACE_SCOPES } from '../src/integrations/googleWorkspace.js';
+import { GoogleWorkspaceOAuth, GOOGLE_WORKSPACE_SCOPES, GOOGLE_REQUIRED_SCOPES } from '../src/integrations/googleWorkspace.js';
 
 const secret = 'test-google-token-encryption-secret-long-enough-32-chars';
 
@@ -22,14 +22,14 @@ function memoryDb() {
                 const saved = states.get(args[0]);
                 if (!saved || saved.expires_at <= args[1]) return null;
                 states.delete(args[0]);
-                return { user_id: saved.user_id, return_to: saved.return_to, expires_at: saved.expires_at };
+                return { user_id: saved.user_id, return_to: saved.return_to, requested_scopes: saved.requested_scopes, expires_at: saved.expires_at };
               }
               return null;
             },
             async run() {
               if (sql.includes('INSERT INTO mrai_google_oauth_states')) {
                 states.set(args[0], {
-                  user_id: args[1], return_to: args[2], expires_at: args[3], created_at: args[4]
+                  user_id: args[1], return_to: args[2], requested_scopes: args[3], expires_at: args[4], created_at: args[5]
                 });
               }
               if (sql.includes('INSERT INTO mrai_google_accounts')) {
@@ -78,6 +78,10 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
   assert.equal(parsed.searchParams.get('response_type'), 'code');
   const requestedScopes = new Set(parsed.searchParams.get('scope').split(' '));
   for (const scope of GOOGLE_WORKSPACE_SCOPES) assert.ok(requestedScopes.has(scope), 'authorization URL must request ' + scope);
+  assert.equal(requestedScopes.has('https://www.googleapis.com/auth/drive'), false, 'full Drive access must not be requested');
+  assert.equal(requestedScopes.has('https://www.googleapis.com/auth/contacts'), false, 'unimplemented Contacts access must not be requested');
+  assert.equal(requestedScopes.has('https://www.googleapis.com/auth/tasks'), false, 'unimplemented Tasks access must not be requested');
+  assert.equal(db.states.get(stateHash).requested_scopes, [...GOOGLE_WORKSPACE_SCOPES].sort().join(' '));
   assert.equal(parsed.searchParams.get('include_granted_scopes'), 'true', 'Google upgrades must preserve previously granted scopes');
   const stateHash = createHash('sha256').update(state).digest('hex');
   assert.equal(db.states.has(state), false, 'raw OAuth state must not be stored in D1');
@@ -89,6 +93,10 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
     returnTo: 'GREEN_API', connected: true
   });
   assert.ok(db.accounts.has('27820000000:person@example.com'));
+  await assert.rejects(
+    oauth.getAccessToken({userId:'27820000000',email:'person@example.com',requiredScopes:[GOOGLE_REQUIRED_SCOPES.drive]}),
+    /GOOGLE_REQUIRED_SCOPE_NOT_GRANTED/
+  );
   assert.equal(db.states.has(stateHash), false, 'hashed OAuth state must be consumed after use');
   assert.deepEqual(calls, [
     'https://oauth2.googleapis.com/token',
@@ -145,6 +153,7 @@ test('Google OAuth invokes an injected fetch implementation with the Worker glob
   const state = new URL(authorizationUrl).searchParams.get('state');
   const result = await oauth.completeAuthorization({ code: 'test-code', state });
   assert.equal(result.connected, true);
+  await assert.doesNotReject(oauth.getAccessToken({userId:'test-user',email:'person@example.com',requiredScopes:[GOOGLE_REQUIRED_SCOPES.drive]}));
   assert.deepEqual(calls, [
     'https://oauth2.googleapis.com/token',
     'https://www.googleapis.com/oauth2/v2/userinfo'
