@@ -5,7 +5,7 @@ import { createProjectEvidenceRuntime } from '../src/core/projects/projectEviden
 function dependencies(overrides={}) {
   const bucket={put:async()=>({}),get:async()=>null,delete:async()=>{}};
   const db={prepare(){return {bind(){return {run:async()=>({meta:{changes:1}}),first:async()=>null,all:async()=>({results:[]})};}};}};
-  const applicationService={authorizeEvidenceAction:async()=>true,finalizePendingEvidenceDeletion:async()=>({ok:true}),readEvidenceAudit:async()=>({ok:true,events:[]})};
+  const applicationService={authorizeEvidenceAction:async()=>true,authorizeEvidenceRecovery:async()=>true,finalizePendingEvidenceDeletion:async()=>({ok:true}),readEvidenceAudit:async()=>({ok:true,events:[]})};
   return {db,encryptionSecret:'a-dedicated-test-evidence-secret-long-enough',quarantineBucket:{...bucket},evidenceBucket:{...bucket},scanner:{scan:async()=>({clean:true,provider:'test-scanner'})},applicationService,systemActorId:'mrai-system-evidence',now:()=>100,...overrides};
 }
 
