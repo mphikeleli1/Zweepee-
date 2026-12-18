@@ -123,3 +123,27 @@ test('persistence refuses a plan whose dependency has not been persisted first',
   assert.equal(result.code, 'PROFESSIONAL_PROJECT_PLAN_ITEM_INVALID');
   assert.equal(calls, 0);
 });
+
+
+test('professionally sensitive report work packages require an independent human review', () => {
+  const plan = buildProfessionalProjectWorkPlan(input);
+  const reports = plan.workItems.find((item) => item.workstreamId === 'reports_and_documents');
+  const intake = plan.workItems.find((item) => item.workstreamId === 'enquiries_intake');
+  assert.equal(reports.requiresReview, true);
+  assert.equal(intake.requiresReview, false);
+});
+
+test('review requirement is carried into the typed project creation command', async () => {
+  const plan = buildProfessionalProjectWorkPlan(input);
+  const calls = [];
+  const service = { async applyCommand(args) {
+    calls.push(args);
+    return { ok: true, project: { version: args.command.expectedVersion + 1 } };
+  } };
+  const result = await applyProfessionalProjectWorkPlan({
+    projectService: service, plan, expectedProjectVersion: 1, ownerConfirmed: true
+  });
+  assert.equal(result.ok, true);
+  const reportCall = calls.find((call) => call.command.workItem.workstreamId === 'reports_and_documents');
+  assert.equal(reportCall.command.workItem.requiresReview, true);
+});
