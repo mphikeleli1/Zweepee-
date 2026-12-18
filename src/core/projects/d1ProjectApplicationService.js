@@ -76,7 +76,8 @@ export function createD1ProjectApplicationService({
   const projects = createD1ProjectStore(db, { encryptionSecret });
   const authority = createD1OrganizationAuthorityStore(db);
   const projectApprovalStore = createD1ApprovalStore(db);
-  const evidenceLedger = createD1ProjectEvidenceLedger(db, { auditStore:createD1ProjectEvidenceAuditStore(db) });
+  const evidenceAuditStore = createD1ProjectEvidenceAuditStore(db);
+  const evidenceLedger = createD1ProjectEvidenceLedger(db, { auditStore:evidenceAuditStore });
   const evidenceStorage = evidenceBucket
     ? createProjectEvidenceStorage({ bucket: evidenceBucket, encryptionSecret: evidenceEncryptionSecret })
     : null;
@@ -136,6 +137,25 @@ export function createD1ProjectApplicationService({
       }});
     },
 
+    /**
+     * Read evidence lifecycle history only with both project read and organisation audit authority.
+     */
+    async readEvidenceAudit({ actorId, projectId, evidenceId, limit=100 } = {}) {
+      if (![actorId,projectId,evidenceId].every(v => ID.test(v || '')) || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_QUERY_INVALID' };
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok:false, code:'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe:true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+      for (const permissionKey of ['project.read','audit.read']) {
+        const permission = await authority.authorize({ actorId, organizationId:resolved.organizationId, businessId:resolved.businessId ?? null, permissionKey, now:timestamp });
+        if (permission.ok !== true || permission.allowed !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_NOT_AUTHORIZED' };
+      }
+      const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId:project.workspaceId });
+      if (!record) return { ok:false, code:'PROJECT_EVIDENCE_NOT_FOUND' };
+      return evidenceAuditStore.list({ evidenceId, projectId, workspaceId:project.workspaceId, limit });
+    },
     /**
      * Read an existing project evidence object only after project and
      * classification-specific authority checks. No caller-supplied storage key.
