@@ -20,7 +20,7 @@ export async function runProjectReminderReconciliationPage({
   try {
     cursor = await db.prepare(`SELECT last_project_id
       FROM core_v2_project_reminder_reconcile_cursor
-      WHERE cursor_name='ACTIVE_PROJECTS' LIMIT 1`).first();
+      WHERE cursor_name=? LIMIT 1`).bind('ACTIVE_PROJECTS').first();
     if (!cursor) return { ok: false, code: 'PROJECT_REMINDER_CURSOR_NOT_INITIALISED' };
     page = await db.prepare(`SELECT project_id
       FROM core_v2_projects
