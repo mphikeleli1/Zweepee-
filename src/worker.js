@@ -23,6 +23,7 @@ import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js'
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
 import { encryptInboundPayload } from './whatsapp/inboundPayloadCrypto.js';
+import { markWhatsAppInboundIdentityVerified } from './core/projects/verifiedWhatsAppRecipient.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
@@ -1308,6 +1309,21 @@ const worker = {
           }, request.headers.get('x-mrai-inbound-replay-token'), env?.EXECUTION_DATA_ENCRYPTION_KEY);
           if (!inboundEventClaim.claimed) {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
+          }
+          // A provider-authenticated inbound message is proof of control of its
+          // sender address. Green-API identity proof is recorded only when the
+          // dedicated webhook bearer secret is configured and validated above.
+          const identityProofVerified = providerType === 'META_WEBHOOK' ||
+            (providerType === 'GREEN_API' &&
+             typeof env?.GREEN_API_WEBHOOK_TOKEN === 'string' &&
+             env.GREEN_API_WEBHOOK_TOKEN.length >= 24);
+          if (identityProofVerified) {
+            const identityProof = await markWhatsAppInboundIdentityVerified(
+              env?.DB, providerType, inboundMessageId, inboundEventClaim.token
+            );
+            if (!identityProof.ok) {
+              console.warn('[whatsapp-identity] inbound proof was not recorded:', identityProof.code);
+            }
           }
         }
         // Acknowledge receipt immediately with WhatsApp's native typing indicator.
