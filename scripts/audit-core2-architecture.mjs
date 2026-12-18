@@ -81,7 +81,9 @@ export async function collectCore2ArchitectureAudit() {
     "new EmploymentJourneyEngine(env.DB)",
     "new JobSeekerOnboardingEngine(env.USERS_KV)",
     "new RestaurantMenuService(env?.DB)",
-    "fulfillVerifiedFoodOrder({ env, restaurantOrders"
+    "fulfillVerifiedFoodOrder({ env, restaurantOrders",
+    "new MCPServerAdapter(matching, p2p, a2a)",
+    "new ExternalAgentInteropAdapter(matching)"
   ].filter(marker => worker.includes(marker));
 
   const workerPostCoreDomainDispatchMarkers = [
