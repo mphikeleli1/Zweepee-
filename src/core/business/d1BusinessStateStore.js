@@ -23,7 +23,18 @@ function validRecord(record) {
       !record.ledger.seq || typeof record.ledger.seq !== 'object' ||
       !Number.isSafeInteger(record.ledger.seq.QUOTE) || record.ledger.seq.QUOTE < 0 ||
       !Number.isSafeInteger(record.ledger.seq.INVOICE) || record.ledger.seq.INVOICE < 0 ||
-      !Array.isArray(record.ledger.docs)) return false;
+      !Array.isArray(record.ledger.docs) || record.ledger.docs.length > 500) return false;
+  for (const doc of record.ledger.docs) {
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc) ||
+        !['QUOTE', 'INVOICE'].includes(doc.kind) ||
+        typeof doc.no !== 'string' || !doc.no.trim() ||
+        typeof doc.customer !== 'string' || !doc.customer.trim() ||
+        typeof doc.total !== 'number' || !Number.isFinite(doc.total) || doc.total < 0 ||
+        typeof doc.date !== 'string' ||
+        typeof doc.business !== 'string' ||
+        typeof doc.text !== 'string' ||
+        typeof doc.paid !== 'boolean') return false;
+  }
   if (record.profile !== null && (
     !record.profile || typeof record.profile !== 'object' || Array.isArray(record.profile) ||
     typeof record.profile.business !== 'string' || !record.profile.business.trim()
