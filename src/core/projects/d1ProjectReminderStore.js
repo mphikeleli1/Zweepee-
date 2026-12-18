@@ -171,6 +171,27 @@ export function createD1ProjectReminderStore(db) {
       } catch (_) { return { ok: false, code: 'PROJECT_REMINDER_UPDATE_UNAVAILABLE', retrySafe: true }; }
     },
 
+    async releaseClaim({ dedupeKey, now, retryAfterMs = 5 * 60 * 1000, errorCode = 'DELIVERY_NOT_ATTEMPTED' } = {}) {
+      if (typeof dedupeKey !== 'string' || !dedupeKey.trim() || dedupeKey.length > 1024 ||
+          !validTime(now) || !Number.isSafeInteger(retryAfterMs) ||
+          retryAfterMs < 60 * 1000 || retryAfterMs > 60 * 60 * 1000 ||
+          typeof errorCode !== 'string' || !/^[A-Z0-9_]{1,80}$/.test(errorCode)) {
+        return { ok: false, code: 'PROJECT_REMINDER_RELEASE_INPUT_INVALID' };
+      }
+      try {
+        const result = await db.prepare(`UPDATE core_v2_project_reminder_outbox
+          SET state='PENDING', lease_until=NULL, claimed_at=NULL,
+              scheduled_at=MAX(scheduled_at, ?), last_error_code=?, updated_at=?
+          WHERE dedupe_key=? AND state='CLAIMED'`)
+          .bind(now + retryAfterMs, errorCode, now, dedupeKey).run();
+        return Number(result?.meta?.changes || 0) === 1
+          ? { ok: true, retryAt: now + retryAfterMs }
+          : { ok: false, code: 'PROJECT_REMINDER_NOT_CLAIMED' };
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_REMINDER_RELEASE_UNAVAILABLE', retrySafe: true };
+      }
+    },
+
     async cancelPendingForActor({ projectId, actorId, now } = {}) {
       if (![projectId, actorId].every((value) => ID.test(value || '')) || !validTime(now)) {
         return { ok: false, code: 'PROJECT_REMINDER_CANCEL_INVALID' };
