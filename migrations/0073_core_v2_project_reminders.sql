@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS core_v2_project_reminder_preferences (
   time_zone TEXT NOT NULL,
   lead_times_json TEXT NOT NULL,
   consented_at INTEGER,
+  revoked_at INTEGER,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (project_id, actor_id),
   CHECK ((enabled = 0) OR (consented_at IS NOT NULL))
