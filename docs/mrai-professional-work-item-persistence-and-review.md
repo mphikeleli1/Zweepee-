@@ -4,7 +4,7 @@ Professional work items now use the existing universal project aggregate rather 
 
 ## Specialist fields
 
-A work item can carry its declared workstream, description, priority, accountable owner, creator, due date, dependencies, acceptance criteria, evidence references and an explicit `requiresReview` policy. Owners, due dates, priority, description and acceptance criteria can be updated through a typed command. Reassignment is recorded with the assigning actor, previous owner, new owner and timestamp; a new assignee must be an active member of the same workspace. Unassignment is explicit. The project itself remains bound to its registered professional profile. Workstream IDs are bounded slugs; the specialist profile layer supplies the allowed workstream definitions.
+A work item can carry its declared workstream, description, priority, accountable owner, creator, due date, dependencies, acceptance criteria, evidence references and an explicit `requiresReview` policy. Owners, due dates, priority, description and acceptance criteria can be updated through a typed command. Initial assignment and reassignment both require an active member of the same workspace. Reassignment is recorded with the assigning actor, previous owner, new owner and timestamp; unassignment is explicit. The project itself remains bound to its registered professional profile. Workstream IDs are bounded slugs; the specialist profile layer supplies the allowed workstream definitions.
 
 ## Independent review gate
 
@@ -16,7 +16,7 @@ For items marked `requiresReview`:
 4. Only that named reviewer can decide `APPROVED` or `CHANGES_REQUIRED`.
 5. A deliverable cannot be marked done until its review is approved and its evidence references resolve to registered project evidence.
 
-Review request and decision are separate typed, versioned project commands with dedicated permissions. The review request captures the exact evidence-reference set being reviewed; acceptance must present that same set, preventing a reviewer-approved item from being completed against substituted evidence. Self-review and non-member review fail closed. Work status transitions are explicit: work cannot jump from not-started directly to done, bypass review, or reopen a completed/cancelled item.
+Review request and decision are separate typed, versioned project commands with dedicated permissions. The review request captures the exact evidence-reference set being reviewed; acceptance must present that same set, preventing a reviewer-approved item from being completed against substituted evidence. Evidence cannot be added or unregistered while review is pending or approved, and evidence supporting completed work cannot be unregistered. Self-review and non-member review fail closed. Work status transitions are explicit: work cannot jump from not-started directly to done, bypass review, or reopen a completed/cancelled item.
 
 ## Persistence and boundaries
 
