@@ -5,6 +5,7 @@
 import { encryptCoreRecord, decryptCoreRecord, hasCoreRecordEncryptionKey } from '../persistence/encryptedRecord.js';
 
 const TABLE = 'core_v2_tasks';
+const recordContext = (record) => ({ table: TABLE, actorId: record.actorId, recordId: record.taskId, version: record.version, status: record.status });
 
 const IMMUTABLE_TASK_FIELDS = Object.freeze([
   'schemaVersion', 'taskId', 'actorId', 'interpretationId', 'inboundEventId',
@@ -14,7 +15,7 @@ const IMMUTABLE_TASK_FIELDS = Object.freeze([
 ]);
 
 async function sameTaskIdentity(existingJson, incoming, encryptionSecret) {
-  const existing = await decryptCoreRecord(existingJson, encryptionSecret);
+  const existing = await decryptCoreRecord(existingJson, encryptionSecret, recordContext(incoming));
   if (!existing) return false;
   return IMMUTABLE_TASK_FIELDS.every((field) => {
     const left = field === 'inboundMessageHash' ? (existing[field] || null) : existing[field];
@@ -25,7 +26,7 @@ async function sameTaskIdentity(existingJson, incoming, encryptionSecret) {
 
 async function decode(row, encryptionSecret) {
   if (!row || typeof row.record_json !== 'string') return null;
-  const record = await decryptCoreRecord(row.record_json, encryptionSecret);
+  const record = await decryptCoreRecord(row.record_json, encryptionSecret, { table: TABLE, actorId: row.actor_id, recordId: row.task_id, version: row.version, status: row.status });
   if (!record || record.schemaVersion !== 1 || record.actorId !== row.actor_id ||
       record.taskId !== row.task_id || record.status !== row.status ||
       record.version !== row.version || record.interpretationId !== row.interpretation_id ||
@@ -58,7 +59,7 @@ export function createD1TaskStore(db, { encryptionSecret } = {}) {
       }
       if (found !== 0) return false;
       const encryptedRecords = await Promise.all(records.map((record) =>
-        encryptCoreRecord(record, encryptionSecret)));
+        encryptCoreRecord(record, encryptionSecret, recordContext(record))));
       if (encryptedRecords.some((value) => !value)) return false;
       const statements = records.map((record, index) => db.prepare(
         `INSERT INTO ${TABLE}
@@ -121,7 +122,7 @@ export function createD1TaskStore(db, { encryptionSecret } = {}) {
     },
 
     async compareAndSwap(actorId, taskId, expectedVersion, expectedStatus, nextRecord) {
-      const encrypted = await encryptCoreRecord(nextRecord, encryptionSecret);
+      const encrypted = await encryptCoreRecord(nextRecord, encryptionSecret, recordContext(nextRecord));
       if (!encrypted) return false;
       const result = await db.prepare(
         `UPDATE ${TABLE}
