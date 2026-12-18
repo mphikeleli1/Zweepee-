@@ -2583,13 +2583,6 @@ export class WhatsAppSessionEngine {
   }
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatch = null) {
-    console.log('[session-entry] dispatch context', JSON.stringify({
-      hasInternalDispatch: !!internalDispatch,
-      dispatch: String(internalDispatch?.dispatch || ''),
-      intent: String(internalDispatch?.intent || ''),
-      destinationId: String(internalDispatch?.destinationId || ''),
-      hasBusinessClarification: !!internalDispatch && internalDispatch.intent === 'BUSINESS_HELP'
-    }));
     // Account-erasure requests and confirmations are dispatched only after the Core gate below.
 
     // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
@@ -4167,7 +4160,9 @@ export class WhatsAppSessionEngine {
     // choice contract. Separate requests are left for the normal interruption
     // path, which parks this pending state instead of consuming it.
     const pendingBusinessChoice = session.pendingBusinessOperationClarification;
-    const activeResponse = frontDoorInterpretation?.active_journey_response;
+    // Use the same immutable front-door result captured at method entry.
+    // Later compatibility helpers must not replace or drop the answer contract.
+    const activeResponse = gateInterpretation?.interpretation?.active_journey_response;
     const ownsBusinessChoice = pendingBusinessChoice &&
       activeResponse?.is_answer === true &&
       activeResponse?.journey_type === 'business-operation-clarification' &&
