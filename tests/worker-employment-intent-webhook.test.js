@@ -2020,6 +2020,46 @@ test('generic Google connection asks which service before requesting permissions
   assert.doesNotMatch(reply,/accounts.google.com|authorization code/i);
 });
 
+test('Google Workspace service choice survives a WhatsApp follow-up and clears after selection', async () => {
+  const message = 'Connect my Google account';
+  const first = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('GOOGLE_ACCOUNT_CONNECT', message, 'connect Google account')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const savedAfterQuestion = JSON.parse(first.sessionKvValues[`session:${sender}`]);
+  assert.equal(savedAfterQuestion.pendingGoogleCapabilitySelection, true,
+    'the service-selection question must be durable across WhatsApp turns');
+
+  const followUp = 'Drive and Docs';
+  const second = await sendWhatsAppMessage({
+    text: followUp,
+    initialState: completedState(),
+    sessionsKv: first.sessionsKv,
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        ...task('GOOGLE_ACCOUNT_CONNECT', followUp, 'connect Google Drive and Docs'),
+        entities: { capability: 'Drive and Docs' }
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.match(JSON.stringify(second.aiInputs), /Google Workspace service selection/,
+    'Core interpretation must receive the pending service-selection context');
+  const savedAfterSelection = JSON.parse(second.sessionKvValues[`session:${sender}`]);
+  assert.equal(savedAfterSelection.pendingGoogleCapabilitySelection, undefined,
+    'the pending selection must clear once the user has selected services');
+  const reply = second.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Google connection is not configured yet/i);
+});
+
 test('unvalidated Google Drive request cannot fall through to a legacy raw-text handler', async () => {
   const original = completedState();
   const message = 'Show my Drive files';
