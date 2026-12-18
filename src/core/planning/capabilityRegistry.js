@@ -53,6 +53,13 @@ const INTENT_CAPABILITIES = Object.freeze({
   APPLICATION_ANSWER_CORRECTION: 'employment.candidate',
   APPLICATION_PACK_ANSWER: 'employment.candidate',
   PUBLIC_TENDERS: 'public.procurement',
+  ACCOMMODATION: 'travel.booking',
+  IMMIGRATION_DIASPORA: 'services.sa_administration',
+  FAMILY_LIFE_EVENTS: 'services.sa_administration',
+  PROPERTY_MUNICIPAL: 'services.sa_administration',
+  GROUPS_STOKVELS: 'payments',
+  PUBLIC_SERVICE_GOVERNMENT: 'services.sa_administration',
+  SAFETY_SECURITY: 'trust.disputes',
   SMALL_TALK_GREETING: 'conversation',
   OTHER: 'clarification'
 });
