@@ -123,19 +123,10 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
     if (!validIdentity(identity)) return fail('INVALID_CORE_INBOUND_IDENTITY');
     const encoded = await encryptedResult(result);
     if (!encoded.ok) return encoded;
-    const unresolved = await hasUnresolvedActions(identity);
-    const row = await db.prepare(`
-      SELECT processing_phase FROM whatsapp_inbound_events
-      WHERE provider = ? AND message_id = ? AND actor_id = ?
-        AND core_message_hash = ? AND status = 'PROCESSING' AND processing_token = ?
-      LIMIT 1
-    `).bind(
-      identity.provider, identity.eventId, identity.actorId,
-      identity.messageHash, identity.token
-    ).first();
-    if (!row) return fail('CORE_INBOUND_CLAIM_NOT_OWNED');
-    const safeToRetry = !unresolved && row.processing_phase === 'SAFE_PREPARATION';
-    const status = safeToRetry ? 'RETRYABLE' : 'UNCERTAIN';
+    // Until Core writes its own durable phase marker around every state
+    // mutation, a Core interruption is never proven safe for automatic replay.
+    // Preserve the prepared result and quarantine for reconciliation.
+    const status = 'UNCERTAIN';
     const timestamp = encodeTime(now);
     const updated = await db.prepare(`
       UPDATE whatsapp_inbound_events
@@ -146,12 +137,12 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
         AND status = 'PROCESSING' AND processing_token = ?
     `).bind(
       status, encoded.value, timestamp, timestamp,
-      safeToRetry ? 'CORE_PREPARATION_RETRYABLE' : 'CORE_OUTCOME_REQUIRES_RECONCILIATION',
+      'CORE_OUTCOME_REQUIRES_RECONCILIATION',
       identity.provider, identity.eventId, identity.actorId,
       identity.messageHash, identity.token
     ).run();
     return Number(updated?.meta?.changes || 0) === 1
-      ? { ok: true, status, retrySafe: safeToRetry }
+      ? { ok: true, status, retrySafe: false }
       : fail('CORE_INBOUND_RECOVERY_NOT_RECORDED');
   }
 
