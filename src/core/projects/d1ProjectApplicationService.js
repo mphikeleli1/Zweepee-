@@ -8,6 +8,8 @@
 import { applyProjectCommand } from './projectDomain.js';
 import { createD1ProjectStore } from './d1ProjectStore.js';
 import { createD1OrganizationAuthorityStore } from '../organizations/d1OrganizationAuthorityStore.js';
+import { createD1ApprovalStore } from '../policy/d1ApprovalStore.js';
+import { consumeProjectApproval } from './projectApprovalLedger.js';
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 
@@ -66,6 +68,7 @@ export function createD1ProjectApplicationService({
 
   const projects = createD1ProjectStore(db, { encryptionSecret });
   const authority = createD1OrganizationAuthorityStore(db);
+  const projectApprovalStore = createD1ApprovalStore(db);
 
   async function resolveAuthority(actorId, workspaceId) {
     if (!ID.test(actorId || '') || !ID.test(workspaceId || '')) return null;
@@ -161,8 +164,7 @@ export function createD1ProjectApplicationService({
             });
             return membership.ok === true && membership.active === true;
           },
-          ...(typeof verifyProjectApproval === 'function' ? {
-            verifyApproval: async (binding) => {
+          verifyApproval: async (binding) => {
               // The verifier is injected by trusted server composition. It must
               // consume an actor-, project-, action-, payload- and version-bound
               // single-use approval from the authoritative approval ledger.
@@ -172,14 +174,18 @@ export function createD1ProjectApplicationService({
                   !['project.schedule.baseline', 'project.procurement.award'].includes(binding.action)) {
                 return false;
               }
-              return (await verifyProjectApproval({
+              const approvalBinding = {
                 ...binding,
                 expectedProjectVersion: project.version,
                 organizationId: resolved.organizationId,
                 businessId: resolved.businessId ?? null
-              })) === true;
-            }
-          } : {})
+              };
+              if (typeof verifyProjectApproval === 'function') {
+                return (await verifyProjectApproval(approvalBinding)) === true;
+              }
+              const consumed = await consumeProjectApproval(projectApprovalStore, approvalBinding, timestamp);
+              return consumed.ok === true;
+          }
         }
       });
       if (!applied.ok) return applied;
