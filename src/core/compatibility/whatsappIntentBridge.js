@@ -21,70 +21,33 @@ function answerSchemaFor(contract) {
   });
 }
 
-function normalizeContractText(value) {
-  return String(value || '').trim().toLocaleLowerCase('en-ZA')
-    .replace(/[’']/g, "'")
-    .replace(/[.!?,;]+$/g, '')
-    .replace(/\\s+/g, ' ');
-}
-
-function uniquelyMatchingJourney(message, journeys) {
-  const normalized = normalizeContractText(message);
-  if (!normalized) return null;
-  const matches = journeys.filter((journey) => {
-    const contract = journey?.answerContract;
-    if (!contract || !['choice', 'control'].includes(contract.type)) return false;
-    const values = Array.isArray(contract.values) ? contract.values : [];
-    if (values.some((value) => normalizeContractText(value) === normalized)) return true;
-    if (contract.type !== 'choice') return false;
-    return Object.values(contract.aliases || {}).some((aliases) =>
-      Array.isArray(aliases) && aliases.some((alias) => normalizeContractText(alias) === normalized)
-    );
-  });
-  return matches.length === 1 ? matches[0] : null;
-}
-
-function makeCoreJourney(context = {}, message = '') {
-  const journeys = Array.isArray(context.activeJourneys)
-    ? context.activeJourneys.filter(Boolean)
-    : (context.activeJourney ? [context.activeJourney] : []);
-  if (!journeys.length) return null;
-  // When several journeys are parked, an exact answer/control may be routed
-  // only if exactly one saved answer contract accepts the complete message.
-  // This is merchant- and capability-neutral; it never selects by brand name.
-  const selectedJourney = journeys.length > 1
-    ? uniquelyMatchingJourney(message, journeys)
-    : null;
-  const active = journeys.length > 1
-    ? (selectedJourney ? [selectedJourney] : [])
-    : journeys;
-  if (!active.length) {
-    const identity = journeys.map((item) => String(item.type || 'journey')).sort().join('|');
-    return {
-      journeyId: 'legacy-multiple-' + hash(identity),
-      questionId: 'select-journey',
-      stateVersion: hash(identity),
-      capability: 'legacy.whatsapp',
-      question: 'There are multiple unfinished tasks. Ask which saved task the user means; do not advance any task.',
-      answerContract: { type: 'choice', values: [] },
-      answerSchema: answerSchemaFor({ type: 'choice', values: [] }),
-      legacyType: 'multiple-active-journeys'
-    };
-  }
-  const item = active[0];
+function makeCoreJourneyCandidate(item = {}) {
   const type = String(item.type || 'legacy-whatsapp-journey');
   const question = String(item.currentQuestion || item.question || item.journeyLabel || type);
   const step = String(item.step ?? 'current');
+  const identity = type + '|' + step + '|' + question;
   const contract = item.answerContract || { type: 'free_text' };
   return {
-    journeyId: 'legacy-' + hash(type),
+    journeyId: 'legacy-' + hash(identity),
     questionId: type + ':' + hash(step + '|' + question),
-    stateVersion: hash(type + '|' + step + '|' + question),
+    stateVersion: hash(identity),
     capability: 'legacy.whatsapp',
     question,
     answerContract: contract,
     answerSchema: answerSchemaFor(contract),
     legacyType: type
+  };
+}
+
+function makeCoreJourneyContext(context = {}) {
+  const journeys = Array.isArray(context.activeJourneys)
+    ? context.activeJourneys.filter(Boolean)
+    : (context.activeJourney ? [context.activeJourney] : []);
+  const candidates = journeys.map(makeCoreJourneyCandidate);
+  return {
+    activeJourney: candidates.length === 1 ? candidates[0] : null,
+    activeJourneys: candidates.length > 1 ? candidates : [],
+    candidates
   };
 }
 
@@ -171,8 +134,11 @@ function legacyEntities(entities = [], intent = '') {
  * that validated envelope and never selects or executes a handler.
  */
 export async function interpretWhatsAppWithCore(env, message, context = {}) {
-  const activeJourney = makeCoreJourney(context, message);
-  const result = await interpretInboundMessage(env, message, { activeJourney });
+  const journeyContext = makeCoreJourneyContext(context);
+  const result = await interpretInboundMessage(env, message, {
+    activeJourney: journeyContext.activeJourney,
+    activeJourneys: journeyContext.activeJourneys
+  });
   if (!result.ok) {
     const safeDiagnosticDetails = (details) => {
       if (!details || typeof details !== 'object' || Array.isArray(details)) return undefined;
@@ -237,14 +203,19 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
     confidence: task.confidence
   }));
   const disposition = envelope.journey.disposition;
-  const answer = disposition === 'ANSWER';
-  const help = disposition === 'HELP' && activeJourney?.legacyType !== 'multiple-active-journeys';
+  const selectedJourney = journeyContext.candidates.find((candidate) =>
+    candidate.journeyId === envelope.journey.journeyId &&
+    candidate.questionId === envelope.journey.questionId &&
+    candidate.stateVersion === envelope.journey.stateVersion
+  ) || null;
+  const answer = disposition === 'ANSWER' && !!selectedJourney;
+  const help = disposition === 'HELP' && !!selectedJourney;
   const active_journey_response = {
     is_answer: answer,
     is_help_request: help,
     evidence: answer || help ? message : '',
     answer_value: answer ? String(envelope.journey.answer.value) : '',
-    journey_type: answer || help ? (activeJourney?.legacyType || '') : ''
+    journey_type: answer || help ? (selectedJourney?.legacyType || '') : ''
   };
   return {
     ok: true,
@@ -253,7 +224,7 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
       tasks,
       droppedUnsupported: [],
       active_journey_response,
-      clarifying_question: disposition === 'UNCLEAR' || tasks.some(task => task.intent === 'OTHER') || (disposition === 'HELP' && activeJourney?.legacyType === 'multiple-active-journeys')
+      clarifying_question: disposition === 'UNCLEAR' || tasks.some(task => task.intent === 'OTHER') || (disposition === 'HELP' && journeyContext.candidates.length > 1 && !selectedJourney)
         ? 'You have more than one unfinished task. Which saved task do you mean? Your progress is unchanged.'
         : null
     },
