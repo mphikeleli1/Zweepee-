@@ -10,6 +10,7 @@
  * exact-batch persistence make a retry safe after a partial orchestration step.
  */
 import { interpretInboundMessage } from '../interpretation/interpreter.js';
+import { isValidatedInterpretation } from '../interpretation/validator.js';
 import { planValidatedTasks } from '../planning/planner.js';
 import { createTaskBatch, getTask } from '../tasks/taskManager.js';
 import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
@@ -172,6 +173,7 @@ async function coordinateClaimedInboundMessage({
   eventStore = null,
   eventClaimToken = null,
   messageHash = null,
+  validatedEnvelope = null,
   now = () => Date.now()
 }) {
   if (typeof actorId !== 'string' || !actorId.trim() ||
@@ -213,16 +215,32 @@ async function coordinateClaimedInboundMessage({
     activeCandidates.push(activeJourneyContext(journey, answerSchema));
   }
 
-  if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
-  const interpretation = await interpretInbound(env, message, activeCandidates.length > 1
-    ? { activeJourneys: activeCandidates }
-    : { activeJourney: activeCandidates[0] || null });
-  if (!interpretation.ok) return fail(interpretation.code, {
-    attempts: interpretation.attempts || [],
-    // Keep the original inbound payload in RECOVERY_REQUIRED when model
-    // interpretation fails; a transient AI failure must not consume the answer.
-    retrySafe: true
-  });
+  let interpretation;
+  if (validatedEnvelope !== null) {
+    // The Worker may hand over the exact envelope already validated by Core's
+    // WhatsApp bridge. Reuse it only when it was validated in this same isolate,
+    // against a no-journey context. Legacy journey identifiers are not Core
+    // journey authority, so any active Core journey requires fresh interpretation
+    // against its exact durable question/version instead.
+    if (!isValidatedInterpretation(validatedEnvelope)) {
+      return fail('PREVALIDATED_ENVELOPE_NOT_CORE_VALIDATED');
+    }
+    if (active.length > 0 || validatedEnvelope.journey?.disposition !== 'NONE') {
+      return fail('PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED', { retrySafe: true });
+    }
+    interpretation = { ok: true, value: validatedEnvelope, attempts: [] };
+  } else {
+    if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
+    interpretation = await interpretInbound(env, message, activeCandidates.length > 1
+      ? { activeJourneys: activeCandidates }
+      : { activeJourney: activeCandidates[0] || null });
+    if (!interpretation.ok) return fail(interpretation.code, {
+      attempts: interpretation.attempts || [],
+      // Keep the original inbound payload in RECOVERY_REQUIRED when model
+      // interpretation fails; a transient AI failure must not consume the answer.
+      retrySafe: true
+    });
+  }
 
   const envelope = interpretation.value;
   const disposition = envelope.journey.disposition;
@@ -627,7 +645,8 @@ export async function coordinateInboundMessage(input = {}) {
       ...input,
       adapterContext: { ...(input.adapterContext || {}), inboundPayload: payload },
       eventClaimToken: claimed.token,
-      messageHash
+      messageHash,
+      validatedEnvelope: input.validatedEnvelope ?? null
     });
   } catch (_) {
     result = fail('INBOUND_EVENT_PROCESSING_FAILED', { retrySafe: true });
