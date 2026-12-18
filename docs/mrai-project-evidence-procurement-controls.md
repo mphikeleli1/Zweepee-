@@ -159,3 +159,12 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - Only clean, `AVAILABLE` records enter the bounded registration-recovery query. The retry reuses the original uploader identity and original registration intent; the application service rechecks current `project.read` and `project.evidence.register` authority before changing the project aggregate. The recovery worker does not grant permissions or bypass a revoked grant.
 - After the aggregate command succeeds, the ledger marks registration `REGISTERED`. If that final marker write is uncertain, the next retry is safe: the application service recognises an exact matching aggregate record as an idempotent duplicate, rechecks authority, and the ledger marker can then be completed.
 - Registration metadata and status are persisted in migration `0072_core_v2_project_evidence_registration_recovery.sql`. This provides a durable bounded recovery surface, not a configured scheduled Worker job. The evidence runtime is still not instantiated by the production Worker; user-facing uploads remain disabled.
+
+
+### Read-only evidence consistency inspection
+
+- The evidence ledger now exposes a project/workspace-scoped listing capped at 200 records and reports when the result is truncated.
+- The application service exposes `inspectEvidenceConsistency`, requiring both `project.read` and `audit.read`. It compares project references with lifecycle ledger identity/status/digest/classification and checks the event-history version chain against the current ledger state.
+- Results contain evidence IDs and discrepancy codes only. They do not expose storage references, file contents or confidential evidence payloads.
+- The inspection is read-only: it does not repair, delete, re-register or otherwise mutate evidence. A truncated inspection is explicitly marked incomplete; operators must not treat it as a full-project clearance.
+- This is a service-layer diagnostic, not a scheduled reconciliation job or user-facing Worker route. It does not make evidence upload live.
