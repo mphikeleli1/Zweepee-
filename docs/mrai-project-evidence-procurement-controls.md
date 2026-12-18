@@ -127,3 +127,10 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 
 
 - Intake now catches D1 create/transition exceptions and validates the complete versioned transition result before proceeding to the next external side effect. An uncertain database response is surfaced as an explicit non-retry-safe uncertainty instead of allowing the pipeline to continue on an assumed state. Regression tests cover D1 create and transition timeouts.
+
+
+### Evidence lifecycle composition
+
+- `createProjectEvidenceRuntime` is now the dependency-injected composition root for the D1 audit/ledger, encrypted quarantine/final R2 adapters, trusted scanner, upload/delete authorization callbacks, aggregate unlink and bounded recovery operations.
+- It refuses to construct without explicit private bucket bindings (including delete support), a dedicated encryption secret, a trusted scanner, both authorization callbacks, a project application service and a system actor ID.
+- This is a tested composition boundary, not a production Worker route. `src/worker.js` does not instantiate it; no scanner provider, dedicated quarantine R2 binding, project evidence key, cron recovery binding or WhatsApp attachment handler has been configured. User-facing evidence upload remains disabled until those are supplied and reviewed.
