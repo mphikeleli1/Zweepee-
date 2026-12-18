@@ -2051,7 +2051,7 @@ const worker = {
                 ? '✅ Your WhatsApp number is now linked to this project. You’ll receive reminders only if you’ve turned them on for this project.'
                 : redeemed.code === 'WHATSAPP_LINK_CODE_INVALID' || redeemed.code === 'WHATSAPP_LINK_INVITATION_EXPIRED'
                   ? 'That one-time code is wrong or has expired. Ask the project owner for a new one. Your WhatsApp number has not been linked.'
-                  : 'I couldn't connect this WhatsApp number. The code may have been used already, or this may not be the number the project owner invited. No reminder has been sent.');
+                  : 'I couldn’t connect this WhatsApp number. The code may have been used already, or this may not be the number the project owner invited. No reminder has been sent.');
             }
             if (actorResolution?.ok !== true) {
               return await reply('I couldn't confirm that this WhatsApp number is linked to your mrAI account. Nothing was changed. Please ask the mrAI team to check your account.');
