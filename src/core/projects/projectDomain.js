@@ -201,8 +201,12 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       return fail('PROJECT_DEPENDENCIES_NOT_COMPLETE');
     }
     if (command.status === 'DONE') {
-      const evidenceRefs = Array.isArray(command.evidenceRefs) ? command.evidenceRefs.filter(validId) : [];
+      const evidenceRefs = Array.isArray(command.evidenceRefs) ? [...new Set(command.evidenceRefs)] : [];
+      if (evidenceRefs.some((id) => !validId(id))) return fail('PROJECT_DELIVERABLE_EVIDENCE_INVALID');
       if (item.type === 'DELIVERABLE' && evidenceRefs.length === 0) return fail('PROJECT_DELIVERABLE_EVIDENCE_REQUIRED');
+      if (evidenceRefs.some((id) => !project.evidenceRecords.some((record) => record.evidenceId === id))) {
+        return fail('PROJECT_DELIVERABLE_EVIDENCE_NOT_FOUND');
+      }
       changes.workItems = project.workItems.map((candidate) => candidate.workItemId === item.workItemId
         ? { ...candidate, status: 'DONE', evidenceRefs } : candidate);
     } else {
