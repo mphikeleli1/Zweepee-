@@ -2025,7 +2025,7 @@ const worker = {
               typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
               env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32 ||
               !inboundEventClaim?.token || !inboundMessageId) {
-            return await reply('I can't do this from the current WhatsApp connection yet. I haven't changed your account or project.');
+            return await reply('I can’t do this from the current WhatsApp connection yet. I haven’t changed your account or project.');
           }
           const systemActorId = 'mrai-project-reminder-system';
           const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
