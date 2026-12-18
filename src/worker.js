@@ -1079,7 +1079,7 @@ const worker = {
 
           const trackInboundTransport = (adapter) => {
             if (!inboundEventClaim?.token || !inboundMessageId) return adapter;
-            const tracked = createInboundActionTrackedTransport(adapter, env?.DB, providerType, inboundMessageId);
+            const tracked = createInboundActionTrackedTransport(adapter, env?.DB, providerType, inboundMessageId, inboundEventClaim.token);
             return new Proxy(tracked, {
               get(target, property) {
                 if (property === 'sendMessage') return async (...args) => {
@@ -4598,7 +4598,7 @@ const worker = {
           const fingerprint = JSON.stringify({ recipient: sender, text });
           const actionKey = 'inbound-recovery-notice-v1';
           const action = await claimWhatsAppInboundAction(env.DB, provider, messageId,
-            actionKey, 'WHATSAPP_RECOVERY_NOTICE', fingerprint);
+            actionKey, 'WHATSAPP_RECOVERY_NOTICE', fingerprint, token);
           if (!action.claimed) return action.completed === true;
           try {
             const transport = new WhatsAppTransportAdapter(provider, env);
