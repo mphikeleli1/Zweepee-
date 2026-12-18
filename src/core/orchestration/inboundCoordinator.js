@@ -414,7 +414,14 @@ async function coordinateClaimedInboundMessage({
   const plan = planValidatedTasks(envelope, capabilityRegistry, {
     taskIdFactory: (index) => 'task-' + eventFingerprint.slice(0, 40) + '-' + index
   });
-  if (!plan.ok) return fail(plan.code, { taskId: plan.taskId || null, intent: plan.intent || null });
+  if (!plan.ok) return fail(plan.code, {
+    taskId: plan.taskId || null,
+    intent: plan.intent || null,
+    // An unmigrated capability must not be acknowledged as a completed inbound
+    // request. Keep the Worker event recoverable so its existing service route
+    // can remain responsible until Core has a real adapter.
+    retrySafe: plan.code === 'CAPABILITY_UNAVAILABLE'
+  });
 
   if (taskAdapters) {
     const unsupported = plan.tasks.find((task) => {
