@@ -101,6 +101,14 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes('greenMessage?.unsupportedMedia') &&
       !worker.includes('if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection'),
     workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && coreInterpretationInput.length > 0)'),
+    workerDoesNotPersistSessionOrCandidateStateBeforeCore:
+      (() => {
+        const gateIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
+        if (gateIndex < 0) return false;
+        const preGate = worker.slice(0, gateIndex);
+        return !preGate.includes('sessionEngine.saveSession(sender, s)') &&
+          !preGate.includes('saveOnboardingState(sender, savedEmploymentState)');
+      })(),
     workerDocumentIntakeAfterCoreGate: documentDispatchIndex > coreFailureGateIndex &&
       worker.includes('media: greenMessage?.media') &&
       !worker.includes("sessionEngine.handleIncomingMessage(sender, 'hello')"),
