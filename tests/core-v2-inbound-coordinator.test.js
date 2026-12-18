@@ -953,3 +953,64 @@ test('Core universal inbound gate dispatches retail through verified open-world 
   assert.equal(result.startedTask.discovery.catalogue[0].priceCents, 1999);
   assert.equal(result.startedTask.orderSubmissionEnabled, false);
 });
+
+
+test('dispatcher refuses an altered task-list snapshot before any adapter can execute', async () => {
+  const tasks = taskStore();
+  const message = 'Find me a job as a drone pilot';
+  const created = await coordinateInboundMessage({
+    ...base, env: modelEnv(message), message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks
+  });
+  assert.equal(created.ok, true);
+  const originalList = tasks.listByActor.bind(tasks);
+  tasks.listByActor = async (actorId) => {
+    const rows = await originalList(actorId);
+    return rows.map((row) => ({ ...row, capabilityId: 'business.administration', intent: 'BUSINESS_HELP' }));
+  };
+  let executions = 0;
+  const dispatched = await dispatchPlannedTasks({
+    actorId: base.actorId,
+    taskStore: tasks,
+    taskAdapters: {
+      'business.administration': {
+        supportedIntents: ['BUSINESS_HELP'],
+        async start() { executions += 1; return { ok: true, outcome: 'SHOULD_NOT_RUN' }; }
+      },
+      'employment.candidate': {
+        supportedIntents: ['JOB_SEEKING'],
+        async start() { executions += 1; return { ok: true, outcome: 'SHOULD_NOT_RUN' }; }
+      }
+    }
+  });
+  assert.equal(dispatched.ok, false);
+  assert.equal(dispatched.code, 'TASK_DISPATCH_RECORD_MISMATCH');
+  assert.equal(executions, 0);
+});
+
+test('dispatcher rejects a task-list row belonging to another actor', async () => {
+  let executions = 0;
+  const store = {
+    async listByActor() {
+      return [{
+        actorId: 'other-owner', taskId: 'foreign-task',
+        capabilityId: 'employment.candidate', intent: 'JOB_SEEKING',
+        status: 'PLANNED', version: 1, createdAt: 1, order: 0
+      }];
+    },
+    async get() { return null; }
+  };
+  const result = await dispatchPlannedTasks({
+    actorId: base.actorId, taskStore: store,
+    taskAdapters: {
+      'employment.candidate': {
+        supportedIntents: ['JOB_SEEKING'],
+        async start() { executions += 1; return { ok: true }; }
+      }
+    }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'TASK_DISPATCH_RECORD_IDENTITY_INVALID');
+  assert.equal(executions, 0);
+});
