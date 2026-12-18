@@ -96,3 +96,67 @@ test('Worker handoff harness binds the exact bridge envelope to one existing Wor
   assert.equal(calls.complete, 1);
   assert.equal(calls.recovery, 0);
 });
+
+test('Worker handoff refuses a legacy active journey before binding or completing the preclaim', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const calls = { bind: 0, complete: 0, interpreter: 0 };
+  const workerIdentity = {
+    provider: 'GREEN_API',
+    eventId: 'worker-message-legacy-journey',
+    actorId: '27820000000',
+    token: 'worker-claim-token-legacy'
+  };
+  const eventStore = createPreclaimedWhatsAppInboundEventStore({
+    identity: workerIdentity,
+    async bindCoreMessageHash() { calls.bind += 1; return { ok: true }; },
+    async assertClaimOwnership() { return true; },
+    async markPhase() { return { ok: true }; },
+    async recordPreparedResult() { return { ok: true }; },
+    async complete() { calls.complete += 1; return { ok: true }; },
+    async markRecoveryRequired() { return { ok: true }; }
+  });
+
+  const bridge = await interpretWhatsAppWithCore({
+    AI: {
+      async run() {
+        calls.interpreter += 1;
+        return { response: JSON.stringify({
+          schemaVersion: '2.0',
+          interpretationId: 'legacy-journey-rejection',
+          language: 'en',
+          tasks: [],
+          journey: { disposition: 'NONE' }
+        }) };
+      }
+    }
+  }, message);
+  assert.equal(bridge.ok, true);
+
+  const runtime = createCoreV2Runtime({
+    env: {
+      DB: makeDb(),
+      AI: { async run() { throw new Error('A second interpretation is forbidden'); } },
+      EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456'
+    },
+    interpretInbound: async () => {
+      throw new Error('The Worker-validated envelope must be reused exactly');
+    },
+    inboundEventStore: eventStore
+  });
+
+  const result = await runtime.coordinateInbound({
+    message,
+    actorId: workerIdentity.actorId,
+    provider: workerIdentity.provider,
+    eventId: workerIdentity.eventId,
+    eventTimestamp: Date.now(),
+    validatedEnvelope: bridge.validatedEnvelope,
+    legacyJourneyContextPresent: true
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+  assert.equal(calls.interpreter, 1);
+  assert.equal(calls.bind, 0);
+  assert.equal(calls.complete, 0);
+});
