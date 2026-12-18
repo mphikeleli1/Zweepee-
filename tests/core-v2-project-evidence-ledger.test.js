@@ -28,7 +28,7 @@ function dbMock() {
         content_type:type, byte_length:length, scan_provider:provider, scan_result:result,
         rejection_code:rejection, updated_at:updated });
       return { meta:{changes:1} };
-    }, async all() { const [limit]=args; return {results:[...rows.values()].filter(row=>row.status==='AVAILABLE' && row.registration_status==='PENDING').slice(0,limit).map(row=>structuredClone(row))}; }, async first() { const [id, project, workspace] = args; const row = rows.get(id);
+    }, async all() { const [first,second,third]=args; if(sql.includes('WHERE project_id = ? AND workspace_id = ?')) return {results:[...rows.values()].filter(row=>row.project_id===first && row.workspace_id===second).slice(0,third).map(row=>structuredClone(row))}; const [limit]=args; return {results:[...rows.values()].filter(row=>row.status==='AVAILABLE' && row.registration_status==='PENDING').slice(0,limit).map(row=>structuredClone(row))}; }, async first() { const [id, project, workspace] = args; const row = rows.get(id);
       return row && row.project_id === project && row.workspace_id === workspace ? structuredClone(row) : null; } }; } };
 }
 const base = { evidenceId:'ev-1', projectId:'project-1', workspaceId:'workspace-1', ownerActorId:'actor-1',
@@ -125,4 +125,16 @@ test('durable registration retry queue only returns available pending evidence a
  assert.equal((await ledger.markRegistered({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1'})).ok,true);
  assert.equal((await ledger.markRegistered({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1'})).duplicate,true);
  assert.equal((await ledger.listPendingRegistrations({limit:10})).records.length,0);
+});
+
+
+test('project-scoped evidence listing is bounded and reports truncation',async()=>{
+ const db=dbMock(); const ledger=createD1ProjectEvidenceLedger(db);
+ await ledger.create(base);
+ await ledger.create({...base,evidenceId:'ev-2',createdAt:101,updatedAt:101});
+ const page=await ledger.listByProject({projectId:'project-1',workspaceId:'workspace-1',limit:1});
+ assert.equal(page.ok,true); assert.equal(page.records.length,1); assert.equal(page.hasMore,true);
+ const other=await ledger.listByProject({projectId:'other-project',workspaceId:'workspace-1',limit:10});
+ assert.equal(other.ok,true); assert.equal(other.records.length,0);
+ assert.equal((await ledger.listByProject({projectId:'project-1',workspaceId:'workspace-1',limit:201})).code,'PROJECT_EVIDENCE_QUERY_INVALID');
 });
