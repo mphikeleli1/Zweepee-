@@ -1446,6 +1446,92 @@ const worker = {
           }
         });
         const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
+
+        // Every person gets a Personal Vault before ordinary mrAI services begin.
+        // PIN setup is handled before Core or legacy journeys so the PIN is never
+        // sent to the intent model or written into session/debug history.
+        const vaultNamespace = env?.USER_PASSPORT_DO;
+        if (!vaultNamespace) {
+          await transportAdapter.sendMessage(sender, { text: 'Your personal vault is not available right now. Nothing has been started. Please try again shortly.' });
+          return await inboundResponse(JSON.stringify({ success: false, handled: 'personal-vault-unavailable' }), {
+            status: 503, headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        const vaultId = vaultNamespace.idFromName('whatsapp:' + String(sender).replace(/[^0-9]/g, ''));
+        const vaultStub = vaultNamespace.get(vaultId);
+        let vaultStatusResponse;
+        try {
+          vaultStatusResponse = await vaultStub.fetch('https://user-passport-do/vault/status', { method: 'GET' });
+        } catch {
+          vaultStatusResponse = null;
+        }
+        if (!vaultStatusResponse?.ok) {
+          await transportAdapter.sendMessage(sender, { text: 'I cannot safely open your personal vault right now. Nothing has been started or changed. Please try again shortly.' });
+          return await inboundResponse(JSON.stringify({ success: false, handled: 'personal-vault-status-unavailable' }), {
+            status: 503, headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        let vaultStatus;
+        try { vaultStatus = await vaultStatusResponse.json(); } catch { vaultStatus = null; }
+        if (vaultStatus?.setupRequired === true) {
+          const typedPin = !greenMessage?.audio && !greenMessage?.unsupportedMedia && !buttonPayload && !locationObj
+            ? String(messageText || '').trim() : '';
+          const setupRequest = async (payload) => vaultStub.fetch('https://user-passport-do/vault/setup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!vaultStatus.setupStep) {
+            const started = await setupRequest({ action: 'begin' });
+            if (!started.ok) throw new Error('PERSONAL_VAULT_SETUP_COULD_NOT_START');
+            await transportAdapter.sendMessage(sender, {
+              text: 'Welcome to mrAI. Your personal vault is switched on and will grow with you as we help with everyday life, work, business, learning, purchases and plans. It helps me remember useful details and spot opportunities. Your information stays under your control.\n\nFirst, choose a private 6-digit PIN. Do not use your bank card PIN. Reply with six digits.'
+            });
+          } else if (vaultStatus.setupStep === 'CREATE_PIN') {
+            if (!/^\\d{6}$/.test(typedPin)) {
+              await transportAdapter.sendMessage(sender, { text: 'Please choose a private 6-digit PIN and send only the six digits. Do not use your bank card PIN.' });
+            } else {
+              const created = await setupRequest({ action: 'create_pin', pin: typedPin });
+              const result = created.ok ? await created.json() : null;
+              await transportAdapter.sendMessage(sender, {
+                text: result?.success
+                  ? 'Thanks. Now send the same 6-digit PIN again to confirm it.'
+                  : 'That PIN could not be set. Please choose a six-digit PIN and send only the six digits.'
+              });
+            }
+          } else if (vaultStatus.setupStep === 'CONFIRM_PIN') {
+            if (!/^\\d{6}$/.test(typedPin)) {
+              await transportAdapter.sendMessage(sender, { text: 'Please send the same six digits again to confirm your PIN.' });
+            } else {
+              const confirmed = await setupRequest({ action: 'confirm_pin', pin: typedPin });
+              const result = confirmed.ok ? await confirmed.json() : null;
+              if (result?.success && result.enabled) {
+                await transportAdapter.sendMessage(sender, {
+                  text: '✅ Your personal vault is ready. Its memory areas are switched on. As we help you, I can keep useful details with your permission, connect them to your goals and point out opportunities. You can ask what I remember, correct it, pause memory or ask me to delete something.\n\nWhat would you like to do first?'
+                });
+              } else {
+                await transportAdapter.sendMessage(sender, {
+                  text: 'Those PINs did not match. Let’s start again. Choose a new private 6-digit PIN and send only the six digits.'
+                });
+              }
+            }
+          } else {
+            await vaultStub.fetch('https://user-passport-do/vault/setup', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'begin' })
+            });
+            await transportAdapter.sendMessage(sender, { text: 'Let’s finish setting up your personal vault. Choose a private 6-digit PIN and send only the six digits.' });
+          }
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'personal-vault-pin-setup' }), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        if (vaultStatus?.enabled !== true) {
+          await transportAdapter.sendMessage(sender, { text: 'Your personal vault is not ready yet. Nothing has been started. Please try again shortly.' });
+          return await inboundResponse(JSON.stringify({ success: false, handled: 'personal-vault-not-enabled' }), {
+            status: 503, headers: { 'Content-Type': 'application/json' }
+          });
+        }
         let menuImageExtractionFailure = null;
         if (greenMessage?.media && greenMessage.media.kind === 'image') {
           const ownerSession = await sessionEngine.getSession(sender);
