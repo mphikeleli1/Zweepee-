@@ -19,15 +19,22 @@ function fixture(operation, kvValue = null) {
       return true;
     }
   };
+  let mutations = 0;
   const env = {
     USERS_KV: {
       async get(key) {
         if (key === 'ledger:owner-1') return kvValue;
         return null;
-      }
+      },
+      async put() { mutations += 1; },
+      async delete() { mutations += 1; }
     }
   };
-  return { adapter: createBusinessBackOfficeReadAdapter({ taskStore, env }), task };
+  return {
+    adapter: createBusinessBackOfficeReadAdapter({ taskStore, env }),
+    task,
+    mutationCount: () => mutations
+  };
 }
 
 test('Core business back office prepares an owner-scoped outstanding-invoice view without writing the ledger', async () => {
@@ -86,10 +93,7 @@ test('all four consequential back-office writes remain fail-closed and mutation-
     'send document',
     'change business profile'
   ]) {
-    const { adapter, task } = fixture(operation);
-    let mutations = 0;
-    // A write attempt must be observable even if the adapter catches a storage error.
-    adapter;
+    const { adapter, task, mutationCount } = fixture(operation);
     const result = await adapter.start({ actorId: 'owner-1', task });
     assert.equal(result.ok, false, operation + ' must not execute through the read adapter');
     assert.equal(result.code, 'BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED');
