@@ -459,7 +459,7 @@ The same evidence rule applies platform-wide to every destination and service fa
 - Added `public.procurement` as its own capability domain and `public.tenders` as a source-backed feature catalogue entry, referencing the existing eTenders declaration, destination catalogue, heavyweight guide and regression suites.
 - Added explicit interpretation guidance to preserve buyer/tender/date/category/supplier facts only when stated or evidenced, and to avoid invented eligibility, returnables, prices, declarations or submission receipts.
 - The Core runtime intentionally has **no tender adapter**. The new capability is therefore `DISABLED` in the runtime and planning fails closed. The existing legacy eTenders guide remains preparation-only behind the current Core interpretation bridge; it is not a Core task-runtime migration or a connected eTenders integration.
-- The canonical schema now contains **40 intents mapped to 24 capability domains**. The default runtime has five registered capability domains (employment candidate, employment CV, food discovery, retail discovery and read-only business back office); the remaining 19 domains, including public procurement, stay disabled until their deterministic adapters exist and pass parity tests.
+- The canonical schema now contains **47 intents mapped to 24 capability domains**. Seven additional explicit intents cover accommodation, immigration/diaspora, family life events, property/municipal, groups/stokvels, public service/government and safety/security. The default runtime has five registered capability domains (employment candidate, employment CV, food discovery, retail discovery and read-only business back office); the remaining 19 domains, including public procurement, stay disabled until their deterministic adapters exist and pass parity tests.
 - This addition does not change the platform-wide rule: one Core ingress and task owner for every service, with capability-specific deterministic adapters and no independent natural-language gates.
 
 ### Tender destination crosswalk correction (18 December 2026)
@@ -467,3 +467,24 @@ The same evidence rule applies platform-wide to every destination and service fa
 - The canonical `TENDERS` destination now maps to both `public.tenders` (the dedicated `PUBLIC_TENDERS` / `public.procurement` capability) and `business.tenders` (the preserved legacy heavyweight guidance). This keeps procurement first-class without losing the existing business-facing guide.
 - A focused regression test asserts both mappings and verifies `PUBLIC_TENDERS` resolves only to `public.tenders`. The broader catalogue tests continue to require every canonical destination to map to existing feature entries, every Core intent to have a feature entry, and every legacy source file to be represented.
 - This is inventory/routing completeness, not tender execution readiness: `public.procurement` remains disabled until a deterministic adapter and full source-verification, approval, receipt and recovery parity are implemented.
+
+
+
+## Explicit Core 2.0 intent contracts for the 18 heavyweight verticals (18 December 2026)
+
+The 18 heavyweight verticals remain preserved as the platform's anchor service families. Their source modules, Rule Books, guides, education/employment domains, destination registry, business back office and regression suites are retained. The crosswalk now declares explicit `intentIds` for every vertical and verifies each intent through the canonical Core schema, capability registry, intent-scoped entity schema, confidence threshold and preserved feature catalogue.
+
+Seven additional canonical intents remove broad-intent ambiguity:
+- `ACCOMMODATION` — rentals, leases, short/long stays and tenant screening.
+- `IMMIGRATION_DIASPORA` — visas, permanent residence, citizenship and diaspora administration.
+- `FAMILY_LIFE_EVENTS` — births, marriages, deaths, estates, lobola and customary family-event navigation.
+- `PROPERTY_MUNICIPAL` — property transfers/valuations and municipal property matters.
+- `GROUPS_STOKVELS` — stokvels, burial societies, buying pools, churches, clubs and co-operatives.
+- `PUBLIC_SERVICE_GOVERNMENT` — national/provincial/municipal departments, SOEs and public-service grievances.
+- `SAFETY_SECURITY` — personal safety, SAPS navigation, protection and victim support.
+
+These intents are included in the model's structured-output allowlist, deterministic intent-to-capability mapping, exact-evidence entity schema and confidence thresholds. Interpreter instructions distinguish them from neighbouring jobs, travel, generic business, legal, government and payment requests. Existing intents continue to anchor Education, Home Affairs, SASSA, Health, Jobs, Business, Tenders, Legal, Transport, Finance and Insurance.
+
+**Scope boundary:** only e-hailing ride booking and driver dispatch remain parked. Vehicle/driver/operator licensing, vehicle registration, fines, scholar transport, courier and goods transport continue in scope. The crosswalk and tests do not claim live provider access or full task-runtime migration: capabilities without a registered deterministic adapter remain disabled at runtime. Next migration work must connect these contracts to durable task adapters and the production Core ingress while preserving existing state and recovery semantics.
+
+Regression coverage now checks every vertical's declared intents exist in `CORE_INTENTS`, route only to one of its declared Core capability IDs, have entity/confidence contracts, and resolve to one of that vertical's preserved feature entries. The same test continues to assert exactly 18 verticals and e-hailing as the sole parked workflow.
