@@ -229,3 +229,18 @@ Validation on commit a9549695be1a15291e65cc6d3f3578503b56f01e completed successf
 - Cloudflare Worker dry-run build run ID 50244479971: success.
 
 This improves Core's interpretation and typed-coordinator boundary only. It does not yet wire the production Worker into the Core runtime, register production modality adapters, or migrate active legacy journey state.
+
+
+## Legacy WhatsApp bridge: Core-owned multi-journey selection (18 December 2026)
+
+The production Worker's existing WhatsApp interpretation path already supplies the actor's active legacy journey contexts to the compatibility bridge. The bridge previously performed a deterministic exact-control preselection before calling Core, and otherwise replaced multiple unfinished journeys with a synthetic single journey. That meant Core did not receive the actual candidate set.
+
+The bridge now converts each supplied legacy journey into its own stable, version-bound Core reference and passes the complete candidate set to the universal interpreter. It no longer selects a journey by matching raw message text or aliases before AI interpretation. Core must return the exact journey/question/version reference for ANSWER or HELP; the bridge maps that validated reference back to the corresponding legacy journey only after Core accepts it. If Core cannot distinguish the intended journey, the existing clarification path is retained and no journey is advanced.
+
+Regression tests now exercise cross-service and cross-merchant candidate sets, including overlapping controls that require clarification rather than deterministic preselection.
+
+Validation on commit 2dcfc2c8dd55839ed57fbe95e00bce3190bd2c6c completed successfully:
+- Tests workflow run ID 50244833133: success.
+- Cloudflare Worker dry-run build run ID 50244833157: success.
+
+This is an improvement to the production Worker's current Core interpretation bridge, not a cutover to the Core task/runtime execution layer. Legacy deterministic handlers still own downstream execution; production typed-media ingress and full durable journey migration remain outstanding.
