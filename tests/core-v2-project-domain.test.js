@@ -74,6 +74,18 @@ test('work items, dependencies and evidence-based deliverables are validated', a
   result = await apply(project, 'WORK_ITEM_STATUS_SET', {
     workItemId: 'structure', status: 'DONE', evidenceRefs: ['evidence-1']
   });
+  assert.equal(result.code, 'PROJECT_DELIVERABLE_EVIDENCE_NOT_FOUND');
+  result = await apply(project, 'EVIDENCE_REGISTER', {
+    evidence: {
+      evidenceId: 'evidence-1', title: 'Structural inspection report',
+      kind: 'INSPECTION', storageRef: 'r2-evidence-1',
+      sha256: 'a'.repeat(64), workItemId: 'structure'
+    }
+  });
+  assert.equal(result.ok, true); project = result.project;
+  result = await apply(project, 'WORK_ITEM_STATUS_SET', {
+    workItemId: 'structure', status: 'DONE', evidenceRefs: ['evidence-1']
+  });
   assert.equal(result.ok, true);
   assert.deepEqual(result.project.workItems[1].evidenceRefs, ['evidence-1']);
 });
