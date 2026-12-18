@@ -107,13 +107,13 @@ export class ExecutionService {
     };
     try {
       const submission = record(await connector.adapter.execute(item.operation, context));
-      const moved = await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.APPROVED, executorToken, {
+      const moved = await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.APPROVED, executorToken, this.clock(), {
         state: EXECUTION_STATES.SUBMITTED, submission, submittedAt: this.clock(), updatedAt: this.clock()
       });
       if (!moved) return this.#public(await this.store.get(executionId));
       const verification = record(await connector.adapter.verify(submission, context));
       if (verification.verified === true) {
-        await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.SUBMITTED, executorToken, {
+        await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.SUBMITTED, executorToken, this.clock(), {
           state: EXECUTION_STATES.SUCCEEDED, evidence: verification.evidence || null,
           verifiedAt: this.clock(), updatedAt: this.clock()
         });
@@ -177,7 +177,7 @@ export class ExecutionService {
     // dead worker cannot strand recovery; all writes require the same token.
     const token = this.idFactory();
     const claimedAt = this.clock();
-    const leaseUntil = new Date(Date.parse(claimedAt) + 5 * 60 * 1000).toISOString();
+    const leaseUntil = new Date(Date.parse(claimedAt) + EXECUTION_LEASE_MS).toISOString();
     const claimed = await this.store.claimRecovery(executionId, token, claimedAt, leaseUntil);
     if (!claimed) return this.#public(await this.store.get(executionId));
 
@@ -194,7 +194,7 @@ export class ExecutionService {
         // Reuse the original key; provider-side idempotency remains mandatory.
         submission = record(await adapter.execute(item.operation, context));
       } else {
-        await this.store.finishRecovery(executionId, token, {
+        await this.store.finishRecovery(executionId, token, this.clock(), {
           state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_OUTCOME_STILL_UNKNOWN',
           updatedAt: this.clock()
         });
@@ -252,9 +252,10 @@ export class MemoryExecutionStore {
     });
     return true;
   }
-  async compareAndSetOwned(id, expectedState, token, patch) {
+  async compareAndSetOwned(id, expectedState, token, now, patch) {
     const current = this.#records.get(id);
-    if (!current || current.state !== expectedState || current.recoveryToken !== token) return false;
+    if (!current || current.state !== expectedState || current.recoveryToken !== token ||
+        !current.recoveryLeaseUntil || current.recoveryLeaseUntil <= now) return false;
     const next = { ...current, ...structuredClone(patch) };
     if ([EXECUTION_STATES.SUCCEEDED, EXECUTION_STATES.FAILED, EXECUTION_STATES.UNKNOWN].includes(patch.state)) {
       next.recoveryToken = null;
@@ -270,16 +271,18 @@ export class MemoryExecutionStore {
     this.#records.set(id, { ...current, recoveryToken: token, recoveryLeaseUntil: leaseUntil });
     return true;
   }
-  async finishRecovery(id, token, patch) {
+  async finishRecovery(id, token, now, patch) {
     const current = this.#records.get(id);
-    if (!current || !RECOVERABLE_STATES.has(current.state) || current.recoveryToken !== token) return false;
+    if (!current || !RECOVERABLE_STATES.has(current.state) || current.recoveryToken !== token ||
+        !current.recoveryLeaseUntil || current.recoveryLeaseUntil <= now) return false;
     const next = { ...current, ...structuredClone(patch), recoveryToken: null, recoveryLeaseUntil: null };
     this.#records.set(id, next);
     return true;
   }
   async releaseRecovery(id, token, now) {
     const current = this.#records.get(id);
-    if (!current || current.state !== EXECUTION_STATES.UNKNOWN || current.recoveryToken !== token) return false;
+    if (!current || !RECOVERABLE_STATES.has(current.state) || current.recoveryToken !== token ||
+        !current.recoveryLeaseUntil || current.recoveryLeaseUntil <= now) return false;
     this.#records.set(id, { ...current, recoveryToken: null, recoveryLeaseUntil: null, updatedAt: now });
     return true;
   }
