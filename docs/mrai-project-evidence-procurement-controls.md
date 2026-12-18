@@ -136,3 +136,10 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - This is a tested composition boundary, not a production Worker route. `src/worker.js` does not instantiate it; no scanner provider, dedicated quarantine R2 binding, project evidence key, cron recovery binding or WhatsApp attachment handler has been configured. User-facing evidence upload remains disabled until those are supplied and reviewed.
 
 - Upload and deletion permission checks are now resolved inside the D1 project application service. The actor cannot supply an organisation/business scope: the service loads the project, verifies its workspace, resolves the trusted workspace-to-authority context, and checks only the specific `project.evidence.upload` or `project.evidence.delete` permission. The evidence runtime uses these central checks for both operations.
+
+
+### Atomic lifecycle audit
+
+- Evidence ledger creation and every lifecycle transition now prepare the matching append-only audit insert and execute both statements in one D1 `batch()` transaction when using the production D1 audit store. The audit insert uses a uniqueness constraint and a plain `INSERT`, so a duplicate/conflicting event aborts the transaction rather than allowing state to advance without its audit event.
+- The ledger fails closed if the production audit store is present but D1 transactional batching is unavailable. The legacy append callback remains only for isolated test/adapter compatibility; production composition uses the D1 audit store's transactional statement preparation.
+- Regression coverage simulates audit-write failure during both creation and transition and verifies that neither the evidence state nor its event advances independently.
