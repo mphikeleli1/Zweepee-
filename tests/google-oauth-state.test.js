@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { GoogleWorkspaceOAuth, GOOGLE_WORKSPACE_SCOPES, GOOGLE_REQUIRED_SCOPES } from '../src/integrations/googleWorkspace.js';
+import { GoogleWorkspaceOAuth, GOOGLE_CAPABILITY_SCOPES, GOOGLE_REQUIRED_SCOPES } from '../src/integrations/googleWorkspace.js';
 
 const secret = 'test-google-token-encryption-secret-long-enough-32-chars';
 
@@ -69,7 +69,7 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
     encryptionKey: secret, fetchImpl: mockGoogleFetch(calls)
   });
   const authorizationUrl = await oauth.createAuthorizationUrl({
-    userId: '27820000000', returnTo: 'GREEN_API'
+    userId: '27820000000', returnTo: 'GREEN_API', capability: 'gmail'
   });
   const parsed = new URL(authorizationUrl);
   const state = parsed.searchParams.get('state');
@@ -77,13 +77,15 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
   assert.equal(state.includes('27820000000'), false);
   assert.equal(parsed.searchParams.get('response_type'), 'code');
   const requestedScopes = new Set(parsed.searchParams.get('scope').split(' '));
-  for (const scope of GOOGLE_WORKSPACE_SCOPES) assert.ok(requestedScopes.has(scope), 'authorization URL must request ' + scope);
+  assert.deepEqual([...requestedScopes].sort(), [...GOOGLE_CAPABILITY_SCOPES.gmail].sort());
+  assert.equal(requestedScopes.has(GOOGLE_REQUIRED_SCOPES.drive), false, 'Gmail consent must not request Drive access');
+  assert.equal(requestedScopes.has(GOOGLE_REQUIRED_SCOPES.calendar), false, 'Gmail consent must not request Calendar access');
   assert.equal(requestedScopes.has('https://www.googleapis.com/auth/drive'), false, 'full Drive access must not be requested');
   assert.equal(requestedScopes.has('https://www.googleapis.com/auth/contacts'), false, 'unimplemented Contacts access must not be requested');
   assert.equal(requestedScopes.has('https://www.googleapis.com/auth/tasks'), false, 'unimplemented Tasks access must not be requested');
   assert.equal(parsed.searchParams.get('include_granted_scopes'), 'true', 'Google upgrades must preserve previously granted scopes');
   const stateHash = createHash('sha256').update(state).digest('hex');
-  assert.equal(db.states.get(stateHash).requested_scopes, [...GOOGLE_WORKSPACE_SCOPES].sort().join(' '));
+  assert.equal(db.states.get(stateHash).requested_scopes, [...GOOGLE_CAPABILITY_SCOPES.gmail].sort().join(' '));
   assert.equal(db.states.has(state), false, 'raw OAuth state must not be stored in D1');
   assert.equal(db.states.get(stateHash).user_id, '27820000000');
 
@@ -102,6 +104,24 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
     'https://oauth2.googleapis.com/token',
     'https://www.googleapis.com/oauth2/v2/userinfo'
   ]);
+});
+
+test('Google OAuth grants are isolated by requested service capability', async () => {
+  const db = memoryDb();
+  const oauth = new GoogleWorkspaceOAuth({
+    db, clientId:'client-id', clientSecret:'client-secret',
+    redirectUri:'https://example.com/api/v26/google/callback',
+    encryptionKey:secret, fetchImpl:async()=>new Response('{}',{status:200})
+  });
+  for (const capability of ['gmail','drive','docs','calendar']) {
+    const url = new URL(await oauth.createAuthorizationUrl({userId:'capability-test',capability}));
+    const requested = new Set(url.searchParams.get('scope').split(' '));
+    assert.deepEqual([...requested].sort(),[...GOOGLE_CAPABILITY_SCOPES[capability]].sort());
+  }
+  await assert.rejects(
+    oauth.createAuthorizationUrl({userId:'capability-test',capability:'contacts'}),
+    /GOOGLE_OAUTH_CAPABILITY_NOT_SUPPORTED/
+  );
 });
 
 test('Google OAuth rejects altered or missing state before contacting Google', async () => {
@@ -149,7 +169,7 @@ test('Google OAuth invokes an injected fetch implementation with the Worker glob
     redirectUri: 'https://example.com/api/v26/google/callback',
     encryptionKey: secret, fetchImpl: receiverSensitiveFetch
   });
-  const authorizationUrl = await oauth.createAuthorizationUrl({ userId: 'test-user' });
+  const authorizationUrl = await oauth.createAuthorizationUrl({ userId: 'test-user', capability:'drive' });
   const state = new URL(authorizationUrl).searchParams.get('state');
   const result = await oauth.completeAuthorization({ code: 'test-code', state });
   assert.equal(result.connected, true);
