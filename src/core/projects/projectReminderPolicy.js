@@ -7,6 +7,7 @@
  */
 const OPEN = new Set(['NOT_STARTED', 'IN_PROGRESS', 'BLOCKED', 'IN_REVIEW']);
 const MAX_LEAD_TIMES = 5;
+const ESCALATION_DELAY_MS = 24 * 60 * 60 * 1000;
 const MAX_LEAD_TIME_MS = 30 * 24 * 60 * 60 * 1000;
 
 const validTime = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -14,7 +15,9 @@ const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9:_-]{1,128}$
 
 export function validateProjectReminderPreference(preference = {}) {
   if (!preference || typeof preference !== 'object' || Array.isArray(preference) ||
-      typeof preference.enabled !== 'boolean' || preference.channel !== 'WHATSAPP' ||
+      typeof preference.enabled !== 'boolean' ||
+      (preference.receiveEscalations !== undefined && typeof preference.receiveEscalations !== 'boolean') ||
+      preference.channel !== 'WHATSAPP' ||
       typeof preference.timeZone !== 'string' || preference.timeZone.length > 100 ||
       !Array.isArray(preference.leadTimesMs) || preference.leadTimesMs.length > MAX_LEAD_TIMES ||
       preference.leadTimesMs.some((value) => !Number.isSafeInteger(value) ||
@@ -51,28 +54,38 @@ export function planProjectWorkReminders(project, {
     }
 
     for (const item of project.workItems) {
-      if (!OPEN.has(item.status) || item.ownerActorId !== preference.actorId ||
-          !validId(item.workItemId) || !validTime(item.dueAt) || item.dueAt < now) continue;
+      if (!OPEN.has(item.status) || !validId(item.workItemId) || !validTime(item.dueAt)) continue;
 
-      for (const leadTimeMs of preference.leadTimesMs) {
-        const scheduledAt = item.dueAt - leadTimeMs;
-        if (scheduledAt < now) continue;
-        const reminderKind = leadTimeMs === 0 ? 'AT_DUE' : 'LEAD_TIME';
-        const dedupeKey = [
-          project.projectId, item.workItemId, preference.actorId,
-          item.dueAt, leadTimeMs
-        ].join('|');
-        plans.push({
-          dedupeKey,
-          projectId: project.projectId,
-          workspaceId: project.workspaceId,
-          workItemId: item.workItemId,
-          recipientActorId: preference.actorId,
-          reminderKind,
-          dueAt: item.dueAt,
-          scheduledAt,
-          timeZone: preference.timeZone
-        });
+      if (item.ownerActorId === preference.actorId && item.dueAt >= now) {
+        for (const leadTimeMs of preference.leadTimesMs) {
+          const scheduledAt = item.dueAt - leadTimeMs;
+          if (scheduledAt < now) continue;
+          const reminderKind = leadTimeMs === 0 ? 'AT_DUE' : 'LEAD_TIME';
+          const dedupeKey = [project.projectId, item.workItemId, preference.actorId,
+            item.dueAt, leadTimeMs].join('|');
+          plans.push({
+            dedupeKey, projectId: project.projectId, workspaceId: project.workspaceId,
+            workItemId: item.workItemId, recipientActorId: preference.actorId,
+            reminderKind, dueAt: item.dueAt, scheduledAt, timeZone: preference.timeZone
+          });
+        }
+      }
+
+      // Escalations go only to actors who separately opted in and have an
+      // explicit project.read grant at configuration time. Never infer recipients
+      // from job titles, organisation roles or reporting lines.
+      if (preference.receiveEscalations === true && item.ownerActorId !== preference.actorId) {
+        const scheduledAt = item.dueAt + ESCALATION_DELAY_MS;
+        if (scheduledAt <= now) {
+          plans.push({
+            dedupeKey: [project.projectId, item.workItemId, preference.actorId,
+              item.dueAt, 'ESCALATION', ESCALATION_DELAY_MS].join('|'),
+            projectId: project.projectId, workspaceId: project.workspaceId,
+            workItemId: item.workItemId, recipientActorId: preference.actorId,
+            reminderKind: 'ESCALATION', dueAt: item.dueAt,
+            scheduledAt, timeZone: preference.timeZone
+          });
+        }
       }
     }
   }
