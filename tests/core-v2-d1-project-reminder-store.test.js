@@ -51,6 +51,16 @@ function fakeDb() {
                 return { meta: { changes } };
               }
               if (/UPDATE core_v2_project_reminder_outbox/.test(sql) &&
+                  /SET state='PENDING'/.test(sql)) {
+                const [retryAt, errorCode, updatedAt, key] = values;
+                const row = reminders.get(key);
+                if (!row || row.state !== 'CLAIMED') return { meta: { changes: 0 } };
+                Object.assign(row, { state: 'PENDING', lease_until: null, claimed_at: null,
+                  scheduled_at: Math.max(row.scheduled_at, retryAt), last_error_code: errorCode,
+                  updated_at: updatedAt });
+                return { meta: { changes: 1 } };
+              }
+              if (/UPDATE core_v2_project_reminder_outbox/.test(sql) &&
                   /SET state='SENT'/.test(sql)) {
                 const [sentAt, updatedAt, messageId, key] = values;
                 const row = reminders.get(key);
@@ -216,4 +226,24 @@ test('reminder queue rejects invalid plans and delivery outcomes outside claimed
     dedupeKey: plan().dedupeKey, now: 200, providerMessageId: 'provider-msg-1'
   });
   assert.equal(notClaimed.code, 'PROJECT_REMINDER_NOT_CLAIMED');
+});
+
+test('known-not-sent reminder releases its claim with a bounded retry delay', async () => {
+  const db = fakeDb();
+  const store = createD1ProjectReminderStore(db);
+  await store.reconcileProject({
+    projectId: 'project-1', workspaceId: 'workspace-1',
+    plans: [plan()], now: 100
+  });
+  await store.claimDue({ now: 4000, leaseMs: 5000 });
+  const released = await store.releaseClaim({
+    dedupeKey: plan().dedupeKey, now: 4100, retryAfterMs: 300000,
+    errorCode: 'RECIPIENT_IDENTITY_UNVERIFIED'
+  });
+  assert.equal(released.ok, true);
+  const row = db.reminders.get(plan().dedupeKey);
+  assert.equal(row.state, 'PENDING');
+  assert.equal(row.lease_until, null);
+  assert.equal(row.scheduled_at, 304100);
+  assert.equal(row.last_error_code, 'RECIPIENT_IDENTITY_UNVERIFIED');
 });
