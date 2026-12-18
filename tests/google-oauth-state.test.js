@@ -81,9 +81,9 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
   assert.equal(requestedScopes.has('https://www.googleapis.com/auth/drive'), false, 'full Drive access must not be requested');
   assert.equal(requestedScopes.has('https://www.googleapis.com/auth/contacts'), false, 'unimplemented Contacts access must not be requested');
   assert.equal(requestedScopes.has('https://www.googleapis.com/auth/tasks'), false, 'unimplemented Tasks access must not be requested');
-  assert.equal(db.states.get(stateHash).requested_scopes, [...GOOGLE_WORKSPACE_SCOPES].sort().join(' '));
   assert.equal(parsed.searchParams.get('include_granted_scopes'), 'true', 'Google upgrades must preserve previously granted scopes');
   const stateHash = createHash('sha256').update(state).digest('hex');
+  assert.equal(db.states.get(stateHash).requested_scopes, [...GOOGLE_WORKSPACE_SCOPES].sort().join(' '));
   assert.equal(db.states.has(state), false, 'raw OAuth state must not be stored in D1');
   assert.equal(db.states.get(stateHash).user_id, '27820000000');
 
