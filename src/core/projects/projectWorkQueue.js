@@ -33,8 +33,10 @@ export function buildProjectWorkQueue(project, { now, dueSoonWindowMs = 7 * 24 *
       ownerActorId: item.ownerActorId || null,
       dueAt: item.dueAt ?? null,
       dependsOn: [...(item.dependsOn || [])],
-      incompleteDependencyIds: incompleteDependencies.map((dependency, index) =>
-        dependency?.workItemId || item.dependsOn[index]),
+      incompleteDependencyIds: (item.dependsOn || []).filter((id) => {
+        const dependency = project.workItems.find((candidate) => candidate.workItemId === id);
+        return !dependency || dependency.status !== 'DONE';
+      }),
       overdue,
       dueSoon,
       blockedByDependencies: incompleteDependencies.length > 0,
