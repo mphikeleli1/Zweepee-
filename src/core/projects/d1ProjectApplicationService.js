@@ -154,6 +154,13 @@ export function createD1ProjectApplicationService({
         context: {
           actorId,
           authorize: async ({ permission }) => hasPermission(permission),
+          isActorInWorkspace: async ({ actorId: targetActorId }) => {
+            const membership = await authority.isActiveMember({
+              actorId: targetActorId,
+              organizationId: resolved.organizationId
+            });
+            return membership.ok === true && membership.active === true;
+          },
           ...(typeof verifyProjectApproval === 'function' ? {
             verifyApproval: async (binding) => {
               // The verifier is injected by trusted server composition. It must
