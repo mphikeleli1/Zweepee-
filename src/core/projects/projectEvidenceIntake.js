@@ -27,7 +27,7 @@ async function sha256(bytes) {
 }
 
 export function createProjectEvidenceIntake({
-  ledger, quarantineStorage, finalStorage, scanner, now = () => Date.now(), idFactory = () => crypto.randomUUID()
+  ledger, quarantineStorage, finalStorage, scanner, authorize, now = () => Date.now(), idFactory = () => crypto.randomUUID()
 } = {}) {
   if (!ledger || typeof ledger.create !== 'function' || typeof ledger.transition !== 'function' || typeof ledger.get !== 'function') {
     throw new TypeError('A durable evidence ledger is required');
@@ -37,6 +37,7 @@ export function createProjectEvidenceIntake({
     throw new TypeError('Encrypted quarantine and final storage adapters are required');
   }
   if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
+  if (typeof authorize !== 'function') throw new TypeError('A trusted evidence-upload authorization callback is required');
   if (typeof now !== 'function' || typeof idFactory !== 'function') throw new TypeError('Trusted clock and ID factory are required');
 
   async function transition(record, next) {
@@ -56,6 +57,11 @@ export function createProjectEvidenceIntake({
           detectContentType(bytes) !== contentType) {
         return { ok:false, code:'PROJECT_EVIDENCE_UPLOAD_INVALID' };
       }
+      let allowed = false;
+      try {
+        allowed = await authorize({ actorId, workspaceId, projectId, permission:'project.evidence.upload', classification }) === true;
+      } catch (_) { allowed = false; }
+      if (!allowed) return { ok:false, code:'PROJECT_EVIDENCE_UPLOAD_NOT_AUTHORIZED' };
       const evidenceId = idFactory();
       if (!ID.test(evidenceId || '')) return { ok:false, code:'PROJECT_EVIDENCE_ID_INVALID' };
       const createdAt = now();
