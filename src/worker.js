@@ -2194,7 +2194,7 @@ const worker = {
             try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Connecting a Google account is not available yet.' });
+              await transportAdapter.sendMessage(sender, { text: 'You can’t connect a Google account through mrAI yet. Nothing has changed.' });
             } else {
               const accounts = await oauth.listAccounts(sender);
               await transportAdapter.sendMessage(sender, {
@@ -2205,7 +2205,7 @@ const worker = {
             }
           } catch (error) {
             console.error('[google-oauth] status failed:', error?.message || 'unknown');
-            await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
+            await transportAdapter.sendMessage(sender, { text: 'I couldn’t check whether your Google account is connected right now.' });
           }
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
         }
@@ -2244,7 +2244,7 @@ const worker = {
                 text: 'Which Google tools would you like mrAI to use: Gmail, Drive and Docs, Calendar, or all of them? You can choose more than one and add others later. mrAI will ask only for the access needed for your choices.'
               });
             } else if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google is not ready to connect yet. Nothing has been requested from your account.' });
+              await transportAdapter.sendMessage(sender, { text: 'Google sign-in isn’t ready yet. Nothing has been requested from your account.' });
             } else {
               console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
                 userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
@@ -2314,9 +2314,9 @@ const worker = {
             const reason = stored.status === 'RESUME_TOO_LARGE'
               ? 'That document is too large. Please send a file smaller than 10 MB.'
               : stored.status === 'RESUME_PASSWORD_PROTECTED'
-                ? 'This Word document appears to be encrypted or password-protected. Please remove the password protection and resend it. I have not tried to bypass its protection.'
+                ? 'This Word document has a password or other protection. Please remove it and send the document again. I haven’t tried to get around that protection.'
                 : stored.status === 'RESUME_FILE_INVALID'
-                  ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
+                  ? 'I couldn’t check this file. Please save it again as a PDF or Word document and send it again.'
                   : 'I could not safely save that document. Please try again.';
             await transportAdapter.sendMessage(sender, { text: reason });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
