@@ -2040,6 +2040,10 @@ const worker = {
             const capability = requestedCapabilities.length === 0 ? null
               : requestedCapabilities.length === 1 ? requestedCapabilities[0]
               : [...new Set(requestedCapabilities)];
+            if (capability && s.pendingGoogleCapabilitySelection) {
+              delete s.pendingGoogleCapabilitySelection;
+              await sessionEngine.saveSession(sender, s);
+            }
             if (!capability) {
               s.pendingGoogleCapabilitySelection = true;
               await sessionEngine.saveSession(sender, s);
@@ -2047,10 +2051,6 @@ const worker = {
                 text: 'Which Google services would you like to connect: Gmail, Drive/Docs, Calendar, or all supported Google Workspace services? You can choose more than one, and add services later. mrAI will request only the permissions for your choices.'
               });
             } else if (!oauth) {
-              if (s.pendingGoogleCapabilitySelection) {
-                delete s.pendingGoogleCapabilitySelection;
-                await sessionEngine.saveSession(sender, s);
-              }
               await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
             } else {
               console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
