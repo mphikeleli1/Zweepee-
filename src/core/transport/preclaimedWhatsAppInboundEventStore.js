@@ -4,7 +4,9 @@
  *
  * This is deliberately an adapter seam, not a second claim implementation.
  * The Worker must acquire the provider event claim first and provide its
- * exact token plus durable lifecycle callbacks. Missing callbacks fail closed.
+ * exact token plus durable lifecycle callbacks. assertClaimOwnership must
+ * verify the persisted provider, event, actor, content hash, token and
+ * PROCESSING state—not merely trust this in-memory identity. Missing callbacks fail closed.
  */
 const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
 const HASH = /^[a-f0-9]{64}$/;
@@ -29,15 +31,14 @@ export function createPreclaimedWhatsAppInboundEventStore({
   assertClaimOwnership,
   complete,
   markRecoveryRequired,
-  recordPreparedResult,
-  reclaimRecovery
+  recordPreparedResult
 } = {}) {
   if (!validIdentity(identity)) {
     throw new TypeError('A complete provider/event/actor/hash/token preclaim identity is required');
   }
   for (const [name, callback] of Object.entries({
     assertClaimOwnership, complete, markRecoveryRequired,
-    recordPreparedResult, reclaimRecovery
+    recordPreparedResult
   })) {
     if (typeof callback !== 'function') {
       throw new TypeError('Preclaimed WhatsApp event store callback required: ' + name);
@@ -86,10 +87,10 @@ export function createPreclaimedWhatsAppInboundEventStore({
       return await markRecoveryRequired({ ...input, identity: expected });
     },
 
-    async reclaimRecovery(input = {}) {
-      const owned = await assertOwned(input, expected.token);
-      if (!owned.ok) return owned;
-      return await reclaimRecovery({ ...input, identity: expected });
+    async reclaimRecovery() {
+      // A new Worker claim token must be acquired by the transport recovery
+      // path before a new facade is created. Core must never mint that token.
+      return { ok: false, code: 'WHATSAPP_WORKER_RECLAIM_REQUIRED' };
     }
   });
 }
