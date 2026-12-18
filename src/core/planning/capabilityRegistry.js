@@ -51,6 +51,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   COMPLAINT_DISPUTE: 'trust.disputes',
   APPLICATION_ANSWER_CORRECTION: 'employment.candidate',
   APPLICATION_PACK_ANSWER: 'employment.candidate',
+  PUBLIC_TENDERS: 'public.procurement',
   SMALL_TALK_GREETING: 'conversation',
   OTHER: 'clarification'
 });
