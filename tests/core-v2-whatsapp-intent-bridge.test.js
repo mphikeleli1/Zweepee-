@@ -163,3 +163,102 @@ test('WhatsApp Core bridge exposes safe failure diagnostics without model respon
   assert.match(result.reason, /response/);
   assert.equal(result.reason.includes(secret), false);
 });
+
+
+function journeyAnswerAi(message, answerValue = 'yes') {
+  return {
+    async run(_model, options) {
+      const marker = 'Current active journey context (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      assert.notEqual(offset, -1);
+      const active = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      return {
+        schemaVersion: '2.0',
+        interpretationId: 'multi-journey-answer',
+        language: 'en',
+        tasks: [],
+        journey: {
+          disposition: 'ANSWER',
+          journeyId: active.journeyId,
+          questionId: active.questionId,
+          stateVersion: active.stateVersion,
+          answer: { value: answerValue, evidence: span(message, message) }
+        }
+      };
+    }
+  };
+}
+
+test('Core selects a uniquely matching saved answer contract across merchants and service families', async () => {
+  const savedOperations = [
+    { label: 'KFC order', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'McDonald’s order', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'Checkers grocery order', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'Home Affairs preparation', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'accommodation request', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'transport booking', type: 'blocked-operation-expiry-confirmation' }
+  ];
+  for (const operation of savedOperations) {
+    const message = 'Retry';
+    const activeJourneys = [
+      {
+        type: 'employment',
+        currentQuestion: 'What role are you looking for?',
+        answerContract: { type: 'free_text' }
+      },
+      {
+        type: operation.type,
+        selector: operation.label,
+        journeyLabel: operation.label,
+        currentQuestion: 'The saved ' + operation.label + ' expired. Confirm whether to retry this exact operation.',
+        answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry', 'try again', 'continue'] } }
+      },
+      {
+        type: 'business-operation-clarification',
+        currentQuestion: 'Which business document should be prepared?',
+        answerContract: { type: 'choice', values: ['quote', 'invoice', 'cancel'] }
+      }
+    ];
+    const result = await interpretWhatsAppWithCore(
+      { AI: journeyAnswerAi(message, 'yes') },
+      message,
+      { activeJourney: { type: 'multiple-active-journeys' }, activeJourneys }
+    );
+    assert.equal(result.ok, true, operation.label + ': ' + JSON.stringify(result));
+    assert.equal(result.interpretation.active_journey_response.is_answer, true, operation.label);
+    assert.equal(result.interpretation.active_journey_response.journey_type, operation.type, operation.label);
+  }
+});
+
+test('Core refuses to select when the same exact control belongs to two saved services', async () => {
+  const message = 'Retry';
+  let seenJourney;
+  const ai = {
+    async run(_model, options) {
+      const marker = 'Current active journey context (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      const active = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      seenJourney = active.legacyType;
+      return {
+        schemaVersion: '2.0',
+        interpretationId: 'ambiguous-multi-journey',
+        language: 'en',
+        tasks: [],
+        journey: { disposition: 'UNCLEAR' }
+      };
+    }
+  };
+  const activeJourneys = ['food-order-checkout', 'transport-booking-recovery'].map(type => ({
+    type,
+    currentQuestion: 'Do you want to retry?',
+    answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry'] } }
+  }));
+  const result = await interpretWhatsAppWithCore(
+    { AI: ai },
+    message,
+    { activeJourney: { type: 'multiple-active-journeys' }, activeJourneys }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(seenJourney, 'multiple-active-journeys');
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+});
