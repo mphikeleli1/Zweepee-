@@ -181,11 +181,16 @@ export function createD1WhatsAppActorLinkStore(db) {
         return { ok: false, code: 'WHATSAPP_ACTOR_LINK_REVOCATION_INVALID' };
       }
       try {
-        const result = await db.prepare(`UPDATE core_v2_whatsapp_actor_links
-          SET status='REVOKED', revoked_at=?, revoked_by_actor_id=?
-          WHERE actor_id=? AND status='ACTIVE'`)
-          .bind(now, revokedByActorId, actorId).run();
-        return Number(result?.meta?.changes || 0) === 1
+        const results = await db.batch([
+          db.prepare(`UPDATE core_v2_whatsapp_actor_links
+            SET status='REVOKED', revoked_at=?, revoked_by_actor_id=?
+            WHERE actor_id=? AND status='ACTIVE'`)
+            .bind(now, revokedByActorId, actorId),
+          db.prepare(`UPDATE core_v2_whatsapp_actor_link_invitations
+            SET status='REVOKED'
+            WHERE actor_id=? AND status='OPEN'`).bind(actorId)
+        ]);
+        return Number(results?.[0]?.meta?.changes || 0) === 1
           ? { ok: true, actorId, revoked: true }
           : { ok: false, code: 'WHATSAPP_ACTOR_LINK_NOT_ACTIVE' };
       } catch (_) {
