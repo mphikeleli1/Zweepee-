@@ -62,7 +62,6 @@ export function planProjectWorkReminders(project, {
       if (item.ownerActorId === preference.actorId && item.dueAt >= now) {
         for (const leadTimeMs of preference.leadTimesMs) {
           const scheduledAt = item.dueAt - leadTimeMs;
-          if (scheduledAt < now) continue;
           const reminderKind = leadTimeMs === 0 ? 'AT_DUE' : 'LEAD_TIME';
           const dedupeKey = [project.projectId, item.workItemId, preference.actorId,
             item.dueAt, leadTimeMs].join('|');
@@ -96,4 +95,35 @@ export function planProjectWorkReminders(project, {
   plans.sort((a, b) => a.scheduledAt - b.scheduledAt ||
     a.dedupeKey.localeCompare(b.dedupeKey));
   return { ok: true, projectId: project.projectId, projectVersion: project.version, plans };
+}
+
+
+/**
+ * Last-moment deterministic check before a delivery adapter sends anything.
+ * The caller must separately re-check current project.read authority for an
+ * escalation recipient. No message is sent by this function.
+ */
+export function validateProjectReminderBeforeDispatch({
+  project, preference, reminder, now
+} = {}) {
+  if (!reminder || typeof reminder.dedupe_key !== 'string' ||
+      !validTime(now) || !validTime(reminder.scheduled_at)) {
+    return { ok: false, code: 'PROJECT_REMINDER_DISPATCH_INPUT_INVALID' };
+  }
+  const plan = planProjectWorkReminders(project, { preferences: [preference], now });
+  if (!plan.ok) return plan;
+  const current = plan.plans.find((entry) => entry.dedupeKey === reminder.dedupe_key);
+  if (!current || current.projectId !== reminder.project_id ||
+      current.workspaceId !== reminder.workspace_id ||
+      current.workItemId !== reminder.work_item_id ||
+      current.recipientActorId !== reminder.recipient_actor_id ||
+      current.reminderKind !== reminder.reminder_kind ||
+      current.dueAt !== reminder.due_at ||
+      current.scheduledAt !== reminder.scheduled_at) {
+    return { ok: false, code: 'PROJECT_REMINDER_NO_LONGER_VALID' };
+  }
+  if (current.scheduledAt > now) {
+    return { ok: false, code: 'PROJECT_REMINDER_NOT_DUE' };
+  }
+  return { ok: true, plan: current };
 }
