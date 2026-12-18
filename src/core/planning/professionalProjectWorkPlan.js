@@ -36,13 +36,13 @@ export function buildProfessionalProjectWorkPlan({
       workItemId: `${commandIdPrefix}-wi-${suffix}`,
       type: 'WORK_PACKAGE',
       title: stream.name,
-      description: `Professional workstream: ${stream.name}. Records: ${stream.records.join(', ')}. Actions: ${stream.actions.join(', ')}.`,
+      description: `${stream.name}. mrAI will help organise this part of your work and keep its progress clear.`,
       ownerActorId: actorId,
       dependsOn: (stream.dependsOn || []).map((dependencyId) => workItemIdByStream.get(dependencyId) || null),
       acceptanceCriteria: [
-        `Required records are identified and maintained: ${stream.records.join(', ')}.`,
-        `Workflow actions are tracked: ${stream.actions.join(', ')}.`,
-        'Outstanding decisions, blockers and accountable owners are recorded.'
+        'The information needed for this work is listed and kept up to date.',
+        'Progress and next steps are recorded in clear language.',
+        'Anything requiring your decision or a qualified professional’s approval is brought to you.'
       ]
     };
   });
