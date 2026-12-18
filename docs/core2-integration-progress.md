@@ -249,3 +249,22 @@ This is an improvement to the production Worker's current Core interpretation br
 A follow-up regression test on commit b2fbe7abefef52944e4d4eaaa0c15420ac9698d9 verifies that a genuinely new request (including the existing KFC typo example) is still recognised as a separate task while multiple legacy journeys remain active, without marking any old journey as answered. Validation:
 - Tests workflow run ID 50244963579: success.
 - Cloudflare Worker dry-run build run ID 50244963517: success.
+
+
+## Core text coordinator: multiple active journeys and independent requests (18 December 2026)
+
+The main Core text coordinator previously rejected an actor with more than one ACTIVE journey before invoking the interpreter, despite the interpretation schema already supporting a list of exact active journey references. This created a mismatch between the Core schema and the actual orchestration path.
+
+The coordinator now resolves and validates the answer contract for every active journey, passes the full candidate set to the interpreter, and accepts ANSWER/HELP/MIXED only when the returned journey ID, question ID and state version identify one exact actor-owned active journey. It does not select the first journey or infer selection from message text. A NEW_REQUEST is not attached to an arbitrary active journey; existing active journeys remain unchanged by that request.
+
+Regression coverage verifies:
+- an answer advances only the exact selected journey among multiple active journeys;
+- an independent new request creates its own task without arbitrarily parking or mutating either active journey.
+
+Validation:
+- Commit `409a734e0852e8aecb821ac5fd1210c6773f61f5`: Tests workflow #6203 (run ID 50245648927) passed; Cloudflare Worker dry-run #949 (run ID 50245648990) passed.
+- Earlier incremental Core coordinator commits were also validated; the final test commit above is the latest validated head.
+
+**Production integration remains incomplete.** Inspection reconfirmed that `src/worker.js` still owns authenticated webhook ingress, the existing WhatsApp inbound-event claim, sender-lock fencing, tracked outbound side effects, media preprocessing, document-intake authorization and legacy session execution. It does not instantiate `createCoreV2Runtime` or call `createWhatsAppCoreBridge`. The Core runtime requires D1/Workers AI and explicit deterministic capability/modality adapters; its default modality adapter map is empty. The isolated Core inbound-event ledger is separate from the Worker's existing inbound-event ledger. A naive bridge call would risk duplicate claims, inconsistent replay outcomes, or bypassing existing side-effect/recovery controls.
+
+Therefore no Worker cutover has been made. The next integration work must provide a single event-claim/replay authority or a formally coordinated claim handoff, bind Core writes to the existing sender-lock fence, and register/test per-modality adapters and deterministic handlers against the existing legacy journeys before changing production routing. The back-office adapter remains read-only and its four consequential writes remain disabled pending their separate action-specific approval/execution migration. Production remains untouched.
