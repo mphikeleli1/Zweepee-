@@ -2582,7 +2582,7 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatch = null) {
     // Account-erasure requests and confirmations are dispatched only after the Core gate below.
 
     // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
@@ -4027,7 +4027,7 @@ export class WhatsAppSessionEngine {
     }
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
-    const orchestrationDispatch = session.orchestrationDispatch || null;
+    const orchestrationDispatch = internalDispatch || session.orchestrationDispatch || null;
     if (orchestrationDispatch) {
       delete session.orchestrationDispatch;
       await this.saveSession(waId, session);
@@ -4192,7 +4192,7 @@ export class WhatsAppSessionEngine {
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, text, null, null);
+        return await this.handleIncomingMessage(waId, text, null, null, session.orchestrationDispatch);
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
