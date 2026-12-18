@@ -124,7 +124,7 @@ test('temporary grants and bounded financial authority are represented explicitl
   assert.equal(result.ok, true);
   const write = db.calls.find(call => call.kind === 'run');
   assert.match(write.sql, /INSERT INTO core_v2_authority_grants/);
-  assert.deepEqual(write.values.slice(2, 8), ['branch-1', 'purchase.approve', 250000, 'ZAR', 100, 200]);
+  assert.deepEqual(write.values.slice(1, 7), ['branch-1', 'purchase.approve', 250000, 'ZAR', 100, 200]);
 });
 
 test('revocation is scoped to the organisation and requires authority management', async () => {
