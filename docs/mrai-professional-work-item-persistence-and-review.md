@@ -32,3 +32,7 @@ The project work-queue projection derives open work, overdue items, upcoming dea
 ## Authorised project queue access
 
 The D1 project application service exposes the queue through `readWorkQueue`. It resolves the project from encrypted storage, resolves the actor's workspace authority server-side, and requires the explicit `project.read` grant before returning the projection. The clock is server-supplied. The response is a narrow project summary plus work-queue projection; it does not return the aggregate, evidence records, storage references, financial data, governance records or internal event fingerprints. An absent or denied grant fails closed. This remains a read path only: it cannot update tasks, notify team members or schedule external events.
+
+## Delivery calendar projection
+
+The application service exposes `readScheduleCalendar` under the same server-resolved `project.read` authority check as the work queue. It projects open work-item due dates into timezone-aware local date keys while preserving the original absolute timestamp. Date windows support bounded views; overdue and unscheduled open work are counted explicitly. Completed and cancelled work is not shown as upcoming delivery. These are work deadlines, not meetings, invitations or external calendar events. No reminder, notification or external calendar write is performed.
