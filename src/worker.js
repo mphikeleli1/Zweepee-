@@ -2064,7 +2064,7 @@ const worker = {
             });
             if (!invitation.ok) {
               return await reply(invitation.code === 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT'
-                ? 'That person isn't listed as the project owner or as someone who works on the project. I haven't sent an invitation.'
+                ? 'That person isn’t listed as the project owner or as someone who works on the project. I haven’t sent an invitation.'
                 : invitation.code === 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED'
                   ? 'You aren't allowed to invite this team member. Ask the project owner to help.'
                   : 'I couldn't create the invitation. Please check the project and team member's details with the project owner. Nothing was linked.');
