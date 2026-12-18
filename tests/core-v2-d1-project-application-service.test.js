@@ -196,3 +196,13 @@ test('evidence authorisation rejects workspace mismatch without consulting autho
  assert.equal(result,false);
  assert.equal(authorityLookups,0);
 });
+test('system evidence recovery authority is bound to the configured service actor',async()=>{
+ let reads=0;
+ const db={prepare(){return {bind(){return {async first(){reads++;return null;},async all(){return {results:[]};}};}}},batch:async()=>[]};
+ const service=createD1ProjectApplicationService({db,encryptionSecret:KEY,resolveWorkspaceAuthorityContext:async()=>null,systemActorId:'mrai-system-evidence',now:()=>100});
+ assert.equal(await service.authorizeEvidenceRecovery({actorId:'other-system',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1'}),false);
+ assert.equal(reads,0);
+ const denied=await service.finalizePendingEvidenceDeletion({actorId:'other-system',projectId:'project-1',evidenceId:'evidence-1'});
+ assert.equal(denied.code,'PROJECT_EVIDENCE_RECOVERY_NOT_AUTHORIZED');
+ assert.equal(reads,0);
+});
