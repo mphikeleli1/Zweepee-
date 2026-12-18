@@ -23,6 +23,12 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   assert.equal(typeof runtime.businessStateStore.insert, 'function');
   assert.equal(typeof runtime.businessStateStore.get, 'function');
   assert.equal(typeof runtime.businessStateStore.compareAndSwap, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.createOrganization, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.addMembership, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.grantAuthority, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.authorize, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.revokeAuthority, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.recordAudit, 'function');
   assert.equal(typeof runtime.prepareAction, 'function');
   assert.equal(typeof runtime.executeAction, 'function');
   assert.equal((await runtime.prepareAction({})).code, 'INVALID_ACTION_OWNERSHIP');
