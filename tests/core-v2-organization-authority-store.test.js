@@ -200,3 +200,19 @@ test('the final active owner cannot suspend or revoke their own membership', asy
   assert.match(batch.sql[0], /status = 'ACTIVE'/);
 });
 
+
+test('suspending a member also revokes active grants and does not restore them automatically', async () => {
+  const db = fakeDb({
+    permissions: [{ max_amount_minor: null, currency: null }],
+    membership: { relationship: 'EMPLOYEE', status: 'ACTIVE' }
+  });
+  const store = createD1OrganizationAuthorityStore(db);
+  const result = await store.setMembershipStatus({
+    membershipId: 'member-admin', organizationId: 'org-1',
+    actorId: 'owner', status: 'SUSPENDED', now: 250
+  });
+  assert.deepEqual(result, { ok: true, membershipId: 'member-admin', status: 'SUSPENDED' });
+  const batch = db.calls.find(call => call.kind === 'batch');
+  assert.equal(batch.sql.length, 2);
+  assert.match(batch.sql[1], /status IN \\(\'SUSPENDED\',\'REVOKED\'\\)/);
+});
