@@ -80,6 +80,37 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
       : fail('CORE_INBOUND_RESULT_ENCRYPTION_FAILED');
   }
 
+  async function markPhase({ identity, phase, now } = {}) {
+    if (!validIdentity(identity)) return fail('INVALID_CORE_INBOUND_IDENTITY');
+    if (!['SAFE_PREPARATION', 'SESSION_MUTATION', 'SIDE_EFFECT'].includes(phase)) {
+      return fail('CORE_INBOUND_PHASE_INVALID');
+    }
+    const timestamp = encodeTime(now);
+    const updated = await db.prepare(`
+      UPDATE whatsapp_inbound_events
+      SET processing_phase = CASE
+            WHEN processing_phase = 'SIDE_EFFECT' THEN 'SIDE_EFFECT'
+            WHEN processing_phase = 'SESSION_MUTATION' AND ? = 'SAFE_PREPARATION' THEN 'SESSION_MUTATION'
+            WHEN processing_phase = 'SAFE_PREPARATION' AND ? = 'SAFE_PREPARATION' THEN 'SAFE_PREPARATION'
+            ELSE ?
+          END,
+          side_effect_started_at = CASE
+            WHEN ? = 'SIDE_EFFECT' THEN COALESCE(side_effect_started_at, ?)
+            ELSE side_effect_started_at
+          END,
+          updated_at = ?, core_updated_at = ?
+      WHERE provider = ? AND message_id = ? AND actor_id = ? AND core_message_hash = ?
+        AND status = 'PROCESSING' AND processing_token = ?
+    `).bind(
+      phase, phase, phase, phase, timestamp, timestamp, timestamp,
+      identity.provider, identity.eventId, identity.actorId,
+      identity.messageHash, identity.token
+    ).run();
+    return Number(updated?.meta?.changes || 0) === 1
+      ? { ok: true, phase }
+      : fail('CORE_INBOUND_PHASE_NOT_RECORDED');
+  }
+
   async function recordPreparedResult({ identity, result, now } = {}) {
     if (!validIdentity(identity)) return fail('INVALID_CORE_INBOUND_IDENTITY');
     const encoded = await encryptedResult(result);
@@ -148,6 +179,7 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
 
   return Object.freeze({
     bindCoreMessageHash,
+    markPhase,
     assertClaimOwnership,
     recordPreparedResult,
     complete,
