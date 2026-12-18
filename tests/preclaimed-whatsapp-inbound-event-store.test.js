@@ -89,6 +89,7 @@ test('preclaimed WhatsApp store requires every durable lifecycle callback', () =
   assert.throws(() => createPreclaimedWhatsAppInboundEventStore({
     identity,
     bindCoreMessageHash: async () => ({ ok: true }),
+    markPhase: async () => ({ ok: true }),
     assertClaimOwnership: async () => true,
     complete: async () => ({ ok: true }),
     markRecoveryRequired: async () => ({ ok: true })
