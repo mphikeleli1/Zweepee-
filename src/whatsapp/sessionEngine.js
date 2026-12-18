@@ -5108,9 +5108,10 @@ export class WhatsAppSessionEngine {
     const isPendingBusinessClarificationAnswer =
       (!!session.pendingBusinessOperationClarification &&
         activeJourneyAnswer('business-operation-clarification')) ||
-      (internalDispatch?.intent === 'BUSINESS_HELP' &&
-        ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(internalDispatch.dispatch) &&
-        typeof internalDispatch.evidence === 'string' && !!internalDispatch.evidence.trim());
+      (orchestrationDispatch?.intent === 'BUSINESS_HELP' &&
+        (['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(orchestrationDispatch.dispatch) ||
+          orchestrationDispatch.destinationId === 'INVOICE') &&
+        typeof orchestrationDispatch.evidence === 'string' && !!orchestrationDispatch.evidence.trim());
     console.log('[onboarding-gate] dispatch bypass', JSON.stringify({
       pending: !!session.pendingBusinessOperationClarification,
       activeBusinessAnswer: activeJourneyAnswer('business-operation-clarification'),
