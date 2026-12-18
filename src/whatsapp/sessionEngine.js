@@ -725,7 +725,7 @@ export class WhatsAppSessionEngine {
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging any application or document with the official authority',
         fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nThe connection to the organisation's online service is not ready yet. I can't access your account or submit, pay, book or confirm anything from this chat. Nothing has been sent or paid.`,
+        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nI haven't connected to the organisation's online service yet. I can't access your account or submit, pay, book or confirm anything from this chat. Nothing has been sent or paid.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };

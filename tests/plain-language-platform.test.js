@@ -55,8 +55,8 @@ test('employment screens use job-seeker language, not recruitment jargon', () =>
   const ui = new WhatsAppUIBuilder();
   const screen = ui.renderEmploymentPackScreen({ candidateName: 'Sam', transactionId: null });
   assert.match(screen.text, /Job seeker/);
-  assert.match(screen.text, /Job-specific application documents/);
-  assert.doesNotMatch(screen.text, /Candidate service|vacancy-specific/i);
+  assert.match(screen.text, /Job-seeker service: FREE/);
+  assert.doesNotMatch(screen.text, /Candidate service|vacancy-specific|Phase 1/i);
 });
 
 test('older preparation routes never display internal rule-book or connection labels', () => {

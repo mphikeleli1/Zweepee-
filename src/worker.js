@@ -997,8 +997,8 @@ const worker = {
         missingSecrets: missing,
         outboundReady: missing.length === 0,
         hint: missing.length
-          ? 'Add the missing Green-API secrets as Worker secrets/variables, then redeploy.'
-          : 'Outbound secrets are set. If replies still do not arrive, check that the Green-API instance is authorized and its webhook URL points at this endpoint.'
+          ? 'Add the missing WhatsApp connection details in your Cloudflare settings, then try again.'
+          : 'Your WhatsApp connection details are in place. If replies still don't arrive, reconnect your WhatsApp account and check that messages are being sent to the correct address.'
       }), { headers: { 'Content-Type': 'application/json' } });
     }
 
@@ -1061,7 +1061,7 @@ const worker = {
             : 'Your WhatsApp connection is ready to finish. Open the connection page and scan the QR code to connect your account.'
         }), { headers: { 'Content-Type': 'application/json' } });
       } catch (err) {
-        return new Response(JSON.stringify({ success: false, error: err.message, callbackUrl }), {
+        return new Response(JSON.stringify({ success: false, error: 'We could not finish connecting WhatsApp. Check your connection details and try again.', callbackUrl }), {
           status: 502,
           headers: { 'Content-Type': 'application/json' }
         });

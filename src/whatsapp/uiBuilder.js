@@ -447,9 +447,9 @@ export class WhatsAppUIBuilder {
    * SCREEN 5 & 6: CONFIRM & PAY
    */
   renderConfirmScreen({ transactionId, totalCustomerPaysCents, isP2P = false, sellerBadge = 'Verified seller' }) {
-    let text = `🧾 *ORDER REVIEW*\n` +
+    let text = `🧾 *CHECK YOUR ORDER*\n` +
       `Please check before continuing\n\n` +
-      `💳 *Total Payable:* *${centsToRandsFormatted(totalCustomerPaysCents)}*\n\n`;
+      `💳 *Total to pay:* *${centsToRandsFormatted(totalCustomerPaysCents)}*\n\n`;
 
     if (isP2P) {
       text += `👤 *Seller:* ${sellerBadge}\n` +
@@ -476,7 +476,7 @@ export class WhatsAppUIBuilder {
   renderLiveOrderScreen({ orderId, status, courierName, driverName = 'Sipho', etaMinutes = 3 }) {
     const text = `📦 *YOUR DELIVERY*\n` +
       `Live order progress\n\n` +
-      `🆔 *Ref:* ${orderId}\n` +
+      `🆔 *Order number:* ${orderId}\n` +
       `🚦 *Status:* *${friendlyOrderStatus(status)}*\n` +
       `🛵 *Driver:* *${driverName}* (${courierName})\n` +
       `⏱️ *Estimated arrival:* *${etaMinutes} minutes*\n\n` +
