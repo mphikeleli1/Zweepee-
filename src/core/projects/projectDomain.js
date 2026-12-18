@@ -84,6 +84,10 @@ export function createProjectRecord({
     budgetLines: [],
     costRecords: [],
     scheduleBaselines: [],
+    evidenceRecords: [],
+    procurementRequests: [],
+    procurementBids: [],
+    procurementAwards: [],
     events: [{
       eventId: projectId + ':created',
       commandId: projectId + ':created',
@@ -134,6 +138,10 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     BUDGET_LINE_CREATE: 'project.budget.plan',
     COST_RECORD: 'project.cost.record',
     SCHEDULE_BASELINE_SET: 'project.schedule.baseline',
+    EVIDENCE_REGISTER: 'project.evidence.register',
+    PROCUREMENT_REQUEST_CREATE: 'project.procurement.plan',
+    PROCUREMENT_BID_RECORD: 'project.procurement.evaluate',
+    PROCUREMENT_AWARD_PROPOSE: 'project.procurement.award',
     PROJECT_ACTIVATE: 'project.lifecycle.activate',
     PROJECT_PAUSE: 'project.lifecycle.pause',
     PROJECT_RESUME: 'project.lifecycle.resume',
@@ -328,6 +336,107 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       baselineId: baseline.baselineId, approvalRef: baseline.approvalRef,
       milestones: baseline.milestones.map((item) => ({ ...item })),
       status: 'CURRENT', approvedByActorId: context.actorId, approvedAt: now
+    }];
+  } else if (command.type === 'EVIDENCE_REGISTER') {
+    const evidence = command.evidence;
+    if (!evidence || !validId(evidence.evidenceId) ||
+        !validText(evidence.title, 240) ||
+        !['DOCUMENT','IMAGE','CERTIFICATE','INSPECTION','PHOTO','REPORT','RECEIPT','OTHER'].includes(evidence.kind) ||
+        !validId(evidence.storageRef) ||
+        !/^[a-f0-9]{64}$/i.test(evidence.sha256 || '') ||
+        !['INTERNAL','CONFIDENTIAL','RESTRICTED'].includes(evidence.classification || 'INTERNAL') ||
+        (evidence.workItemId != null && !validId(evidence.workItemId))) {
+      return fail('PROJECT_EVIDENCE_INVALID');
+    }
+    if (project.evidenceRecords.some((item) => item.evidenceId === evidence.evidenceId)) {
+      return fail('PROJECT_EVIDENCE_EXISTS');
+    }
+    if (evidence.workItemId && !project.workItems.some((item) => item.workItemId === evidence.workItemId)) {
+      return fail('PROJECT_EVIDENCE_WORK_ITEM_NOT_FOUND');
+    }
+    changes.evidenceRecords = [...project.evidenceRecords, {
+      evidenceId: evidence.evidenceId, title: evidence.title.trim(), kind: evidence.kind,
+      storageRef: evidence.storageRef, sha256: evidence.sha256.toLowerCase(),
+      classification: evidence.classification || 'INTERNAL',
+      workItemId: evidence.workItemId || null,
+      registeredByActorId: context.actorId, registeredAt: now
+    }];
+  } else if (command.type === 'PROCUREMENT_REQUEST_CREATE') {
+    const request = command.request;
+    if (!request || !validId(request.requestId) ||
+        !validText(request.title, 240) || !validText(request.specification, 4000) ||
+        !Number.isSafeInteger(request.quantity) || request.quantity < 1 ||
+        request.quantity > 1000000 ||
+        (request.budgetLineId != null && !validId(request.budgetLineId)) ||
+        (request.requiredByAt != null && (!Number.isSafeInteger(request.requiredByAt) || request.requiredByAt < 0))) {
+      return fail('PROJECT_PROCUREMENT_REQUEST_INVALID');
+    }
+    if (project.procurementRequests.some((item) => item.requestId === request.requestId)) {
+      return fail('PROJECT_PROCUREMENT_REQUEST_EXISTS');
+    }
+    if (request.budgetLineId && !project.budgetLines.some((item) => item.budgetLineId === request.budgetLineId)) {
+      return fail('PROJECT_BUDGET_LINE_NOT_FOUND');
+    }
+    changes.procurementRequests = [...project.procurementRequests, {
+      requestId: request.requestId, title: request.title.trim(),
+      specification: request.specification.trim(), quantity: request.quantity,
+      budgetLineId: request.budgetLineId || null, requiredByAt: request.requiredByAt ?? null,
+      status: 'DRAFT', createdByActorId: context.actorId, createdAt: now
+    }];
+  } else if (command.type === 'PROCUREMENT_BID_RECORD') {
+    const bid = command.bid;
+    if (!bid || !validId(bid.bidId) || !validId(bid.requestId) ||
+        !validId(bid.supplierRef) || !Number.isSafeInteger(bid.amountMinor) ||
+        bid.amountMinor < 0 || !/^[A-Z]{3}$/.test(bid.currency || '') ||
+        !validId(bid.evidenceRef)) return fail('PROJECT_PROCUREMENT_BID_INVALID');
+    const request = project.procurementRequests.find((item) => item.requestId === bid.requestId);
+    if (!request) return fail('PROJECT_PROCUREMENT_REQUEST_NOT_FOUND');
+    if (!project.evidenceRecords.some((item) => item.evidenceId === bid.evidenceRef)) {
+      return fail('PROJECT_PROCUREMENT_BID_EVIDENCE_REQUIRED');
+    }
+    if (request.budgetLineId) {
+      const line = project.budgetLines.find((item) => item.budgetLineId === request.budgetLineId);
+      if (line && line.currency !== bid.currency) return fail('PROJECT_BUDGET_CURRENCY_MISMATCH');
+    }
+    if (project.procurementBids.some((item) => item.bidId === bid.bidId)) {
+      return fail('PROJECT_PROCUREMENT_BID_EXISTS');
+    }
+    changes.procurementBids = [...project.procurementBids, {
+      bidId: bid.bidId, requestId: bid.requestId, supplierRef: bid.supplierRef,
+      amountMinor: bid.amountMinor, currency: bid.currency, evidenceRef: bid.evidenceRef,
+      recordedByActorId: context.actorId, recordedAt: now
+    }];
+  } else if (command.type === 'PROCUREMENT_AWARD_PROPOSE') {
+    const award = command.award;
+    if (!award || !validId(award.awardId) || !validId(award.requestId) ||
+        !validId(award.bidId) || !validId(award.approvalRef)) {
+      return fail('PROJECT_PROCUREMENT_AWARD_INVALID');
+    }
+    if (project.procurementAwards.some((item) => item.awardId === award.awardId)) {
+      return fail('PROJECT_PROCUREMENT_AWARD_EXISTS');
+    }
+    const bid = project.procurementBids.find((item) =>
+      item.bidId === award.bidId && item.requestId === award.requestId);
+    if (!bid) return fail('PROJECT_PROCUREMENT_BID_NOT_FOUND');
+    if (typeof context.verifyApproval !== 'function') {
+      return fail('PROJECT_APPROVAL_VERIFICATION_REQUIRED');
+    }
+    let approved = false;
+    try {
+      approved = await context.verifyApproval({
+        actorId: context.actorId, workspaceId: project.workspaceId,
+        projectId: project.projectId, action: 'project.procurement.award',
+        approvalRef: award.approvalRef, command
+      }) === true;
+    } catch (_) {
+      return fail('PROJECT_APPROVAL_VERIFICATION_UNAVAILABLE', { retrySafe: true });
+    }
+    if (!approved) return fail('PROJECT_APPROVAL_NOT_VALID');
+    changes.procurementAwards = [...project.procurementAwards, {
+      awardId: award.awardId, requestId: award.requestId, bidId: award.bidId,
+      supplierRef: bid.supplierRef, amountMinor: bid.amountMinor, currency: bid.currency,
+      approvalRef: award.approvalRef, status: 'PROPOSED',
+      proposedByActorId: context.actorId, proposedAt: now
     }];
   } else if (command.type.startsWith('PROJECT_')) {
     const transitions = {
