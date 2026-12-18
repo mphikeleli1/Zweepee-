@@ -54,17 +54,17 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
       const opener = meal ? `🍽️ *LET'S SORT OUT ${meal.toUpperCase()}!*\n\nLooking for ${meal} ideas? I can help you find something tasty.`
         : `🍽️ *LET'S FIND YOU SOMETHING DELICIOUS*\n\nI can help you choose something${childContext}.`;
       const question = childContext ? 'What kind of food do they enjoy' : 'What kind of food are you in the mood for';
-      lines.push(`${opener}${childContext ? ` for your ${childAge}-year-old` : ''}.${preference}${memory}\n\n${question}?\n\n💰 *What's your budget?*\n\nI'll suggest options that fit your budget and preferences. Child-suitable or spicy options will only be recommended when menu data confirms it.`);
+      lines.push(`${opener}${childContext ? ` for your ${childAge}-year-old` : ''}.${preference}${memory}\n\n${question}?\n\n💰 *What's your budget?*\n\nI'll suggest options that fit your budget and preferences. Options suitable for children or spicy food will only be suggested when the shop's menu confirms it.`);
       continue;
     }
     if ((t.intent === 'FOOD_GROCERY_ORDER' || t.intent === 'RETAIL_SHOPPING') && target) {
       const res = await searchCatalog(target);
       if (res.length) { found.push(...res); continue; }
-      lines.push(`• I couldn't match the exact name "${target}" to a supported store or item. Did you mean a different spelling, or another place? Please confirm the name. I won't silently correct it or start an order.`);
+      lines.push(`• I couldn't match the exact name "${target}" to a shop mrAI can order from or an item I can find. Did you mean a different spelling, or another place? Please confirm the name. I won't change the name or start an order without checking with you.`);
       continue;
     }
     const need = t.missing.length ? ` I would still need: ${t.missing.join('; ')}.` : '';
-    lines.push(`• ${t.summary || LABELS[t.intent] || 'that'} (${LABELS[t.intent] || 'this'}): not switched on yet.${need}`);
+    lines.push(`• ${t.summary || LABELS[t.intent] || 'that'} (${LABELS[t.intent] || 'this'}): I can't do that through mrAI yet.${need}`);
   }
 
   const note = lines.length ? `👋 *Here's what I can help with, ${name}:*\n\n${lines.join('\n\n')}\n\n` : '';

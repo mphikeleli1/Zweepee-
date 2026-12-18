@@ -8,6 +8,7 @@ import { HEAVYWEIGHT_GUIDES } from '../src/lib/heavyweightGuides.js';
 import { P2PCommerceEngine } from '../src/trust/p2pFeatures.js';
 import { renderWhatsAppCoreOutcome } from '../src/core/transport/whatsappCoreResponse.js';
 import { formatProjectReminderStatus, formatProjectReminderCount } from '../src/core/presentation/plainLanguage.js';
+import { getCustomerFoodOrderStatus } from '../src/commerce/foodOrderOperations.js';
 
 test('Google connection messages explain access in everyday language', () => {
   const connected = buildGoogleConnectionResultMessage({
@@ -147,4 +148,19 @@ test('project reminder updates translate internal reminder states into plain lan
   const count = formatProjectReminderCount({ deliveryStatus: 'READ', count: 2 });
   assert.equal(count, 'Opened: 2');
   assert.doesNotMatch(latest + count, /LEAD_TIME|DELIVERED|READ|SENT/);
+});
+
+test('food order updates avoid payment and delivery jargon', () => {
+  const waiting = getCustomerFoodOrderStatus({
+    status: 'PAYMENT_PENDING', payment_status: 'PENDING', quote_expires_at: 9999999999999
+  }, 1000);
+  assert.match(waiting.message, /payment service to confirm your payment/);
+  assert.doesNotMatch(waiting.message, /Paystack|verified/i);
+
+  const paid = getCustomerFoodOrderStatus({ status: 'PAID', payment_status: 'PAID' }, 1000);
+  assert.match(paid.message, /payment is confirmed/);
+
+  const failed = getCustomerFoodOrderStatus({ status: 'DELIVERY_FAILED' }, 1000);
+  assert.match(failed.message, /Support needs to help/);
+  assert.doesNotMatch(failed.message, /intervention/i);
 });
