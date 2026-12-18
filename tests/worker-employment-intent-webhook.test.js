@@ -30,7 +30,11 @@ function makeSenderNamespace({ vaultReady = true } = {}) {
       if (!instances.has(id)) {
         const values = new Map();
         let tail = Promise.resolve();
-        const state = { storage: { transaction(callback) {
+        const state = { storage: {
+          async get(key) { return values.get(key); },
+          async put(key, value) { values.set(key, value); },
+          async delete(key) { values.delete(key); },
+          transaction(callback) {
           const next = tail.then(() => callback({
             get: async key => values.get(key),
             put: async (key, value) => values.set(key, value),
