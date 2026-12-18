@@ -50,3 +50,7 @@ The outbox has explicit PENDING, CLAIMED, SENT, UNCERTAIN, FAILED and CANCELLED 
 ### Explicit overdue escalation
 
 An escalation is distinct from an ordinary assignee reminder. A project actor must separately opt in to receive escalations and must hold `project.read` as well as `project.reminder.manage` when configuring that preference. The planner does not infer a manager, supervisor or escalation recipient from titles or reporting lines. Only an explicitly opted-in actor can receive the escalation projection. The current policy schedules an escalation 24 hours after an open work item becomes overdue. Paused, proposed, closing, completed and cancelled projects do not generate reminders or escalations. The escalation is a work-status notification candidate, not a professional judgement or automatic disciplinary action.
+
+### Scheduled reconciliation
+
+The existing five-minute Worker cron now runs a bounded reminder-reconciliation page after WhatsApp inbound recovery. It walks active project IDs through a durable compare-and-swap cursor, processing at most 50 projects per invocation. A failed project does not advance the cursor, so the page is safely retried; stable outbox keys make successful projects idempotent when a page is replayed. Once the end of the active-project list is reached, the cursor resets for the next cycle. This scheduled path only prepares and cancels D1 outbox rows. It does not claim or send them, and it does not contact any user.
