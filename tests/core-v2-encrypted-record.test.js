@@ -8,7 +8,7 @@ const context = { table: 'core_v2_journeys', actorId: 'wa:1', recordId: 'j-1', v
 
 test('Core record encryption never serialises sensitive values as plaintext', async () => {
   const encrypted = await encryptCoreRecord(record, KEY, context);
-  assert.match(encrypted, /^core:v1:/);
+  assert.match(encrypted, /^core:v2:/);
   assert.equal(encrypted.includes('private answer'), false);
   assert.deepEqual(await decryptCoreRecord(encrypted, KEY, context), record);
 });
