@@ -33,6 +33,28 @@ test('preclaimed WhatsApp store verifies the Worker claim and never performs a s
 });
 
 
+test('Worker-owned recovery claim is surfaced to Core without minting or reclaiming a token', async () => {
+  const cb = callbacks();
+  const previousResult = { code: 'TASK_ADAPTER_START_PENDING', taskId: 'task-1' };
+  const store = createPreclaimedWhatsAppInboundEventStore({
+    identity: { ...identity, recovery: true, previousResult },
+    ...cb
+  });
+  const result = await store.claim({ ...identity, message: 'resume', eventTimestamp: 1760000000000 });
+  assert.deepEqual(result, {
+    ok: true, claimed: true, token: identity.token, preclaimed: true,
+    recovery: true, previousResult
+  });
+  assert.deepEqual(cb.calls, ['bind', 'verify']);
+});
+
+test('preclaimed recovery identity requires a durable prior result', () => {
+  const cb = callbacks();
+  assert.throws(() => createPreclaimedWhatsAppInboundEventStore({
+    identity: { ...identity, recovery: true }, ...cb
+  }), /complete provider\/event\/actor\/token preclaim identity/);
+});
+
 test('preclaimed adapter binds the Core hash after receiving the Worker claim token', async () => {
   const cb = callbacks();
   const { messageHash, ...workerIdentity } = identity;
