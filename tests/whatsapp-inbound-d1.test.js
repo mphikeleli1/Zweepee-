@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent } from '../src/worker.js';
+import { claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent, markWhatsAppInboundEventPhase } from '../src/worker.js';
 
 function statefulD1() {
   const rows = new Map();
@@ -30,6 +30,14 @@ function statefulD1() {
               const row = rows.get(provider + ':' + messageId);
               if (!row || row.status !== 'PROCESSING' || row.updated_at >= cutoff) return { success: true, meta: { changes: 0 } };
               Object.assign(row, { status: 'UNCERTAIN', processing_token: null, updated_at: updatedAt, last_error: row.last_error || 'PROCESSING_LEASE_EXPIRED' });
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (sql.includes('SET processing_phase=CASE')) {
+              const [phase, updatedAt, provider, messageId, token] = args;
+              const row = rows.get(provider + ':' + messageId);
+              if (!row || row.status !== 'PROCESSING' || row.processing_token !== token) return { success: true, meta: { changes: 0 } };
+              if (row.processing_phase !== 'SIDE_EFFECT') row.processing_phase = phase;
+              row.updated_at = updatedAt;
               return { success: true, meta: { changes: 1 } };
             }
             if (sql.includes("SET status='COMPLETED'")) {
@@ -103,4 +111,16 @@ test('D1 inbound completion is blocked atomically while outbound actions remain 
   db.unresolvedActions = 1;
   await completeWhatsAppInboundEvent(db, 'GREEN_API', 'event-with-action', claim.token);
   assert.equal(db.rows.get('GREEN_API:event-with-action').status, 'PROCESSING');
+});
+
+
+test('Worker phase marker requires the exact active event claim before continuing', async () => {
+  const db = statefulD1();
+  const claim = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-phase');
+  await markWhatsAppInboundEventPhase(db, 'GREEN_API', 'event-phase', claim.token, 'SIDE_EFFECT');
+  assert.equal(db.rows.get('GREEN_API:event-phase').processing_phase, 'SIDE_EFFECT');
+  await assert.rejects(
+    () => markWhatsAppInboundEventPhase(db, 'GREEN_API', 'event-phase', 'stale-token', 'SESSION_MUTATION'),
+    /WHATSAPP_INBOUND_PHASE_NOT_RECORDED/
+  );
 });
