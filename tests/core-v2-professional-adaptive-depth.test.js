@@ -220,3 +220,26 @@ test('science disciplines and specialist branches have explicit depth packs', ()
   assert.ok(getProfessionalOperatingProfile('psychiatry_practice_operations'));
   assert.ok(getProfessionalOperatingProfile('manufacturing_operations'));
 });
+
+test('allied health specialisations have distinct workflows, records and explicit clinical boundaries', () => {
+  const cases = [
+    ['midwifery_practice_operations','midwifery_practice_admin','maternity_intake'],
+    ['occupational_therapy_practice','occupational_therapy_practice','assistive_device_record'],
+    ['speech_language_therapy_practice','speech_language_therapy','communication_authority'],
+    ['audiology_practice_operations','audiology_practice','audiology_equipment'],
+    ['optometry_practice_operations','optometry_practice','optical_order']
+  ];
+  for (const [profileId, packId, artifactId] of cases) {
+    assert.ok(getProfessionalOperatingProfile(profileId), profileId);
+    const result = buildAdaptiveProfessionalBlueprint({
+      profileId,
+      specialisationId: packId,
+      experienceLevel: 'PRACTITIONER',
+      complexity: 'MODERATE'
+    });
+    assert.equal(result.ok, true, packId);
+    assert.ok(result.specialistArtifacts.some((artifact) => artifact.id === artifactId), packId);
+    assert.ok(result.professionalBoundaries.length >= 3, packId);
+    assert.equal(result.externalActionsPerformed, false, packId);
+  }
+});
