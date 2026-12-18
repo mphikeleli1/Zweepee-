@@ -281,10 +281,11 @@ test('project reminders require explicit consent and the dedicated manage permis
   canManage = true;
   const enabled = await service.configureWorkReminders({
     actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true,
-    timeZone: 'Africa/Johannesburg', leadTimesMs: [3600000, 0]
+    receiveEscalations: true, timeZone: 'Africa/Johannesburg', leadTimesMs: [3600000, 0]
   });
   assert.equal(enabled.ok, true);
   assert.equal(enabled.enabled, true);
+  assert.equal(enabled.receiveEscalations, true);
   assert.equal(writes.some((write) => /INSERT INTO core_v2_project_reminder_preferences/.test(write.sql)), true);
 });
 
