@@ -371,3 +371,21 @@ Recovery hardening follow-up:
 - Journey parking during recovery is fenced before the write.
 - Missing phase callbacks stop token-bound recovery rather than silently skipping the phase update.
 - A source review confirms the only direct `dispatchPlannedTasks` call inside recovery is now behind the shared phase-aware helper.
+
+## Worker/Core handoff prerequisite: atomic inbound/action completion fence (18 December 2026)
+
+A final review of the shared Worker-owned event ledger found a race between two independent statements: Core/Worker could check that no outbound action was unresolved, then complete the inbound event while another request inserted a new action for that same event. The action claim did not check the parent event's lifecycle state.
+
+The boundary is now closed in both paths:
+
+- Outbound action claims use `INSERT ... SELECT ... WHERE EXISTS (... parent event status='PROCESSING')`. A new action cannot be created after the inbound event is complete or quarantined.
+- Legacy Worker inbound completion uses one conditional `UPDATE ... AND NOT EXISTS (... unresolved actions)`.
+- Core's preclaimed inbound-event completion uses the same atomic `NOT EXISTS` fence while retaining provider, event, actor, Core hash, Worker token and PROCESSING ownership checks.
+- The follow-up diagnostic query only selects the failure reason after the atomic update loses; it is not the safety control.
+- Regression tests cover late action rejection and both Worker/Core completion blocking when unresolved actions exist.
+
+Validation on commit `ad9030dfda0fd903be019c8e59b6913b8a4c30e2`:
+- Tests workflow #6242: passed, including complete SQL migration-history validation.
+- Cloudflare Worker dry-run #988: passed; build only, no deployment.
+
+This closes one important race in the shared event/action boundary. It does **not** complete the Worker-to-Core production handoff. The Worker still does not instantiate `createCoreV2Runtime`; remaining capability adapters, typed modality adapters, and full legacy state/approval/recovery parity remain cutover blockers. PR #296 remains draft and unmerged; production remains untouched.
