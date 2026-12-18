@@ -91,7 +91,7 @@ export class MCPServerAdapter {
       },
       {
         name: 'negotiate_a2a_deal',
-        description: 'Enables autonomous inter-agent price negotiation within human-set limits.',
+        description: 'Calculates a non-binding price proposal within supplied limits; no party agreement or transaction is created.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -188,11 +188,20 @@ export class MCPServerAdapter {
       }
 
       if (name === 'negotiate_a2a_deal') {
-        const result = this.a2aEngine.negotiatePrice({
+        const calculation = this.a2aEngine.negotiatePrice({
           buyerMaxCents: args?.buyerMaxCents,
           askingPriceCents: args?.askingPriceCents,
           sellerMinCents: args?.sellerMinCents
         });
+        const result = {
+          status: 'PRICE_PROPOSAL_ONLY',
+          proposedPriceCents: calculation?.agreedPriceCents ?? calculation?.bestCounterCents ?? null,
+          withinSuppliedLimits: calculation?.agreed === true,
+          bindingAgreement: false,
+          transactionCreated: false,
+          requiresHumanApprovalGate: true,
+          notice: calculation?.notice || 'A non-binding price calculation was produced. No agreement or transaction was created.'
+        };
 
         return {
           jsonrpc: '2.0',
