@@ -192,6 +192,102 @@ export function createD1ProjectReminderStore(db) {
       }
     },
 
+    /**
+     * Record an authenticated Green-API status callback against the exact
+     * provider message ID issued by mrAI. Raw provider descriptions are never
+     * persisted; only a bounded failure category is retained.
+     */
+    async recordGreenApiDeliveryReceipt({
+      providerMessageId, status, providerTimestamp, receivedAt, failureCode = null
+    } = {}) {
+      const allowed = {
+        sent: 'SENT', delivered: 'DELIVERED', read: 'READ',
+        failed: 'FAILED', noAccount: 'UNDELIVERABLE', notInGroup: 'UNDELIVERABLE',
+        suspended: 'SUSPENDED', yellowCard: 'SUSPENDED', noActiveSession: 'FAILED'
+      };
+      if (typeof providerMessageId !== 'string' || !providerMessageId.trim() ||
+          providerMessageId.length > 200 || !allowed[status] ||
+          !validTime(providerTimestamp) || !validTime(receivedAt) ||
+          (failureCode !== null && (typeof failureCode !== 'string' || !/^[A-Z0-9_]{1,80}$/.test(failureCode)))) {
+        return { ok: false, code: 'PROJECT_REMINDER_RECEIPT_INPUT_INVALID' };
+      }
+      const normalized = allowed[status];
+      const receiptKey = 'green-api:' + providerMessageId + ':' + normalized + ':' + providerTimestamp;
+      try {
+        const matched = await db.prepare(`SELECT dedupe_key FROM core_v2_project_reminder_outbox
+          WHERE provider_message_id=? AND state='SENT' LIMIT 1`)
+          .bind(providerMessageId).first();
+        if (!matched?.dedupe_key) return { ok: true, matched: false, ignored: true };
+        const inserted = await db.prepare(`INSERT OR IGNORE INTO core_v2_project_reminder_delivery_receipts
+          (receipt_key, provider, provider_message_id, outbox_dedupe_key, status,
+           provider_timestamp, received_at, failure_code)
+          VALUES (?, 'GREEN_API', ?, ?, ?, ?, ?, ?)`)
+          .bind(receiptKey, providerMessageId, matched.dedupe_key, normalized,
+            providerTimestamp, receivedAt, failureCode).run();
+        const duplicate = Number(inserted?.meta?.changes || 0) !== 1;
+        if (duplicate) return { ok: true, matched: true, duplicate: true, status: normalized };
+        const result = await db.prepare(`UPDATE core_v2_project_reminder_outbox
+          SET delivery_status = CASE
+                WHEN delivery_status='READ' THEN 'READ'
+                WHEN delivery_status='DELIVERED' AND ? IN ('SENT','FAILED','UNDELIVERABLE','SUSPENDED') THEN 'DELIVERED'
+                WHEN delivery_status='SENT' AND ? IN ('FAILED','UNDELIVERABLE','SUSPENDED') THEN ?
+                WHEN ? IN ('SENT','DELIVERED','READ') THEN ?
+                ELSE delivery_status END,
+              delivered_at = CASE WHEN ? IN ('DELIVERED','READ') THEN COALESCE(delivered_at, ?) ELSE delivered_at END,
+              read_at = CASE WHEN ?='READ' THEN COALESCE(read_at, ?) ELSE read_at END,
+              delivery_failure_code = CASE
+                WHEN ? IN ('DELIVERED','READ') THEN NULL
+                WHEN ? IN ('FAILED','UNDELIVERABLE','SUSPENDED') THEN ?
+                ELSE delivery_failure_code END,
+              updated_at=MAX(updated_at, ?)
+          WHERE dedupe_key=? AND provider_message_id=? AND state='SENT'`)
+          .bind(normalized, normalized, normalized, normalized, normalized,
+            normalized, providerTimestamp, normalized, providerTimestamp,
+            normalized, normalized, failureCode, receivedAt,
+            matched.dedupe_key, providerMessageId).run();
+        return Number(result?.meta?.changes || 0) === 1
+          ? { ok: true, matched: true, duplicate: false, status: normalized }
+          : { ok: false, code: 'PROJECT_REMINDER_RECEIPT_TARGET_CHANGED' };
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_REMINDER_RECEIPT_PERSISTENCE_UNAVAILABLE', retrySafe: true };
+      }
+    },
+
+    async readDeliverySummary({ projectId } = {}) {
+      if (!ID.test(projectId || '')) return { ok: false, code: 'PROJECT_REMINDER_STATUS_QUERY_INVALID' };
+      try {
+        const rows = await db.prepare(`SELECT reminder_kind, state, delivery_status, COUNT(*) AS count,
+            MAX(updated_at) AS latest_at
+          FROM core_v2_project_reminder_outbox
+          WHERE project_id=?
+          GROUP BY reminder_kind, state, delivery_status
+          ORDER BY reminder_kind, state, delivery_status`).bind(projectId).all();
+        const recent = await db.prepare(`SELECT reminder_kind, state, delivery_status,
+            created_at, updated_at, sent_at, delivered_at, read_at, last_error_code,
+            delivery_failure_code
+          FROM core_v2_project_reminder_outbox
+          WHERE project_id=?
+          ORDER BY updated_at DESC LIMIT 20`).bind(projectId).all();
+        return {
+          ok: true,
+          counts: (rows?.results || []).map(row => ({
+            reminderKind: row.reminder_kind, state: row.state,
+            deliveryStatus: row.delivery_status, count: Number(row.count || 0),
+            latestAt: row.latest_at
+          })),
+          recent: (recent?.results || []).map(row => ({
+            reminderKind: row.reminder_kind, state: row.state,
+            deliveryStatus: row.delivery_status, createdAt: row.created_at,
+            updatedAt: row.updated_at, sentAt: row.sent_at,
+            deliveredAt: row.delivered_at, readAt: row.read_at,
+            errorCode: row.last_error_code || row.delivery_failure_code || null
+          }))
+        };
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_REMINDER_STATUS_UNAVAILABLE', retrySafe: true };
+      }
+    },
+
     async cancelPendingForActor({ projectId, actorId, now } = {}) {
       if (![projectId, actorId].every((value) => ID.test(value || '')) || !validTime(now)) {
         return { ok: false, code: 'PROJECT_REMINDER_CANCEL_INVALID' };
