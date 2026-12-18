@@ -2751,3 +2751,88 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
   assert.equal(saved.blockedOperations?.[0]?.channelUrl, 'https://order.kfc.co.za/sandton');
   assert.equal(saved.pendingPublicBranchSelection ?? undefined, undefined);
 });
+
+
+test('real Worker claim hands an unsupported Core NSFAS request back to the legacy Rule Book without a second claim', async () => {
+  const message = 'My NSFAS application was rejected';
+  const db = makeDb();
+  const coreCalls = { bind: 0, complete: 0, recovery: 0, prepared: 0, interpreter: 0 };
+  let coreResult = null;
+
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [coreEnvelope(message, 'NSFAS')],
+    messageId: 'worker-core-nsfas-handoff-001',
+    db,
+    useCoreInterpreter: true,
+    coordinateCoreInboundForTest: async ({
+      env, message: exactMessage, validatedEnvelope, actorId, provider, eventId,
+      eventClaim, legacyJourneyContextPresent, assertSenderLockOwnership
+    }) => {
+      assert.equal(exactMessage, message);
+      assert.ok(validatedEnvelope);
+      assert.equal(legacyJourneyContextPresent, false);
+      assert.ok(eventClaim?.token, 'the real Worker claim token must be passed into Core');
+      const callbacks = createWhatsAppCoreInboundEventCallbacks({
+        db: env.DB,
+        encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const eventStore = createPreclaimedWhatsAppInboundEventStore({
+        identity: { provider, eventId, actorId, token: eventClaim.token },
+        async bindCoreMessageHash(identity) {
+          coreCalls.bind += 1;
+          return callbacks.bindCoreMessageHash(identity);
+        },
+        assertClaimOwnership: callbacks.assertClaimOwnership,
+        markPhase: callbacks.markPhase,
+        async recordPreparedResult(input) {
+          coreCalls.prepared += 1;
+          return callbacks.recordPreparedResult(input);
+        },
+        async complete(input) {
+          coreCalls.complete += 1;
+          return callbacks.complete(input);
+        },
+        async markRecoveryRequired(input) {
+          coreCalls.recovery += 1;
+          return callbacks.markRecoveryRequired(input);
+        }
+      });
+      const runtime = createCoreV2Runtime({
+        env,
+        assertWriteOwnership: assertSenderLockOwnership,
+        inboundEventStore: eventStore,
+        interpretInbound: async () => {
+          coreCalls.interpreter += 1;
+          throw new Error('The real Worker-validated envelope must be reused without reinterpretation');
+        }
+      });
+      coreResult = await runtime.coordinateInbound({
+        message: exactMessage,
+        actorId,
+        provider,
+        eventId,
+        eventTimestamp: Date.now(),
+        validatedEnvelope,
+        legacyJourneyContextPresent
+      });
+      assert.equal(coreResult.code, 'CAPABILITY_UNAVAILABLE');
+      assert.equal(coreResult.handoffToWorker, true);
+    }
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(coreCalls.bind, 1, 'Core must bind to the already claimed Worker event');
+  assert.equal(coreCalls.complete, 0, 'Core must not complete a request handed back to Worker');
+  assert.equal(coreCalls.recovery, 0, 'Core must not quarantine a request handed back to Worker');
+  assert.equal(coreCalls.prepared, 0, 'an unsupported capability must not create a Core task');
+  assert.equal(coreCalls.interpreter, 0, 'the Worker bridge envelope must be reused exactly');
+  assert.equal(coreResult.handoffToWorker, true);
+
+  const inbound = db.inboundEvents.get('GREEN_API:worker-core-nsfas-handoff-001');
+  assert.equal(inbound.status, 'COMPLETED', 'the existing Worker route must perform the final acknowledgement');
+  assert.ok(inbound.core_message_hash, 'Core hash must be attached to the original Worker event');
+  assert.equal(inbound.core_result_json, undefined);
+  assert.ok(result.outbound.length > 0, 'the established NSFAS Rule Book must continue handling the same request');
+});
