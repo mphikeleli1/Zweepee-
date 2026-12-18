@@ -14,7 +14,7 @@ import { createProjectEvidenceStorage } from './projectEvidenceStorage.js';
 import { readProjectEvidence } from './projectEvidenceAccess.js';
 import { buildProjectWorkQueue } from './projectWorkQueue.js';
 import { buildProjectScheduleCalendar } from './projectScheduleCalendar.js';
-import { planProjectWorkReminders } from './projectReminderPolicy.js';
+import { planProjectWorkReminders, validateProjectReminderBeforeDispatch as validateReminderDispatchPolicy } from './projectReminderPolicy.js';
 import { createD1ProjectReminderStore } from './d1ProjectReminderStore.js';
 import { createD1ProjectEvidenceLedger } from './d1ProjectEvidenceLedger.js';
 import { createD1ProjectEvidenceAuditStore } from './d1ProjectEvidenceAudit.js';
@@ -306,6 +306,76 @@ export function createD1ProjectApplicationService({
       return projectReminderStore.releaseClaim({
         dedupeKey, errorCode, retryAfterMs, now: now()
       });
+    },
+
+    /**
+     * Fresh system-side preflight for one claimed reminder. It re-reads the
+     * encrypted project aggregate, current consent and exact claimed outbox row.
+     */
+    async validateProjectReminderBeforeDispatch({ actorId, reminder } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId ||
+          !reminder || typeof reminder.dedupeKey !== 'string' ||
+          !ID.test(reminder.projectId || '') || !ID.test(reminder.recipientActorId || '')) {
+        return { ok: false, code: 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED' };
+      }
+      const project = await projects.getByProjectId(reminder.projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      let claimed;
+      try {
+        claimed = await db.prepare(`SELECT dedupe_key, project_id, workspace_id, work_item_id,
+          recipient_actor_id, reminder_kind, due_at, scheduled_at, state
+          FROM core_v2_project_reminder_outbox
+          WHERE dedupe_key=? AND state='CLAIMED' LIMIT 1`)
+          .bind(reminder.dedupeKey).first();
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_REMINDER_CLAIM_LOOKUP_UNAVAILABLE', retrySafe: true };
+      }
+      if (!claimed || claimed.project_id !== reminder.projectId ||
+          claimed.workspace_id !== reminder.workspaceId ||
+          claimed.work_item_id !== reminder.workItemId ||
+          claimed.recipient_actor_id !== reminder.recipientActorId ||
+          claimed.reminder_kind !== reminder.reminderKind ||
+          claimed.due_at !== reminder.dueAt ||
+          claimed.scheduled_at !== reminder.scheduledAt ||
+          claimed.state !== 'CLAIMED') {
+        return { ok: false, code: 'PROJECT_REMINDER_CLAIM_CHANGED' };
+      }
+      const preferences = await projectReminderStore.listEnabledPreferences(reminder.projectId);
+      const preference = preferences.find((entry) => entry.actorId === reminder.recipientActorId);
+      if (!preference) return { ok: false, code: 'PROJECT_REMINDER_CONSENT_REVOKED' };
+      const policy = validateReminderDispatchPolicy({
+        project, preference,
+        reminder: {
+          dedupe_key: claimed.dedupe_key,
+          project_id: claimed.project_id,
+          workspace_id: claimed.workspace_id,
+          work_item_id: claimed.work_item_id,
+          recipient_actor_id: claimed.recipient_actor_id,
+          reminder_kind: claimed.reminder_kind,
+          due_at: claimed.due_at,
+          scheduled_at: claimed.scheduled_at
+        },
+        now: timestamp
+      });
+      if (!policy.ok) return policy;
+      return {
+        ok: true,
+        preference,
+        project: { projectId: project.projectId, name: project.name, status: project.status },
+        validatedAt: timestamp
+      };
+    },
+
+    /** Escalations require current project-read authority, not a title or hierarchy guess. */
+    async authorizeProjectReminderEscalation({ actorId, projectId } = {}) {
+      const access = await service.readWorkQueue({ actorId, projectId });
+      return access?.ok === true
+        ? { ok: true, allowed: true }
+        : { ok: false, allowed: false, code: access?.code || 'PROJECT_ESCALATION_NOT_AUTHORIZED' };
     },
 
     async markProjectReminderSent({ actorId, dedupeKey, providerMessageId } = {}) {
