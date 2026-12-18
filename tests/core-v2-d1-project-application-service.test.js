@@ -293,6 +293,13 @@ test('project reminders require explicit consent and the dedicated manage permis
   assert.equal(enabled.enabled, true);
   assert.equal(enabled.receiveEscalations, true);
   assert.equal(writes.some((write) => /INSERT INTO core_v2_project_reminder_preferences/.test(write.sql)), true);
+  allowedPermissions.clear();
+  const revoked = await service.configureWorkReminders({
+    actorId: 'owner-1', projectId: 'project-reminders', enabled: false, consent: false
+  });
+  assert.equal(revoked.ok, true);
+  assert.equal(revoked.enabled, false);
+  assert.equal(writes.some((write) => /SET state='CANCELLED'/.test(write.sql)), true);
 });
 
 test('project reminder scheduler methods reject non-system actors', async () => {
