@@ -189,6 +189,10 @@ export class UserPassportDO {
       const now = Date.now();
       let setup = await this.state.storage.get('vault_setup');
       if (body.action === 'begin') {
+        if (typeof this.env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+            this.env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) {
+          return new Response(JSON.stringify({ success: false, code: 'VAULT_ENCRYPTION_UNAVAILABLE' }), { status: 503 });
+        }
         setup = { step: 'CREATE_PIN', expiresAt: now + 10 * 60 * 1000 };
         await this.state.storage.put('vault_setup', setup);
         return jsonNoStore({ success: true, step: 'CREATE_PIN' });
@@ -208,6 +212,10 @@ export class UserPassportDO {
         return jsonNoStore({ success: true, step: 'CONFIRM_PIN' });
       }
       if (body.action === 'confirm_pin') {
+        if (typeof this.env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+            this.env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) {
+          return new Response(JSON.stringify({ success: false, code: 'VAULT_ENCRYPTION_UNAVAILABLE' }), { status: 503 });
+        }
         if (setup.step !== 'CONFIRM_PIN' || !/^\d{6}$/.test(String(body.pin || ''))) {
           return new Response(JSON.stringify({ success: false, code: 'PIN_CONFIRMATION_REQUIRED' }), { status: 400 });
         }
