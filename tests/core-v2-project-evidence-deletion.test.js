@@ -96,3 +96,14 @@ test('ledger read exceptions return a retryable failure without mutation',async(
  const result=await deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
  assert.equal(result.code,'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE'); assert.equal(result.retrySafe,true); assert.equal(f.record.status,'AVAILABLE');
 });
+
+
+test('D1 finalization exception after unlink remains pending for safe retry',async()=>{
+ const f=fixture(); let fail=true; let unlinks=0;
+ const ledger={get:async()=>({...f.record}),listPendingDeletes:async()=>({ok:true,records:f.record.status==='DELETE_PENDING'?[{...f.record}]:[]}),transition:async input=>{if(input.next.status==='DELETED'&&fail){fail=false;throw Error('D1 timeout');}Object.assign(f.record,input.next,{version:f.record.version+1});return {ok:true,record:{...f.record}};}};
+ const deletion=createProjectEvidenceDeletion({ledger,quarantineStorage:{delete:async()=>({ok:true})},finalStorage:{delete:async()=>({ok:true})},authorize:async()=>true,finalizeDeletion:async()=>{unlinks++;return {ok:true};},now:()=>700});
+ const first=await deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
+ assert.equal(first.pending,true); assert.equal(first.retrySafe,true); assert.equal(f.record.status,'DELETE_PENDING');
+ const second=await deletion.retry({actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1'});
+ assert.equal(second.ok,true); assert.equal(f.record.status,'DELETED'); assert.equal(unlinks,2);
+});
