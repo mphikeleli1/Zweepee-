@@ -11,6 +11,7 @@ function bucketMock() {
       objects.set(key, { value, customMetadata: structuredClone(options.customMetadata) });
       return { key };
     },
+    async delete(key) { objects.delete(key); },
     async get(key) {
       const item = objects.get(key);
       if (!item) return null;
@@ -91,4 +92,15 @@ test('rejects declared MIME types that do not match file bytes', async () => {
 test('fails closed for missing bucket and weak encryption key', () => {
   assert.throws(() => createProjectEvidenceStorage({ bucket: bucketMock(), encryptionSecret: 'weak' }), /encryption key/);
   assert.throws(() => createProjectEvidenceStorage({ encryptionSecret: secret }), /bucket binding/);
+});
+
+test('deletes only objects matching the full actor and project scope, idempotently',async()=>{
+ const bucket=bucketMock();
+ const storage=createProjectEvidenceStorage({bucket,encryptionSecret:secret,idFactory:()=> '0123456789abcdef'});
+ const saved=await storage.put({...identity,bytes:new TextEncoder().encode('private evidence'),contentType:'text/plain'});
+ assert.equal((await storage.delete({...identity,storageRef:saved.evidence.storageRef})).deleted,true);
+ assert.equal((await storage.delete({...identity,storageRef:saved.evidence.storageRef})).alreadyAbsent,true);
+ const other=await storage.put({...identity,bytes:new TextEncoder().encode('private evidence'),contentType:'text/plain'});
+ assert.equal((await storage.delete({...identity,actorId:'actor-2',storageRef:other.evidence.storageRef})).code,'PROJECT_EVIDENCE_METADATA_MISMATCH');
+ assert.equal(bucket.objects.has(other.evidence.storageRef),true);
 });
