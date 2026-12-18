@@ -126,3 +126,24 @@ test('all Constitution professions can produce a safe proposal blueprint', () =>
     assert.equal(blueprint.requiresOwnerReview, true, profileId);
   }
 });
+
+test('expanded technical, financial, scientific and public-service professions have tailored safe blueprints', () => {
+  const expected = ["geology_geoscience_practice","accounting_practice","audit_assurance_practice","mining_engineering_operations","metallurgy_process_practice","land_surveying_practice","quantity_surveying_practice","civil_engineering_practice","electrical_engineering_practice","mechanical_engineering_practice","environmental_science_practice","town_planning_practice","agronomy_practice","veterinary_practice_operations","dental_practice_operations","pharmacy_operations","nursing_practice_operations","psychology_counselling_practice","social_work_ngopractice","school_operations","hr_people_practice","procurement_supply_chain_practice","logistics_fleet_operations","marketing_agency_operations","media_journalism_operations","design_creative_practice","security_services_operations","hospitality_tourism_operations","funeral_services_operations"];
+  for (const profileId of expected) {
+    const profile = getProfessionalOperatingProfile(profileId);
+    assert.ok(profile, profileId);
+    assert.ok(profile.setupAreas.length >= 6, profileId);
+    assert.ok(profile.workstreams.length >= 3, profileId);
+    assert.ok(profile.dataClasses.length >= 2, profileId);
+    assert.ok(profile.integrations.length >= 3, profileId);
+    assert.ok(profile.professionalBoundaries.length >= 2, profileId);
+    const blueprint = buildProfessionalOperatingBlueprint({
+      profileId,
+      practiceModel: profile.practiceModels[0]
+    });
+    assert.equal(blueprint.ok, true, profileId);
+    assert.equal(blueprint.mode, 'PROPOSAL_ONLY', profileId);
+    assert.equal(blueprint.externalActionsPerformed, false, profileId);
+    assert.equal(blueprint.requiresOwnerReview, true, profileId);
+  }
+});
