@@ -20,7 +20,7 @@ export function createProjectEvidenceRuntime({
   if (!quarantineBucket || typeof quarantineBucket.put !== 'function' || typeof quarantineBucket.get !== 'function' || typeof quarantineBucket.delete !== 'function') throw new TypeError('A private quarantine R2 bucket with delete support is required');
   if (!evidenceBucket || typeof evidenceBucket.put !== 'function' || typeof evidenceBucket.get !== 'function' || typeof evidenceBucket.delete !== 'function') throw new TypeError('A private evidence R2 bucket with delete support is required');
   if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
-  if (!applicationService || typeof applicationService.authorizeEvidenceAction !== 'function' || typeof applicationService.finalizePendingEvidenceDeletion !== 'function' || typeof applicationService.readEvidenceAudit !== 'function') throw new TypeError('The trusted project application service is required');
+  if (!applicationService || typeof applicationService.authorizeEvidenceAction !== 'function' || typeof applicationService.authorizeEvidenceRecovery !== 'function' || typeof applicationService.finalizePendingEvidenceDeletion !== 'function' || typeof applicationService.readEvidenceAudit !== 'function') throw new TypeError('The trusted project application service is required');
   if (typeof now !== 'function') throw new TypeError('A trusted clock is required');
 
   const auditStore = createD1ProjectEvidenceAuditStore(db);
@@ -35,6 +35,7 @@ export function createProjectEvidenceRuntime({
   const deletion = createProjectEvidenceDeletion({
     ledger, quarantineStorage, finalStorage,
     authorize:({ actorId, workspaceId, projectId, permission }) => applicationService.authorizeEvidenceAction({ actorId, workspaceId, projectId, permission }),
+    authorizeRecovery:({ actorId, workspaceId, projectId, evidenceId }) => applicationService.authorizeEvidenceRecovery({ actorId, workspaceId, projectId, evidenceId }),
     finalizeDeletion:({ actorId, projectId, evidenceId }) => applicationService.finalizePendingEvidenceDeletion({ actorId, projectId, evidenceId }),
     now
   });
