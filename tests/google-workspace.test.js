@@ -32,7 +32,7 @@ function mockGoogleFetch() {
     else if (String(url).includes('/docs/v1/documents/doc-1:batchUpdate')) payload = { replies:[] };
     else if (String(url).includes('/docs/v1/documents/doc-1')) payload = {
       documentId:'doc-1', title:'CV',
-      body:{content:[{paragraph:{elements:[{textRun:{content:'My experience\\n'}}]}}]}
+      body:{content:[{paragraph:{elements:[{textRun:{content:'My experience\n'}}]}}]}
     };
     else if (String(url).includes('/upload/drive/v3/files')) payload = { id:'file-1', name:'cover-letter.txt', mimeType:'text/plain', webViewLink:'https://drive.google.com/file/d/file-1' };
     else if (String(url).includes('/drive/v3/files/file-1')) payload = { id:'file-1', name:'cover-letter.txt', mimeType:'text/plain', webViewLink:'https://drive.google.com/file/d/file-1' };
@@ -190,7 +190,7 @@ test('Google Docs batchUpdate uncertainty cannot be verified from document exist
     if (String(url).endsWith('/docs/v1/documents/doc-1')) {
       return new Response(JSON.stringify({
         documentId:'doc-1',title:'CV',
-        body:{content:[{paragraph:{elements:[{textRun:{content:'\\n'}}]}}]}
+        body:{content:[{paragraph:{elements:[{textRun:{content:'\n'}}]}}]}
       }),{status:200,headers:{'Content-Type':'application/json'}});
     }
     return new Response(JSON.stringify({error:{message:'unexpected request'}}),{status:500});
