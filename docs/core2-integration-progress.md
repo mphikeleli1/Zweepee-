@@ -196,3 +196,12 @@ These intents are included in the model's structured-output allowlist, determini
 **Scope boundary:** only e-hailing ride booking and driver dispatch remain parked. Vehicle/driver/operator licensing, vehicle registration, fines, scholar transport, courier and goods transport continue in scope. The crosswalk and tests do not claim live provider access or full task-runtime migration: capabilities without a registered deterministic adapter remain disabled at runtime. Next migration work must connect these contracts to durable task adapters and the production Core ingress while preserving existing state and recovery semantics.
 
 Regression coverage now checks every vertical's declared intents exist in `CORE_INTENTS`, route only to one of its declared Core capability IDs, have entity/confidence contracts, and resolve to one of that vertical's preserved feature entries. The same test continues to assert exactly 18 verticals and e-hailing as the sole parked workflow.
+
+
+## Typed inbound event ordering hardening (18 December 2026)
+
+The isolated Core 2.0 typed-event coordinator now claims the provider event in the durable Core inbound-event store **before** modality preparation or AI interpretation. A duplicate delivery therefore replays the recorded result without repeating media transcription/preparation or Core interpretation. Pre-handler failures are finalized as non-retryable results for that provider event; the user can submit a fresh message after the underlying issue is resolved. Failures after a handler may have begun retain the existing recovery-required/reconciliation path.
+
+Regression tests assert that duplicate typed events do not repeat modality preparation, Core interpretation or handler execution, and that failed interpretation is recorded rather than silently left in PROCESSING.
+
+This is an isolated coordinator improvement only. It does not replace the production Worker's existing WhatsApp inbound ledger, sender fencing, media preprocessing or legacy session engine, and it does not mean typed Core ingress is live in production. The production Worker remains on the existing interpretation bridge plus legacy deterministic handlers until the full state, adapter and recovery parity work is completed.
