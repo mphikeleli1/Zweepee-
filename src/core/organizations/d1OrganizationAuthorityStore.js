@@ -152,7 +152,7 @@ export function createD1OrganizationAuthorityStore(db) {
         stmts.push(statement(db, `UPDATE core_v2_authority_grants SET status = 'REVOKED', revoked_at = ?
           WHERE membership_id = ? AND status = 'ACTIVE'
             AND EXISTS (SELECT 1 FROM core_v2_memberships
-              WHERE membership_id = ? AND status = 'REVOKED')`,
+              WHERE membership_id = ? AND status IN ('SUSPENDED','REVOKED'))`,
           [now, membershipId, membershipId]));
       }
       const results = await db.batch(stmts);
