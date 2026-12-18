@@ -1514,7 +1514,7 @@ const worker = {
               const result = confirmed.ok ? await confirmed.json() : null;
               if (result?.success && result.enabled) {
                 await transportAdapter.sendMessage(sender, {
-                  text: '✅ Your personal vault is ready. Its memory areas are switched on. As we help you, I can keep useful details with your permission, connect them to your goals and point out opportunities. You can ask what I remember, correct it, pause memory or ask me to delete something.\n\nWhat would you like to do first?'
+                  text: '✅ Your personal vault is ready. All memory areas are switched on. mrAI can now keep useful details from completed services and build on them over time, helping connect the dots and spot relevant opportunities.\\n\\nWhat would you like to do first?'
                 });
               } else {
                 await transportAdapter.sendMessage(sender, {
