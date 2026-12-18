@@ -38,6 +38,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   BUSINESS_HELP: 'business.administration',
   BUSINESS_REGISTRATION: 'business.registration',
   WORK_ASSISTANT: 'productivity.work_assistant',
+  PERSONAL_MEMORY: 'memory.personal_vault',
   PROJECT_MANAGEMENT: 'work.project-management',
   WHATSAPP_ACCOUNT_LINK: 'work.project-management',
   WHATSAPP_ACCOUNT_UNLINK: 'work.project-management',
@@ -81,7 +82,7 @@ export function createCapabilityRegistry(overrides = {}) {
         featureIds: [],
         verticalIds: [],
         availability: 'PREPARATION_ONLY',
-        requiresApproval: true
+        requiresApproval: capabilityId !== 'memory.personal_vault'
       });
     }
     const descriptor = descriptors.get(capabilityId);
