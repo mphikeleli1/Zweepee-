@@ -299,7 +299,7 @@ export class WhatsAppSessionEngine {
     }
     const now = Date.now();
     if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > now) {
-      return { text: 'I'm already trying that request again. I will not start a second attempt.' };
+      return { text: 'I’m already trying that request again. I will not start a second attempt.' };
     }
     if (operation.status !== 'BLOCKED' &&
         !(operation.status === 'CLAIMED' && Number(operation.leaseUntil) <= now)) {
