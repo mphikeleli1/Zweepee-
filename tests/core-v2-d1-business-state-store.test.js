@@ -63,7 +63,7 @@ test('Core business state CAS binds owner and exact prior version', async () => 
   const db = fakeDb({ changes: 1 });
   const next = state({
     version: 2,
-    ledger: { seq: { QUOTE: 0, INVOICE: 1 }, docs: [{ no: 'INV-0001', kind: 'INVOICE', paid: false }] },
+    ledger: { seq: { QUOTE: 0, INVOICE: 1 }, docs: [{ no: 'INV-0001', kind: 'INVOICE', customer: 'Customer', total: 100, date: '2026-12-18', business: 'Example Traders', text: 'Invoice', paid: false }] },
     updatedAt: 20
   });
   assert.equal(await createD1BusinessStateStore(db, { encryptionSecret: KEY }).compareAndSwap('wa:1', 1, next), true);
