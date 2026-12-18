@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProjectEvidenceDeletion } from '../src/core/projects/projectEvidenceDeletion.js';
 
-function fixture({failFinal=false,authorized=true}={}) {
+function fixture({failFinal=false,authorized=true,recoveryAuthorized=true}={}) {
  const record={evidenceId:'evidence-1',projectId:'project-1',workspaceId:'workspace-1',
   ownerActorId:'owner-1',classification:'CONFIDENTIAL',status:'AVAILABLE',version:4,
   quarantineRef:'ev:quarantineobject01',storageRef:'ev:finalobject00001',sha256:'a'.repeat(64)};
@@ -20,7 +20,7 @@ function fixture({failFinal=false,authorized=true}={}) {
  const quarantineStorage={async delete(input){calls.quarantine++;assert.equal(input.actorId,'owner-1');return {ok:true};}};
  const finalStorage={async delete(input){calls.final++;assert.equal(input.actorId,'owner-1');return failFinal&&calls.final===1?{ok:false,code:'STORAGE_OFFLINE'}:{ok:true};}};
  const deletion=createProjectEvidenceDeletion({ledger,quarantineStorage,finalStorage,
-  authorize:async()=>authorized,authorizeRecovery:async()=>true,finalizeDeletion:async()=>({ok:true}),now:()=>500});
+  authorize:async()=>authorized,authorizeRecovery:async()=>recoveryAuthorized,finalizeDeletion:async()=>({ok:true}),now:()=>500});
  return {deletion,record,calls};
 }
 test('deletion requires authority and does not mutate denied evidence',async()=>{
@@ -109,7 +109,7 @@ test('D1 finalization exception after unlink remains pending for safe retry',asy
 });
 
 test('bounded recovery refuses to run without trusted recovery authorisation',async()=>{
- const f=fixture({failFinal:true});
+ const f=fixture({failFinal:true,recoveryAuthorized:false});
  await f.deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
  const result=await f.deletion.recoverPending({systemActorId:'system-worker-1',limit:10});
  assert.equal(result.ok,true);
