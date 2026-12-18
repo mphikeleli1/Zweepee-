@@ -144,3 +144,60 @@ test('unregisters project evidence only with the dedicated deletion permission',
  assert.equal(removed.ok,true);
  assert.deepEqual(removed.project.evidenceRecords,[]);
 });
+
+
+test('assumptions are tracked separately from risks and can only be resolved with an auditable outcome', async () => {
+  let project = base();
+  let result = await apply(project, 'ASSUMPTION_RECORD', {
+    assumption: {
+      assumptionId: 'assumption-1',
+      statement: 'The site access road will remain usable during fieldwork.',
+      rationale: 'Current access conditions support the planned schedule.',
+      validationPlan: 'Confirm access with the site coordinator before mobilisation.',
+      ownerActorId: owner,
+      reviewAt: 500
+    }
+  });
+  assert.equal(result.ok, true);
+  project = result.project;
+  assert.equal(project.assumptions[0].status, 'OPEN');
+  assert.equal(project.assumptions[0].ownerActorId, owner);
+  assert.equal(project.risks.length, 0);
+
+  result = await apply(project, 'ASSUMPTION_STATUS_SET', {
+    assumptionId: 'assumption-1', status: 'VALIDATED'
+  });
+  assert.equal(result.code, 'PROJECT_ASSUMPTION_RESOLUTION_NOTE_REQUIRED');
+
+  result = await apply(project, 'ASSUMPTION_STATUS_SET', {
+    assumptionId: 'assumption-1', status: 'VALIDATED',
+    resolutionNote: 'Access was inspected and confirmed by the site coordinator.'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.project.assumptions[0].status, 'VALIDATED');
+  assert.equal(result.project.assumptions[0].resolvedByActorId, owner);
+
+  const repeated = await apply(result.project, 'ASSUMPTION_STATUS_SET', {
+    assumptionId: 'assumption-1', status: 'INVALIDATED',
+    resolutionNote: 'Later evidence contradicted the assumption.'
+  });
+  assert.equal(repeated.code, 'PROJECT_ASSUMPTION_ALREADY_RESOLVED');
+});
+
+test('assumption changes use dedicated authority and reject invalid supersession', async () => {
+  let project = base();
+  const denied = await apply(project, 'ASSUMPTION_RECORD', {
+    assumption: { assumptionId: 'assumption-1', statement: 'A stated premise.' }
+  }, { actorId: 'member-2', authorize: async ({ permission }) => permission === 'project.risk.create' });
+  assert.equal(denied.code, 'PROJECT_ACTION_NOT_AUTHORIZED');
+
+  let result = await apply(project, 'ASSUMPTION_RECORD', {
+    assumption: { assumptionId: 'assumption-1', statement: 'Original premise.' }
+  });
+  project = result.project;
+  result = await apply(project, 'ASSUMPTION_STATUS_SET', {
+    assumptionId: 'assumption-1', status: 'SUPERSEDED',
+    supersededByAssumptionId: 'missing-assumption'
+  });
+  assert.equal(result.code, 'PROJECT_ASSUMPTION_SUPERSESSION_TARGET_INVALID');
+});
