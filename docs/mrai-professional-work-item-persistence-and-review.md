@@ -49,7 +49,7 @@ The outbox has explicit PENDING, CLAIMED, SENT, UNCERTAIN, FAILED and CANCELLED 
 
 ### Explicit overdue escalation
 
-An escalation is distinct from an ordinary assignee reminder. A project actor must separately opt in to receive escalations and must hold `project.read` as well as `project.reminder.manage` when configuring that preference. The planner does not infer a manager, supervisor or escalation recipient from titles or reporting lines. Only an explicitly opted-in actor can receive the escalation projection. The current policy schedules an escalation 24 hours after an open work item becomes overdue. Paused, proposed, closing, completed and cancelled projects do not generate reminders or escalations. The escalation is a work-status notification candidate, not a professional judgement or automatic disciplinary action.
+The project owner can manage their own project reminder preferences through project ownership; other team members require explicit delegated grants. An escalation is distinct from an ordinary assignee reminder. A project actor must separately opt in to receive escalations and must hold `project.read` as well as `project.reminder.manage` when configuring that preference. The planner does not infer a manager, supervisor or escalation recipient from titles or reporting lines. Only an explicitly opted-in actor can receive the escalation projection. The current policy schedules an escalation 24 hours after an open work item becomes overdue. Paused, proposed, closing, completed and cancelled projects do not generate reminders or escalations. The escalation is a work-status notification candidate, not a professional judgement or automatic disciplinary action.
 
 ### Scheduled reconciliation
 
