@@ -77,8 +77,26 @@ export function createBusinessBackOfficeReadAdapter({ taskStore, env } = {}) {
     }
     const found = await getTask(taskStore, actorId, task.taskId);
     if (!found.ok) return found;
+    // Validate the durable record itself; a valid caller snapshot must not
+    // relabel a different actor-owned task as a back-office task.
+    if (found.task.actorId !== actorId || found.task.taskId !== task.taskId ||
+        found.task.capabilityId !== 'business.administration' ||
+        found.task.intent !== 'BUSINESS_HELP') {
+      return fail('INVALID_BUSINESS_BACK_OFFICE_TASK');
+    }
     if (found.task.status === 'PREPARED') {
-      return { ok: true, outcome: 'BUSINESS_BACK_OFFICE_VIEW_PREPARED', task: found.task, replay: true };
+      if (found.task.preparedActionRef?.kind !== 'BUSINESS_BACK_OFFICE_READ_VIEW' ||
+          found.task.preparedActionRef?.readOnly !== true) {
+        return fail('BUSINESS_BACK_OFFICE_VIEW_RECONCILIATION_UNAVAILABLE');
+      }
+      return {
+        ok: true,
+        outcome: 'BUSINESS_BACK_OFFICE_VIEW_PREPARED',
+        task: found.task,
+        view: found.task.preparedActionRef,
+        readOnly: true,
+        replay: true
+      };
     }
     if (found.task.status !== 'PLANNED') return fail('BUSINESS_BACK_OFFICE_TASK_NOT_STARTABLE');
     if (!kv || typeof kv.get !== 'function') {
