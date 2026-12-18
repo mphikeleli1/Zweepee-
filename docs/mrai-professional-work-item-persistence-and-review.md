@@ -1,0 +1,25 @@
+# Professional work items in durable project workspaces
+
+Professional work items now use the existing universal project aggregate rather than a parallel, disconnected task database. The D1 project store encrypts and persists the aggregate; updates are version-checked through compare-and-swap, and project commands are authorised against the actor's current organisation grants.
+
+## Specialist fields
+
+A work item can carry its declared workstream, description, priority, accountable owner, creator, due date, dependencies, acceptance criteria, evidence references and an explicit `requiresReview` policy. The project itself remains bound to its registered professional profile. Workstream IDs are bounded slugs; the specialist profile layer supplies the allowed workstream definitions.
+
+## Independent review gate
+
+For items marked `requiresReview`:
+
+1. Work must be in progress and have evidence references before review can be requested.
+2. The requester must name a different reviewer.
+3. The reviewer must be an active member of the same workspace, checked by trusted application context.
+4. Only that named reviewer can decide `APPROVED` or `CHANGES_REQUIRED`.
+5. A deliverable cannot be marked done until its review is approved and its evidence references resolve to registered project evidence.
+
+Review request and decision are separate typed, versioned project commands with dedicated permissions. Self-review and non-member review fail closed.
+
+## Persistence and boundaries
+
+These fields and review decisions live inside the encrypted project aggregate and are saved through the existing D1 compare-and-swap application service. The separate pure professional work-item kernel is a storage-agnostic domain contract and is not itself a production endpoint.
+
+The project service still requires authenticated actor identity, active membership and permission checks. This extension does not provide specialist judgement, certification, professional advice, evidence-content verification, external integrations or automated sign-off. Qualified humans remain responsible for regulated or safety-critical decisions.
