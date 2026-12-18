@@ -16,6 +16,10 @@ const entry = (id, name, intent, sourceModules, regressionTests, approval = 'ACT
 });
 
 export const CORE_V2_FEATURE_CATALOG = Object.freeze([
+  entry('memory.personal_vault', 'User-owned encrypted personal memory vault, consent, recall and deletion', ['WORK_ASSISTANT', 'PROFILE_MANAGEMENT'],
+    ['src/memory/personalMemoryStore.js'],
+    ['tests/personal-memory-store.test.js'],
+    'ACTION_SPECIFIC_WHEN_WRITING', 'PHASE_1_OR_LATER'),
   entry('privacy.account_management', 'Personal account deletion and data erasure', ['ACCOUNT_MANAGEMENT'],
     ['src/privacy/accountErasure.js', 'src/whatsapp/sessionEngine.js'],
     ['tests/privacy-account-erasure.test.js']),
