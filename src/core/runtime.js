@@ -74,8 +74,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   }
   for (const [contentType, adapter] of Object.entries(modalityAdapters)) {
     if (!['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE'].includes(contentType) ||
-        !adapter || typeof adapter.handle !== 'function' || typeof adapter.reconcile !== 'function') {
-      throw new TypeError('Core 2.0 modality adapter requires a supported content type plus deterministic handle() and reconcile()');
+        !adapter || typeof adapter.interpret !== 'function' || typeof adapter.handle !== 'function' || typeof adapter.reconcile !== 'function') {
+      throw new TypeError('Core 2.0 modality adapter requires a supported content type plus deterministic interpret(), handle() and reconcile()');
     }
   }
   if (!capabilityAdapters || typeof capabilityAdapters !== 'object' || Array.isArray(capabilityAdapters)) {
