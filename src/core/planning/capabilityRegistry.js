@@ -38,6 +38,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   BUSINESS_HELP: 'business.administration',
   BUSINESS_REGISTRATION: 'business.registration',
   WORK_ASSISTANT: 'productivity.work_assistant',
+  PROJECT_MANAGEMENT: 'work.project-management',
   GOOGLE_ACCOUNT_STATUS: 'productivity.work_assistant',
   GOOGLE_ACCOUNT_CONNECT: 'productivity.work_assistant',
   GOOGLE_DRIVE: 'productivity.work_assistant',
