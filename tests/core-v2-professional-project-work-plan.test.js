@@ -176,3 +176,13 @@ test('technical and regulated deliverables across professions carry independent 
     assert.equal(plan.workItems.find((item) => item.workstreamId === workstreamId)?.requiresReview, true, profileId);
   }
 });
+
+
+test('professional work plan descriptions use everyday language, not internal record names', () => {
+  const plan = buildProfessionalProjectWorkPlan(input);
+  for (const item of plan.workItems) {
+    assert.doesNotMatch(item.description, /workstream|records:|actions:|_[a-z]+/i);
+    assert.ok(item.acceptanceCriteria.every((criterion) =>
+      !/workflow|accountable owners|_[a-z]+/i.test(criterion)));
+  }
+});
