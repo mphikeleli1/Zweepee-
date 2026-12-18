@@ -1474,6 +1474,13 @@ const worker = {
         let vaultStatus;
         try { vaultStatus = await vaultStatusResponse.json(); } catch { vaultStatus = null; }
         if (vaultStatus?.setupRequired === true) {
+          if (typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+              env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) {
+            await transportAdapter.sendMessage(sender, { text: 'Your personal vault is not securely configured yet. I will not store personal information until its protection is ready. Please try again later.' });
+            return await inboundResponse(JSON.stringify({ success: false, handled: 'personal-vault-encryption-unavailable' }), {
+              status: 503, headers: { 'Content-Type': 'application/json' }
+            });
+          }
           const typedPin = !greenMessage?.audio && !greenMessage?.unsupportedMedia && !buttonPayload && !locationObj
             ? String(messageText || '').trim() : '';
           const setupRequest = async (payload) => vaultStub.fetch('https://user-passport-do/vault/setup', {
