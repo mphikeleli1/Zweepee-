@@ -70,7 +70,7 @@ test('ambiguous action outcome is quarantined and cannot be reclaimed', async ()
   const first=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request','worker-token-1');
   await markWhatsAppInboundActionUncertain(db,'GREEN_API','m1','send-1',first.token,'network timeout');
   await assert.rejects(
-    () => claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request'),
+    () => claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request','worker-token-1'),
     /WHATSAPP_ACTION_REQUIRES_RECONCILIATION/
   );
 });
