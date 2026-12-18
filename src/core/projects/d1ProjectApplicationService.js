@@ -16,6 +16,7 @@ import { buildProjectWorkQueue } from './projectWorkQueue.js';
 import { buildProjectScheduleCalendar } from './projectScheduleCalendar.js';
 import { planProjectWorkReminders, validateProjectReminderBeforeDispatch as validateReminderDispatchPolicy } from './projectReminderPolicy.js';
 import { createD1ProjectReminderStore } from './d1ProjectReminderStore.js';
+import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkStore.js';
 import { createD1ProjectEvidenceLedger } from './d1ProjectEvidenceLedger.js';
 import { createD1ProjectEvidenceAuditStore } from './d1ProjectEvidenceAudit.js';
 
@@ -83,6 +84,7 @@ export function createD1ProjectApplicationService({
   const projectApprovalStore = createD1ApprovalStore(db);
   const evidenceAuditStore = createD1ProjectEvidenceAuditStore(db);
   const projectReminderStore = createD1ProjectReminderStore(db);
+  const whatsappActorLinkStore = createD1WhatsAppActorLinkStore(db);
   const evidenceLedger = createD1ProjectEvidenceLedger(db, { auditStore:evidenceAuditStore });
   const evidenceStorage = evidenceBucket
     ? createProjectEvidenceStorage({ bucket: evidenceBucket, encryptionSecret: evidenceEncryptionSecret })
@@ -199,6 +201,105 @@ export function createD1ProjectApplicationService({
         queue
       };
     },
+    /**
+     * Issue a one-time account-link invitation for an existing project actor.
+     * The inviter must own the project or hold project.reminder.manage.
+     */
+    async createProjectWhatsAppLinkInvitation({
+      actorId, projectId, targetActorId, expiresInMs = 15 * 60 * 1000
+    } = {}) {
+      if (![actorId, projectId, targetActorId].every((v) => ID.test(v || ''))) {
+        return { ok: false, code: 'WHATSAPP_LINK_INVITATION_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      if (actorId !== project.ownerActorId) {
+        const resolved = await resolveAuthority(actorId, project.workspaceId);
+        if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+        const access = await authority.authorize({
+          actorId, organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null,
+          permissionKey: 'project.reminder.manage', now: timestamp
+        });
+        if (access?.ok !== true || access.allowed !== true) {
+          return { ok: false, code: 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
+        }
+      }
+      const isProjectActor = targetActorId === project.ownerActorId ||
+        project.workItems.some((item) => item.ownerActorId === targetActorId);
+      if (!isProjectActor) return { ok: false, code: 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT' };
+      return whatsappActorLinkStore.issueInvitation({
+        invitationId: crypto.randomUUID(),
+        projectId, workspaceId: project.workspaceId, actorId: targetActorId,
+        createdByActorId: actorId, now: timestamp, expiresInMs
+      });
+    },
+
+    /**
+     * Internal redemption path. Only the trusted Worker system actor may pass
+     * the active inbound claim token; the store independently verifies the
+     * provider-authenticated event and exact message ID.
+     */
+    async redeemProjectWhatsAppLinkInvitation({
+      actorId, code, provider, messageId, processingToken
+    } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId) {
+        return { ok: false, code: 'WHATSAPP_LINK_REDEMPTION_SYSTEM_AUTHORITY_REQUIRED' };
+      }
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      return whatsappActorLinkStore.redeemInvitation({
+        code, provider, messageId, processingToken, now: timestamp
+      });
+    },
+
+    /**
+     * A linked actor may always revoke their own WhatsApp binding. A project
+     * owner or reminder manager may revoke another project actor's binding.
+     */
+    async revokeProjectWhatsAppActorLink({
+      actorId, targetActorId = actorId, projectId = null
+    } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(targetActorId || '')) {
+        return { ok: false, code: 'WHATSAPP_ACTOR_LINK_REVOCATION_INVALID' };
+      }
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      if (actorId !== targetActorId) {
+        if (!ID.test(projectId || '')) {
+          return { ok: false, code: 'WHATSAPP_ACTOR_LINK_REVOCATION_SCOPE_REQUIRED' };
+        }
+        const project = await projects.getByProjectId(projectId);
+        if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+        if (actorId !== project.ownerActorId) {
+          const resolved = await resolveAuthority(actorId, project.workspaceId);
+          if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+          const access = await authority.authorize({
+            actorId, organizationId: resolved.organizationId,
+            businessId: resolved.businessId ?? null,
+            permissionKey: 'project.reminder.manage', now: timestamp
+          });
+          if (access?.ok !== true || access.allowed !== true) {
+            return { ok: false, code: 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
+          }
+        }
+        const isProjectActor = targetActorId === project.ownerActorId ||
+          project.workItems.some((item) => item.ownerActorId === targetActorId);
+        if (!isProjectActor) return { ok: false, code: 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT' };
+      }
+      return whatsappActorLinkStore.revokeLink({
+        actorId: targetActorId, revokedByActorId: actorId, now: timestamp
+      });
+    },
+
     /**
      * Actor-scoped opt-in for project reminders. Enabling requires fresh,
      * explicit consent; disabling revokes consent and cancels pending reminders.
