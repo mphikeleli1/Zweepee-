@@ -82,11 +82,11 @@ export function createD1TaskStore(db, { encryptionSecret } = {}) {
             results.every((result) => Number(result?.meta?.changes || 0) === 1)) return true;
       } catch (_) {}
       const after = await Promise.all(records.map((record) => db.prepare(
-        `SELECT record_json FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
+        `SELECT actor_id, task_id, status, version, record_json FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
       ).bind(record.actorId, record.taskId).first()));
       if (after.length !== records.length || after.some((row) => !row)) return false;
       return (await Promise.all(after.map((row, index) =>
-        sameTaskIdentity(row.record_json, records[index], encryptionSecret)))).every(Boolean);
+        sameTaskIdentity(row, records[index], encryptionSecret)))).every(Boolean);
     },
 
     async get(actorId, taskId) {
