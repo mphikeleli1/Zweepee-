@@ -9,6 +9,7 @@ on:
       - feat/public-click-collect-customer-handoff-20261216
       - feat/core2-authoritative-migration-20261216
       - integration/core2-preserve-features-20261216
+      - core2-final-selection-contract-ci
   pull_request:
     branches:
       - feat/core2-authoritative-migration-20261216
