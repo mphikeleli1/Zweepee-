@@ -276,7 +276,8 @@ test('Core 2.0 accepts an explicitly injected inbound event store for coordinate
     async claim() { return { ok: true, claimed: true, token: 'preclaimed' }; },
     async complete() { return { ok: true }; },
     async markRecoveryRequired() { return { ok: true }; },
-    async recordPreparedResult() { return { ok: true }; }
+    async recordPreparedResult() { return { ok: true }; },
+    async reclaimRecovery() { return { ok: true, claimed: true, token: 'recovery' }; }
   };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
