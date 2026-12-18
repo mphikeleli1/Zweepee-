@@ -32,7 +32,7 @@ function decode(value) {
   const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
   return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 }
-function aad({ actorId, workspaceId, projectId, evidenceId, classification }) {
+function aad({ actorId, workspaceId, projectId, evidenceId, classification, contentType }) {
   return new TextEncoder().encode(JSON.stringify([
     'mrAI:project-evidence:v1', actorId, workspaceId, projectId, evidenceId, classification, contentType
   ]));
