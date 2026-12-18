@@ -543,3 +543,41 @@ The full suite and SQL migration-history validation passed on commit `7e0495ec3b
 The test-only Worker composition seam now checks the Core result itself. It continues through the legacy handler only when Core returns `handoffToWorker: true`; a missing result, a Core-owned active journey, or any other outcome fails closed instead of silently falling through to legacy execution.
 
 This makes the tested contract explicit: the Worker does not infer fallback from a generic error code, and Core does not ask the Worker to execute a request after it has taken ownership or quarantined the event. The production Worker still does not instantiate Core; this guard currently hardens the integration harness ahead of any controlled routing cutover.
+
+
+## Back-office write boundary audit (18 December 2026)
+
+The back-office service remains mandatory migration scope. The Core adapter at `src/core/adapters/businessBackOfficeReadAdapter.js` currently supports only owner-scoped read views: saved business profile, quotes, invoices, customers and outstanding invoices. It reads the existing `USERS_KV` records and stores a read-only prepared view on the Core task.
+
+A new regression test on the current branch explicitly tries all four write classes against that adapter:
+- `CREATE_INVOICE`
+- `MARK_INVOICE_PAID`
+- `SEND_DOCUMENT`
+- `CLEAR_BUSINESS_PROFILE`
+
+Each is rejected as `BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED`; the test asserts that neither `USERS_KV.put` nor `USERS_KV.delete` is called. This prevents a future broad `BUSINESS_HELP` registration from silently enabling these operations through the read adapter.
+
+### Existing legacy execution paths that still require migration
+
+Source inspection of `src/whatsapp/sessionEngine.js` confirms the remaining legacy responsibilities:
+- Completed QUOTE/TRADES Rule Book flows create ledger records through `addDoc()` and `saveLedger()`.
+- The same flow saves the business profile through `saveBizProfile()`.
+- `MARK_INVOICE_PAID` mutates the owner ledger and saves it to KV.
+- `SEND_DOCUMENT` prepares a legacy Sentinel approval, then sends the saved document after that approval is accepted.
+- `CLEAR_BUSINESS_PROFILE` deletes the saved profile directly after the Core-classified operation reaches the legacy session engine.
+
+These paths are currently reached only through structured Core-derived dispatch/operation values, but they are still executed by the legacy session engine rather than a Core task adapter and Core-owned action lifecycle. That is not migration completion and must not be represented as Core-only execution.
+
+The audit also found that quote/invoice completion catches and logs ledger/profile persistence errors before returning the successful-looking Rule Book draft text. That must be replaced with explicit persistence/reconciliation outcomes before the back-office write path is migrated; a draft shown in chat must not be represented as saved in the ledger when persistence is uncertain.
+
+### Safe migration order
+
+1. Preserve and reconcile existing `bizprofile:<actor>` and `ledger:<actor>` KV records; do not dual-run legacy and Core writers.
+2. Introduce a versioned, actor-scoped ledger/profile store with atomic sequence allocation and idempotent document creation.
+3. Move quote/invoice questions into one-question-at-a-time Core journeys; prepare an immutable document preview without writing the ledger.
+4. Bind the exact invoice/quote, owner, document number, totals, VAT treatment and profile version to a single-use approval/action record.
+5. Execute the ledger/profile write deterministically, then reconcile the D1/KV transition and persist the exact document record.
+6. Migrate paid marking, document sending and profile changes as separate typed operations with separate approval and recovery contracts. Document sending must verify recipient and exact document version; paid marking must identify one invoice unambiguously.
+7. Only after parity and replay tests pass, make the old session-engine write paths unreachable from production ingress.
+
+No back-office write capability has been enabled by this test or audit. PR #296 remains draft and unmerged; production routing and data remain unchanged.
