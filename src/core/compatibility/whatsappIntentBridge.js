@@ -21,13 +21,42 @@ function answerSchemaFor(contract) {
   });
 }
 
-function makeCoreJourney(context = {}) {
-  const active = Array.isArray(context.activeJourneys)
+function normalizeContractText(value) {
+  return String(value || '').trim().toLocaleLowerCase('en-ZA')
+    .replace(/[’']/g, "'")
+    .replace(/[.!?,;]+$/g, '')
+    .replace(/\\s+/g, ' ');
+}
+
+function uniquelyMatchingJourney(message, journeys) {
+  const normalized = normalizeContractText(message);
+  if (!normalized) return null;
+  const matches = journeys.filter((journey) => {
+    const contract = journey?.answerContract;
+    if (!contract || !['choice', 'control'].includes(contract.type)) return false;
+    const values = Array.isArray(contract.values) ? contract.values : [];
+    if (values.some((value) => normalizeContractText(value) === normalized)) return true;
+    if (contract.type !== 'choice') return false;
+    return Object.values(contract.aliases || {}).some((aliases) =>
+      Array.isArray(aliases) && aliases.some((alias) => normalizeContractText(alias) === normalized)
+    );
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function makeCoreJourney(context = {}, message = '') {
+  const journeys = Array.isArray(context.activeJourneys)
     ? context.activeJourneys.filter(Boolean)
     : (context.activeJourney ? [context.activeJourney] : []);
-  if (!active.length) return null;
-  if (active.length > 1) {
-    const identity = active.map((item) => String(item.type || 'journey')).sort().join('|');
+  if (!journeys.length) return null;
+  // When several journeys are parked, an exact answer/control may be routed
+  // only if exactly one saved answer contract accepts the complete message.
+  // This is merchant- and capability-neutral; it never selects by brand name.
+  const active = journeys.length > 1
+    ? (uniquelyMatchingJourney(message, journeys) ? [uniquelyMatchingJourney(message, journeys)] : [])
+    : journeys;
+  if (!active.length) {
+    const identity = journeys.map((item) => String(item.type || 'journey')).sort().join('|');
     return {
       journeyId: 'legacy-multiple-' + hash(identity),
       questionId: 'select-journey',
@@ -139,7 +168,7 @@ function legacyEntities(entities = [], intent = '') {
  * that validated envelope and never selects or executes a handler.
  */
 export async function interpretWhatsAppWithCore(env, message, context = {}) {
-  const activeJourney = makeCoreJourney(context);
+  const activeJourney = makeCoreJourney(context, message);
   const result = await interpretInboundMessage(env, message, { activeJourney });
   if (!result.ok) {
     const safeDiagnosticDetails = (details) => {
