@@ -206,10 +206,12 @@ test('authorised project member can read the operational queue without evidence 
     }),
     now: () => 200
   });
-  const denied = await service.readWorkQueue({ actorId: 'owner-1', projectId: 'project-queue' });
+  const ownerView = await service.readWorkQueue({ actorId: 'owner-1', projectId: 'project-queue' });
+  assert.equal(ownerView.ok, true);
+  const denied = await service.readWorkQueue({ actorId: 'team-member', projectId: 'project-queue' });
   assert.equal(denied.code, 'PROJECT_ACCESS_NOT_AUTHORIZED');
   canRead = true;
-  const result = await service.readWorkQueue({ actorId: 'owner-1', projectId: 'project-queue' });
+  const result = await service.readWorkQueue({ actorId: 'team-member', projectId: 'project-queue' });
   assert.equal(result.ok, true);
   assert.equal(result.project.name, 'Clinic project');
   assert.equal(result.queue.summary.open, 1);
@@ -217,7 +219,7 @@ test('authorised project member can read the operational queue without evidence 
   assert.equal(Object.hasOwn(result, 'evidenceRecords'), false);
   assert.equal(JSON.stringify(result).includes('secret-r2-reference'), false);
   const calendar = await service.readScheduleCalendar({
-    actorId: 'owner-1', projectId: 'project-queue', timeZone: 'Africa/Johannesburg'
+    actorId: 'team-member', projectId: 'project-queue', timeZone: 'Africa/Johannesburg'
   });
   assert.equal(calendar.ok, true);
   assert.equal(calendar.calendar.entries.length, 1);
@@ -271,22 +273,22 @@ test('project reminders require explicit consent and the dedicated manage permis
     now: () => 200
   });
   const noConsent = await service.configureWorkReminders({
-    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: false
+    actorId: 'team-member', projectId: 'project-reminders', enabled: true, consent: false
   });
   assert.equal(noConsent.code, 'PROJECT_REMINDER_CONSENT_REQUIRED');
   const denied = await service.configureWorkReminders({
-    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true
+    actorId: 'team-member', projectId: 'project-reminders', enabled: true, consent: true
   });
   assert.equal(denied.code, 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED');
   allowedPermissions.add('project.reminder.manage');
   const noReadAuthority = await service.configureWorkReminders({
-    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true,
+    actorId: 'team-member', projectId: 'project-reminders', enabled: true, consent: true,
     receiveEscalations: true, timeZone: 'Africa/Johannesburg', leadTimesMs: [3600000, 0]
   });
   assert.equal(noReadAuthority.code, 'PROJECT_ESCALATION_READ_AUTHORITY_REQUIRED');
   allowedPermissions.add('project.read');
   const enabled = await service.configureWorkReminders({
-    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true,
+    actorId: 'team-member', projectId: 'project-reminders', enabled: true, consent: true,
     receiveEscalations: true, timeZone: 'Africa/Johannesburg', leadTimesMs: [3600000, 0]
   });
   assert.equal(enabled.ok, true);
@@ -295,7 +297,7 @@ test('project reminders require explicit consent and the dedicated manage permis
   assert.equal(writes.some((write) => /INSERT INTO core_v2_project_reminder_preferences/.test(write.sql)), true);
   allowedPermissions.clear();
   const revoked = await service.configureWorkReminders({
-    actorId: 'owner-1', projectId: 'project-reminders', enabled: false, consent: false
+    actorId: 'team-member', projectId: 'project-reminders', enabled: false, consent: false
   });
   assert.equal(revoked.ok, true);
   assert.equal(revoked.enabled, false);
