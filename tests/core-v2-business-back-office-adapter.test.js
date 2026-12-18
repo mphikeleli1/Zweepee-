@@ -113,3 +113,17 @@ test('Core business back office fails closed when its durable KV binding is abse
   assert.equal(result.code, 'BUSINESS_BACK_OFFICE_STORAGE_UNAVAILABLE');
   assert.equal(task.status, 'PLANNED');
 });
+
+
+test('Core business back office selects the operation from the persisted actor-owned task, not a caller-supplied snapshot', async () => {
+  const { adapter, task } = fixture('show invoices');
+  const forgedSnapshot = {
+    ...structuredClone(task),
+    entities: [{ type: 'operation', value: 'show business profile' }]
+  };
+  const result = await adapter.start({ actorId: 'owner-1', task: forgedSnapshot });
+  assert.equal(result.ok, true);
+  assert.equal(result.view.operation, 'LIST_INVOICES');
+  assert.match(result.view.text, /No invoices yet/);
+  assert.doesNotMatch(result.view.text, /No business profile is saved yet/);
+});
