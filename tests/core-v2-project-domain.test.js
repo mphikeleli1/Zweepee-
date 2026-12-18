@@ -12,7 +12,7 @@ const base = () => createProjectRecord({
 const command = (project, type, extra = {}, commandId = 'cmd-' + (project.version + 1)) => ({
   commandId, expectedVersion: project.version, type, ...extra
 });
-const apply = (project, type, extra = {}, context = { actorId: owner, authorize: auth }, commandId) =>
+const apply = (project, type, extra = {}, context = { actorId: owner, authorize: auth, isActorInWorkspace: async () => true }, commandId) =>
   applyProjectCommand({ project, command: command(project, type, extra, commandId), context, now: 200 + project.version });
 
 test('creates a universal project record without performing external actions', () => {
@@ -281,6 +281,13 @@ test('professional work items require independent workspace review before accept
   });
   assert.equal(result.ok, true);
   assert.equal(result.project.workItems[0].review.status, 'APPROVED');
+});
+
+test('initial work assignment rejects actors outside the project workspace', async () => {
+  const result = await apply(base(), 'WORK_ITEM_CREATE', {
+    workItem: { workItemId: 'outsider-task', type: 'TASK', title: 'External assignment', ownerActorId: 'outsider' }
+  }, { actorId: owner, authorize: auth, isActorInWorkspace: async () => false });
+  assert.equal(result.code, 'PROJECT_WORK_ASSIGNEE_NOT_IN_WORKSPACE');
 });
 
 test('work assignment and schedule changes are versioned and limited to active workspace members', async () => {
