@@ -46,7 +46,7 @@ import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
 import { extractTradesQuotePrefill } from '../lib/tradesIntent.js';
-import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
+import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
@@ -4207,7 +4207,7 @@ export class WhatsAppSessionEngine {
       return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\n\n${options}\n\nReply with a number or service name. Nothing has started.` };
     }
     if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.intent === 'BUSINESS_HELP' &&
-        !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route?.dispatch)) {
+        !singleFrontDoorTask.entities?.business_operation) {
       session.pendingBusinessOperationClarification = {
         taskId: singleFrontDoorTask.id,
         evidence: singleFrontDoorTask.evidence,
