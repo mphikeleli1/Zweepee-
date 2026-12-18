@@ -14,6 +14,7 @@ function callbacks(overrides = {}) {
   const calls = [];
   return {
     calls,
+    bindCoreMessageHash: async () => { calls.push('bind'); return { ok: true }; },
     assertClaimOwnership: async () => { calls.push('verify'); return true; },
     complete: async (input) => { calls.push(['complete', input]); return { ok: true }; },
     markRecoveryRequired: async (input) => { calls.push(['recovery', input]); return { ok: true }; },
@@ -27,7 +28,7 @@ test('preclaimed WhatsApp store verifies the Worker claim and never performs a s
   const store = createPreclaimedWhatsAppInboundEventStore({ identity, ...cb });
   const result = await store.claim({ ...identity, message: 'hello', eventTimestamp: 1760000000000 });
   assert.deepEqual(result, { ok: true, claimed: true, token: identity.token, preclaimed: true });
-  assert.deepEqual(cb.calls, ['verify']);
+  assert.deepEqual(cb.calls, ['bind', 'verify']);
 });
 
 test('preclaimed WhatsApp store rejects a mismatched actor, event, provider or hash', async () => {
@@ -76,6 +77,7 @@ test('preclaimed WhatsApp store refuses to reclaim; the Worker must acquire a fr
 test('preclaimed WhatsApp store requires every durable lifecycle callback', () => {
   assert.throws(() => createPreclaimedWhatsAppInboundEventStore({
     identity,
+    bindCoreMessageHash: async () => ({ ok: true }),
     assertClaimOwnership: async () => true,
     complete: async () => ({ ok: true }),
     markRecoveryRequired: async () => ({ ok: true })
