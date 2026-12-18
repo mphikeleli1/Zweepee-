@@ -2003,7 +2003,16 @@ const worker = {
             if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
-            if (!oauth) {
+            const capabilityText = String(googleAccountTask.entities?.capability || '').toLowerCase();
+            const capability = capabilityText.includes('gmail') ? 'gmail'
+              : capabilityText.includes('calendar') ? 'calendar'
+              : capabilityText.includes('drive') || capabilityText.includes('doc') ? 'drive'
+              : null;
+            if (!capability) {
+              await transportAdapter.sendMessage(sender, {
+                text: 'Which Google service should mrAI connect? Gmail, Drive/Docs, or Calendar. Each connection asks Google only for that service’s permissions. You can say, for example, “Connect Gmail”.'
+              });
+            } else if (!oauth) {
               await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
             } else {
               console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
@@ -2013,7 +2022,7 @@ const worker = {
                 runtimeOAuthPresent: !!oauth,
                 timestamp: Math.floor(Date.now() / 1000)
               }));
-              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
+              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType, capability });
               await transportAdapter.sendMessage(sender, {
                 text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
               });
