@@ -701,7 +701,7 @@ export class WhatsAppSessionEngine {
         ? (/visa|immigration|permit/i.test(complaint)
           ? 'Which visa or permit do you need, what is your current country of residence, and when does your current status expire (if applicable)? Please do not send passport numbers or copies yet.'
           : /birth|paternity|amendment/i.test(complaint)
-            ? 'Is this a correction to a birth record, late registration, or a change to a parent's details? Which province are you in, and what documents do you already have? Do not send ID or certificate numbers here.'
+            ? 'Is this a correction to a birth record, late registration, or a change to a parent’s details? Which province are you in, and what documents do you already have? Do not send ID or certificate numbers here.'
             : /death|deceased|estate/i.test(complaint)
               ? 'Has the death already been registered, and do you have a document showing the death was reported? Which province will handle the matter? Do not send identity or account numbers.'
               : 'Is this for a passport, smart ID, birth certificate, death registration, or another Department of Home Affairs service? Which town or province are you in?')
