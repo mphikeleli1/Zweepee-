@@ -108,7 +108,7 @@ export class WhatsAppUIBuilder {
       text: `🔍 *A quick question about what you're looking for*\n` +
         `───────────────\n\n` +
         `Looking for *${query}*!\n\n` +
-        `To source your exact item with 0% store price markup, please specify:\n` +
+        `To find the exact item without adding a charge to the shop's price, please tell me:\n` +
         `• *Preferred Store:* (e.g. Takealot, Makro, HiFi Corp, Dischem)\n` +
         `• *Condition:* New or Pre-owned?\n` +
         `• *Budget:* (e.g. Under R1,500)\n\n` +
@@ -127,14 +127,14 @@ export class WhatsAppUIBuilder {
       '• ✉️ Job-specific application documents when needed',
       '• 💡 Interview preparation'
     ];
-    if (z83PreviewUrl) documents.splice(1, 0, '• 📋 Completed Z83 form (where the job requires it)');
+    if (z83PreviewUrl) documents.splice(1, 0, '• 📋 Completed government job application form (Z83), if the job requires it');
     const links = [];
     if (cvPreviewUrl) links.push(`📄 *Your CV:* ${cvPreviewUrl}`);
-    if (z83PreviewUrl) links.push(`📋 *Your Z83 form:* ${z83PreviewUrl}`);
+    if (z83PreviewUrl) links.push(`📋 *Your government job application form (Z83):* ${z83PreviewUrl}`);
     const text = `💼 *Your Employment Preparation*\n` +
       `────────────────────────\n\n` +
       `👤 *Job seeker:* ${candidateName || 'Job seeker'}\n\n` +
-      `*Included in Phase 1:*\n` +
+      `*Included with your job-seeker service:*\n` +
       documents.join('\n') + '\n\n' +
       (links.length ? links.join('\n') + '\n\n' : '') +
       `We find suitable jobs and prepare applications with you. We submit an application only after you approve that specific job. No employer receives your profile just because you joined mrAI.\n\n` +
@@ -190,7 +190,7 @@ export class WhatsAppUIBuilder {
     }
 
     text += `\n───────────────\n` +
-      `Tap below to request a viewing or lock deposit in a protected holding account!`;
+      `Tap below to ask for a viewing or pay the deposit into a protected holding account.`;
 
     return {
       type: 'PROPERTY_MATCH_SCREEN',
@@ -457,7 +457,7 @@ export class WhatsAppUIBuilder {
         `🔍 Check the item in person before sharing the 6-digit payment release code.\n\n` +
         `⚠️ Both the buyer and seller must approve before payment can go ahead.`;
     } else {
-      text += `🔒 *Secure checkout* — your payment is processed by our payment partner.`;
+      text += `🔒 Your payment will be handled safely by our payment service.`;
     }
 
     return {

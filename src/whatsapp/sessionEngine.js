@@ -551,7 +551,7 @@ export class WhatsAppSessionEngine {
       if (currentStep) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `Welcome back. I've saved your progress with ${activeJourney.destinationLabel || 'your earlier request' }.\n\n${currentStep.question}\n\nYour earlier answers are still saved. Reply *CANCEL* to pause this task.`
+          text: `Welcome back. I've saved your progress with ${activeJourney.destinationLabel || 'your earlier request' }.\n\n${currentStep.question}\n\nYour earlier answers are still saved. Reply *CANCEL* to pause this request.`
         };
       }
     }
@@ -618,7 +618,7 @@ export class WhatsAppSessionEngine {
             const next = steps[activeJourney.stepIndex];
             return {
               type: 'HEAVYWEIGHT_GUIDE',
-              text: `Thanks, I've saved that answer for this task.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, OTPs or bank details.`
+              text: `Thanks, I've saved that answer for this request.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, OTPs or bank details.`
             };
           }
           const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${activeJourney.answers[step.key] || 'Not provided'}`).join('\n');
@@ -638,7 +638,7 @@ export class WhatsAppSessionEngine {
           session.heavyweightJourney = null;
           return {
             type: 'HEAVYWEIGHT_GUIDE',
-            text: `*Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is only a summary to help you get ready. I haven't sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
+            text: `*Your ${activeJourney.destinationLabel || 'your saved request'} preparation summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is only a summary to help you get ready. I haven't sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
           };
         }
       }
@@ -688,7 +688,7 @@ export class WhatsAppSessionEngine {
             understand: `${destination.label} request identified from the user message`,
             locate: `Official channel identified: ${guide.officialUrl}`,
             prepare: 'Gather answers and prepare a checklist from user-provided information',
-            track: 'Track only a genuine reference or status supplied by the official provider'
+            track: 'Track only a genuine reference or status supplied by the official service'
           },
           fetcherOutputOrGap: `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.`,
           finalRenderText: `I can help you prepare for *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nmrAI isn't connected to the organisation yet. Nothing has been sent or paid.`,
@@ -720,12 +720,12 @@ export class WhatsAppSessionEngine {
           understand: destination.label + ' request identified from the user message',
           locate: 'Official channel identified as the next verified destination; no account access claimed',
           prepare: 'Collect user-provided facts and supporting documents before preparing a checklist or draft',
-          track: 'Track only a real reference or status supplied by the official provider'
+          track: 'Track only a real reference or status supplied by the official service'
         },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging any application or document with the official authority',
         fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nThe official provider connection is not live yet. I cannot access your account or submit, pay, book, lodge or confirm an outcome from this chat. No external action has been taken.`,
+        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nThe connection to the organisation's online service is not ready yet. I can't access your account or submit, pay, book or confirm anything from this chat. Nothing has been sent or paid.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -767,9 +767,9 @@ export class WhatsAppSessionEngine {
           `Let's find you permanent Code 14 driver work in Ekurhuleni!\n\n` +
           `Step 1: When does your professional driving permit (PrDP) expire?\n` +
           `Step 2: Upload or state your driving experience.\n` +
-          `Step 3: Prepare a CV from your details. The official Z83 form is not connected.\n` +
+          `Step 3: Prepare a CV from your details. I can't fill in or submit the government job application form (Z83) yet.\n` +
           `Step 4: I haven't found a current Code 14 driving job that I can confirm yet. I'll show you only real job listings from trusted job sites.\n\n` +
-          `🆓 *Candidate Fee:* Free by law (R0.00).`,
+          `🆓 *Job-seeker service:* Free (R0.00).`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -1191,7 +1191,7 @@ export class WhatsAppSessionEngine {
           `📄 *CV:* I can prepare a professional driver CV from your actual work history and licence details.\n` +
           `📋 *Z83:* I can help prepare information for the official form; no government form has been submitted.\n` +
           `🎯 *Vacancies:* No live, source-verified Code 14 vacancy has been matched yet.\n\n` +
-          `🆓 *Candidate Fee:* Free by law (R0.00).`,
+          `🆓 *Job-seeker service:* Free (R0.00).`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -1911,7 +1911,7 @@ export class WhatsAppSessionEngine {
           `🔧 *Trade:* Electrician / Plumber / Diesel Mechanic Red Seal.\n` +
           `📋 *1. ARPL Portfolio:* 3 years proven industry experience portfolio assembled.\n` +
           `🏫 *2. Center Registration:* Application form pre-filled for INDLELA test center.\n\n` +
-          `🆓 *Candidate Fee:* Free by law (R0.00).`,
+          `🆓 *Job-seeker service:* Free (R0.00).`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -4002,7 +4002,7 @@ export class WhatsAppSessionEngine {
       );
       if (!choice) {
         const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-        return { text: `I need you to choose the correct destination before I start this task:\n\n${options}\n\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
+        return { text: `I need you to choose the correct destination before I start this request:\n\n${options}\n\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
       }
       if (!task) {
         delete session.pendingDestinationClarification;
@@ -6090,7 +6090,7 @@ export class WhatsAppSessionEngine {
       return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
     }
 
-    // Add independently grounded work to an existing task list without disturbing its active task.
+    // Add independently grounded work to an existing saved requests without disturbing its active task.
     const addRequest = !buttonPayload && text.match(/^add request\s*:\s*(.+)$/i);
     if (addRequest && typeof this.aiInterpreter === 'function') {
       try {
@@ -6100,7 +6100,7 @@ export class WhatsAppSessionEngine {
         const existing = session.pendingOrchestration || { version: 1, tasks: [], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
         const nextId = existing.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
         const appended = additions.slice(0, Math.max(0, 12 - existing.tasks.length)).map((item, index) => ({ ...item, id: nextId + index }));
-        if (!appended.length) return { text: 'Your task list already has its 12-task limit. Finish or clear some tasks before adding more.' };
+        if (!appended.length) return { text: 'Your saved requests already has its 12-task limit. Finish or clear some tasks before adding more.' };
         existing.tasks.push(...appended);
         existing.updatedAt = Date.now();
         if (!existing.activeTaskId) existing.status = 'AWAITING_TASK_SELECTION';
@@ -6108,20 +6108,20 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: `Added ${appended.length} task${appended.length === 1 ? '' : 's'} to your saved list.\n\n${formatOrchestrationStatus(existing)}`, type: 'UNIVERSAL_TASKS_UPDATED' };
       } catch (_) {
-        return { text: 'I could not safely read that additional request just now. Your existing task list is unchanged.' };
+        return { text: 'I could not safely read that additional request just now. Your existing saved requests is unchanged.' };
       }
     }
 
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
     if (!buttonPayload && taskPlan?.tasks?.length && activeJourneyAnswer('multi-task-orchestration')) {
-      if (/^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
+      if (/^(?:my tasks|show tasks|saved requests|show my tasks|list tasks)[.! ]*$/i.test(text)) {
         return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
       }
       if (/^(?:cancel plan|cancel tasks|clear plan)$/i.test(text)) {
         session.pendingOrchestration = null;
         await this.saveSession(waId, session);
-        return { text: 'Your mrAI task list has been cleared. No external action was taken by clearing it.' };
+        return { text: 'Your mrAI saved requests has been cleared. No external action was taken by clearing it.' };
       }
       if (/^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
         const active = taskPlan.tasks.find((item) => item.id === taskPlan.activeTaskId);

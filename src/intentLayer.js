@@ -290,7 +290,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
   const concurrentJourneyClarification = activeJourneyTypes.length > 1 && !journeyType && !kept.length
-    ? 'You have more than one unfinished task. Which task are you answering or would you like to continue? Your saved progress is unchanged.'
+    ? 'You have more than one unfinished request. Which one are you answering or would you like to continue? Your saved progress is unchanged.'
     : null;
   if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request && !str(parsed.clarifying_question, 200) && !concurrentJourneyClarification) return null;
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || concurrentJourneyClarification || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
@@ -431,7 +431,7 @@ export async function interpretMessage(env, userText, context = null) {
             interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '', journey_type: '' };
           }
           if (!actionable.length && !interpretation.active_journey_response.is_answer && !interpretation.active_journey_response.is_help_request) {
-            interpretation.clarifying_question = 'You have more than one unfinished task. Which task are you answering or would you like to continue? Your saved progress is unchanged.';
+            interpretation.clarifying_question = 'You have more than one unfinished request. Which one are you answering or would you like to continue? Your saved progress is unchanged.';
           }
           interpretation.concurrentJourneyGuard = true;
         }
@@ -507,7 +507,7 @@ export async function interpretMessage(env, userText, context = null) {
                 } catch (challengeError) {
                   errors.push(`${verifierModel} answer challenge: ${String(challengeError?.message || challengeError).slice(0, 80)}`);
                   interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
-                  interpretation.clarifying_question = 'I could not safely tell whether that answers the current question. Please clarify; your saved progress is unchanged.';
+                  interpretation.clarifying_question = 'I can't tell whether that answers my last question. Please explain; your saved progress is unchanged.';
                 }
               }
               interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'answer-challenged' };

@@ -36,7 +36,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'notice', question: 'Have you received a message or decision notice from the South African Social Security Agency (SASSA)? Summarise it without names, ID numbers or reference numbers.' }
     ],
     officialUrl: 'https://services.sassa.gov.za/portal/r/sassa/sassa/home',
-    prompt: 'Which grant do you need help with: Social Relief of Distress (SRD), older persons, disability, child support or another grant? Is this a new application, status check, review or appeal? Do not send your ID number, OTP, bank details or documents in this chat.',
+    prompt: 'Which grant do you need help with: Social Relief of Distress (SRD), older persons, disability, child support or another grant? Is this a new application, status check, review or appeal? Do not send your ID number, one-time code, bank details or documents in this chat.',
     checklist: ['Grant type and whether application, status, review or appeal', 'Any notice or message received (remove personal numbers)', 'Relevant supporting documents for the grant type; official SASSA may request identity and financial evidence'],
     nextStep: 'Use the official SASSA Services Portal. For identity verification, continue only on SASSA’s official channel.'
   },
@@ -48,7 +48,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'deadline', question: 'Is there a deadline on the notice? If yes, tell me the date only.' }
     ],
     officialUrl: 'https://www.sars.gov.za/',
-    prompt: 'Is this personal tax, company tax, VAT/PAYE, tax compliance, eFiling access or customs/imports? Tell me the tax period or transaction type and what notice/error you received. Never share your password, OTP, tax reference or banking details here.',
+    prompt: 'Is this personal tax, company tax, value-added tax (VAT) or employees' tax (PAYE), tax compliance, access to the SARS online tax service or customs/imports? Tell me the tax period or transaction type and what notice/error you received. Never share your password, one-time code, tax reference or banking details here.',
     checklist: ['Tax type and relevant tax year/period', 'Plain-language description of the issue and any deadline', 'A copy of the SARS notice with personal details covered', 'Whether you can sign in to SARS's online tax service'],
     nextStep: 'Use SARS's online tax service or official website for actions on your tax account and for submissions.'
   },
@@ -57,11 +57,11 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'task', question: 'What do you need to do with the Companies and Intellectual Property Commission (CIPC): register a company, file annual returns, report who owns or controls it, change directors, check its status or close it?' },
       { key: 'companyType', question: 'What type of organisation is involved: private company, non-profit company, co-operative or another type?' },
       { key: 'status', question: 'Is the entity active, in deregistration, or already deregistered (if known)?' },
-      { key: 'notice', question: 'Have you received a notice from the Companies and Intellectual Property Commission (CIPC)? Summarise the wording without company customer codes or personal details.' }
+      { key: 'notice', question: 'Have you received a notice from the Companies and Intellectual Property Commission (CIPC)? Summarise the wording without company access codes or personal details.' }
     ],
     officialUrl: 'https://www.cipc.co.za/',
-    prompt: 'Is this company registration, annual returns, beneficial ownership, director changes, company status or deregistration/reinstatement? Tell me the company type and the task. Do not send director ID numbers, customer codes, passwords or payment details.',
-    checklist: ['Company type and requested CIPC task', 'Whether the company is active, in deregistration or deregistered (if known)', 'Relevant filing period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
+    prompt: 'Is this company registration, annual returns, who owns or controls the company, director changes, company status or deregistration/reinstatement? Tell me the company type and the task. Do not send director ID numbers, customer codes, passwords or payment details.',
+    checklist: ['Company type and requested CIPC task', 'Whether the company is active, in deregistration or deregistered (if known)', 'Relevant tax period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
     nextStep: 'Use the Companies and Intellectual Property Commission's official online services for current filings. mrAI must not say a filing has been submitted until the Commission confirms it.'
   },
   TENDERS: {
@@ -72,8 +72,8 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'tenderRef', question: 'Do you have a tender reference already, or are you looking for suitable opportunities? Do not send passwords or banking details.' }
     ],
     officialUrl: 'https://www.etenders.gov.za/',
-    prompt: 'Are you looking for tenders, checking eligibility, preparing a bid or registering as a supplier? Tell me your province, goods/services category and business size/type. Do not send tax passwords, bank details or director ID numbers.',
-    checklist: ['Goods/services category and delivery province', 'Business registration and CSD status (yes/no only)', 'Relevant capability, experience and certifications', 'Tender reference and closing date, if you already have one'],
+    prompt: 'Are you looking for tenders, checking whether you qualify, preparing a bid or registering as a supplier? Tell me your province, goods/services category and business size/type. Do not send tax passwords, bank details or director ID numbers.',
+    checklist: ['Goods/services category and delivery province', 'Business registration and whether the business is on the government's supplier list (yes/no only)', 'Relevant capability, experience and certifications', 'Tender reference and closing date, if you already have one'],
     nextStep: 'Use the National Treasury's eTenders website to check the current notice, closing date, documents and any changes before preparing a bid.'
   }
   ,
@@ -87,22 +87,22 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'outcome', question: 'What outcome are you seeking: reinstatement, compensation, unpaid wages or another resolution?' }
     ],
     officialUrl: 'https://www.ccma.org.za/',
-    prompt: 'I can help organise your workplace dispute information and prepare a referral checklist. Tell me your province, role, dispute type and key dates. Do not share ID numbers, passwords or banking details.',
-    checklist: ['Workplace location and your role', 'Type of dispute and a dated timeline', 'Employment contract and relevant policies', 'Dismissal, disciplinary or retrenchment notices, if applicable', 'Payslips, messages and other relevant evidence with personal details redacted', 'The outcome you are seeking'],
-    nextStep: 'Check the CCMA website for the current referral form, which types of cases it can handle and time limits. Many disputes have strict referral deadlines; verify the applicable deadline promptly. This preparation is not a legal finding or a filed referral. No referral is filed here; your explicit approval is required before lodging anything through an authorised channel.'
+    prompt: 'I can help organise your workplace dispute information and prepare a list of information needed to send your case. Tell me your province, role, dispute type and key dates. Do not share ID numbers, passwords or banking details.',
+    checklist: ['Workplace location and your role', 'Type of dispute and a dated timeline', 'Employment contract and relevant policies', 'Dismissal, disciplinary or retrenchment notices, if applicable', 'Payslips, messages and other relevant evidence with personal details with private details covered', 'The outcome you are seeking'],
+    nextStep: 'Check the CCMA website for the current referral form, which types of cases it can handle and time limits. Many disputes have strict deadline for sending your cases; verify the applicable deadline promptly. This preparation is not a legal finding or a filed referral. No referral is filed here; your explicit approval is required before lodging anything through an authorised channel.'
   },
   HEALTH: {
     steps: [
-      { key: 'service', question: 'What do you need help with: checking whether a health professional is registered, making a complaint about a medical scheme, disputing cover for essential medical treatment, or finding the right health regulator?' },
+      { key: 'service', question: 'What do you need help with: checking whether a health professional is registered, making a complaint about a medical scheme, disputing cover for essential medical treatment, or finding the right health government body?' },
       { key: 'provider', question: 'Which practitioner, medical scheme or organisation is involved? Share its public name only.' },
       { key: 'issue', question: 'Briefly describe the issue and what response you have already received. Leave out patient numbers and medical record identifiers.' },
       { key: 'dates', question: 'When did this happen, and is there a response or appeal deadline?' },
-      { key: 'outcome', question: 'What do you want to happen next: verify registration, request reasons, prepare a complaint or identify the correct regulator?' }
+      { key: 'outcome', question: 'What do you want to happen next: verify registration, request reasons, prepare a complaint or identify the correct government body?' }
     ],
     officialUrl: 'https://www.hpcsa.co.za/',
-    prompt: 'I can help identify the right South African health regulator and organise the information for a complaint or registration check. Is this about a health professional or a medical scheme? Do not share medical record numbers, ID numbers or sensitive clinical details.',
+    prompt: 'I can help identify the right South African health government body and organise the information for a complaint or registration check. Is this about a health professional or a medical scheme? Do not share medical record numbers, ID numbers or sensitive clinical details.',
     checklist: ['Name and type of practitioner, scheme or organisation', 'Plain-language issue and dates', 'Copies of relevant correspondence with personal details removed', 'Any deadline stated in a notice', 'The specific action or response you are requesting'],
-    nextStep: 'Health professional registration and complaints may be handled by different government regulators. Verify the correct regulator and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
+    nextStep: 'Health professional registration and complaints may be handled by different government government bodys. Verify the correct government body and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
   },
   LEGAL: {
     steps: [
@@ -110,13 +110,13 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'location', question: 'Which town or province is the matter connected to?' },
       { key: 'stage', question: 'Is this an early enquiry, a formal demand, an existing case or court papers already served?' },
       { key: 'dates', question: 'Are there any court dates or response deadlines? Give dates only.' },
-      { key: 'documents', question: 'What documents do you have? Describe them without sharing identity numbers, account details or confidential information.' },
+      { key: 'documents', question: 'What papers or records do you have? Describe them without sharing identity numbers, account details or private information.' },
       { key: 'support', question: 'Do you need help finding a legal practitioner, locating legal aid or organising a document pack?' }
     ],
     officialUrl: 'https://www.lpc.org.za/',
     prompt: 'I can help organise the facts and identify an appropriate South African legal-support route. I am not a lawyer and cannot advise on your legal rights or represent you. Tell me the matter type, location and any deadlines. Do not share confidential or identifying details.',
-    checklist: ['Matter type and location', 'Short dated chronology of events', 'Current stage and any court or response deadlines', 'Relevant documents with confidential details redacted', 'Whether you need Legal Aid or a registered legal practitioner'],
-    nextStep: 'Verify practitioner status through the Legal Practice Council and check Legal Aid South Africa eligibility where relevant. If court papers or a deadline are involved, seek qualified legal assistance promptly; this preparation does not file papers or extend deadlines.'
+    checklist: ['Matter type and location', 'Short dated chronology of events', 'Current stage and any court or response deadlines', 'Relevant documents with private details covered', 'Whether you need Legal Aid or a registered legal practitioner'],
+    nextStep: 'Verify practitioner status through the Legal Practice Council and check Legal Aid South Africa whether you qualify where relevant. If court papers or a deadline are involved, seek qualified legal assistance promptly; this preparation does not file papers or extend deadlines.'
   }
 
   ,
@@ -130,7 +130,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'outcome', question: 'What outcome do you want: correction, investigation, refund, reconnection, payment arrangement, objection or escalation?' }
     ],
     officialUrl: 'https://www.gov.za/about-government/government-system/local-government',
-    prompt: 'I can organise a municipal complaint or objection pack. Tell me the municipality, service, what happened and the outcome you want. Do not send account numbers, ID numbers, meter credentials or banking details.',
+    prompt: 'I can organise a municipal complaint or objection pack. Tell me the municipality, service, what happened and the outcome you want. Do not send account numbers, ID numbers, meter access codes or banking details.',
     checklist: ['Municipality and service category', 'Dated timeline and a clear description of the problem', 'Relevant bill or notice with account and personal numbers removed', 'Previous complaint dates and responses', 'Amounts in dispute and the outcome requested'],
     nextStep: 'Municipal processes and escalation channels differ by municipality. Verify the current portal, objection period and complaint route with the relevant municipality before filing. No complaint, payment or account change is made by this preparation guide.'
   }
@@ -152,17 +152,17 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   },
   BUSINESS_REGULATORY: {
     steps: [
-      { key: 'registration', question: 'What do you need: a construction-business rating from the Construction Industry Development Board (CIDB), private security registration with the Private Security Industry Regulatory Authority (PSIRA), non-profit registration, a liquor licence, skills-training accreditation, standards certification from the South African Bureau of Standards (SABS), or another business approval?' },
-      { key: 'entity', question: 'What type of applicant is it: sole proprietor, registered company, non-profit or individual?' },
+      { key: 'registration', question: 'What do you need: a construction-business rating from the Construction Industry Development Board (CIDB), private security registration with the Private Security Industry Regulatory Authority (PSIRA), non-profit registration, a liquor licence, skills-training approval, standards certification from the South African Bureau of Standards (SABS), or another business approval?' },
+      { key: 'entity', question: 'Who is applying: an individual running a business, a registered company, a non-profit or a person?' },
       { key: 'province', question: 'Which province will the business operate in?' },
       { key: 'stage', question: 'Is this a new application, renewal, upgrade, compliance return or response to a notice?' },
       { key: 'readiness', question: 'Which supporting items do you already have: company documents, tax status, premises details, qualifications, insurance or financial statements? Answer by document type only.' },
-      { key: 'deadline', question: 'Is there a tender closing date, renewal date or regulator deadline? Give the date only.' }
+      { key: 'deadline', question: 'Is there a tender closing date, renewal date or government body deadline? Give the date only.' }
     ],
     officialUrl: 'https://www.gov.za/services',
-    prompt: 'I can organise the requirements for a South African business registration or regulatory approval. Tell me the approval type, entity type, province and application stage. Do not share director ID numbers, tax passwords, bank details or confidential records.',
-    checklist: ['Exact regulator, licence or accreditation required', 'Entity type and province of operation', 'Company and tax compliance status (yes/no only)', 'Relevant premises, qualifications, insurance or financial documents', 'Renewal, tender or regulator deadlines'],
-    nextStep: 'Requirements differ between the construction-business regulator, private security regulator, liquor authorities and skills-training bodies. Verify the current checklist, fees and submission route with the responsible regulator. This guide prepares information only and does not grant accreditation or registration.'
+    prompt: 'I can organise the requirements for a South African business registration or government bodyy approval. Tell me the approval type, entity type, province and application stage. Do not share director ID numbers, tax passwords, bank details or confidential records.',
+    checklist: ['Exact government body, licence or approval required', 'Entity type and province of operation', 'Company and tax compliance status (yes/no only)', 'Relevant premises, qualifications, insurance or financial documents', 'Renewal, tender or government body deadlines'],
+    nextStep: 'Requirements differ between the construction-business government body, private security government body, liquor authorities and skills-training bodies. Verify the current checklist, fees and submission route with the responsible government body. This guide prepares information only and does not grant approval or registration.'
   }
 
   ,
@@ -177,8 +177,8 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     ],
     officialUrl: 'https://www.dalrrd.gov.za/',
     prompt: 'I can organise a South African agriculture support or approval checklist. Tell me your farming activity, province, applicant type and the approval or support you need. Do not send ID numbers, bank details, passwords or title-deed references.',
-    checklist: ['Farming activity and province', 'Applicant type and land-use arrangement', 'Exact grant, permit, water-use or export requirement', 'Relevant production, business or land-use documents by type only', 'Any regulator notice or application deadline'],
-    nextStep: 'Agricultural grants, water-use authorisations, export controls and provincial support have different responsible authorities and eligibility rules. Verify the current programme, forms, dates and responsible office with DALRRD or the relevant authority. This guide does not approve funding or issue permits.'
+    checklist: ['Farming activity and province', 'Applicant type and land-use arrangement', 'Exact grant, permit, water-use or export requirement', 'Relevant production, business or land-use documents by type only', 'Any government body notice or application deadline'],
+    nextStep: 'Agricultural grants, water-use authorisations, export controls and provincial support have different responsible authorities and whether you qualify rules. Verify the current programme, forms, dates and responsible office with DALRRD or the relevant authority. This guide does not approve funding or issue permits.'
   },
   PROPERTY_RENTALS: {
     steps: [
@@ -187,28 +187,28 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'task', question: 'What do you need: manage rent records, prepare a lease pack, handle maintenance, organise tenant onboarding or check an agent/property-practitioner requirement?' },
       { key: 'status', question: 'Is this a new tenancy, an existing tenancy or a property-management process already under way?' },
       { key: 'records', question: 'Which records do you have: signed lease, inspection report, maintenance log, payment ledger or correspondence? Do not share tenant ID numbers, bank details or screening reports.' },
-      { key: 'outcome', question: 'What should be prepared next: a document checklist, maintenance workflow, rent ledger structure or referral to the relevant regulator?' }
+      { key: 'outcome', question: 'What should be prepared next: a document checklist, maintenance workflow, rent ledger structure or referral to the relevant government body?' }
     ],
     officialUrl: 'https://theppra.org.za/',
     prompt: 'I can help organise property-management information and documents. Tell me your role, property location and the task. Do not send tenant identity documents, bank details, credit reports or private screening information.',
-    checklist: ['Your role and property location', 'Residential or commercial property and tenancy stage', 'Lease, inspection and maintenance records by document type', 'A rent ledger with personal and banking details removed', 'The specific workflow or regulator question to resolve'],
-    nextStep: 'Property-practitioner registration and rental-dispute processes are separate matters. Verify the applicable requirements with the Property Practitioners Regulatory Authority or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
+    checklist: ['Your role and property location', 'Residential or commercial property and tenancy stage', 'Lease, inspection and maintenance records by document type', 'A rent ledger with personal and banking details removed', 'The specific workflow or government body question to resolve'],
+    nextStep: 'Property-practitioner registration and rental dispute process are separate matters. Verify the applicable requirements with the Property Practitioners Regulatory Authority (PPRA) or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
   }
 
   ,
   FINANCIAL_REFERRALS: {
     steps: [
-      { key: 'service', question: 'Is this about insurance, funeral cover, credit, a loan, a financial adviser, a policy complaint or verifying a financial-services provider?' },
-      { key: 'provider', question: 'What is the provider or product name? Share its public name only.' },
-      { key: 'registration', question: 'Do you have the provider’s FSP number or registration details? Share only the public registration number, never account or policy numbers.' },
-      { key: 'issue', question: 'What do you need: verify authorisation, understand a disclosure document, prepare a complaint or find the correct ombud?' },
+      { key: 'service', question: 'Is this about insurance, funeral cover, credit, a loan, a financial adviser, a policy complaint or verifying a financial-services company?' },
+      { key: 'provider', question: 'What is the company or product name? Share its public name only.' },
+      { key: 'registration', question: 'Do you have the provider’s Financial Services Provider (FSP) number or registration details? Share only the public registration number, never account or policy numbers.' },
+      { key: 'issue', question: 'What do you need: verify authorisation, understand a disclosure document, prepare a complaint or find the right independent complaints office?' },
       { key: 'history', question: 'Have you already contacted the provider or received a written response? Summarise it without personal or financial identifiers.' },
-      { key: 'outcome', question: 'What would you like prepared next: a verification checklist, questions for the provider or a complaint evidence pack?' }
+      { key: 'outcome', question: 'What would you like prepared next: a checklist, questions for the provider or a complaint evidence pack?' }
     ],
     officialUrl: 'https://www.fsca.co.za/',
-    prompt: 'I can help you verify a South African financial-services provider and organise questions or a complaint pack. I do not recommend loans, insurance or investments. Share only public provider details; never send account numbers, policy numbers, ID numbers, passwords or banking details.',
-    checklist: ['Provider and product public names', 'Public FSP or registration details, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and provider response', 'Questions or complaint outcome you want to raise'],
-    nextStep: 'Check the provider and the scope of its authorisation using the FSCA official channels. The correct ombud depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
+    prompt: 'I can help you verify a South African financial-services company and organise questions or a complaint pack. I do not recommend loans, insurance or investments. Share only public provider details; never send account numbers, policy numbers, ID numbers, passwords or banking details.',
+    checklist: ['Provider and product public names', 'Public Financial Services Provider (FSP) or registration details, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and company's response', 'Questions or complaint outcome you want to raise'],
+    nextStep: 'Check the provider and the scope of its authorisation using the FSCA official channels. The right independent complaints office depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
   }
 
   ,
@@ -217,14 +217,14 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'group', question: 'What type of stokvel is this: savings, grocery, burial, investment, rotating payout or another group?' },
       { key: 'role', question: 'Are you the chairperson, treasurer, secretary, member or someone setting up the group?' },
       { key: 'rules', question: 'Does the group already have a written constitution or rules covering contributions, meetings, payouts and missed payments?' },
-      { key: 'records', question: 'What records exist: member register, meeting minutes, contribution ledger, bank statements or payout schedule? Do not share member names, account numbers or bank statements here.' },
+      { key: 'records', question: 'What records exist: member register, meeting minutes, contribution record, bank statements or payout schedule? Do not share member names, account numbers or bank statements here.' },
       { key: 'issue', question: 'Are you setting up the group, improving recordkeeping, preparing a meeting, resolving a dispute or reviewing group rules?' },
-      { key: 'outcome', question: 'What should I prepare: a constitution outline, meeting agenda, contribution ledger template, payout schedule or dispute record?' }
+      { key: 'outcome', question: 'What should I prepare: a constitution outline, meeting agenda, contribution record template, payout schedule or dispute record?' }
     ],
     officialUrl: 'https://www.fsca.co.za/',
     prompt: 'I can help organise stokvel rules, meeting records and contribution tracking templates. I do not hold, transfer, collect or distribute members’ money. Tell me the group type, your role and what document or process you need. Do not share members’ ID numbers or bank details.',
-    checklist: ['Group type, purpose and member roles', 'Written rules for contributions, missed payments, meetings and payouts', 'Member register stored securely by the group', 'Contribution and payout records reconciled by authorised members', 'Meeting minutes and a documented dispute process'],
-    nextStep: 'Keep financial records under the group’s own authorised controls and require clear approval rules for withdrawals and payouts. If the group uses a financial-services provider or investment product, verify the provider and its authorisation through the relevant official regulator. This guide creates administration material only; it never handles or controls stokvel funds.'
+    checklist: ['Group type, purpose and member roles', 'Written rules for contributions, missed payments, meetings and payouts', 'Member register stored securely by the group', 'Contribution and payout records checked against bank records by the members allowed to do so', 'Meeting minutes and a documented dispute process'],
+    nextStep: 'Keep financial records under the group’s own authorised controls and require clear approval rules for withdrawals and payouts. If the group uses a financial-services company or investment product, verify the provider and its authorisation through the relevant official government body. This guide creates administration material only; it never handles or controls stokvel funds.'
   },
   ACCOMMODATION_BOOKING: {
     steps: [
@@ -236,22 +236,22 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'provider', question: 'Do you have a preferred hotel or booking platform, or should we prepare criteria for comparing options?' }
     ],
     officialUrl: 'https://www.southafrica.net/',
-    prompt: 'I can organise your accommodation requirements and help compare verified options when a live provider source is available. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time PINs in chat.',
+    prompt: 'I can organise your accommodation requirements and help compare verified options when a current booking-service information is available. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time codes in chat.',
     checklist: ['Destination and preferred area', 'Check-in and check-out dates', 'Number of guests and room requirements', 'Total budget including taxes and fees', 'Cancellation/refund terms, exact address and recent independent reviews to verify before paying'],
     nextStep: 'Live property availability and booking are not connected. No accommodation provider is connected for live availability or booking in this journey. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the provider’s official platform before paying. No room has been reserved and no payment has been made.'
   },
   SUBSCRIPTIONS: {
     steps: [
-      { key: 'provider', question: 'Which company provides the service: your fibre ISP, mobile network, gym or another provider? Give the public company name only.' },
-      { key: 'service', question: 'What service or package do you want to cancel? Do not send an account number, ID number, password or OTP.' },
+      { key: 'provider', question: 'Which company provides the service: your fibre or internet company, mobile network, gym or another provider? Give the public company name only.' },
+      { key: 'service', question: 'What service or package do you want to cancel? Do not send an account number, ID number, password or one-time code.' },
       { key: 'contract', question: 'Is this month-to-month or a fixed-term contract? If fixed-term, when did it start and what end date is shown on your agreement, if known?' },
       { key: 'reason', question: 'Why are you cancelling: moving, price, poor service, duplicate service or another reason?' },
       { key: 'notice', question: 'Have you already given notice or contacted the provider? If yes, when and what response did you receive?' },
       { key: 'outcome', question: 'When should the cancellation take effect, and do you want a final-bill check or a written cancellation confirmation?' }
     ],
     officialUrl: 'https://www.gov.za/',
-    prompt: 'I can prepare a clear cancellation request and checklist for your service provider. Tell me the provider, service, contract type and reason. Do not send account numbers, ID numbers, passwords, OTPs or banking details.',
-    checklist: ['Provider and exact service/package name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and provider response', 'Request for written cancellation confirmation and final-bill breakdown'],
+    prompt: 'I can prepare a clear cancellation request and checklist for your company. Tell me the provider, service, contract type and reason. Do not send account numbers, ID numbers, passwords, one-time codes or banking details.',
+    checklist: ['Provider and exact service/package name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and company's response', 'Request for written cancellation confirmation and final-bill breakdown'],
     nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the prepared request through the provider’s verified official cancellation channel and keep its acknowledgement. Check any final bill and ask the provider to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
   }
 
