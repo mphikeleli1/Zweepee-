@@ -2,7 +2,7 @@
  * Typed non-text inbound event boundary for Core 2.0.
  *
  * TEXT remains on the universal AI interpretation path. Provider-native
- * BUTTON/LOCATION/AUDIO/DOCUMENT/IMAGE events must be handled by an explicitly
+ * BUTTON/LOCATION/AUDIO/DOCUMENT/IMAGE/VIDEO/STICKER events must be handled by an explicitly
  * registered deterministic modality adapter; they are never flattened into
  * text or passed to the language model as if they were text.
  */
