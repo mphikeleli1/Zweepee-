@@ -216,6 +216,13 @@ test('authorised project member can read the operational queue without evidence 
   assert.equal(result.queue.items[0].workItemId, 'task-1');
   assert.equal(Object.hasOwn(result, 'evidenceRecords'), false);
   assert.equal(JSON.stringify(result).includes('secret-r2-reference'), false);
+  const calendar = await service.readScheduleCalendar({
+    actorId: 'owner-1', projectId: 'project-queue', timeZone: 'Africa/Johannesburg'
+  });
+  assert.equal(calendar.ok, true);
+  assert.equal(calendar.calendar.entries.length, 1);
+  assert.equal(calendar.calendar.entries[0].workItemId, 'task-1');
+  assert.equal(JSON.stringify(calendar).includes('secret-r2-reference'), false);
 });
 
 test('project work queue read rejects invalid identity before reading storage', async () => {
