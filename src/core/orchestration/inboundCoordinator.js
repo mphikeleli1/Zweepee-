@@ -11,7 +11,7 @@
  */
 import { interpretInboundMessage } from '../interpretation/interpreter.js';
 import { planValidatedTasks } from '../planning/planner.js';
-import { createTaskBatch } from '../tasks/taskManager.js';
+import { createTaskBatch, getTask } from '../tasks/taskManager.js';
 import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
@@ -23,7 +23,11 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
  */
 export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore = null, adapterContext = {}, now = () => Date.now() } = {}) {
   if (!taskAdapters) return { ok: true, startedTasks: [], waitingForUser: false, queuedTaskIds: [] };
-  if (!taskStore || typeof taskStore.listByActor !== 'function') {
+  if (typeof actorId !== 'string' || !actorId.trim()) {
+    return fail('TASK_DISPATCH_ACTOR_INVALID');
+  }
+  if (!taskStore || typeof taskStore.listByActor !== 'function' ||
+      typeof taskStore.get !== 'function') {
     return fail('TASK_DISPATCH_STORE_UNAVAILABLE', { retrySafe: true });
   }
   let records;
@@ -32,7 +36,28 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, j
   const planned = records.filter((task) => task.status === 'PLANNED')
     .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0) || Number(a.order || 0) - Number(b.order || 0));
   const started = [];
-  for (const task of planned) {
+  for (const listedTask of planned) {
+    if (!listedTask || listedTask.actorId !== actorId ||
+        typeof listedTask.taskId !== 'string' || !listedTask.taskId.trim()) {
+      return fail('TASK_DISPATCH_RECORD_IDENTITY_INVALID', {
+        retrySafe: false, startedTasks: started
+      });
+    }
+    // listByActor is a scheduling index, not execution authority. Re-read the
+    // exact actor-owned durable task and reject stale or altered list snapshots.
+    const durable = await getTask(taskStore, actorId, listedTask.taskId);
+    if (!durable.ok) return fail('TASK_DISPATCH_DURABLE_LOOKUP_PENDING', {
+      retrySafe: true, taskId: listedTask.taskId, startedTasks: started
+    });
+    const task = durable.task;
+    if (task.actorId !== actorId || task.taskId !== listedTask.taskId ||
+        task.capabilityId !== listedTask.capabilityId ||
+        task.intent !== listedTask.intent || task.status !== 'PLANNED' ||
+        task.version !== listedTask.version) {
+      return fail('TASK_DISPATCH_RECORD_MISMATCH', {
+        retrySafe: true, taskId: listedTask.taskId, startedTasks: started
+      });
+    }
     const adapter = taskAdapters && taskAdapters[task.capabilityId];
     if (!adapter || typeof adapter.start !== 'function') {
       return fail('CAPABILITY_ADAPTER_UNAVAILABLE', {
