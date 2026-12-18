@@ -71,7 +71,6 @@ test('preclaimed WhatsApp store requires every durable lifecycle callback', () =
     identity,
     assertClaimOwnership: async () => true,
     complete: async () => ({ ok: true }),
-    markRecoveryRequired: async () => ({ ok: true }),
-    recordPreparedResult: async () => ({ ok: true })
+    markRecoveryRequired: async () => ({ ok: true })
   }), /recordPreparedResult/);
 });
