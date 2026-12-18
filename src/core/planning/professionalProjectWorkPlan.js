@@ -32,6 +32,7 @@ export function buildProfessionalProjectWorkPlan({
       workItemId: `${commandIdPrefix}-wi-${suffix}`,
       type: 'WORK_PACKAGE',
       title: stream.name,
+      description: `Professional workstream: ${stream.name}. Records: ${stream.records.join(', ')}. Actions: ${stream.actions.join(', ')}.`,
       ownerActorId: actorId,
       dependsOn: [],
       acceptanceCriteria: [
@@ -110,6 +111,8 @@ export async function applyProfessionalProjectWorkPlan({
             workItemId: item.workItemId,
             type: item.type,
             title: item.title,
+            description: item.description,
+            workstreamId: item.workstreamId,
             ownerActorId: item.ownerActorId,
             dueAt: null,
             dependsOn: item.dependsOn,
