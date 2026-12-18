@@ -99,7 +99,7 @@ export async function coordinateTypedInboundEvent({
   const defer = async (code) => {
     // No modality handler has run yet. Persist this safe failure as completed:
     // duplicate provider deliveries must replay it, not reinterpret the same event.
-    const result = fail(code, { retrySafe: true });
+    const result = fail(code, { retrySafe: false });
     const saved = await eventStore.complete({
       provider, eventId, actorId, messageHash, token: claimed.token, result, now: now()
     });
