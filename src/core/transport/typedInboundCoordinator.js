@@ -43,6 +43,56 @@ export async function coordinateTypedInboundEvent({
       retrySafe: false
     });
   }
+
+  if (!eventStore || typeof eventStore.claim !== 'function' ||
+      typeof eventStore.complete !== 'function' ||
+      typeof eventStore.markRecoveryRequired !== 'function') {
+    return fail('INBOUND_EVENT_STORE_REQUIRED');
+  }
+
+  const { provider, eventId, actorId, receivedAt } = envelope;
+  const message = '[typed:' + envelope.content.type + ']';
+  const messageHash = await sha256(envelope);
+  const claimed = await eventStore.claim({
+    provider, eventId, actorId, messageHash, message,
+    payload: envelope, eventTimestamp: receivedAt, now: now()
+  });
+  if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
+
+  if (claimed.replay) {
+    if (!claimed.recoveryRequired) return { ...claimed.result, replayed: true };
+    if (typeof eventStore.reclaimRecovery !== 'function') {
+      return fail('INBOUND_EVENT_RECOVERY_CLAIM_UNAVAILABLE', { retrySafe: true });
+    }
+    const reclaimed = await eventStore.reclaimRecovery({
+      provider, eventId, actorId, messageHash,
+      previousResult: claimed.result, now: now()
+    });
+    if (!reclaimed?.ok || reclaimed.claimed !== true || typeof reclaimed.token !== 'string') {
+      return fail('INBOUND_EVENT_RECOVERY_NOT_CLAIMED', { retrySafe: true });
+    }
+    const recovered = await adapter.reconcile({
+      ...adapterContext, envelope, actorId, provider, eventId,
+      previousResult: reclaimed.previousResult, now: now()
+    });
+    const pending = recovered?.retrySafe === true;
+    const saved = pending
+      ? await eventStore.markRecoveryRequired({ provider, eventId, actorId, messageHash, token: reclaimed.token, result: recovered, now: now() })
+      : await eventStore.complete({ provider, eventId, actorId, messageHash, token: reclaimed.token, result: recovered || fail('INBOUND_MODALITY_RECONCILIATION_FAILED'), now: now() });
+    return saved?.ok ? { ...recovered, recovered: true } : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
+  }
+
+  if (claimed.recovery === true) {
+    const recovered = await adapter.reconcile({
+      ...adapterContext, envelope, actorId, provider, eventId,
+      previousResult: claimed.previousResult, now: now()
+    });
+    const pending = recovered?.retrySafe === true;
+    const saved = pending
+      ? await eventStore.markRecoveryRequired({ provider, eventId, actorId, messageHash, token: claimed.token, result: recovered, now: now() })
+      : await eventStore.complete({ provider, eventId, actorId, messageHash, token: claimed.token, result: recovered || fail('INBOUND_MODALITY_RECONCILIATION_FAILED'), now: now() });
+    return saved?.ok ? { ...recovered, recovered: true } : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
+  }
   if (typeof interpretInbound !== 'function' || !env?.AI || typeof env.AI.run !== 'function') {
     return fail('CORE_INTERPRETER_UNAVAILABLE', { retrySafe: true });
   }
@@ -114,55 +164,6 @@ export async function coordinateTypedInboundEvent({
   }
   if (!interpretation?.ok || !interpretation.value) {
     return fail(interpretation?.code || 'CORE_INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
-  }
-  if (!eventStore || typeof eventStore.claim !== 'function' ||
-      typeof eventStore.complete !== 'function' ||
-      typeof eventStore.markRecoveryRequired !== 'function') {
-    return fail('INBOUND_EVENT_STORE_REQUIRED');
-  }
-
-  const { provider, eventId, actorId, receivedAt } = envelope;
-  const message = '[typed:' + envelope.content.type + ']';
-  const messageHash = await sha256(envelope);
-  const claimed = await eventStore.claim({
-    provider, eventId, actorId, messageHash, message,
-    payload: envelope, eventTimestamp: receivedAt, now: now()
-  });
-  if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
-
-  if (claimed.replay) {
-    if (!claimed.recoveryRequired) return { ...claimed.result, replayed: true };
-    if (typeof eventStore.reclaimRecovery !== 'function') {
-      return fail('INBOUND_EVENT_RECOVERY_CLAIM_UNAVAILABLE', { retrySafe: true });
-    }
-    const reclaimed = await eventStore.reclaimRecovery({
-      provider, eventId, actorId, messageHash,
-      previousResult: claimed.result, now: now()
-    });
-    if (!reclaimed?.ok || reclaimed.claimed !== true || typeof reclaimed.token !== 'string') {
-      return fail('INBOUND_EVENT_RECOVERY_NOT_CLAIMED', { retrySafe: true });
-    }
-    const recovered = await adapter.reconcile({
-      ...adapterContext, envelope, actorId, provider, eventId,
-      previousResult: reclaimed.previousResult, now: now()
-    });
-    const pending = recovered?.retrySafe === true;
-    const saved = pending
-      ? await eventStore.markRecoveryRequired({ provider, eventId, actorId, messageHash, token: reclaimed.token, result: recovered, now: now() })
-      : await eventStore.complete({ provider, eventId, actorId, messageHash, token: reclaimed.token, result: recovered || fail('INBOUND_MODALITY_RECONCILIATION_FAILED'), now: now() });
-    return saved?.ok ? { ...recovered, recovered: true } : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
-  }
-
-  if (claimed.recovery === true) {
-    const recovered = await adapter.reconcile({
-      ...adapterContext, envelope, actorId, provider, eventId,
-      previousResult: claimed.previousResult, now: now()
-    });
-    const pending = recovered?.retrySafe === true;
-    const saved = pending
-      ? await eventStore.markRecoveryRequired({ provider, eventId, actorId, messageHash, token: claimed.token, result: recovered, now: now() })
-      : await eventStore.complete({ provider, eventId, actorId, messageHash, token: claimed.token, result: recovered || fail('INBOUND_MODALITY_RECONCILIATION_FAILED'), now: now() });
-    return saved?.ok ? { ...recovered, recovered: true } : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
   }
   if (claimed.claimed !== true || typeof claimed.token !== 'string') {
     return fail('INBOUND_EVENT_CLAIM_INVALID');
