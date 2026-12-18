@@ -1456,6 +1456,19 @@ const worker = {
           delete s.pendingBusinessOperationClarification;
         }
         const activeJourneyContexts = [];
+        if (s.pendingGoogleCapabilitySelection === true) {
+          activeJourneyContexts.push({
+            type: 'google-workspace-capability-selection',
+            journeyLabel: 'Google Workspace service selection',
+            currentQuestion: 'The user was asked which Google services to connect. Interpret their latest natural-language reply as the service selection (Gmail, Drive/Docs, Calendar, or all supported services). Preserve the selection across turns. Do not start OAuth until the user has clearly selected at least one service.',
+            answerContract: {
+              allowedValues: ['gmail', 'drive', 'docs', 'calendar', 'workspace'],
+              allowNaturalLanguage: true,
+              allowMultiple: true,
+              requireExplicitSelection: true
+            }
+          });
+        }
         const savedPendingDocuments = Array.isArray(savedDocumentProfile.pendingDocuments)
           ? savedDocumentProfile.pendingDocuments : [];
         const pendingDocumentForCore = s.pendingDocumentIntake ||
@@ -2028,10 +2041,16 @@ const worker = {
               : requestedCapabilities.length === 1 ? requestedCapabilities[0]
               : [...new Set(requestedCapabilities)];
             if (!capability) {
+              s.pendingGoogleCapabilitySelection = true;
+              await sessionEngine.saveSession(sender, s);
               await transportAdapter.sendMessage(sender, {
                 text: 'Which Google services would you like to connect: Gmail, Drive/Docs, Calendar, or all supported Google Workspace services? You can choose more than one, and add services later. mrAI will request only the permissions for your choices.'
               });
             } else if (!oauth) {
+              if (s.pendingGoogleCapabilitySelection) {
+                delete s.pendingGoogleCapabilitySelection;
+                await sessionEngine.saveSession(sender, s);
+              }
               await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
             } else {
               console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
