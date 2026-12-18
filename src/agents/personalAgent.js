@@ -122,7 +122,11 @@ export class UserPassportDO {
       if (request.method !== 'GET') return new Response('Method Not Allowed', { status: 405 });
       const security = await this.state.storage.get('vault_security');
       const settings = await this.state.storage.get('vault_settings');
-      const setup = await this.state.storage.get('vault_setup');
+      let setup = await this.state.storage.get('vault_setup');
+      if (setup && Number(setup.expiresAt) <= Date.now()) {
+        await this.state.storage.delete('vault_setup');
+        setup = null;
+      }
       return new Response(JSON.stringify({
         setupRequired: !security?.pinHash,
         setupStep: setup?.step || null,
