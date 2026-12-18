@@ -10,7 +10,14 @@ export const GOOGLE_CAPABILITY_SCOPES = Object.freeze({
   gmail: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/gmail.modify']),
   calendar: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/calendar.events']),
   drive: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/drive.file']),
-  docs: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/drive.file'])
+  docs: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/drive.file']),
+  // An explicit opt-in for users who want the full implemented Workspace set.
+  // This remains narrower than unrestricted Drive access.
+  workspace: Object.freeze([...new Set(Object.values({
+    gmail: 'https://www.googleapis.com/auth/gmail.modify',
+    calendar: 'https://www.googleapis.com/auth/calendar.events',
+    drive: 'https://www.googleapis.com/auth/drive.file'
+  }).concat(GOOGLE_IDENTITY_SCOPES))])
 });
 export const GOOGLE_WORKSPACE_SCOPES = Object.freeze([
   ...new Set(Object.values(GOOGLE_CAPABILITY_SCOPES).flat())
@@ -212,9 +219,13 @@ export class GoogleWorkspaceOAuth {
   async createAuthorizationUrl({ userId, returnTo = 'whatsapp', capability = null, scopes = null }) {
     userId = need(userId,'userId');
     const selectedScopes = scopes || (capability
-      ? GOOGLE_CAPABILITY_SCOPES[String(capability).toLowerCase()]
+      ? (Array.isArray(capability) ? capability : [capability]).flatMap(name => {
+          const selected = GOOGLE_CAPABILITY_SCOPES[String(name).toLowerCase()];
+          if (!selected) throw new Error('GOOGLE_OAUTH_CAPABILITY_NOT_SUPPORTED');
+          return selected;
+        })
       : GOOGLE_IDENTITY_SCOPES);
-    if (!Array.isArray(selectedScopes)) throw new Error('GOOGLE_OAUTH_CAPABILITY_NOT_SUPPORTED');
+    if (!Array.isArray(selectedScopes) || !selectedScopes.length) throw new Error('GOOGLE_OAUTH_CAPABILITY_NOT_SUPPORTED');
     const requestedScopes = parseGrantedScopes(selectedScopes.join(' '));
     if (!requestedScopes.length || requestedScopes.some(scope => !SCOPES.includes(scope) && !['openid','email','profile'].includes(scope))) {
       throw new Error('GOOGLE_OAUTH_SCOPE_REQUEST_NOT_ALLOWED');
