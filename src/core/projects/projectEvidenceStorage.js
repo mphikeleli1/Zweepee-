@@ -90,13 +90,15 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
       const storageRef = 'ev:' + objectId;
       const body = PREFIX + encode(new Uint8Array([...iv, ...encrypted]));
       try {
-        await bucket.put(storageRef, body, {
+        const stored = await bucket.put(storageRef, body, {
+          onlyIf: { etagDoesNotMatch: '*' },
           httpMetadata: { contentType: 'application/octet-stream', cacheControl: 'private, no-store' },
           customMetadata: {
             schema: '1', sha256: await digest(input), contentType,
             classification, workspaceId, projectId, evidenceId
           }
         });
+        if (!stored) return { ok: false, code: 'PROJECT_EVIDENCE_OBJECT_ID_COLLISION', retrySafe: true };
       } catch (_) {
         return { ok: false, code: 'PROJECT_EVIDENCE_STORAGE_UNAVAILABLE', retrySafe: true };
       }
