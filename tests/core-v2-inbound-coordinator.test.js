@@ -239,6 +239,24 @@ test('reuses the exact Core-validated envelope without a second interpretation',
   assert.equal(events.records.get(base.provider + ':' + base.eventId).status, 'COMPLETED');
 });
 
+test('rejects a prevalidated envelope when a legacy journey context is present', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const env = modelEnv(message);
+  const interpreted = await interpretInboundMessage(env, message, {});
+  assert.equal(interpreted.ok, true);
+  const result = await coordinateInboundMessage({
+    ...base,
+    env,
+    message,
+    validatedEnvelope: interpreted.value,
+    legacyJourneyContextPresent: true,
+    journeyStore: journeyStore([]),
+    taskStore: taskStore()
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+});
+
 test('rejects a prevalidated envelope when Core has an active journey', async () => {
   const message = 'Find me a job as a drone specialist pilot';
   const env = modelEnv(message);
