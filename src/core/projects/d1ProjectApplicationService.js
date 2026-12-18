@@ -11,6 +11,28 @@ import { createD1OrganizationAuthorityStore } from '../organizations/d1Organizat
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 
+/**
+ * Strip internal idempotency fingerprints and evidence above the caller's
+ * explicitly granted classification. Project.read alone never grants access
+ * to confidential or restricted evidence metadata.
+ */
+export function redactProjectForRead(project, {
+  canReadConfidentialEvidence = false,
+  canReadRestrictedEvidence = false
+} = {}) {
+  if (!project || typeof project !== 'object') return null;
+  const evidenceRecords = (Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [])
+    .filter((item) => item.classification === 'INTERNAL' ||
+      (item.classification === 'CONFIDENTIAL' && canReadConfidentialEvidence === true) ||
+      (item.classification === 'RESTRICTED' && canReadRestrictedEvidence === true));
+  const events = (Array.isArray(project.events) ? project.events : []).map((event) => {
+    const { fingerprint, ...safeEvent } = event || {};
+    return safeEvent;
+  });
+  return { ...project, evidenceRecords, events };
+}
+
+
 export function createD1ProjectApplicationService({
   db,
   encryptionSecret,
@@ -71,25 +93,41 @@ export function createD1ProjectApplicationService({
         return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
       }
 
+      const hasPermission = async (permissionKey) => {
+        const result = await authority.authorize({
+          actorId,
+          organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null,
+          permissionKey,
+          now: timestamp
+        });
+        return result.ok === true && result.allowed === true;
+      };
+
+      const canReadConfidentialEvidence = await hasPermission('project.evidence.read.confidential');
+      const canReadRestrictedEvidence = await hasPermission('project.evidence.read.restricted');
+      const present = (value) => ({
+        ...value,
+        project: redactProjectForRead(value.project, {
+          canReadConfidentialEvidence,
+          canReadRestrictedEvidence
+        }),
+        ...(value.event ? {
+          event: Object.fromEntries(Object.entries(value.event).filter(([key]) => key !== 'fingerprint'))
+        } : {})
+      });
+
       const applied = await applyProjectCommand({
         project,
         command,
         now: timestamp,
         context: {
           actorId,
-          authorize: async ({ permission }) => {
-            const result = await authority.authorize({
-              actorId,
-              organizationId: resolved.organizationId,
-              businessId: resolved.businessId ?? null,
-              permissionKey: permission,
-              now: timestamp
-            });
-            return result.ok === true && result.allowed === true;
-          }
+          authorize: async ({ permission }) => hasPermission(permission)
         }
       });
-      if (!applied.ok || applied.duplicate) return applied;
+      if (!applied.ok) return applied;
+      if (applied.duplicate) return present(applied);
 
       const saved = await projects.compareAndSwapInWorkspace(
         project.workspaceId,
@@ -98,7 +136,7 @@ export function createD1ProjectApplicationService({
         applied.project
       );
       if (!saved) return { ok: false, code: 'PROJECT_VERSION_CONFLICT', retrySafe: true };
-      return { ok: true, duplicate: false, project: applied.project, event: applied.event };
+      return present({ ok: true, duplicate: false, project: applied.project, event: applied.event });
     }
   });
 }
