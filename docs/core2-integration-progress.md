@@ -346,3 +346,10 @@ Core now exposes claim-token-bound phase marking through the preclaimed Worker e
 - If the Worker-backed phase update fails, Core stops before the corresponding mutation or adapter start.
 
 The default Core D1 event store remains usable for isolated Core tests; it does not pretend to update the Worker ledger. The phase callback is available only when the Worker-owned adapter is supplied. Production wiring remains a separate, uncompleted step.
+
+
+Phase-fencing validation on commit `23ed0e68473af69f00a00c2f7e6ae7de5c5fb0c9`:
+- Tests workflow #6228 passed, including complete SQL migration-history validation.
+- Worker dry-run #974 passed.
+- Earlier test runs #6225–#6227 exposed missing test-fixture callbacks; these were corrected before the passing #6228 run.
+- The phase-aware coordinator remains a Core-side seam. The live Worker still routes inbound messages through its existing session engine; no production Core runtime handoff has been activated.
