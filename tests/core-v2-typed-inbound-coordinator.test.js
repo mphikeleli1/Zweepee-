@@ -184,3 +184,45 @@ test('preserves retryable modality outcomes in the durable recovery ledger', asy
   assert.equal(result.retrySafe, true);
   assert.equal(store.rows.get('GREEN_API:event-1').status, 'RECOVERY_REQUIRED');
 });
+
+
+test('passes multiple active journeys to Core for safe disambiguation instead of rejecting the inbound event', async () => {
+  const journeys = ['food-journey', 'employment-journey'].map((journeyId, index) => ({
+    journeyId,
+    status: 'ACTIVE',
+    version: index + 1,
+    capability: index === 0 ? 'commerce.food' : 'employment.candidate',
+    currentQuestion: {
+      questionId: 'question-' + index,
+      text: index === 0 ? 'Which suburb?' : 'What role?',
+      answerContract: { type: 'free_text' }
+    }
+  }));
+  let seenContext;
+  const result = await coordinateTypedInboundEvent({
+    envelope: { ...envelope, eventId: 'multiple-active-journeys' },
+    eventStore: eventStore(),
+    env: { AI: { async run() { return {}; } } },
+    modalityAdapters: {
+      BUTTON: {
+        async interpret() { return { ok: true, message: 'The user sent a new request.' }; },
+        async handle() { return { ok: true, outcome: 'DISAMBIGUATED' }; },
+        async reconcile() { return { ok: true }; }
+      }
+    },
+    adapterContext: {
+      journeyStore: { async listByActor() { return journeys; } },
+      resolveAnswerSchema() { return { validate() { return true; } }; }
+    },
+    interpretInbound: async (_env, _message, context) => {
+      seenContext = context;
+      return { ok: true, value: { tasks: [], journey: { disposition: 'UNCLEAR' } } };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'DISAMBIGUATED');
+  assert.equal(seenContext.activeJourney, undefined);
+  assert.deepEqual(seenContext.activeJourneys.map((item) => item.journeyId), [
+    'food-journey', 'employment-journey'
+  ]);
+});
