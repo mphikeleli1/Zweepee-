@@ -118,7 +118,7 @@ export class ExecutionService {
           verifiedAt: this.clock(), updatedAt: this.clock()
         });
       } else {
-        await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.SUBMITTED, executorToken, {
+        await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.SUBMITTED, executorToken, this.clock(), {
           state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_CONFIRMATION_NOT_VERIFIED',
           evidence: verification.evidence || null, verificationResult: { verified: false },
           updatedAt: this.clock()
@@ -131,7 +131,7 @@ export class ExecutionService {
       const providerCode = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
         ? error.code : null;
       if (current?.state === EXECUTION_STATES.APPROVED) {
-        await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.APPROVED, executorToken, {
+        await this.store.compareAndSetOwned(executionId, EXECUTION_STATES.APPROVED, executorToken, this.clock(), {
           state: EXECUTION_STATES.UNKNOWN,
           errorCode: providerCode || 'PROVIDER_EXECUTION_FAILED',
           updatedAt: this.clock()
@@ -152,7 +152,7 @@ export class ExecutionService {
   }
 
   /**
-   * Recover an UNKNOWN execution without ever blindly replaying it.
+   * Recover a stale or UNKNOWN execution without ever blindly replaying it.
    * A provider must prove the idempotency key was not accepted before the
    * original operation can be resubmitted. Otherwise the record stays UNKNOWN.
    */
@@ -202,7 +202,7 @@ export class ExecutionService {
       }
 
       const verification = record(await adapter.verify(submission, context));
-      const finished = await this.store.finishRecovery(executionId, token, {
+      const finished = await this.store.finishRecovery(executionId, token, this.clock(), {
         state: verification.verified === true ? EXECUTION_STATES.SUCCEEDED : EXECUTION_STATES.UNKNOWN,
         submission, evidence: verification.evidence || null,
         errorCode: verification.verified === true ? null : 'PROVIDER_CONFIRMATION_NOT_VERIFIED',
