@@ -46,6 +46,12 @@ test('work item lifecycle rejects undeclared transitions and records ordered eve
   assert.deepEqual(transitionProfessionalWorkItem(created, {
     actorId: 'worker-1', occurredAt: 't2', toState: 'ACCEPTED'
   }), { ok: false, code: 'TRANSITION_NOT_ALLOWED' });
+  const started = transitionProfessionalWorkItem(transitionProfessionalWorkItem(created, {
+    actorId: 'manager-1', occurredAt: 't2', toState: 'READY'
+  }).item, { actorId: 'worker-1', occurredAt: 't3', toState: 'IN_PROGRESS' }).item;
+  assert.deepEqual(transitionProfessionalWorkItem(started, {
+    actorId: 'worker-1', occurredAt: 't4', toState: 'IN_REVIEW'
+  }), { ok: false, code: 'TRANSITION_NOT_ALLOWED' });
   const ready = transitionProfessionalWorkItem(created, {
     actorId: 'manager-1', occurredAt: 't2', toState: 'READY'
   }).item;
