@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpretInboundMessage } from '../src/core/interpretation/interpreter.js';
+import { interpretInboundMessage, buildCoreInterpretationMessages } from '../src/core/interpretation/interpreter.js';
 
 function responseFor(message, overrides = {}) {
   return {
@@ -558,4 +558,15 @@ test('universal interpreter prompt explicitly routes professional practice setup
   assert.match(systemPrompts[0], /professional practice, laboratory, consultancy, clinic, firm, department or operational workspace/);
   assert.match(systemPrompts[0], /practice_model as the exact stated practice or organisation model/);
   assert.equal(systemPrompts[0].includes('Never invent a profession'), true);
+});
+
+
+test('universal interpreter enforces mrAI plain-language rules', () => {
+  const system = buildCoreInterpretationMessages('Set up my practice')[0].content;
+  assert.match(system, /mrAI speaks human, thinks deeply and works precisely/);
+  assert.match(system, /plain, natural and easy to understand/);
+  assert.match(system, /Never use technical jargon/);
+  assert.match(system, /Ask only one clear question at a time/);
+  assert.match(system, /every user-facing message generated anywhere in mrAI/);
+  assert.match(system, /must never be shown to users/);
 });

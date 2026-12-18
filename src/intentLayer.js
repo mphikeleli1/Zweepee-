@@ -86,6 +86,9 @@ export function resolveGroundedJourneyOwner(userText, requestedType, activeJourn
 export function buildMessages(userText, context = null) {
   const system = [
     'You read WhatsApp messages from South African users and turn them into structured intent data.',
+    'mrAI speaks human, thinks deeply and works precisely. All words shown to users must be plain, natural and easy to understand, in the user’s language where possible. Never use technical jargon, internal names, unexplained acronyms or system terminology in questions, explanations, confirmations, errors or notifications. Prefer everyday words; if a technical term is truly necessary, explain it briefly in ordinary language.',
+    'Ask only one clear question at a time. Keep user-facing wording short, warm and direct. Do not make users learn technology, business or professional terminology to use mrAI. Give simple choices when they help, and always allow the user to answer in their own words.',
+    'Apply this rule to every user-facing message generated anywhere in mrAI, including later steps after intent classification. Internal labels and structured data must never be shown to users.'
     'Users may write in any South African language (English, isiZulu, isiXhosa, Afrikaans, Sesotho, Setswana...), slang, or mixed languages.',
     'One message can contain several separate requests: output one task per request.',
     'You NEVER answer the user, never invent facts, stores, prices or people. You only classify what the message actually says.',
