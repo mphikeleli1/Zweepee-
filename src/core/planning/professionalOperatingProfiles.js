@@ -14,7 +14,8 @@ const freezeProfile = (profile) => Object.freeze({
   workstreams: Object.freeze(profile.workstreams.map((item) => Object.freeze({
     ...item,
     records: Object.freeze([...item.records]),
-    actions: Object.freeze([...item.actions])
+    actions: Object.freeze([...item.actions]),
+    dependsOn: Object.freeze([...(item.dependsOn || [])])
   }))),
   dataClasses: Object.freeze(profile.dataClasses.map((item) => Object.freeze({ ...item }))),
   integrations: Object.freeze(profile.integrations.map((item) => Object.freeze({
@@ -77,8 +78,8 @@ export const PROFESSIONAL_OPERATING_PROFILES = Object.freeze([
     setupAreas: ['project_intake', 'scope_and_deliverables', 'programme_and_dependencies', 'site_diaries_and_evidence', 'procurement_and_suppliers', 'quality_review_and_signoff', 'commercial_administration', 'team_and_subcontractors'],
     workstreams: [
       { id: 'project_controls', name: 'Project controls', records: ['project', 'work_package', 'milestone', 'dependency'], actions: ['plan_work', 'assign_owner', 'track_variance'] },
-      { id: 'site_operations', name: 'Site operations', records: ['site_diary', 'instruction', 'photo_evidence', 'inspection'], actions: ['capture_site_update', 'request_inspection', 'escalate_blocker'] },
-      { id: 'procurement', name: 'Procurement and suppliers', records: ['requisition', 'quote', 'purchase_order', 'delivery'], actions: ['request_quotes', 'compare_submissions', 'track_delivery'] }
+      { id: 'site_operations', name: 'Site operations', dependsOn: ['project_controls'], records: ['site_diary', 'instruction', 'photo_evidence', 'inspection'], actions: ['capture_site_update', 'request_inspection', 'escalate_blocker'] },
+      { id: 'procurement', name: 'Procurement and suppliers', dependsOn: ['project_controls'], records: ['requisition', 'quote', 'purchase_order', 'delivery'], actions: ['request_quotes', 'compare_submissions', 'track_delivery'] }
     ],
     dataClasses: [{ id: 'project_records', sensitivity: 'CONFIDENTIAL', defaultAccess: 'PROJECT_MEMBERS_BY_ROLE' }, { id: 'commercial_records', sensitivity: 'RESTRICTED_COMMERCIAL', defaultAccess: 'EXPLICIT_COMMERCIAL_AUTHORITY' }],
     integrations: [{ id: 'calendar', optional: true, permissions: ['availability.read', 'events.create_with_approval'] }, { id: 'document_storage', optional: true, permissions: ['files.read_if_selected', 'files.create', 'files.share_with_approval'] }, { id: 'accounting', optional: true, permissions: ['invoices.prepare', 'payments.read_if_selected'] }],
@@ -655,7 +656,8 @@ export function buildProfessionalOperatingBlueprint({ profileId, practiceModel, 
       id: workstream.id,
       name: workstream.name,
       records: [...workstream.records],
-      actions: [...workstream.actions]
+      actions: [...workstream.actions],
+      dependsOn: [...(workstream.dependsOn || [])]
     })),
     optionalIntegrations: profile.integrations.map((integration) => ({
       id: integration.id,
