@@ -54,3 +54,13 @@ The project owner can manage their own project reminder preferences through proj
 ### Scheduled reconciliation
 
 The existing five-minute Worker cron now runs a bounded reminder-reconciliation page after WhatsApp inbound recovery. It walks active project IDs through a durable compare-and-swap cursor, processing at most 50 projects per invocation. A failed project does not advance the cursor, so the page is safely retried; stable outbox keys make successful projects idempotent when a page is replayed. Once the end of the active-project list is reached, the cursor resets for the next cycle. This scheduled path only prepares and cancels D1 outbox rows. It does not claim or send them, and it does not contact any user.
+
+### One-attempt WhatsApp delivery contract — not yet connected
+
+A separate, tested delivery boundary has now been added in `projectReminderDelivery.js`. It accepts only an already-claimed reminder and requires injected trusted services for fresh D1-backed preflight validation, actor-to-WhatsApp identity resolution, escalation authority, message formatting, provider delivery and durable receipt recording.
+
+Before a provider call it requires a verified, active, actor-matched WhatsApp identity. It repeats the project/task/assignment/consent validation and identity resolution immediately before sending, and rejects a changed identity version or address. Escalations additionally require the recipient's current explicit escalation consent and a fresh project-read authority check. Recipient addresses are passed in memory to the provider adapter; they are not written to the reminder preference or outbox by this contract.
+
+A provider response without a message ID, a network timeout, or a failure to persist the delivery receipt is treated as uncertain. The dispatcher never automatically retries an ambiguous send. Focused tests cover consent revocation, assignment changes, identity changes, escalation authority, missing receipts and ambiguous provider outcomes.
+
+**This is a delivery contract, not a live sender.** It is deliberately not wired into the Worker or scheduled cron. There is not yet a verified provider-specific actor identity resolver and production WhatsApp delivery adapter for project reminders. No project reminder has been sent by this feature. Production delivery remains disabled until those dependencies are implemented, independently tested and wired with current-permission checks.
