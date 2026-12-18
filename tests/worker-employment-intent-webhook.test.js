@@ -3062,7 +3062,7 @@ test('Core interpretation failure never lets an active legacy journey consume a 
   assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 1);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body?.message;
   assert.match(String(reply || ''), /could not reliably understand/i);
-  assert.match(String(reply || ''), /have not started or changed anything/i);
+  assert.match(String(reply || ''), /nothing has been started or changed/i);
 });
 
 
@@ -3072,7 +3072,7 @@ test('unavailable universal intent gate fails closed before any legacy journey c
     text: 'Get khc',
     initialState: original,
     useCoreInterpreter: true,
-    aiResults: [null]
+    aiResults: [{ notAValidCoreEnvelope: true }]
   });
 
   assert.equal(result.response.status, 200);
