@@ -8,7 +8,7 @@ function fakeDb({ permissions = [], changes = 1, membership = null } = {}) {
     calls,
     async batch(statements) {
       calls.push({ kind: 'batch', sql: statements.map(item => item.sql || '') });
-      return statements.map(() => ({ meta: { changes: 1 } }));
+      return statements.map(() => ({ meta: { changes } }));
     },
     prepare(sql) {
       return {
