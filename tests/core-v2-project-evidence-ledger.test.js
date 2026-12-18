@@ -7,11 +7,16 @@ function dbMock() {
   const rows = new Map();
   return { rows, prepare(sql) { let args = []; return { bind(...values) { args = values; return this; },
     async run() {
+      if (sql.startsWith('UPDATE core_v2_project_evidence SET registration_status')) {
+        const [id,project,workspace] = args; const row=rows.get(id);
+        if (!row || row.project_id!==project || row.workspace_id!==workspace || row.status!=='AVAILABLE' || row.registration_status!=='PENDING') return {meta:{changes:0}};
+        row.registration_status='REGISTERED'; return {meta:{changes:1}};
+      }
       if (sql.startsWith('INSERT')) {
-        const [id, project, workspace, owner, classification, created, updated] = args;
+        const [id, project, workspace, owner, classification, registrationStatus, registrationTitle, registrationKind, registrationWorkItemId, created, updated] = args;
         if (rows.has(id)) throw new Error('duplicate');
         rows.set(id, { evidence_id:id, project_id:project, workspace_id:workspace, owner_actor_id:owner,
-          classification, status:'INITIATED', version:1, created_at:created, updated_at:updated });
+          classification, status:'INITIATED', version:1, registration_status:registrationStatus, registration_title:registrationTitle, registration_kind:registrationKind, registration_work_item_id:registrationWorkItemId, created_at:created, updated_at:updated });
         return { meta:{changes:1} };
       }
       const [status, version, quarantine, storage, hash, type, length, provider, result, rejection, updated,
@@ -23,7 +28,7 @@ function dbMock() {
         content_type:type, byte_length:length, scan_provider:provider, scan_result:result,
         rejection_code:rejection, updated_at:updated });
       return { meta:{changes:1} };
-    }, async first() { const [id, project, workspace] = args; const row = rows.get(id);
+    }, async all() { const [limit]=args; return {results:[...rows.values()].filter(row=>row.status==='AVAILABLE' && row.registration_status==='PENDING').slice(0,limit).map(row=>structuredClone(row))}; }, async first() { const [id, project, workspace] = args; const row = rows.get(id);
       return row && row.project_id === project && row.workspace_id === workspace ? structuredClone(row) : null; } }; } };
 }
 const base = { evidenceId:'ev-1', projectId:'project-1', workspaceId:'workspace-1', ownerActorId:'actor-1',
@@ -106,4 +111,18 @@ test('D1 evidence state and its audit event commit atomically',async()=>{
   assert.equal(db.rows.get('ev-1').status,'INITIATED');
   assert.equal(db.rows.get('ev-1').version,1);
   assert.equal(events.size,1);
+});
+test('durable registration retry queue only returns available pending evidence and marks it registered idempotently',async()=>{
+ const db=dbMock(); const ledger=createD1ProjectEvidenceLedger(db);
+ const pending={...base,registrationStatus:'PENDING',registrationTitle:'Site inspection',registrationKind:'INSPECTION',registrationWorkItemId:null};
+ assert.equal((await ledger.create(pending)).ok,true);
+ await ledger.transition({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1',expectedVersion:1,now:101,next:{status:'QUARANTINED',quarantineRef:ref}});
+ await ledger.transition({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1',expectedVersion:2,now:102,next:{status:'SCANNING'}});
+ await ledger.transition({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1',expectedVersion:3,now:103,next:{status:'AVAILABLE',storageRef:'ev:fedcba9876543210',sha256:hash,contentType:'application/pdf',byteLength:12,scanResult:'CLEAN',scanProvider:'scanner-1'}});
+ const queue=await ledger.listPendingRegistrations({limit:10});
+ assert.equal(queue.ok,true); assert.equal(queue.records.length,1);
+ assert.equal(queue.records[0].registrationTitle,'Site inspection');
+ assert.equal((await ledger.markRegistered({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1'})).ok,true);
+ assert.equal((await ledger.markRegistered({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1'})).duplicate,true);
+ assert.equal((await ledger.listPendingRegistrations({limit:10})).records.length,0);
 });
