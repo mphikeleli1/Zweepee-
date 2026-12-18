@@ -120,7 +120,7 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes('isCoreAuthorizedCvDocumentIntake(frontDoorInterpretation)') &&
       !worker.includes("sessionEngine.handleIncomingMessage(sender, 'hello')"),
     workerUnsupportedMediaFallbackAfterCoreGate:
-      worker.indexOf("if (unsupportedMedia && !String(messageText || '').trim())") > coreFailureGateIndex,
+      worker.indexOf("if (unsupportedMedia)") > coreFailureGateIndex,
     workerSuppliesAccountErasureJourneyContext: worker.includes("type: 'account-erasure-confirmation'") &&
       worker.includes("values: ['CONFIRM DELETE MY ACCOUNT', 'CANCEL']"),
     sessionAccountErasureRequiresCoreIntent:
