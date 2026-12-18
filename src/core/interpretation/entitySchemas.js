@@ -27,7 +27,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   BUSINESS_REGISTRATION: ['entity_type', 'business_name', 'service', 'operation'],
   WORK_ASSISTANT: ['operation', 'document_type', 'date', 'recipient'],
   GOOGLE_ACCOUNT_STATUS: ['operation'],
-  GOOGLE_ACCOUNT_CONNECT: ['operation'],
+  GOOGLE_ACCOUNT_CONNECT: ['operation', 'capability'],
   GOOGLE_DRIVE: ['operation', 'query', 'file_name', 'folder_name'],
   GOOGLE_DOCS_CREATE: ['title', 'document_type', 'recipient'],
   GOOGLE_GMAIL_READ: ['operation', 'query'],
