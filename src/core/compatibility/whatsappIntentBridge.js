@@ -116,11 +116,18 @@ function legacyEntities(entities = [], intent = '') {
   }
   if (intent === 'BUSINESS_HELP' && typeof result.operation === 'string') {
     const value = result.operation.trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
-    if (['quote', 'quotation', 'create quote', 'create a quote', 'prepare quote', 'prepare a quote'].includes(value)) {
-      result.business_operation = 'CREATE_QUOTE';
-    } else if (['trades quote', 'trade quote', 'create trades quote', 'create a trades quote', 'quote for trades', 'quote for a trade'].includes(value)) {
-      result.business_operation = 'CREATE_TRADES_QUOTE';
-    }
+    const businessOperationAliases = {
+      'quote': 'CREATE_QUOTE', 'quotation': 'CREATE_QUOTE', 'create quote': 'CREATE_QUOTE', 'create a quote': 'CREATE_QUOTE', 'prepare quote': 'CREATE_QUOTE', 'prepare a quote': 'CREATE_QUOTE',
+      'trades quote': 'CREATE_TRADES_QUOTE', 'trade quote': 'CREATE_TRADES_QUOTE', 'create trades quote': 'CREATE_TRADES_QUOTE', 'create a trades quote': 'CREATE_TRADES_QUOTE', 'quote for trades': 'CREATE_TRADES_QUOTE', 'quote for a trade': 'CREATE_TRADES_QUOTE',
+      'invoice': 'CREATE_INVOICE', 'create invoice': 'CREATE_INVOICE', 'make invoice': 'CREATE_INVOICE', 'prepare invoice': 'CREATE_INVOICE',
+      'who owes me': 'SHOW_OUTSTANDING', 'show outstanding': 'SHOW_OUTSTANDING', 'outstanding invoices': 'SHOW_OUTSTANDING',
+      'my quotes': 'LIST_QUOTES', 'show my quotes': 'LIST_QUOTES', 'list quotes': 'LIST_QUOTES',
+      'my invoices': 'LIST_INVOICES', 'show my invoices': 'LIST_INVOICES', 'list invoices': 'LIST_INVOICES',
+      'my customers': 'LIST_CUSTOMERS', 'show my customers': 'LIST_CUSTOMERS', 'list customers': 'LIST_CUSTOMERS',
+      'mark invoice paid': 'MARK_INVOICE_PAID', 'invoice paid': 'MARK_INVOICE_PAID',
+      'send document': 'SEND_DOCUMENT', 'send invoice': 'SEND_DOCUMENT', 'send quote': 'SEND_DOCUMENT'
+    };
+    if (businessOperationAliases[value]) result.business_operation = businessOperationAliases[value];
   }
   return result;
 }
