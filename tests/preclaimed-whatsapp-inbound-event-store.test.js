@@ -15,6 +15,7 @@ function callbacks(overrides = {}) {
   return {
     calls,
     bindCoreMessageHash: async () => { calls.push('bind'); return { ok: true }; },
+    markPhase: async (input) => { calls.push(['phase', input]); return { ok: true }; },
     assertClaimOwnership: async () => { calls.push('verify'); return true; },
     complete: async (input) => { calls.push(['complete', input]); return { ok: true }; },
     markRecoveryRequired: async (input) => { calls.push(['recovery', input]); return { ok: true }; },
