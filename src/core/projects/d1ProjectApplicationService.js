@@ -216,29 +216,35 @@ export function createD1ProjectApplicationService({
       }
       const project = await projects.getByProjectId(projectId);
       if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
-      const resolved = await resolveAuthority(actorId, project.workspaceId);
-      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
         return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
       }
-      try {
-        const permissions = ['project.reminder.manage'];
-        if (receiveEscalations) permissions.push('project.read');
-        for (const permissionKey of permissions) {
-          const access = await authority.authorize({
-            actorId, organizationId: resolved.organizationId,
-            businessId: resolved.businessId ?? null, permissionKey, now: timestamp
-          });
-          if (access.ok !== true || access.allowed !== true) {
-            return { ok: false, code: permissionKey === 'project.read'
-              ? 'PROJECT_ESCALATION_READ_AUTHORITY_REQUIRED'
-              : 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
+
+      // Revoking consent is always available to the preference owner, even
+      // after organisation permissions or workspace membership are removed.
+      if (enabled) {
+        const resolved = await resolveAuthority(actorId, project.workspaceId);
+        if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+        try {
+          const permissions = ['project.reminder.manage'];
+          if (receiveEscalations) permissions.push('project.read');
+          for (const permissionKey of permissions) {
+            const access = await authority.authorize({
+              actorId, organizationId: resolved.organizationId,
+              businessId: resolved.businessId ?? null, permissionKey, now: timestamp
+            });
+            if (access.ok !== true || access.allowed !== true) {
+              return { ok: false, code: permissionKey === 'project.read'
+                ? 'PROJECT_ESCALATION_READ_AUTHORITY_REQUIRED'
+                : 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
+            }
           }
+        } catch (_) {
+          return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
         }
-      } catch (_) {
-        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
       }
+
       const saved = await projectReminderStore.setPreference({
         projectId, workspaceId: project.workspaceId, actorId, enabled, receiveEscalations,
         channel, timeZone, leadTimesMs,
