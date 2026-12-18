@@ -123,6 +123,22 @@ test('Accommodation booking intake requests dates and budget but never invents a
 });
 
 
+test('public tenders use their distinct Core intent and the existing preparation-only destination', () => {
+  const request = 'Help me find government tenders for plumbing';
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'PUBLIC_TENDERS', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(task.route.destinationId, 'TENDERS');
+  assert.equal(task.route.availability, 'PREPARATION_ONLY');
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  cacheTask(engine, request, 'PUBLIC_TENDERS');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
+  assert.ok(result);
+  assert.match(result.finalRenderText, /etenders\\.gov\\.za/i);
+  assert.match(result.finalRenderText, /No external action has been taken/i);
+});
+
 for (const [request, expected, officialDomain] of [
   ['I need help with my SASSA disability grant review', /grant type|review/i, 'services.sassa.gov.za'],
   ['Help with my SARS VAT return', /VAT|tax/i, 'sars.gov.za'],
