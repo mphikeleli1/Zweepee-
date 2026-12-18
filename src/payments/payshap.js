@@ -47,7 +47,7 @@ export class PayShapPaymentGateway {
         status: 'PAYSHAP_NOT_CONFIGURED',
         waId,
         amountCents,
-        message: 'No payment request was sent. This payment service isn't connected yet.'
+        message: 'No payment request was sent. This payment service is not connected yet.'
       };
     }
     if (!this.merchantId) {
@@ -191,7 +191,7 @@ export class PayShapPaymentGateway {
       reference,
       amountCents,
       reason,
-      message: 'No refund has been sent. mrAI can't issue refunds through this payment service yet.'
+      message: 'No refund has been sent. mrAI cannot issue refunds through this payment service yet.'
     };
   }
 }

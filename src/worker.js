@@ -999,7 +999,7 @@ const worker = {
         outboundReady: missing.length === 0,
         hint: missing.length
           ? 'Add the missing WhatsApp connection details in your Cloudflare settings, then try again.'
-          : 'Your WhatsApp connection details are in place. If replies still don't arrive, reconnect your WhatsApp account and check that messages are being sent to the correct address.'
+          : 'Your WhatsApp connection details are in place. If replies still do not arrive, reconnect your WhatsApp account and check that messages are being sent to the correct address.'
       }), { headers: { 'Content-Type': 'application/json' } });
     }
 
@@ -2087,7 +2087,7 @@ const worker = {
             });
             return await reply(revoked.ok
               ? 'Your WhatsApp number is no longer linked to this project. mrAI won't send project reminders to this account.'
-              : 'This WhatsApp number isn't linked to the project, so there's nothing to disconnect. No other project information was changed.');
+              : 'This WhatsApp number is not linked to the project, so there is nothing to disconnect. No other project information was changed.');
           }
           if (reminderStatusTask) {
             const projectId = String(reminderStatusTask.entities?.project_id || '').trim();
@@ -2194,7 +2194,7 @@ const worker = {
             try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Connecting a Google account isn't ready yet.' });
+              await transportAdapter.sendMessage(sender, { text: 'Connecting a Google account is not available yet.' });
             } else {
               const accounts = await oauth.listAccounts(sender);
               await transportAdapter.sendMessage(sender, {
@@ -2244,7 +2244,7 @@ const worker = {
                 text: 'Which Google tools would you like mrAI to use: Gmail, Drive and Docs, Calendar, or all of them? You can choose more than one and add others later. mrAI will ask only for the access needed for your choices.'
               });
             } else if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'The Google connection isn't ready yet because its setup is incomplete. No access to your account has been requested.' });
+              await transportAdapter.sendMessage(sender, { text: 'Google is not ready to connect yet. Nothing has been requested from your account.' });
             } else {
               console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
                 userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
@@ -2363,7 +2363,7 @@ const worker = {
         // bare YES here: another active journey or approval may own that response.
         if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
-          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but I can't search for jobs right now. Your saved profile and choices are unchanged. Please try again shortly.' });
+          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but I cannot search for jobs right now. Your saved profile and choices are unchanged. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
         const activeJourneyResponseForPrehandler = frontDoorInterpretation?.ok === true
@@ -2671,7 +2671,7 @@ const worker = {
                   });
                   await jobOnboarding.saveOnboardingState(sender, onboardingState);
                   const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
-                  employmentReply = 'I couldn't read enough details from your CV, so I haven't guessed or added anything. Your original CV is saved privately. ' + stepResult.text;
+                  employmentReply = 'I could not read enough details from your CV, so I have not guessed or added anything. Your original CV is saved privately. ' + stepResult.text;
                 }
               }
             }
@@ -2710,7 +2710,7 @@ const worker = {
               employmentReply = getJobSeekerCurrentQuestion('AWAITING_CV_PROFILE_CONFIRMATION');
             }
           } else if (cvReviewQueueActive && regenerateCvCommand) {
-            employmentReply = 'I still need one answer. Please reply or say *SKIP*. Then I'll prepare the updated draft for you to check.';
+            employmentReply = 'I still need one answer. Please reply or say *SKIP*. Then I will prepare the updated draft for you to check.';
           } else if (cvReviewQueueActive && (isCvReviewJourneyAnswer || isCvReviewJourneyHelp) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
@@ -3008,7 +3008,7 @@ const worker = {
             // Only an explicitly approved active CV may be resent; pending review
             // drafts (including legacy raw intake exports) are never delivered here.
             if (onboardingState.data?.cvApproval !== 'APPROVED') {
-              employmentReply = 'Your current CV hasn't been approved yet, so I won't send it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
+              employmentReply = 'Your current CV has not been approved yet, so I will not send it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
             } else {
             const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
             const resumeStore = getCvStorage(env);
@@ -3018,7 +3018,7 @@ const worker = {
             if (!savedCv) {
               employmentReply = 'I can still access your saved job profile, but the original CV PDF is not available in saved files. I have not generated a replacement or changed its review status. Your existing draft remains NOT APPROVED until you explicitly review a new draft.';
             } else if (providerType !== 'GREEN_API' || !resumeStore?.put) {
-              employmentReply = 'Your saved CV is available, but I can't send PDF files through this WhatsApp account right now. I haven't changed your file or whether your CV is approved.';
+              employmentReply = 'Your saved CV is available, but I cannot send PDF files through this WhatsApp account right now. I have not changed your file or its approval.';
             } else {
               try {
                 const token = [...crypto.getRandomValues(new Uint8Array(32))]
@@ -3389,7 +3389,7 @@ const worker = {
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || !record?.pack?.readyForCandidateReview) {
-                employmentReply = 'I can't confirm that the application documents were sent to you for checking. Nothing has been approved. Send *find jobs* to see current job listings.';
+                employmentReply = 'I cannot confirm that the application documents were sent to you for checking. Nothing has been approved. Send *find jobs* to see current job listings.';
               } else {
                 const unansweredIndex = (record.pack.screeningAnswers || []).findIndex(item => !item.answer);
                 if (unansweredIndex >= 0) {
@@ -3502,7 +3502,7 @@ const worker = {
                 ? `Thanks. I have recorded that you reported completing the application on the employer's website for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
                 : result.status === 'NOT_REPORTABLE'
                   ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your sending it through the employer's website.'
-                  : 'I could not find an approved application awaiting your sending it through the employer's website. Check the reference and try again.';
+                  : 'I could not find an approved application that is ready for you to send through the employer website. Check the reference and try again.';
                           } else if (/^reapply\\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
               const previousRef = incoming.match(/^reapply\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const result = await employment.reapplyToVacancy(sender, previousRef);
@@ -3775,12 +3775,12 @@ const worker = {
             CALL_LIMITER_UNAVAILABLE: 'Calling is temporarily unavailable because the safety limit could not be checked. No call was placed.',
             DAILY_CALL_LIMIT_REACHED: 'You have reached the daily outbound calling limit. No further call was placed today.',
             INVALID_PHONE_NUMBER: 'The call could not be placed because the phone number configuration is invalid.',
-            KROSAI_OUTCOME_UNCERTAIN: 'I can't confirm whether KrosAI accepted this call. I have locked this approval to prevent a duplicate. Support must reconcile the provider record before another attempt.',
+            KROSAI_OUTCOME_UNCERTAIN: 'I cannot confirm whether KrosAI accepted this call. I have stopped another attempt to avoid a duplicate. Support needs to check the call record before trying again.',
             ACTION_LEDGER_UNAVAILABLE: 'Calling is paused because mrAI cannot securely record this approved action. No call was submitted.',
             ACTION_ALREADY_ACCEPTED: 'This approved call action was already accepted by KrosAI. I will not submit it again.',
             ACTION_ALREADY_CLAIMED: 'This approved call action has already been used or is awaiting reconciliation. I will not submit it again.',
             KROSAI_CALL_REJECTED: 'KrosAI rejected the call request. No call was confirmed.',
-            KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not return a call reference, so I can't confirm that the request was accepted.'
+            KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not give us a call reference, so I cannot confirm that it accepted the request.'
           };
           screenResponse = callResult.success
             ? { text: `📞 The call request to +${callRequest.toNumber} was accepted. Reference: ${callResult.callId}. This does not mean the person answered or that a conversation took place.` }

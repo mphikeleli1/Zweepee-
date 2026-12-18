@@ -33,7 +33,7 @@ export class PayFastPaymentGateway {
       success: false,
       gateway: 'PAYFAST',
       status: 'CHECKOUT_NOT_IMPLEMENTED',
-      message: 'No payment link was created. mrAI can't accept payment through this service yet.'
+      message: 'No payment link was created. mrAI cannot accept payment through this service yet.'
     };
   }
 
@@ -44,7 +44,7 @@ export class PayFastPaymentGateway {
       reference,
       amountCents,
       reason,
-      message: 'No refund has been sent. mrAI can't issue refunds through this payment service yet.'
+      message: 'No refund has been sent. mrAI cannot issue refunds through this payment service yet.'
     };
   }
 }
