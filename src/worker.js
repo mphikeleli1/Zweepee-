@@ -1872,7 +1872,7 @@ const worker = {
               });
               // One-time WhatsApp account-link codes are credentials. Do not persist
               // their plaintext in the interpretation debug history.
-              const containsLinkCredential = /\\b[A-F0-9]{24}\\b/i.test(coreInterpretationInput);
+              const containsLinkCredential = /\b[A-F0-9]{24}\b/i.test(coreInterpretationInput);
               if (!containsLinkCredential) {
                 try { await logInterpretation(env?.SESSIONS_KV, sender, coreInterpretationInput, frontDoorInterpretation); } catch (_) {}
               }
