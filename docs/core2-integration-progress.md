@@ -581,3 +581,30 @@ The audit also found that quote/invoice completion catches and logs ledger/profi
 7. Only after parity and replay tests pass, make the old session-engine write paths unreachable from production ingress.
 
 No back-office write capability has been enabled by this test or audit. PR #296 remains draft and unmerged; production routing and data remain unchanged.
+
+
+## Encrypted Core business-state foundation (18 December 2026)
+
+A new isolated D1 aggregate has been added for the business back office:
+
+- Migration: `0066_core_v2_business_state.sql`.
+- Store: `src/core/business/d1BusinessStateStore.js`.
+- Runtime composition: exposed as `runtime.businessStateStore`.
+- Encryption: AES-GCM through the existing versioned Core record envelope; the authenticated context binds the record to the business-state table, actor, version and active status.
+- Concurrency: actor-scoped compare-and-swap requires the exact prior version and exactly the next version. Ledger sequence and document list live in the same aggregate, so document-number allocation can be committed atomically with the document record.
+- Validation: rejects malformed ledger counters, unsupported document kinds, incomplete document records, invalid profiles, wrong-owner rows, version/status mismatches, wrong keys and legacy plaintext.
+
+The table is deliberately isolated from `USERS_KV`. There is no automatic fallback, dual-write or automatic import. Existing legacy profile/ledger records are untouched. That is intentional: while legacy session-engine writes remain active, silently introducing a second source of truth would create split-brain records.
+
+### What this does and does not complete
+
+This is the encrypted persistence foundation, not the back-office migration itself. The read adapter still reads legacy `USERS_KV`; legacy quote/invoice creation, paid marking, document sending and profile mutation remain outside Core's authoritative execution lifecycle. No write capability has been enabled.
+
+Next, implement a reviewed, owner-scoped legacy import/reconciliation operation that:
+1. reads and validates both existing KV records without changing or deleting them;
+2. creates a version-1 Core snapshot only when no Core state exists;
+3. treats an existing Core row as authoritative and never overwrites it from KV;
+4. records import evidence and source hashes so retries are idempotent and conflicts are surfaced;
+5. provides parity checks before any route is switched away from the legacy writer.
+
+Only after that import/reconciliation contract is tested should typed quote/invoice preparation, action-specific approval and deterministic state transitions be built on this store.
