@@ -13,7 +13,18 @@ function validEvent(e) {
 }
 export function createD1ProjectEvidenceAuditStore(db) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('A D1-compatible database binding is required');
+  function prepareAppend(event) {
+    if (!validEvent(event)) return null;
+    const eventId = event.evidenceId + ':' + event.version;
+    return db.prepare(
+      `INSERT INTO core_v2_project_evidence_events
+       (event_id,evidence_id,project_id,workspace_id,actor_id,from_status,to_status,evidence_version,reason_code,occurred_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`
+    ).bind(eventId,event.evidenceId,event.projectId,event.workspaceId,event.actorId,
+      event.fromStatus ?? null,event.toStatus,event.version,event.reasonCode ?? null,event.occurredAt);
+  }
   return Object.freeze({
+    prepareAppend,
     async append(event) {
       if (!validEvent(event)) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_INVALID' };
       const eventId = event.evidenceId + ':' + event.version;
