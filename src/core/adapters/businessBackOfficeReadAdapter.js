@@ -29,7 +29,9 @@ const READ_OPERATIONS = Object.freeze({
   showoutstandinginvoices: 'SHOW_OUTSTANDING',
   whoowesme: 'SHOW_OUTSTANDING',
   businessprofile: 'SHOW_BUSINESS_PROFILE',
-  showbusinessprofile: 'SHOW_BUSINESS_PROFILE'
+  showbusinessprofile: 'SHOW_BUSINESS_PROFILE',
+  businessdetails: 'SHOW_BUSINESS_PROFILE',
+  showbusinessdetails: 'SHOW_BUSINESS_PROFILE'
 });
 
 function operationOf(task) {
@@ -44,7 +46,6 @@ function operationOf(task) {
   if (value.endsWith('invoices') && !value.includes('outstanding')) return 'LIST_INVOICES';
   if (value.endsWith('customers')) return 'LIST_CUSTOMERS';
   if (value.includes('outstanding') || value.includes('owesme')) return 'SHOW_OUTSTANDING';
-  if (value.includes('businessprofile') || value.includes('businessdetails')) return 'SHOW_BUSINESS_PROFILE';
   return null;
 }
 
