@@ -22,7 +22,7 @@ const OUTCOME_MESSAGES = Object.freeze({
 });
 
 const SAFE_FAILURE_MESSAGES = Object.freeze({
-  CAPABILITY_ADAPTER_UNAVAILABLE: "I understand what you'd like, but this service isn't available through mrAI yet. I haven't done it.",
+  CAPABILITY_ADAPTER_UNAVAILABLE: "This service isn't connected to mrAI yet, so I haven't done anything.",
   CAPABILITY_INTENT_UNSUPPORTED: "I understand what you'd like, but mrAI can't do that yet. Nothing has been changed.",
   CORE_V2_DEPENDENCY_UNAVAILABLE: "mrAI can't reach the service it needs right now. Nothing has been changed. Please try again shortly.",
   INTERPRETATION_FAILED_CLOSED: "I couldn't understand your request well enough to act. Nothing has been changed. Please say it another way.",
