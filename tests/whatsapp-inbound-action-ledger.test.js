@@ -59,7 +59,7 @@ test('action claim is unique and completed actions are not executed twice', asyn
   const first=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request','worker-token-1');
   assert.equal(first.claimed,true);
   await completeWhatsAppInboundAction(db,'GREEN_API','m1','send-1',first.token,'provider-message-1');
-  const duplicate=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request');
+  const duplicate=await claimWhatsAppInboundAction(db,'GREEN_API','m1','send-1','WHATSAPP_SEND','same request','worker-token-1');
   assert.equal(duplicate.claimed,false);
   assert.equal(duplicate.completed,true);
   assert.equal(duplicate.providerReference,'provider-message-1');
@@ -90,7 +90,7 @@ test('tracked transport records a successful send and suppresses duplicate execu
   const adapter={async sendMessage(){sends++;return {success:true,messageId:'out-1'};}};
   const tracked=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1','worker-token-1');
   const first=await tracked.sendMessage('+27123456789',{text:'Order received'});
-  const replay=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1');
+  const replay=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1','worker-token-1');
   const second=await replay.sendMessage('+27123456789',{text:'Order received'});
   assert.equal(first.messageId,'out-1');
   assert.equal(second.duplicate,true);
