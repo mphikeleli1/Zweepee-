@@ -816,7 +816,10 @@ export class GoogleWorkspaceAdapter {
   async verify(submission, context) {
     const operationKind = submission.provider;
     const operation = submission;
-    const token = await this.oauth.getAccessToken({userId:context.userId,email:context.accountId});
+    const requiredScopes = operationKind === 'gmail' ? [GOOGLE_REQUIRED_SCOPES.gmail]
+      : operationKind === 'calendar' ? [GOOGLE_REQUIRED_SCOPES.calendar]
+      : operationKind === 'docs' || operationKind === 'drive' ? [GOOGLE_REQUIRED_SCOPES.drive] : [];
+    const token = await this.oauth.getAccessToken({userId:context.userId,email:context.accountId,requiredScopes});
     if (operationKind === 'gmail') {
       const result = await googleFetch(token,`/gmail/v1/users/me/messages/${encodeURIComponent(operation.messageId)}?format=metadata`,{},this.fetchImpl);
       const labels = result.labelIds || [];
