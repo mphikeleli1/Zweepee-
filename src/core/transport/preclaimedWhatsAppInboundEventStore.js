@@ -16,7 +16,8 @@ function validIdentity(value) {
     typeof value.eventId === 'string' && value.eventId.trim() &&
     typeof value.actorId === 'string' && value.actorId.trim() &&
     (value.messageHash == null || (typeof value.messageHash === 'string' && HASH.test(value.messageHash))) &&
-    typeof value.token === 'string' && value.token.trim();
+    typeof value.token === 'string' && value.token.trim() &&
+    (value.recovery !== true || (value.previousResult && typeof value.previousResult === 'object' && !Array.isArray(value.previousResult)));
 }
 
 function sameIdentity(expected, actual, messageHash) {
@@ -86,7 +87,15 @@ export function createPreclaimedWhatsAppInboundEventStore({
       const owned = await assertOwned(input, expected.token);
       if (!owned.ok) return owned;
       // No INSERT, lease acquisition, or second event claim occurs here.
-      return { ok: true, claimed: true, token: expected.token, preclaimed: true };
+      return {
+        ok: true,
+        claimed: true,
+        token: expected.token,
+        preclaimed: true,
+        ...(expected.recovery === true
+          ? { recovery: true, previousResult: expected.previousResult }
+          : {})
+      };
     },
 
     async markPhase(input = {}) {
