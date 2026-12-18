@@ -47,7 +47,7 @@ test('MCP accepts a valid structured discovery task and rejects invalid negotiat
   });
   const discovery = await mcp.handleJSONRPCRequest({
     jsonrpc: '2.0', id: 2, method: 'tools/call',
-    params: { name: 'discover_supply_demand', arguments: { query: '11 cashiers Midrand', vertical: 'JOBS', maxBudgetCents: 500000 } }
+    params: { name: 'discover_supply_demand', arguments: { query: '11 cashiers Midrand', vertical: 'JOBS', maxBudgetCents: 500000 }, _meta: { progressToken: 1 } }
   });
   assert.equal(discoveryCalls, 1);
   assert.equal(JSON.parse(discovery.result.content[0].text).status, 'SUCCESS');
