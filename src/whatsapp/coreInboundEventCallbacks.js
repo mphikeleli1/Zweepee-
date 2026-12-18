@@ -62,14 +62,6 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
       row?.processing_token === identity.token;
   }
 
-  async function hasUnresolvedActions(identity) {
-    const row = await db.prepare(`
-      SELECT COUNT(*) AS total FROM whatsapp_inbound_actions
-      WHERE provider = ? AND message_id = ? AND status IN ('PROCESSING', 'UNCERTAIN')
-    `).bind(identity.provider, identity.eventId).first();
-    return Number(row?.total) > 0;
-  }
-
   async function encryptedResult(result) {
     if (!result || typeof result !== 'object' || Array.isArray(result)) {
       return fail('CORE_INBOUND_RESULT_INVALID');
@@ -131,7 +123,6 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
 
   async function complete({ identity, result, now } = {}) {
     if (!validIdentity(identity)) return fail('INVALID_CORE_INBOUND_IDENTITY');
-    if (await hasUnresolvedActions(identity)) return fail('CORE_INBOUND_ACTION_RECONCILIATION_REQUIRED');
     const encoded = await encryptedResult(result);
     if (!encoded.ok) return encoded;
     const timestamp = encodeTime(now);
@@ -141,9 +132,14 @@ export function createWhatsAppCoreInboundEventCallbacks({ db, encryptionSecret }
           processing_token = NULL, completed_at = ?, updated_at = ?, core_updated_at = ?
       WHERE provider = ? AND message_id = ? AND actor_id = ? AND core_message_hash = ?
         AND status = 'PROCESSING' AND processing_token = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM whatsapp_inbound_actions
+          WHERE provider = ? AND message_id = ? AND status IN ('PROCESSING', 'UNCERTAIN')
+        )
     `).bind(
       encoded.value, timestamp, timestamp, timestamp, identity.provider,
-      identity.eventId, identity.actorId, identity.messageHash, identity.token
+      identity.eventId, identity.actorId, identity.messageHash, identity.token,
+      identity.provider, identity.eventId
     ).run();
     return Number(updated?.meta?.changes || 0) === 1
       ? { ok: true }
