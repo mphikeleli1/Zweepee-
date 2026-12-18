@@ -59,8 +59,8 @@ function render(operation, ledger, profile) {
     return [
       'Your saved business details (as you supplied them):',
       'Business: ' + profile.business,
-      'VAT: ' + String(profile.vat || 'Not supplied'),
-      ...(profile.trade ? ['Trade: ' + profile.trade] : [])
+      'Value-added tax (VAT) number: ' + String(profile.vat || 'Not supplied'),
+      ...(profile.trade ? ['What your business does: ' + profile.trade] : [])
     ].join('\n');
   }
   return null;

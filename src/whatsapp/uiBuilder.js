@@ -446,7 +446,7 @@ export class WhatsAppUIBuilder {
   /**
    * SCREEN 5 & 6: CONFIRM & PAY
    */
-  renderConfirmScreen({ transactionId, totalCustomerPaysCents, isP2P = false, sellerBadge = 'Verified seller' }) {
+  renderConfirmScreen({ transactionId, totalCustomerPaysCents, isP2P = false, sellerBadge = 'Seller' }) {
     let text = `🧾 *CHECK YOUR ORDER*\n` +
       `Please check before continuing\n\n` +
       `💳 *Total to pay:* *${centsToRandsFormatted(totalCustomerPaysCents)}*\n\n`;
