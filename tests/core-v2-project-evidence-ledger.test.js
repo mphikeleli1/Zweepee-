@@ -60,6 +60,12 @@ test('refuses non-atomic append-only audit adapters before changing evidence sta
   const result=await ledger.create(base);
   assert.equal(result.code,'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE');
   assert.equal(db.rows.size,0);
+  const ordinary=createD1ProjectEvidenceLedger(db);
+  assert.equal((await ordinary.create(base)).ok,true);
+  const unsafeTransition=createD1ProjectEvidenceLedger(db,{auditStore:{async append(){return {ok:true};}}});
+  const transition=await unsafeTransition.transition({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1',expectedVersion:1,now:101,next:{status:'QUARANTINED',quarantineRef:ref}});
+  assert.equal(transition.code,'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE');
+  assert.equal((await ordinary.get({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1'})).status,'INITIATED');
 });
 
 test('D1 evidence state and its audit event commit atomically',async()=>{
@@ -95,7 +101,8 @@ test('D1 evidence state and its audit event commit atomically',async()=>{
   assert.equal((await ledger.create(base)).ok,true);
   assert.equal(events.size,1);
   failAudit=true;
-  await assert.rejects(()=>ledger.transition({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1',expectedVersion:1,now:101,actorId:'actor-1',next:{status:'QUARANTINED',quarantineRef:ref}}));
+  const failedTransition=await ledger.transition({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1',expectedVersion:1,now:101,actorId:'actor-1',next:{status:'QUARANTINED',quarantineRef:ref}});
+  assert.equal(failedTransition.code,'PROJECT_EVIDENCE_AUDIT_TRANSACTION_UNCERTAIN');
   assert.equal(db.rows.get('ev-1').status,'INITIATED');
   assert.equal(db.rows.get('ev-1').version,1);
   assert.equal(events.size,1);
