@@ -31,13 +31,16 @@ function validateSpan(span, message, { requireWholeMessage = false } = {}) {
   return true;
 }
 
-function validateJourney(journey, activeJourney, tasks, message) {
+function validateJourney(journey, activeJourney, tasks, message, activeJourneys = []) {
   if (!isRecord(journey) || !DISPOSITIONS.has(journey.disposition)) {
     return failure('INVALID_JOURNEY_DISPOSITION');
   }
 
+  const candidates = Array.isArray(activeJourneys) && activeJourneys.length
+    ? activeJourneys
+    : activeJourney ? [activeJourney] : [];
   const disposition = journey.disposition;
-  if (!activeJourney) {
+  if (!candidates.length) {
     if (disposition !== 'NONE') return failure('JOURNEY_WITHOUT_ACTIVE_JOURNEY');
     if (journey.journeyId != null || journey.questionId != null || journey.stateVersion != null || journey.answer != null) {
       return failure('UNEXPECTED_JOURNEY_REFERENCE');
@@ -47,13 +50,18 @@ function validateJourney(journey, activeJourney, tasks, message) {
 
   if (disposition === 'NONE') return failure('ACTIVE_JOURNEY_DISPOSITION_REQUIRED');
 
-  const exactOwner =
-    journey.journeyId === activeJourney.journeyId &&
-    journey.questionId === activeJourney.questionId &&
-    journey.stateVersion === activeJourney.stateVersion;
-
-  if (disposition === 'ANSWER' || disposition === 'HELP' || disposition === 'MIXED') {
-    if (!exactOwner) return failure('ACTIVE_JOURNEY_REFERENCE_MISMATCH');
+  let selectedJourney = null;
+  if (['ANSWER', 'HELP', 'MIXED'].includes(disposition)) {
+    const matches = candidates.filter((candidate) =>
+      journey.journeyId === candidate.journeyId &&
+      journey.questionId === candidate.questionId &&
+      journey.stateVersion === candidate.stateVersion
+    );
+    if (matches.length !== 1) return failure('ACTIVE_JOURNEY_REFERENCE_MISMATCH');
+    selectedJourney = matches[0];
+  } else if (journey.journeyId != null || journey.questionId != null ||
+      journey.stateVersion != null || journey.answer != null) {
+    return failure('UNEXPECTED_JOURNEY_REFERENCE');
   }
 
   if (disposition === 'ANSWER') {
@@ -66,9 +74,9 @@ function validateJourney(journey, activeJourney, tasks, message) {
         typeof journey.answer.value !== 'boolean') {
       return failure('INVALID_ACTIVE_ANSWER_VALUE');
     }
-    if (activeJourney.answerSchema && typeof activeJourney.answerSchema.validate === 'function') {
+    if (selectedJourney?.answerSchema && typeof selectedJourney.answerSchema.validate === 'function') {
       let valid = false;
-      try { valid = activeJourney.answerSchema.validate(journey.answer.value) === true; } catch (_) {}
+      try { valid = selectedJourney.answerSchema.validate(journey.answer.value) === true; } catch (_) {}
       if (!valid) return failure('ACTIVE_ANSWER_SCHEMA_REJECTED');
     } else {
       return failure('ACTIVE_ANSWER_SCHEMA_REQUIRED');
@@ -85,6 +93,7 @@ function validateJourney(journey, activeJourney, tasks, message) {
 
   return { ok: true };
 }
+}
 
 /**
  * Validate an untrusted model interpretation against the exact inbound message.
@@ -93,6 +102,7 @@ function validateJourney(journey, activeJourney, tasks, message) {
  * options.entitySchemas: { INTENT: ['entity_type', ...] }
  * options.confidenceThresholds: { INTENT: 0.75 }
  * options.activeJourney: { journeyId, questionId, stateVersion, answerSchema }
+ * options.activeJourneys: an actor-owned list of the same exact journey references
  */
 export function validateInterpretationEnvelope(input, message, options = {}) {
   if (!isRecord(input)) return failure('INTERPRETATION_NOT_OBJECT');
@@ -172,7 +182,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
     }));
   }
 
-  const journeyCheck = validateJourney(input.journey, options.activeJourney || null, tasks, message);
+  const journeyCheck = validateJourney(input.journey, options.activeJourney || null, tasks, message, options.activeJourneys || []);
   if (!journeyCheck.ok) return journeyCheck;
 
   const envelope = Object.freeze({
