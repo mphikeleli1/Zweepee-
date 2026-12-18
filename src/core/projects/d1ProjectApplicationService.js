@@ -219,15 +219,22 @@ export function createD1ProjectApplicationService({
       if (!resolved) return { ok:false, code:'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe:true };
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
-      for (const permissionKey of ['project.read','audit.read']) {
+      const grants = {};
+      for (const permissionKey of ['project.read','audit.read','project.evidence.read.confidential','project.evidence.read.restricted']) {
         const permission = await authority.authorize({
           actorId, organizationId:resolved.organizationId,
           businessId:resolved.businessId ?? null, permissionKey, now:timestamp
         });
-        if (permission.ok !== true || permission.allowed !== true) {
-          return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_NOT_AUTHORIZED' };
+        if (permissionKey === 'project.read' || permissionKey === 'audit.read') {
+          if (permission.ok !== true || permission.allowed !== true) {
+            return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_NOT_AUTHORIZED' };
+          }
         }
+        grants[permissionKey] = permission.ok === true && permission.allowed === true;
       }
+      const canSee = (record) => record?.classification === 'INTERNAL' ||
+        (record?.classification === 'CONFIDENTIAL' && grants['project.evidence.read.confidential']) ||
+        (record?.classification === 'RESTRICTED' && grants['project.evidence.read.restricted']);
       const listed = await evidenceLedger.listByProject({ projectId, workspaceId:project.workspaceId, limit });
       if (listed?.ok !== true) return listed;
       const ledgerRecords = listed.records || [];
@@ -238,7 +245,7 @@ export function createD1ProjectApplicationService({
       const add = (evidenceId, code) => discrepancies.push({ evidenceId, code });
       for (const record of ledgerRecords) {
         const aggregate = aggregateById.get(record.evidenceId);
-        if (record.status === 'AVAILABLE' && record.registrationStatus === 'PENDING') add(record.evidenceId,'REGISTRATION_PENDING');
+        if (record.status === 'AVAILABLE' && record.registrationStatus === 'PENDING') add(record.evidenceId,'REGISTRATION_PENDING');\n        if (record.status === 'AVAILABLE' && !aggregate && record.registrationStatus !== 'PENDING') add(record.evidenceId,'AVAILABLE_WITHOUT_PROJECT_REFERENCE');
         if (record.status === 'AVAILABLE' && record.registrationStatus === 'REGISTERED' && !aggregate) add(record.evidenceId,'REGISTERED_BUT_MISSING_FROM_PROJECT');
         if (aggregate && (aggregate.storageRef !== record.storageRef || aggregate.sha256 !== record.sha256 ||
             aggregate.classification !== record.classification)) add(record.evidenceId,'AGGREGATE_LEDGER_METADATA_MISMATCH');
