@@ -622,7 +622,7 @@ The earlier actor-keyed business aggregate is not sufficient for real business o
 - A membership's title does not confer permissions. Explicit grants carry a permission key, optional business scope, optional monetary ceiling/currency, and validity window.
 - The initial creator is given explicit organisation-administration grants in the same D1 batch as organisation and owner-membership creation. These grants do not automatically grant invoice, payment, payroll or other operational permissions.
 - Authority checks require active membership, active organisation, active grant, matching organisation/business scope and a currently valid time window. Optional monetary limits are checked in integer minor units and against currency.
-- Grants can be revoked. An append-only audit table stores actor, action, target, outcome and an optional SHA-256 details hash rather than raw business content.
+- Grants can be revoked. Memberships can be suspended or revoked; revocation also revokes that member's active grants, and the final active owner cannot be removed. An append-only audit table stores actor, action, target, outcome and an optional SHA-256 details hash rather than raw business content.
 
 ### Important boundaries — not yet complete
 
