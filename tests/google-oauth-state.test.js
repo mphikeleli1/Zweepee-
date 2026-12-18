@@ -161,6 +161,67 @@ test('Google OAuth lets users choose multiple services or all supported Workspac
   assert.equal(allRequested.has('https://www.googleapis.com/auth/tasks'),false);
 });
 
+test('adding a Google service later preserves the previously granted service scopes', async () => {
+  const db = memoryDb();
+  const calls = [];
+  let exchange = 0;
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    if (String(url) === 'https://oauth2.googleapis.com/token') {
+      exchange++;
+      const body = exchange === 1
+        ? {
+            access_token: 'gmail-access-token',
+            refresh_token: 'original-refresh-token',
+            expires_in: 3600,
+            scope: [...GOOGLE_CAPABILITY_SCOPES.gmail].join(' ')
+          }
+        : {
+            access_token: 'calendar-access-token',
+            expires_in: 3600
+            // Simulate a provider response without an explicit scope field.
+          };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }
+    if (String(url).includes('/oauth2/v2/userinfo')) {
+      return new Response(JSON.stringify({ email: 'person@example.com' }), { status: 200 });
+    }
+    throw new Error('Unexpected request: ' + url);
+  };
+  const oauth = new GoogleWorkspaceOAuth({
+    db, clientId: 'client-id', clientSecret: 'client-secret',
+    redirectUri: 'https://example.com/api/v26/google/callback',
+    encryptionKey: secret, fetchImpl
+  });
+
+  const gmailUrl = new URL(await oauth.createAuthorizationUrl({
+    userId: 'incremental-user', capability: 'gmail'
+  }));
+  const gmailLinked = await oauth.completeAuthorization({
+    code: 'gmail-code', state: gmailUrl.searchParams.get('state')
+  });
+  assert.deepEqual(gmailLinked.grantedCapabilities, ['gmail']);
+
+  const calendarUrl = new URL(await oauth.createAuthorizationUrl({
+    userId: 'incremental-user', capability: 'calendar'
+  }));
+  assert.equal(calendarUrl.searchParams.get('include_granted_scopes'), 'true');
+  const calendarLinked = await oauth.completeAuthorization({
+    code: 'calendar-code', state: calendarUrl.searchParams.get('state')
+  });
+  assert.deepEqual(new Set(calendarLinked.grantedCapabilities), new Set(['gmail', 'calendar']));
+
+  await assert.doesNotReject(oauth.getAccessToken({
+    userId: 'incremental-user', email: 'person@example.com',
+    requiredScopes: [GOOGLE_REQUIRED_SCOPES.gmail]
+  }), 'the original Gmail permission must remain available');
+  await assert.doesNotReject(oauth.getAccessToken({
+    userId: 'incremental-user', email: 'person@example.com',
+    requiredScopes: [GOOGLE_REQUIRED_SCOPES.calendar]
+  }), 'the newly granted Calendar permission must be available');
+  assert.equal(exchange, 2);
+});
+
 test('Google OAuth rejects altered or missing state before contacting Google', async () => {
   const db = memoryDb();
   let requests = 0;
