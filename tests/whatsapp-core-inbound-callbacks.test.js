@@ -65,6 +65,7 @@ function statefulD1({ actionCount = 0 } = {}) {
               return { meta: { changes: 1 } };
             }
             if (sql.includes("SET status = 'COMPLETED'")) {
+              if (sql.includes('NOT EXISTS') && actionCount > 0) return { meta: { changes: 0 } };
               const [value, , , , provider, eventId, actorId, hash, token] = args;
               if (row.provider !== provider || row.message_id !== eventId ||
                   row.actor_id !== actorId || row.core_message_hash !== hash ||
