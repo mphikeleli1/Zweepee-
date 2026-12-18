@@ -30,3 +30,11 @@ Each command maps to a distinct project permission. Existing project records rec
 6. Add purchase-order, delivery, invoice and accounting reconciliation as separate state machines; never infer payment or receipt from a user message.
 
 This increment is a safe domain foundation, not a claim that procurement or document management is live.
+
+## Authoritative project approval ledger integration
+
+- Project baseline and procurement-award approvals now use the isolated Core 2.0 D1 single-use approval ledger by default; the previous verifier hook remains available only as a trusted server-composition override.
+- `issueApproval` checks active organisation authority, exact action/command pairing and the current project version, then creates a PENDING approval bound to actor, workspace, project, action, complete command payload and version. It does not itself approve or execute anything.
+- The application must present the exact command preview and obtain the user's explicit action-specific confirmation before applying the command. Applying it atomically consumes the matching pending approval; replay, changed payload, different actor/project/action or stale version is rejected.
+- Approval consumption and project persistence are separate D1 operations. If project compare-and-swap fails after consumption, the result is explicitly non-retryable and requires reconciliation; mrAI must not silently issue a replacement approval or retry the side effect.
+- This closes the project application-service verifier gap, but does not make procurement execution live. Supplier communications, RFQs, contract/PO creation, fund commitment, payment and delivery confirmation remain outside the implemented workflow.
