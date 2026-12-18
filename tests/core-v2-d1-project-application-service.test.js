@@ -206,3 +206,22 @@ test('system evidence recovery authority is bound to the configured service acto
  assert.equal(denied.code,'PROJECT_EVIDENCE_RECOVERY_NOT_AUTHORIZED');
  assert.equal(reads,0);
 });
+
+test('evidence consistency inspection rejects invalid limits before reading project state',async()=>{
+ let reads=0;
+ const db={prepare(){return {bind(){return {async first(){reads++;return null;},async all(){return {results:[]};}};}}},batch:async()=>[]};
+ const service=createD1ProjectApplicationService({db,encryptionSecret:KEY,resolveWorkspaceAuthorityContext:async()=>null,now:()=>100});
+ const invalid=await service.inspectEvidenceConsistency({actorId:'actor-1',projectId:'project-1',limit:0});
+ const excessive=await service.inspectEvidenceConsistency({actorId:'actor-1',projectId:'project-1',limit:201});
+ assert.equal(invalid.code,'PROJECT_EVIDENCE_CONSISTENCY_QUERY_INVALID');
+ assert.equal(excessive.code,'PROJECT_EVIDENCE_CONSISTENCY_QUERY_INVALID');
+ assert.equal(reads,0);
+});
+test('evidence consistency inspection does not reveal whether another project exists',async()=>{
+ let resolverCalls=0;
+ const db={prepare(){return {bind(){return {async first(){return null;},async all(){return {results:[]};}};}}},batch:async()=>[]};
+ const service=createD1ProjectApplicationService({db,encryptionSecret:KEY,resolveWorkspaceAuthorityContext:async()=>{resolverCalls++;return null;},now:()=>100});
+ const result=await service.inspectEvidenceConsistency({actorId:'actor-1',projectId:'project-1'});
+ assert.deepEqual(result,{ok:false,code:'PROJECT_NOT_FOUND'});
+ assert.equal(resolverCalls,0);
+});
