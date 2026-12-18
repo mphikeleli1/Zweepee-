@@ -64,3 +64,13 @@ Before a provider call it requires a verified, active, actor-matched WhatsApp id
 A provider response without a message ID, a network timeout, or a failure to persist the delivery receipt is treated as uncertain. The dispatcher never automatically retries an ambiguous send. Focused tests cover consent revocation, assignment changes, identity changes, escalation authority, missing receipts and ambiguous provider outcomes.
 
 **This is a delivery contract, not a live sender.** It is deliberately not wired into the Worker or scheduled cron. There is not yet a verified provider-specific actor identity resolver and production WhatsApp delivery adapter for project reminders. No project reminder has been sent by this feature. Production delivery remains disabled until those dependencies are implemented, independently tested and wired with current-permission checks.
+
+### Verified WhatsApp recipient proof and safe delivery release
+
+A provider-authenticated inbound event can now be marked as identity proof only while its exact Worker claim token is current. Legacy inbound records default to unverified. Recipient resolution is deliberately narrow: it accepts only an exact canonical phone-digit actor ID matched to a recently completed, identity-verified Green-API direct-chat event. It does not infer a country code, search a contact book, map candidate records, or use a different person's number. Proof expires after 90 days. Meta webhook proof is recorded but is not eligible for this sender because the existing Meta outbound transport is not a real provider adapter.
+
+The Green-API reminder sender accepts only direct-chat addresses and returns the provider message ID. Green-API does not expose an idempotency-key contract through this adapter; a timeout or missing receipt is therefore quarantined as UNCERTAIN and is never automatically resent.
+
+Known pre-send failures are distinguished from ambiguous delivery. If consent, current project/task state, authority or recipient proof is unavailable, no provider call has happened: the claimed row is safely released to PENDING with a bounded five-minute delay. The normal reconciliation cycle can cancel stale work or retry after identity/authority becomes available. Only outcomes after the provider call, or a failure to persist its receipt, enter UNCERTAIN.
+
+**Still not enabled in the Worker:** this identity resolver and provider sender are tested components, not a production dispatch path. Project actor IDs must match the verified canonical phone identity; opaque actor IDs require a separate explicit account-linking workflow before they can receive WhatsApp reminders. No project reminders are sent until the full runtime composition and actor-linking path are implemented and reviewed.
