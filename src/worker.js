@@ -81,6 +81,32 @@ async function constantTimeSecretMatch(expected, supplied) {
   return diff === 0;
 }
 
+export function buildGoogleConnectionResultMessage(linked = {}) {
+  const requestedCapabilities = Array.isArray(linked.requestedCapabilities)
+    ? linked.requestedCapabilities : linked.requestedCapabilities ? [linked.requestedCapabilities] : [];
+  const grantedCapabilities = new Set(Array.isArray(linked.grantedCapabilities) ? linked.grantedCapabilities : []);
+  const serviceLabels = {
+    gmail: 'Gmail',
+    calendar: 'Google Calendar',
+    drive: 'Google Drive and Docs'
+  };
+  const grantedLabels = requestedCapabilities
+    .filter(capability => grantedCapabilities.has(capability))
+    .map(capability => serviceLabels[capability] || 'Google service');
+  const missingLabels = requestedCapabilities
+    .filter(capability => !grantedCapabilities.has(capability))
+    .map(capability => serviceLabels[capability] || 'Google service');
+  const requestedLabels = requestedCapabilities
+    .map(capability => serviceLabels[capability] || 'Google service');
+  if (requestedCapabilities.length > 0 && missingLabels.length === 0) {
+    return `✅ ${requestedLabels.join(', ')} connected for *${linked.email}*. Only these services were requested. I will still show you each action and ask your approval before sending, editing or sharing anything.`;
+  }
+  if (requestedCapabilities.length > 0) {
+    return `Your Google account identity was linked. Google granted: ${grantedLabels.join(', ') || 'none of the requested services'}. Not granted: ${missingLabels.join(', ')}. Services without permission are not ready to use. You can ask mrAI to connect the missing services later.`;
+  }
+  return `Your Google account identity was linked for *${linked.email}*. No Google service permissions were requested.`;
+}
+
 export async function readJsonBodyLimited(request, maxBytes = 256 * 1024) {
   if (!request?.body || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
     return { ok: false, code: 'INVALID_JSON_BODY' };
@@ -679,28 +705,8 @@ const worker = {
         });
         if (linked.returnTo === 'GREEN_API' || linked.returnTo === 'META_WEBHOOK') {
           const transport = new WhatsAppTransportAdapter(linked.returnTo, env);
-          const requestedCapabilities = Array.isArray(linked.requestedCapabilities)
-            ? linked.requestedCapabilities : linked.requestedCapabilities ? [linked.requestedCapabilities] : [];
-          const grantedCapabilities = new Set(Array.isArray(linked.grantedCapabilities) ? linked.grantedCapabilities : []);
-          const serviceLabels = {
-            gmail: 'Gmail',
-            calendar: 'Google Calendar',
-            drive: 'Google Drive and Docs'
-          };
-          const grantedLabels = requestedCapabilities
-            .filter(capability => grantedCapabilities.has(capability))
-            .map(capability => serviceLabels[capability] || 'Google service');
-          const missingLabels = requestedCapabilities
-            .filter(capability => !grantedCapabilities.has(capability))
-            .map(capability => serviceLabels[capability] || 'Google service');
-          const requestedLabels = requestedCapabilities
-            .map(capability => serviceLabels[capability] || 'Google service');
           await transport.sendMessage(linked.userId, {
-            text: requestedCapabilities.length > 0 && missingLabels.length === 0
-              ? `✅ ${requestedLabels.join(', ')} connected for *${linked.email}*. Only these services were requested. I will still show you each action and ask your approval before sending, editing or sharing anything.`
-              : requestedCapabilities.length > 0
-                ? `Your Google account identity was linked. Google granted: ${grantedLabels.join(', ') || 'none of the requested services'}. Not granted: ${missingLabels.join(', ')}. Services without permission are not ready to use. You can ask mrAI to connect the missing services later.`
-                : `Your Google account identity was linked for *${linked.email}*. No Google service permissions were requested.`
+            text: buildGoogleConnectionResultMessage(linked)
           });
         }
         return new Response('Google account linking was processed. You can return to WhatsApp.', {
