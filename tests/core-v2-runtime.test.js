@@ -269,3 +269,26 @@ test('Core 2.0 preserves the full back-office feature inventory without falsely 
   assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').supportedIntents, ['BUSINESS_HELP']);
 });
+
+test('Core 2.0 accepts an explicitly injected inbound event store for coordinated webhook-ledger integration', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const inboundEventStore = {
+    async claim() { return { ok: true, claimed: true, token: 'preclaimed' }; },
+    async complete() { return { ok: true }; },
+    async markRecoveryRequired() { return { ok: true }; },
+    async recordPreparedResult() { return { ok: true }; }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    inboundEventStore
+  });
+  assert.equal(runtime.eventStore, inboundEventStore);
+});
+
+test('Core 2.0 rejects an injected inbound event store missing recovery-safe lifecycle methods', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  assert.throws(() => createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    inboundEventStore: { async claim() {}, async complete() {} }
+  }), /durable inbound-event lifecycle contract/);
+});
