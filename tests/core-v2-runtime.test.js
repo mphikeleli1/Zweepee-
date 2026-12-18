@@ -20,8 +20,8 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   assert.equal(typeof runtime.approvalStore.compareAndSwap, 'function');
   assert.equal(typeof runtime.prepareAction, 'function');
   assert.equal(typeof runtime.executeAction, 'function');
-  assert.equal((await runtime.prepareAction({})).code, 'EXECUTION_SERVICE_UNAVAILABLE');
-  assert.equal((await runtime.executeAction({})).code, 'EXECUTION_SERVICE_UNAVAILABLE');
+  assert.equal((await runtime.prepareAction({})).code, 'INVALID_ACTION_OWNERSHIP');
+  assert.equal((await runtime.executeAction({})).code, 'INVALID_ACTION_OWNERSHIP');
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').capabilityId, 'employment.candidate');
   assert.equal(runtime.capabilityRegistry.getByIntent('CV_REQUEST').capabilityId, 'employment.cv');
 });
@@ -31,7 +31,7 @@ test('Core 2.0 composes the encrypted universal execution service when configure
   const runtime = createCoreV2Runtime({
     env: {
       DB: db,
-      AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456',
+      AI: { async run() { return { response: '{}' }; } },
       EXECUTION_DATA_ENCRYPTION_KEY: 'x'.repeat(32)
     }
   });
