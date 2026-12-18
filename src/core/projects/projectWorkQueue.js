@@ -59,11 +59,14 @@ export function buildProjectWorkQueue(project, { now, dueSoonWindowMs = 7 * 24 *
     return 0;
   };
   const openItems = items.filter((item) => !CLOSED.has(item.status));
-  const ownerWorkload = {};
+  const workloadCounts = new Map();
   for (const item of openItems) {
     if (!item.ownerActorId) continue;
-    ownerWorkload[item.ownerActorId] = (ownerWorkload[item.ownerActorId] || 0) + 1;
+    workloadCounts.set(item.ownerActorId, (workloadCounts.get(item.ownerActorId) || 0) + 1);
   }
+  // Object.fromEntries avoids treating actor IDs such as "__proto__" as
+  // prototype mutation keys while keeping a normal JSON-serialisable result.
+  const ownerWorkload = Object.fromEntries(workloadCounts);
 
   return {
     ok: true,
