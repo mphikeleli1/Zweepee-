@@ -31,14 +31,15 @@ test('organisation creation atomically creates the organisation, owner membershi
   const result = await store.createOrganization({
     organizationId: 'org-1', organizationType: 'BUSINESS', displayName: 'Example Group',
     ownerActorId: 'actor-owner', membershipId: 'member-owner',
-    grantIds: ['g1','g2','g3','g4','g5'], now: 100
+    grantIds: ['g1','g2','g3','g4','g5','g6'], now: 100
   });
   assert.deepEqual(result, { ok: true, organizationId: 'org-1', membershipId: 'member-owner' });
   assert.equal(db.calls[0].kind, 'batch');
-  assert.equal(db.calls[0].sql.length, 7);
+  assert.equal(db.calls[0].sql.length, 8);
   assert.match(db.calls[0].sql[0], /core_v2_organizations/);
   assert.match(db.calls[0].sql[1], /relationship, status/);
-  assert.equal(db.calls[0].sql.filter(sql => /core_v2_authority_grants/.test(sql)).length, 5);
+  assert.equal(db.calls[0].sql.filter(sql => /core_v2_authority_grants/.test(sql)).length, 6);
+  assert.match(db.calls[0].sql[7], /core_v2_authority_grants/);
 });
 
 test('invalid organisation input and duplicate grant identifiers fail before writes', async () => {
