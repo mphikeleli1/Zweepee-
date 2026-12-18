@@ -132,7 +132,8 @@ export function createCapabilityRegistry(overrides = {}) {
         ...descriptor,
         intents: Object.freeze([...descriptor.intents]),
         supportedIntents: Object.freeze([...descriptor.supportedIntents]),
-        featureIds: Object.freeze([...descriptor.featureIds])
+        featureIds: Object.freeze([...descriptor.featureIds]),
+        verticalIds: Object.freeze([...descriptor.verticalIds])
       }));
     }
   });
