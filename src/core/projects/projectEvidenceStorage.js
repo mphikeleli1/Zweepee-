@@ -127,6 +127,30 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
       };
     },
 
+    async delete({ actorId, workspaceId, projectId, evidenceId, classification = 'INTERNAL', storageRef } = {}) {
+      const identity = { actorId, workspaceId, projectId, evidenceId, classification };
+      if (!validIdentity(identity) || typeof storageRef !== 'string' ||
+          !/^ev:[A-Za-z0-9_-]{16,128}$/.test(storageRef)) {
+        return { ok:false, code:'PROJECT_EVIDENCE_DELETE_INVALID' };
+      }
+      let object;
+      try { object = await bucket.get(storageRef); }
+      catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_STORAGE_UNAVAILABLE', retrySafe:true }; }
+      if (!object) return { ok:true, alreadyAbsent:true };
+      const metadata = object.customMetadata || {};
+      if (metadata.schema !== '1' || metadata.classification !== classification ||
+          metadata.workspaceId !== workspaceId || metadata.projectId !== projectId ||
+          metadata.evidenceId !== evidenceId) {
+        return { ok:false, code:'PROJECT_EVIDENCE_METADATA_MISMATCH' };
+      }
+      try {
+        await bucket.delete(storageRef);
+        return { ok:true, deleted:true };
+      } catch (_) {
+        return { ok:false, code:'PROJECT_EVIDENCE_STORAGE_DELETE_FAILED', retrySafe:true };
+      }
+    },
+
     async get({ actorId, workspaceId, projectId, evidenceId, classification = 'INTERNAL', storageRef, expectedSha256 } = {}) {
       const identity = { actorId, workspaceId, projectId, evidenceId, classification };
       if (!validIdentity(identity) || typeof storageRef !== 'string' ||
