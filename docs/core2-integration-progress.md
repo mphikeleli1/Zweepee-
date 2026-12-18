@@ -135,3 +135,45 @@ These scenarios are release acceptance tests for the universal coordinator, not 
 - The checks include the new distinct `PUBLIC_TENDERS` intent, evidence-bound tender buyer/reference entities, fail-closed `public.procurement` planning without an adapter, and preparation-only routing to the existing eTenders guide.
 - Later commits `34a205c` and `f12a59d` only refresh the capability audit documentation and counts; no runtime code changed after the tested implementation commit.
 - PR #296 remains draft, open and unmerged. No production migration or deployment was performed. Tender execution remains disabled until its deterministic adapter, source verification, submission approval and receipt/recovery controls are built and tested.
+
+## The 18 heavyweight verticals — mandatory Core 2.0 preservation scope (18 December 2026)
+
+The product owner has confirmed the following 18 verticals as mrAI's anchor tenants. This list supersedes any narrower interpretation of "heavyweights". Preserve their existing rulebooks, journeys, feature logic, data contracts, source references and regression tests; connect them to the same Core 2.0 ingress and task/capability ownership. Do not replace existing verticals with empty catalog entries or infer migration completion from registry presence.
+
+The authoritative machine-readable crosswalk is `src/core/planning/heavyweightVerticals.js`. It records the vertical-to-Core-capability mapping, preserved feature-catalogue IDs, existing source modules, in-scope services and known gaps. `src/core/planning/capabilityRegistry.js` exposes each vertical on the same capability descriptors consumed by the Core planner. The mapping is inventory/ownership metadata only: it does not enable a provider, turn on a disabled adapter, or claim live execution.
+
+The 18 verticals are:
+1. Accommodation — short/long stay, rentals, leases, tenant screening and RHA.
+2. Education — schools, TVET, universities, NSFAS, matric rewrites, AI marking and placement.
+3. Immigration & Diaspora — visas, permanent residency, citizenship, expats and cross-border.
+4. Family & Life Events — births, marriages, deaths, estates, lobola and customary marriage.
+5. Home Affairs — IDs, passports, birth/death/unabridged certificates and appointments.
+6. SASSA — grants, reviews, appeals, pay dates and child/foster/care dependency grants.
+7. Health — clinics, hospitals, OPD queues, medical aid, HPCSA practitioners and maternal health.
+8. Jobs & Careers — Twelve Sector Pathways, learnerships, SETAs, matching, CVs and UIF.
+9. Business & Enterprise — SME registration, B-BBEE, compliance, funding, ESD and back office.
+10. Tenders — eTenders, provincial, municipal, SOE and corporate procurement, and bid preparation.
+11. Legal — CCMA, courts, protection orders, affidavits, oaths and customary-law navigation.
+12. Property & Municipal — rates, by-laws, complaints, building plans, valuations and transfers.
+13. Transport — licensing, vehicle registration, fines, scholar transport and other non-e-hailing transport.
+14. Finance & Tax — SARS, returns, VAT, provisional tax, banking, credit and debt.
+15. Groups & Stokvels — stokvels, burial societies, buying pools, churches, clubs and co-operatives.
+16. Insurance — cover, claims, renewals and medical schemes.
+17. Public Service & Government — national, provincial, municipal, SOE navigation and grievances.
+18. Safety & Security — panic dispatch, SAPS navigation, protection and victim support.
+
+**Only e-hailing booking and driver dispatch are parked.** The rest of Transport & E-Hailing—including licensing, registration, fines, courier/goods transport and scholar transport—continues in the migration scope. The machine-readable crosswalk marks this exclusion explicitly.
+
+Source review confirms substantial existing implementations, including the Home Affairs rulebook's separate ID/passport, birth, death, deceased-estate, marriage-record and visa/citizenship journeys; accommodation/Rental Housing Rule Books; the education profile/application domain; SASSA, SARS, tender, health, legal, municipal, licensing, agriculture, regulatory and stokvel heavyweight guides; candidate CV/job-matching modules; and business profile/ledger/quote/invoice modules. These are to be preserved and migrated, not rewritten from scratch.
+
+**Do not overstate current readiness.** The Core runtime still has only a small set of registered task adapters. The new crosswalk proves that all 18 verticals have explicit Core capability ownership and points to preserved source features; it does not prove production Worker ingress, complete state migration, provider connectivity or end-to-end execution. Existing gaps are recorded per vertical in the manifest. Examples include live DHA/SASSA/tender submissions, education sub-services such as matric rewrites/AI marking/placement, emergency dispatch/SAPS connectivity, live accommodation providers and consequential back-office writes.
+
+Migration acceptance for each vertical requires:
+- preserve and inventory all existing source modules, journeys, rulebooks, data stores and regression tests;
+- route every natural-language request through the one Core 2.0 ingress, with vertical/capability resolution from validated intent and evidence—not independent phrase gates;
+- deterministic adapters for supported actions, with explicit disabled/preparation-only status where a verified provider is absent;
+- actor-scoped state continuity across clarification, interruption, correction, resume and multi-intent requests;
+- action-specific approval, immutable preview/version binding, idempotency, authoritative provider receipts and safe unknown-outcome recovery;
+- real-world acceptance and regression tests covering happy paths, ambiguity, provider failure, timeout, duplicate inbound events and interrupted journeys.
+
+The crosswalk is guarded by `tests/core-v2-heavyweight-verticals.test.js`. It asserts all 18 verticals are represented exactly once, every mapping points to existing Core capabilities and feature-catalogue entries, and e-hailing is the only explicitly parked workflow. It also prevents the inventory from claiming that these capability descriptors are live adapters.
