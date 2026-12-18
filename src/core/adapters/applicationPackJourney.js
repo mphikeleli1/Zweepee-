@@ -964,7 +964,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           data.stage = 'AWAITING_CANDIDATE_PACK_REVIEW';
           nextQuestion = {
             questionId: 'application:pack-review:' + pending.applicationRef,
-            text: 'Your application documents for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + ' are ready. Please check the attached CV, cover letter and answers to the employer's questions. If everything is accurate, reply DOCUMENTS CHECKED ' + pending.applicationRef + '. This only confirms that you’ve checked the documents. It does not send an application. If anything is wrong, ask me to correct it. Nothing has been sent to the employer.',
+            text: 'Your application documents for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + ' are ready. Please check the attached CV, cover letter and answers to the employer’s questions. If everything is accurate, reply DOCUMENTS CHECKED ' + pending.applicationRef + '. This only confirms that you’ve checked the documents. It does not send an application. If anything is wrong, ask me to correct it. Nothing has been sent to the employer.',
             answerContract: { type: 'free_text', maxLength: 100 }
           };
           outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW';
