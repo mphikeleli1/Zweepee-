@@ -128,7 +128,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
   entry('business.cipc_compliance', 'CIPC company registration, annual returns and beneficial ownership', ['BUSINESS_REGISTRATION'],
     ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/commerce/saApiStack.js', 'src/commerce/saSubmissionChannels.js'],
     ['tests/destination-registry.test.js', 'tests/submission-channels.test.js']),
-  entry('services.municipal', 'Municipal accounts, rates, utilities, traffic fines and municipal applications', ['GOV_APPLICATION', 'COMPLAINT_DISPUTE'],
+  entry('services.municipal', 'Municipal accounts, rates, utilities, traffic fines and municipal applications', ['GOV_APPLICATION', 'COMPLAINT_DISPUTE', 'PROPERTY_MUNICIPAL'],
     ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/commerce/saApiStack.js'],
     ['tests/destination-registry.test.js', 'tests/heavyweight-truth.test.js']),
   entry('business.tenders', 'Government tender discovery, preparation and submission-channel guidance', ['BUSINESS_HELP'],
