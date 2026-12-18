@@ -1,4 +1,4 @@
-const PREFIX = 'core:v1:';
+const PREFIX = 'core:v2:';
 
 function encode(bytes) {
   let binary = '';
@@ -11,35 +11,50 @@ function decode(value) {
   return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 }
 
+function contextBytes(context) {
+  if (!context || typeof context !== 'object' ||
+      !['core_v2_tasks', 'core_v2_journeys'].includes(context.table) ||
+      typeof context.actorId !== 'string' || !context.actorId ||
+      typeof context.recordId !== 'string' || !context.recordId ||
+      !Number.isSafeInteger(context.version) || context.version < 1 ||
+      typeof context.status !== 'string' || !context.status) return null;
+  return new TextEncoder().encode(JSON.stringify([
+    'mrAI:core-record:v2', context.table, context.actorId,
+    context.recordId, context.version, context.status
+  ]));
+}
+
 async function deriveKey(secret) {
   if (typeof secret !== 'string' || secret.length < 32) return null;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mrAI:core-record:v1:' + secret));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mrAI:core-record:v2:' + secret));
   return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
-/** Encrypt complete Core task/journey records; never fall back to plaintext. */
-export async function encryptCoreRecord(record, secret) {
+/** Encrypt complete Core records and authenticate their D1 row identity as AAD. */
+export async function encryptCoreRecord(record, secret, context) {
   const key = await deriveKey(secret);
-  if (!key || !record || typeof record !== 'object' || Array.isArray(record)) return null;
+  const additionalData = contextBytes(context);
+  if (!key || !additionalData || !record || typeof record !== 'object' || Array.isArray(record)) return null;
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
+    { name: 'AES-GCM', iv, additionalData },
     key,
     new TextEncoder().encode(JSON.stringify(record))
   );
   return PREFIX + encode(new Uint8Array([...iv, ...new Uint8Array(ciphertext)]));
 }
 
-/** Core records require the current encrypted format; legacy plaintext is quarantined. */
-export async function decryptCoreRecord(value, secret) {
+/** Wrong keys, altered ciphertext, altered row identity and legacy plaintext fail closed. */
+export async function decryptCoreRecord(value, secret, context) {
   if (typeof value !== 'string' || !value.startsWith(PREFIX)) return null;
   const key = await deriveKey(secret);
-  if (!key) return null;
+  const additionalData = contextBytes(context);
+  if (!key || !additionalData) return null;
   try {
     const bytes = decode(value.slice(PREFIX.length));
     if (bytes.length <= 12) return null;
     const plaintext = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: bytes.slice(0, 12) },
+      { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData },
       key,
       bytes.slice(12)
     );
