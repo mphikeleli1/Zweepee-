@@ -18,12 +18,12 @@ export function renderMrAIWelcome() {
     '*mrAI™*',
     '*Ask • Get It • Done*',
     '',
-    'Your Personal AI Assistant on WhatsApp.',
+    'Your Personal AI Assistant on WhatsApp.',\n    'Welcome. Your personal AI assistant on WhatsApp.',
     '',
     'Tell me what you need. I can help with everyday life, family, work and business.',
     '',
     'Just ask in your own words. I will help you take it forward, explain any steps that need your approval, and keep you updated here on WhatsApp.',
     '',
-    'What should I call you?'
+    'First, what should I call you?'
   ].join('\n');
 }
