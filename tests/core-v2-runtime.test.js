@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createCoreV2Runtime } from '../src/core/runtime.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
+import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
 
 test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
@@ -292,4 +293,56 @@ test('Core 2.0 rejects an injected inbound event store missing recovery-safe lif
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     inboundEventStore: { async claim() {}, async complete() {} }
   }), /durable inbound-event lifecycle contract/);
+});
+
+
+test('Core runtime forwards the exact validated envelope without a second interpretation', async () => {
+  const db = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            async all() { return { results: [] }; },
+            async first() { return null; },
+            async run() { return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  let interpreterCalls = 0;
+  let completed = 0;
+  const inboundEventStore = {
+    async claim() { return { ok: true, claimed: true, token: 'worker-owned-token' }; },
+    async complete() { completed += 1; return { ok: true }; },
+    async markRecoveryRequired() { return { ok: true }; },
+    async recordPreparedResult() { return { ok: true }; },
+    async reclaimRecovery() { return { ok: true, claimed: false }; }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { throw new Error('unexpected model call'); } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
+    inboundEventStore,
+    interpretInbound: async () => { interpreterCalls += 1; throw new Error('second interpretation forbidden'); }
+  });
+  const validated = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'bridge-interpretation-1',
+    language: 'en',
+    tasks: [],
+    journey: { disposition: 'NONE' }
+  }, 'hello');
+  assert.equal(validated.ok, true);
+  const result = await runtime.coordinateInbound({
+    message: 'hello',
+    actorId: '+27820000000',
+    provider: 'GREEN_API',
+    eventId: 'provider-event-1',
+    eventTimestamp: 1800000000000,
+    validatedEnvelope: validated.value
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'NO_TASKS');
+  assert.equal(interpreterCalls, 0);
+  assert.equal(completed, 1);
 });
