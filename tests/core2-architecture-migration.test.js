@@ -55,3 +55,20 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
     assert.equal(passed, true, name + ' must remain protected');
   }
 });
+
+
+test('Core 2.0 architecture audit keeps every legacy back-office write visible until migrated', async () => {
+  const report = await collectCore2ArchitectureAudit();
+  assert.deepEqual(report.legacyBackOfficeWriteMarkers.sort(), [
+    'addDoc(ledger,',
+    'clearBizProfile(this.kvUsers, waId)',
+    'markPaid(ledger, ptext)',
+    "action: 'SEND_DOCUMENT'",
+    'saveBizProfile(this.kvUsers, waId,',
+    'saveLedger(this.kvUsers, waId, ledger)'
+  ].sort());
+  assert.equal(report.legacyBackOfficePersistenceErrorsAreSwallowed, true,
+    'invoice/profile persistence error handling remains a migration blocker');
+  assert.equal(report.coreBackOfficeWriteBoundaryIsReadOnly, true,
+    'the Core business adapter must not expose writes before their approval/execution migration');
+});
