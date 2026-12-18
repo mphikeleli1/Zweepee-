@@ -212,6 +212,9 @@ function safeJourneyContext(activeJourney) {
 
 export function buildCoreInterpretationMessages(message, context = {}) {
   const activeJourney = safeJourneyContext(context.activeJourney);
+  const activeJourneys = Array.isArray(context.activeJourneys)
+    ? context.activeJourneys.map(safeJourneyContext).filter(Boolean)
+    : [];
   const system = [
     'You are mrAI Core 2.0 universal intent interpreter.',
     'Your only job is to return structured interpretation data. Never answer the user, recommend an action, execute an action, grant permission, or invent missing facts.',
@@ -266,8 +269,10 @@ export function buildCoreInterpretationMessages(message, context = {}) {
       journey: { disposition: 'NONE' }
     }),
     'For no active journey, use exactly journey: {"disposition":"NONE"}.',
-    'For an active journey, include its exact journeyId, questionId, and stateVersion for ANSWER, HELP, or MIXED. NEW_REQUEST and UNCLEAR must not advance the active journey.',
-    'Current active journey context (reference data only): ' + JSON.stringify(activeJourney)
+    'For an active journey, include its exact journeyId, questionId, and stateVersion for ANSWER, HELP, or MIXED. NEW_REQUEST and UNCLEAR must not advance any active journey.',
+    'When multiple active journeys are listed, an ANSWER or HELP must identify exactly one matching journey reference. If the message does not clearly identify one, use UNCLEAR; never guess. A clear new request must be NEW_REQUEST and must not be forced into an existing journey.',
+    'Current active journey context (reference data only): ' + JSON.stringify(activeJourney),
+    'All active journey candidates (reference data only): ' + JSON.stringify(activeJourneys)
   ].join('\n');
 
   return [
@@ -320,7 +325,7 @@ function independentAgreementDifferences(primary, verifier) {
 }
 
 function normalizeActiveJourneyDisposition(parsed, context = {}) {
-  if (!context.activeJourney || !parsed || typeof parsed !== 'object' ||
+  if (!(context.activeJourney || (Array.isArray(context.activeJourneys) && context.activeJourneys.length)) || !parsed || typeof parsed !== 'object' ||
       !parsed.journey || typeof parsed.journey !== 'object') return parsed;
 
   // NONE is only valid when there is no active journey. Never infer a task or
@@ -351,6 +356,10 @@ function validationOptions(context, overrides = {}) {
       ...context.activeJourney,
       answerSchema: context.activeJourney.answerSchema
     } : null,
+    activeJourneys: Array.isArray(context.activeJourneys) ? context.activeJourneys.map((journey) => ({
+      ...journey,
+      answerSchema: journey.answerSchema
+    })) : [],
     entitySchemas: overrides.entitySchemas || ENTITY_SCHEMAS,
     confidenceThresholds: overrides.confidenceThresholds || CONFIDENCE_THRESHOLDS
   };
@@ -422,7 +431,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
     const disposition = checked.value.journey.disposition;
     const requiresIndependentAgreement =
       checked.value.tasks.length > 0 ||
-      (context.activeJourney && (disposition === 'ANSWER' || disposition === 'HELP'));
+      ((context.activeJourney || (Array.isArray(context.activeJourneys) && context.activeJourneys.length)) && (disposition === 'ANSWER' || disposition === 'HELP'));
 
     if (requiresIndependentAgreement) {
       let agreed = false;
