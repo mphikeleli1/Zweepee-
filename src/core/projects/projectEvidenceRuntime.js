@@ -26,6 +26,7 @@ export function createProjectEvidenceRuntime({
 
   const auditStore = createD1ProjectEvidenceAuditStore(db);
   const ledger = createD1ProjectEvidenceLedger(db, { auditStore });
+  if (typeof ledger.listPendingRegistrations !== 'function' || typeof ledger.markRegistered !== 'function') throw new TypeError('Durable evidence registration recovery is required');
   const quarantineStorage = createProjectEvidenceStorage({ bucket:quarantineBucket, encryptionSecret });
   const finalStorage = createProjectEvidenceStorage({ bucket:evidenceBucket, encryptionSecret });
   const intake = createProjectEvidenceIntake({
@@ -42,12 +43,51 @@ export function createProjectEvidenceRuntime({
     now
   });
 
+  async function recoverPendingRegistrations({ limit = 50 } = {}) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return { ok:false, code:'PROJECT_EVIDENCE_RECOVERY_INPUT_INVALID' };
+    let pending;
+    try { pending = await ledger.listPendingRegistrations({ limit }); }
+    catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE', retrySafe:true }; }
+    if (pending?.ok !== true || !Array.isArray(pending.records)) return pending || { ok:false, code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE', retrySafe:true };
+    const results = [];
+    for (const record of pending.records) {
+      if (record.status !== 'AVAILABLE' || record.registrationStatus !== 'PENDING' ||
+          !record.ownerActorId || !record.registrationTitle || !record.registrationKind) {
+        results.push({ ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_METADATA_INVALID', evidenceId:record.evidenceId });
+        continue;
+      }
+      let registered;
+      try {
+        // Resume only the original uploader's already-authorized registration
+        // intent. The application service rechecks current project.read and
+        // project.evidence.register grants before changing the aggregate.
+        registered = await applicationService.registerAvailableEvidence({
+          actorId:record.ownerActorId, projectId:record.projectId, evidenceId:record.evidenceId,
+          commandId:'evidence-register-' + record.evidenceId, title:record.registrationTitle,
+          kind:record.registrationKind, workItemId:record.registrationWorkItemId || null
+        });
+      } catch (_) { registered = { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_UNCERTAIN' }; }
+      if (registered?.ok !== true) {
+        results.push({ ok:false, code:registered?.code || 'PROJECT_EVIDENCE_REGISTRATION_PENDING', evidenceId:record.evidenceId });
+        continue;
+      }
+      let marked;
+      try { marked = await ledger.markRegistered({ evidenceId:record.evidenceId, projectId:record.projectId, workspaceId:record.workspaceId }); }
+      catch (_) { marked = null; }
+      results.push(marked?.ok === true
+        ? { ok:true, evidenceId:record.evidenceId, status:'REGISTERED' }
+        : { ok:false, code:marked?.code || 'PROJECT_EVIDENCE_REGISTRATION_STATE_UNCERTAIN', evidenceId:record.evidenceId });
+    }
+    return { ok:true, processed:results.length, registered:results.filter(item=>item.ok).length, results };
+  }
+
   return Object.freeze({
     ingest: intake.ingest,
     requestDeletion: deletion.requestScoped,
     retryDeletion: deletion.retry,
     recoverPendingDeletions: deletion.recoverPending,
     readAudit: applicationService.readEvidenceAudit,
-    registerAvailable: applicationService.registerAvailableEvidence
+    registerAvailable: applicationService.registerAvailableEvidence,
+    recoverPendingRegistrations
   });
 }
