@@ -4190,7 +4190,7 @@ export class WhatsAppSessionEngine {
           session.jobOnboardingActive = false;
           session.parkedJobOnboarding = true;
         }
-        session.orchestrationDispatch = {
+        const businessDispatch = {
           taskId: pendingBusinessChoice.taskId,
           intent: 'BUSINESS_HELP',
           evidence: pendingBusinessChoice.evidence,
@@ -4198,8 +4198,9 @@ export class WhatsAppSessionEngine {
           dispatch: tradesQuote ? 'TRADES_QUOTE_FLOW' : 'QUOTE_FLOW',
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
+        session.orchestrationDispatch = businessDispatch;
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, text, null, null, session.orchestrationDispatch);
+        return await this.handleIncomingMessage(waId, text, null, null, businessDispatch);
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
@@ -4209,9 +4210,10 @@ export class WhatsAppSessionEngine {
           session.jobOnboardingActive = false;
           session.parkedJobOnboarding = true;
         }
-        session.orchestrationDispatch = { taskId: pendingBusinessChoice.taskId, intent: 'BUSINESS_HELP', evidence: pendingBusinessChoice.evidence, entities: { business_operation: 'CREATE_INVOICE' }, dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE' };
+        const invoiceDispatch = { taskId: pendingBusinessChoice.taskId, intent: 'BUSINESS_HELP', evidence: pendingBusinessChoice.evidence, entities: { business_operation: 'CREATE_INVOICE' }, dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE' };
+        session.orchestrationDispatch = invoiceDispatch;
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, text, null, null, session.orchestrationDispatch);
+        return await this.handleIncomingMessage(waId, text, null, null, invoiceDispatch);
       }
       if (choice === 'other') {
         return { text: 'No problem. What would you like to prepare or do for your business?' };
