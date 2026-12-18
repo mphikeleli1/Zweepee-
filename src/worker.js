@@ -177,10 +177,12 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
   // Recovery is optional. If the encryption secret is unavailable, retain no
   // message text, phone number, button payload or location in D1.
   const safePayload = await encryptInboundPayload(normalizedPayload, encryptionSecret);
+  const actorId = typeof normalizedPayload?.sender === 'string' && normalizedPayload.sender
+    ? normalizedPayload.sender : null;
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
-    (provider, message_id, received_at, status, processing_token, updated_at, payload_json)
-    VALUES (?, ?, ?, 'PROCESSING', ?, ?, ?)`)
-    .bind(source, id, now, token, now, safePayload).run();
+    (provider, message_id, received_at, status, processing_token, updated_at, payload_json, actor_id)
+    VALUES (?, ?, ?, 'PROCESSING', ?, ?, ?, ?)`)
+    .bind(source, id, now, token, now, safePayload, actorId).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token };
   const reclaimed = await db.prepare(`UPDATE whatsapp_inbound_events
     SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL,
