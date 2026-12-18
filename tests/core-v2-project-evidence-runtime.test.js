@@ -19,7 +19,7 @@ test('evidence runtime requires private storage deletion support',()=>{
 
 test('evidence runtime composes intake, deletion recovery and audit read operations',()=>{
   const runtime=createProjectEvidenceRuntime(dependencies());
-  for(const name of ['ingest','requestDeletion','retryDeletion','recoverPendingDeletions','readAudit','registerAvailable']) assert.equal(typeof runtime[name],'function');
+  for(const name of ['ingest','requestDeletion','retryDeletion','recoverPendingDeletions','readAudit','registerAvailable','recoverPendingRegistrations']) assert.equal(typeof runtime[name],'function');
   assert.equal(Object.isFrozen(runtime),true);
 });
 
