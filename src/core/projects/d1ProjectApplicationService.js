@@ -245,11 +245,11 @@ export function createD1ProjectApplicationService({
       const aggregateById = new Map(visibleAggregateRecords.map(record => [record.evidenceId,record]));
       const discrepancies = [];
       const add = (evidenceId, code) => discrepancies.push({ evidenceId, code });
-      for (const record of ledgerRecords) {
+      for (const record of visibleLedgerRecords) {
         const aggregate = aggregateById.get(record.evidenceId);
         if (record.status === 'AVAILABLE' && record.registrationStatus === 'PENDING') add(record.evidenceId,'REGISTRATION_PENDING');
-        if (record.status === 'AVAILABLE' && !aggregate && record.registrationStatus !== 'PENDING') add(record.evidenceId,'AVAILABLE_WITHOUT_PROJECT_REFERENCE');
-        if (record.status === 'AVAILABLE' && record.registrationStatus === 'REGISTERED' && !aggregate) add(record.evidenceId,'REGISTERED_BUT_MISSING_FROM_PROJECT');
+        if (record.status === 'AVAILABLE' && !aggregate && record.registrationStatus === 'REGISTERED') add(record.evidenceId,'REGISTERED_BUT_MISSING_FROM_PROJECT');
+        else if (record.status === 'AVAILABLE' && !aggregate && record.registrationStatus === 'NOT_REQUIRED') add(record.evidenceId,'AVAILABLE_WITHOUT_PROJECT_REFERENCE');
         if (aggregate && (aggregate.storageRef !== record.storageRef || aggregate.sha256 !== record.sha256 ||
             aggregate.classification !== record.classification)) add(record.evidenceId,'AGGREGATE_LEDGER_METADATA_MISMATCH');
         if (record.status !== 'AVAILABLE' && aggregate) add(record.evidenceId,'PROJECT_REFERENCES_NON_AVAILABLE_EVIDENCE');
@@ -273,12 +273,12 @@ export function createD1ProjectApplicationService({
           if (!valid || previous !== record.status) add(record.evidenceId,'AUDIT_LEDGER_STATE_MISMATCH');
         }
       }
-      for (const record of aggregateRecords) {
+      for (const record of visibleAggregateRecords) {
         if (!ledgerById.has(record.evidenceId)) add(record.evidenceId,'PROJECT_REFERENCE_WITHOUT_LEDGER_RECORD');
       }
       return {
-        ok:true, projectId, inspectedLedgerRecords:ledgerRecords.length,
-        inspectedProjectReferences:aggregateRecords.length,
+        ok:true, projectId, inspectedLedgerRecords:visibleLedgerRecords.length,
+        inspectedProjectReferences:visibleAggregateRecords.length,
         incomplete:listed.hasMore === true,
         discrepancies
       };
