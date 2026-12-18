@@ -41,7 +41,8 @@ function bindingFor({ actorId, workspaceId, projectId, action, approvalRef, comm
       typeof workspaceId !== 'string' || !workspaceId.trim() ||
       typeof projectId !== 'string' || !projectId.trim() ||
       typeof approvalRef !== 'string' || !approvalRef.trim() ||
-      !Number.isInteger(expectedProjectVersion) || expectedProjectVersion < 1) return null;
+      !Number.isInteger(expectedProjectVersion) || expectedProjectVersion < 1 ||
+      command.expectedVersion !== expectedProjectVersion) return null;
   const commandApprovalRef = action === 'project.schedule.baseline'
     ? command?.baseline?.approvalRef : command?.award?.approvalRef;
   if (commandApprovalRef !== approvalRef) return null;
