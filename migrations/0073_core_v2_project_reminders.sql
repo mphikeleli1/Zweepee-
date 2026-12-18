@@ -43,3 +43,13 @@ CREATE INDEX IF NOT EXISTS idx_core_v2_project_reminder_due
   ON core_v2_project_reminder_outbox (state, scheduled_at, created_at);
 CREATE INDEX IF NOT EXISTS idx_core_v2_project_reminder_project
   ON core_v2_project_reminder_outbox (project_id, work_item_id, state);
+
+-- Bounded, resumable cursor for scheduled reminder reconciliation.
+CREATE TABLE IF NOT EXISTS core_v2_project_reminder_reconcile_cursor (
+  cursor_name TEXT PRIMARY KEY,
+  last_project_id TEXT,
+  updated_at INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO core_v2_project_reminder_reconcile_cursor
+  (cursor_name, last_project_id, updated_at)
+VALUES ('ACTIVE_PROJECTS', NULL, 0);
