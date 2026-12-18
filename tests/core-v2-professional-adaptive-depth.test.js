@@ -9,7 +9,7 @@ import {
 
 test('specialist depth packs are unique, immutable and attached to known profession profiles', async () => {
   const { getProfessionalOperatingProfile } = await import('../src/core/planning/professionalOperatingProfiles.js');
-  assert.ok(PROFESSIONAL_DEPTH_PACKS.length >= 10);
+  assert.ok(PROFESSIONAL_DEPTH_PACKS.length >= 30);
   assert.equal(new Set(PROFESSIONAL_DEPTH_PACKS.map((pack) => pack.id)).size, PROFESSIONAL_DEPTH_PACKS.length);
   for (const pack of PROFESSIONAL_DEPTH_PACKS) {
     assert.ok(getProfessionalOperatingProfile(pack.profileId), pack.id);
@@ -116,4 +116,25 @@ test('invalid project context and complexity fail closed', () => {
     profileId: 'geology_geoscience_practice', projectContext: 'x'.repeat(501)
   }), { ok: false, code: 'INVALID_PROJECT_CONTEXT' });
   assert.ok(PROFESSIONAL_EXPERIENCE_LEVELS.includes('PRACTITIONER'));
+});
+
+
+test('every configured specialist pack is profile-linked and produces a non-executing tailored blueprint', async () => {
+  const { getProfessionalOperatingProfile } = await import('../src/core/planning/professionalOperatingProfiles.js');
+  for (const pack of PROFESSIONAL_DEPTH_PACKS) {
+    const profile = getProfessionalOperatingProfile(pack.profileId);
+    assert.ok(profile, pack.id);
+    const result = buildAdaptiveProfessionalBlueprint({
+      profileId: pack.profileId,
+      specialisationId: pack.id,
+      experienceLevel: 'PRACTITIONER',
+      complexity: 'COMPLEX'
+    });
+    assert.equal(result.ok, true, pack.id);
+    assert.equal(result.status, 'SPECIALIST_DEPTH_CONFIGURED', pack.id);
+    assert.ok(result.specialistWorkflow.length >= 4, pack.id);
+    assert.ok(result.specialistArtifacts.length >= 3, pack.id);
+    assert.equal(result.externalActionsPerformed, false, pack.id);
+    assert.equal(result.requiresOwnerReview, true, pack.id);
+  }
 });
