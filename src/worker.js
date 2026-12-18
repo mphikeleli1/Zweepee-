@@ -1790,7 +1790,7 @@ const worker = {
           if (!inboundEventClaim?.token || !inboundMessageId) {
             throw new Error('CORE_HANDOFF_REQUIRES_WORKER_EVENT_CLAIM');
           }
-          await internalDeps.coordinateCoreInboundForTest({
+          const coreHandoffResult = await internalDeps.coordinateCoreInboundForTest({
             env,
             message: coreInterpretationInput,
             validatedEnvelope: frontDoorInterpretation.validatedEnvelope,
@@ -1820,6 +1820,9 @@ const worker = {
               return true;
             }
           });
+          if (coreHandoffResult?.handoffToWorker !== true) {
+            throw new Error('CORE_HANDOFF_TEST_DID_NOT_RETURN_TO_WORKER');
+          }
         }
 
         // Persist stale-journey cleanup only after Core has successfully classified
