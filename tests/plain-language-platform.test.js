@@ -9,6 +9,7 @@ import { P2PCommerceEngine } from '../src/trust/p2pFeatures.js';
 import { renderWhatsAppCoreOutcome } from '../src/core/transport/whatsappCoreResponse.js';
 import { formatProjectReminderStatus, formatProjectReminderCount } from '../src/core/presentation/plainLanguage.js';
 import { getCustomerFoodOrderStatus } from '../src/commerce/foodOrderOperations.js';
+import { AgentFactory } from '../src/agents/factory.js';
 
 test('Google connection messages explain access in everyday language', () => {
   const connected = buildGoogleConnectionResultMessage({
@@ -163,4 +164,17 @@ test('food order updates avoid payment and delivery jargon', () => {
   const failed = getCustomerFoodOrderStatus({ status: 'DELIVERY_FAILED' }, 1000);
   assert.match(failed.message, /Support needs to help/);
   assert.doesNotMatch(failed.message, /intervention/i);
+});
+
+
+test('business setup errors use ordinary language', () => {
+  const factory = new AgentFactory(null);
+  assert.throws(() => factory.activate('missing'), /I couldn't find the saved business setup/);
+  assert.throws(() => factory.collectData('missing', {}), /I couldn't find the saved business setup/);
+  assert.doesNotThrow(() => {
+    try { factory.activate('missing'); } catch (error) {
+      assert.doesNotMatch(error.message, /Draft agent|not found|agentId/i);
+      throw error;
+    }
+  }, /I couldn't find the saved business setup/);
 });
