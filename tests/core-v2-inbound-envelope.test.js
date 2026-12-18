@@ -48,6 +48,24 @@ test('represents voice notes and documents by opaque references, never binary pa
   assert.equal(document.value.content.fileName, 'cv.pdf');
 });
 
+test('preserves video and sticker as distinct typed media events', () => {
+  for (const [mediaKind, expectedType, mimeType] of [
+    ['video', 'VIDEO', 'video/mp4'],
+    ['sticker', 'STICKER', 'image/webp']
+  ]) {
+    const result = createWhatsAppCoreInboundEnvelope({
+      ...base,
+      mediaRef: `private-object://${mediaKind}/opaque-id`,
+      mediaKind,
+      mimeType
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.value.content.type, expectedType);
+    assert.equal(result.value.content.mediaRef, `private-object://${mediaKind}/opaque-id`);
+    assert.equal(Object.hasOwn(result.value.content, 'bytes'), false);
+  }
+});
+
 test('rejects missing or oversized provider identity and malformed typed content', () => {
   assert.equal(createCoreInboundEnvelope({ ...base, eventId: '', content: { type: 'TEXT', text: 'Hi' } }).code,
     'INBOUND_EVENT_ID_INVALID');
