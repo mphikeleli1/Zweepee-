@@ -220,28 +220,23 @@ export function createD1ProjectApplicationService({
       if (!resolved) return { ok:false, code:'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe:true };
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
-      const grants = {};
+      // A full consistency audit can reveal the existence of evidence records.
+      // Require authority for every evidence classification before running it.
       for (const permissionKey of ['project.read','audit.read','project.evidence.read.confidential','project.evidence.read.restricted']) {
         const permission = await authority.authorize({
           actorId, organizationId:resolved.organizationId,
           businessId:resolved.businessId ?? null, permissionKey, now:timestamp
         });
-        if (permissionKey === 'project.read' || permissionKey === 'audit.read') {
-          if (permission.ok !== true || permission.allowed !== true) {
-            return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_NOT_AUTHORIZED' };
-          }
+        if (permission.ok !== true || permission.allowed !== true) {
+          return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_NOT_AUTHORIZED' };
         }
-        grants[permissionKey] = permission.ok === true && permission.allowed === true;
       }
-      const canSee = (record) => record?.classification === 'INTERNAL' ||
-        (record?.classification === 'CONFIDENTIAL' && grants['project.evidence.read.confidential']) ||
-        (record?.classification === 'RESTRICTED' && grants['project.evidence.read.restricted']);
       const listed = await evidenceLedger.listByProject({ projectId, workspaceId:project.workspaceId, limit });
       if (listed?.ok !== true) return listed;
       const ledgerRecords = listed.records || [];
       const aggregateRecords = Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [];
-      const visibleLedgerRecords = ledgerRecords.filter(canSee);
-      const visibleAggregateRecords = aggregateRecords.filter(canSee);
+      const visibleLedgerRecords = ledgerRecords;
+      const visibleAggregateRecords = aggregateRecords;
       const ledgerById = new Map(visibleLedgerRecords.map(record => [record.evidenceId,record]));
       const aggregateById = new Map(visibleAggregateRecords.map(record => [record.evidenceId,record]));
       const discrepancies = [];
