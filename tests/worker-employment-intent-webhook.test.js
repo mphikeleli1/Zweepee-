@@ -2911,6 +2911,7 @@ test('real Worker handoff preserves an active work-history journey while routing
         legacyJourneyContextPresent
       });
       assert.equal(coreResult.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+      assert.equal(coreResult.handoffToWorker, true);
     }
   });
 
