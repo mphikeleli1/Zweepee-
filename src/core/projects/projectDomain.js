@@ -141,6 +141,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
   const permissionByType = {
     WORK_ITEM_CREATE: 'project.work.create',
     WORK_ITEM_STATUS_SET: 'project.work.update',
+    WORK_ITEM_UPDATE: 'project.work.update',
     WORK_ITEM_REVIEW_REQUEST: 'project.work.review.request',
     WORK_ITEM_REVIEW_DECIDE: 'project.work.review.decide',
     DEPENDENCY_ADD: 'project.work.update',
@@ -200,10 +201,56 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       priority: item.priority || 'NORMAL', status: 'NOT_STARTED', ownerActorId: item.ownerActorId || null,
       createdByActorId: context.actorId, createdAt: now,
       dueAt: item.dueAt ?? null, dependsOn, acceptanceCriteria: Array.isArray(item.acceptanceCriteria) ? item.acceptanceCriteria : [],
-      requiresReview: item.requiresReview === true, review: null, evidenceRefs: []
+      requiresReview: item.requiresReview === true, review: null, evidenceRefs: [],
+      assignmentHistory: item.ownerActorId ? [{ actorId: context.actorId, assignedToActorId: item.ownerActorId, occurredAt: now }] : []
     }];
     if (hasDependencyCycle(next)) return fail('PROJECT_DEPENDENCY_CYCLE');
     changes.workItems = next;
+  } else if (command.type === 'WORK_ITEM_UPDATE') {
+    if (!validId(command.workItemId) || !command.updates || typeof command.updates !== 'object' ||
+        Array.isArray(command.updates)) return fail('PROJECT_WORK_UPDATE_INVALID');
+    const item = project.workItems.find((candidate) => candidate.workItemId === command.workItemId);
+    if (!item) return fail('PROJECT_WORK_ITEM_NOT_FOUND');
+    const updates = command.updates;
+    const allowed = new Set(['ownerActorId', 'dueAt', 'priority', 'description', 'acceptanceCriteria']);
+    const keys = Object.keys(updates);
+    if (keys.length === 0 || keys.some((key) => !allowed.has(key))) return fail('PROJECT_WORK_UPDATE_FIELDS_INVALID');
+    if (Object.hasOwn(updates, 'ownerActorId') && updates.ownerActorId !== null && !validId(updates.ownerActorId)) {
+      return fail('PROJECT_WORK_ASSIGNEE_INVALID');
+    }
+    if (Object.hasOwn(updates, 'dueAt') && updates.dueAt !== null &&
+        (!Number.isSafeInteger(updates.dueAt) || updates.dueAt < 0)) return fail('PROJECT_WORK_DUE_DATE_INVALID');
+    if (Object.hasOwn(updates, 'priority') && !['LOW','NORMAL','HIGH','URGENT'].includes(updates.priority)) {
+      return fail('PROJECT_WORK_PRIORITY_INVALID');
+    }
+    if (Object.hasOwn(updates, 'description') &&
+        (typeof updates.description !== 'string' || updates.description.length > 2000)) return fail('PROJECT_WORK_DESCRIPTION_INVALID');
+    if (Object.hasOwn(updates, 'acceptanceCriteria') &&
+        (!Array.isArray(updates.acceptanceCriteria) || updates.acceptanceCriteria.length > 30 ||
+         updates.acceptanceCriteria.some((entry) => !validText(entry, 500)))) return fail('PROJECT_WORK_ACCEPTANCE_CRITERIA_INVALID');
+    let assignmentHistory = Array.isArray(item.assignmentHistory) ? item.assignmentHistory : [];
+    if (Object.hasOwn(updates, 'ownerActorId') && updates.ownerActorId !== item.ownerActorId) {
+      if (updates.ownerActorId !== null) {
+        if (typeof context.isActorInWorkspace !== 'function') return fail('PROJECT_WORK_ASSIGNMENT_AUTHORITY_REQUIRED');
+        let activeMember = false;
+        try { activeMember = await context.isActorInWorkspace({ actorId: updates.ownerActorId, workspaceId: project.workspaceId }) === true; }
+        catch (_) { return fail('PROJECT_WORK_ASSIGNMENT_AUTHORITY_UNAVAILABLE', { retrySafe: true }); }
+        if (!activeMember) return fail('PROJECT_WORK_ASSIGNEE_NOT_IN_WORKSPACE');
+      }
+      assignmentHistory = [...assignmentHistory, {
+        actorId: context.actorId, assignedFromActorId: item.ownerActorId || null,
+        assignedToActorId: updates.ownerActorId, occurredAt: now
+      }];
+    }
+    const nextItem = {
+      ...item,
+      ...updates,
+      ...(Object.hasOwn(updates, 'description') ? { description: updates.description.trim() } : {}),
+      ...(Object.hasOwn(updates, 'acceptanceCriteria') ? { acceptanceCriteria: [...updates.acceptanceCriteria].map((entry) => entry.trim()) } : {}),
+      assignmentHistory
+    };
+    changes.workItems = project.workItems.map((candidate) =>
+      candidate.workItemId === item.workItemId ? nextItem : candidate);
   } else if (command.type === 'WORK_ITEM_STATUS_SET') {
     if (!validId(command.workItemId) || !WORK_STATUSES.has(command.status)) return fail('PROJECT_WORK_STATUS_INVALID');
     // IN_REVIEW is entered only through the named-reviewer request command.
