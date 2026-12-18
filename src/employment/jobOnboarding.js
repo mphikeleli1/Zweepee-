@@ -5,11 +5,11 @@
 const QUESTIONS = {
   AWAITING_INTENT: 'What kind of work are you looking for? You can describe a job, trade, industry or qualification in your own words.',
   AWAITING_CV: 'Before we build or update anything, do you already have a CV? Please answer yes or no.',
-  AWAITING_CV_UPLOAD: 'Please upload your existing CV as a PDF, DOC or DOCX. I will keep the original and use it as the source for your job profile. If you do not want to upload it, reply SKIP.',
+  AWAITING_CV_UPLOAD: 'Please send your current CV as a PDF or Word document. I'll keep the original and use it to help prepare your job profile. If you don't want to send it, reply SKIP.',
   AWAITING_CV_CONFIRMATION: 'I have received your document. Does it contain your CV? Reply CV to confirm, or OTHER if it is another document.',
-  AWAITING_CV_PROFILE_CONFIRMATION: 'I extracted some details from your CV. Would you like me to add these details to your private job profile? Reply yes to add them, or no to attach the original CV only.',
+  AWAITING_CV_PROFILE_CONFIRMATION: 'I found some details in your CV. Would you like me to add them to your private job profile? Reply YES or NO. If you say NO, I'll keep only the original CV.',
   DRIVER_LICENSE_CODE: 'What driving licence code do you hold? For example Code 8, Code 10 or Code 14. If you do not have one, say skip.',
-  DRIVER_PDP: 'Do you currently have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
+  DRIVER_PDP: 'If you drive people for work, do you have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
   GRAD_QUALIFICATION: 'What qualification or course should appear on your CV? Include its exact name, institution and dates if known. Options: completed / currently studying / started but did not complete / no qualification / skip. Example: BCom degree, University of Johannesburg, currently studying. You can also answer in your own words.',
   FIRST_TIME_EDUCATION: 'What is your highest school or college qualification? Include the year if you can.',
   FIRST_TIME_INTERESTS: 'What kind of work interests you? Have you done volunteering, school leadership, projects, sport or informal work?',
@@ -30,19 +30,19 @@ const QUESTIONS = {
   WORK_MODE: 'What work setting would you consider: on-site, hybrid, remote, shift-based, rotational/rostered, or any? You can choose more than one or explain in your own words.',
   EMPLOYER_SCOPE: 'Which employer types would you consider: national or provincial government, municipality, public entity or state-owned company, private company, NGO/NPO, international employer, or any? You can choose more than one or reply in your own words.',
   WORK_ADJUSTMENTS: 'Would any practical workplace, interview or access arrangements help you take part in recruitment or do the job? You do not need to disclose a diagnosis or medical details. Describe only the adjustment you need, or reply NO or SKIP.',
-  PROFESSIONAL_CREDENTIALS: 'Do you hold any relevant professional registrations, trade tests, licences, permits or certificates? For example SACE, ECSA, HPCSA, PSIRA, PrDP, trade test or equipment licences. List only what applies, or reply NONE or SKIP. These are recorded as candidate-declared, not independently verified.',
+  PROFESSIONAL_CREDENTIALS: 'Do you have any work-related registrations, trade tests, licences or certificates? For example, a teacher registration, engineering registration, health-profession registration, security licence, driving permit or trade test. List what applies, or reply NONE or SKIP. I'll record what you tell me; I won't claim that I've checked it.',
   EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.',
-  ACADEMIC_RESEARCH_PROFILE: 'Academic CV (1/11): Describe your research focus and doctoral thesis/dissertation. Include the exact title, institution, department, supervisor, completion year and a short summary if relevant. You may reply SKIP to omit details.',
-  ACADEMIC_RESEARCH_EXPERIENCE: 'Academic CV (2/11): List research appointments, postdoctoral roles, fellowships, research projects, methods, specialist equipment, software and datasets. Include institutions, titles and dates where possible. Reply SKIP if none.',
-  ACADEMIC_TEACHING: 'Academic CV (3/11): Describe teaching, lecturing, tutorials, curriculum design, assessment, student supervision and mentoring. Include course names, level, class sizes and dates where known. Reply SKIP if none.',
-  ACADEMIC_PUBLICATIONS: 'Academic CV (4/11): List peer-reviewed journal articles with full citations and DOI/URL where available. Clearly label each as published, accepted/in press, submitted or under review. Never describe an unpublished paper as published. Reply SKIP if none.',
-  ACADEMIC_BOOKS: 'Academic CV (5/11): List books, edited volumes and book chapters with full citations, publisher and year. Reply SKIP if none.',
-  ACADEMIC_WORKS: 'Academic CV (6/11): List works in progress separately: manuscripts in preparation, submitted work, working papers, datasets, software, policy outputs or other research products. State the exact status. Reply SKIP if none.',
-  ACADEMIC_FUNDING: 'Academic CV (7/11): List scholarships, fellowships, grants, awards and prizes. Include funder, award name, amount if relevant, year and your role as lead/co-investigator/recipient. Reply SKIP if none.',
-  ACADEMIC_PRESENTATIONS: 'Academic CV (8/11): List conference papers, posters, invited talks and keynote presentations. Include title, event, location and date, and identify oral presentation versus poster. Reply SKIP if none.',
-  ACADEMIC_SERVICE: 'Academic CV (9/11): List editorial work, peer review, journal or conference committees, professional memberships, academic administration, community engagement and patents. Include dates and roles. Reply SKIP if none.',
-  ACADEMIC_SKILLS: 'Academic CV (10/11): Add specialist research and technical skills, software, laboratory or field methods, data analysis tools, supervision, student mentoring and relevant professional training. Include proficiency or level where possible. Reply SKIP if none.',
-  ACADEMIC_CREDENTIALS: 'Academic CV (11/11): Add academic referees who have agreed to be contacted (name, title, institution, relationship, email and phone), ORCID, professional website and relevant professional registrations. Reply SKIP for anything you do not want included.'
+  ACADEMIC_RESEARCH_PROFILE: 'Academic CV (1 of 11): What was the main subject of your research or doctorate? If you have one, give its title, university, department, supervisor and year completed. You can reply SKIP.',
+  ACADEMIC_RESEARCH_EXPERIENCE: 'Academic CV (2 of 11): What research jobs, university research roles, fellowships or research projects have you worked on? Include where you worked, your role and dates. You can also mention methods, equipment, software or information sets you used. Reply SKIP if none.',
+  ACADEMIC_TEACHING: 'Academic CV (3 of 11): What teaching have you done? Include lectures, tutorials, preparing course material, marking work, guiding students or mentoring. Add course names, student numbers and dates if you know them. Reply SKIP if none.',
+  ACADEMIC_PUBLICATIONS: 'Academic CV (4 of 11): List your research papers in journals. For each one, say whether it has been published, accepted, sent to a journal, or is still being reviewed. Add the journal details and web link if you have them. Never list an unpublished paper as published. Reply SKIP if none.',
+  ACADEMIC_BOOKS: 'Academic CV (5 of 11): Have you written or helped edit any books or book chapters? Give the title, publisher and year. Reply SKIP if none.',
+  ACADEMIC_WORKS: 'Academic CV (6 of 11): What research work are you still preparing or working on? This could include papers, reports, information sets, software or policy work. Tell me what stage each item has reached. Reply SKIP if none.',
+  ACADEMIC_FUNDING: 'Academic CV (7 of 11): Have you received scholarships, research funding, awards or prizes? Give the name, organisation, year and your role. Include the amount if useful. Reply SKIP if none.',
+  ACADEMIC_PRESENTATIONS: 'Academic CV (8 of 11): Have you presented your work at conferences or other events? Include the title, event, place and date. Say whether you gave a talk or showed a poster. Reply SKIP if none.',
+  ACADEMIC_SERVICE: 'Academic CV (9 of 11): Have you helped edit research publications, reviewed other people's research, served on university or conference committees, joined professional groups, worked with the community or registered a patent? Include your role and dates. Reply SKIP if none.',
+  ACADEMIC_SKILLS: 'Academic CV (10 of 11): Which research methods, computer programmes, laboratory or field tools, data skills or specialist training can you use? Also mention any student supervision or mentoring. Say how confident you are with each. Reply SKIP if none.',
+  ACADEMIC_CREDENTIALS: 'Academic CV (11 of 11): Would you like to add university or research referees who have agreed to be contacted? You can also add your research profile link, website or professional registrations. Reply SKIP for anything you want to leave out.'
 };
 
 
@@ -2029,7 +2029,7 @@ export class JobSeekerOnboardingEngine {
       return { text: '⏸️ Your progress is saved. Reply RESUME when you are ready to continue.' };
     }
     if (state.isPaused) {
-      if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME to continue.' };
+      if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME whenever you'd like to continue.' };
       state.isPaused = false;
       await this.saveOnboardingState(waId, state);
       return { text: `▶️ Welcome back. ${QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT}` };

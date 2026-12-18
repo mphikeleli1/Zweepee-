@@ -2029,7 +2029,7 @@ const worker = {
               typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
               env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32 ||
               !inboundEventClaim?.token || !inboundMessageId) {
-            return await reply('This WhatsApp account operation is not available on this connection yet. No account or project settings were changed.');
+            return await reply('I can't do this from the current WhatsApp connection yet. I haven't changed your account or project.');
           }
           const systemActorId = 'mrai-project-reminder-system';
           const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
@@ -2058,20 +2058,20 @@ const worker = {
                   : 'I could not complete that account link safely. The code may already have been used or this WhatsApp identity may not be verified. No reminder has been sent.');
             }
             if (actorResolution?.ok !== true) {
-              return await reply('I could not verify your WhatsApp identity for this project action. Check that the Green-API webhook verification token is configured, then try again. Nothing was changed.');
+              return await reply('I couldn't confirm that this WhatsApp account is linked to you. Nothing was changed. Please ask the mrAI team to check the account setup.');
             }
             if (!projectId || !targetActorId) {
-              return await reply('To invite a project member, send the project ID and that member’s exact internal actor ID. I will create a one-time code for you to share privately with them.');
+              return await reply('To link a team member, I need the project ID and that person's account ID for the project. I'll create a private, one-time code for you to share with them.');
             }
             const invitation = await projectService.createProjectWhatsAppLinkInvitation({
               actorId: actorResolution.actorId, projectId, targetActorId
             });
             if (!invitation.ok) {
               return await reply(invitation.code === 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT'
-                ? 'That actor is not the project owner or an assigned work-item owner. No invitation was created.'
+                ? 'That person is not listed as the project owner or as someone responsible for a task. I haven't sent an invitation.'
                 : invitation.code === 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED'
-                  ? 'You do not have permission to invite this project member.'
-                  : 'I could not create that invitation. Check the project ID, member actor ID and your project permissions. Nothing was linked.');
+                  ? 'You aren't allowed to invite this team member. Ask the project owner to help.'
+                  : 'I couldn't create the invitation. Please check the project and team member details with the project owner. Nothing was linked.');
             }
             return await reply('🔐 One-time WhatsApp link code: *' + invitation.code +
               '*\nExpires: ' + new Date(invitation.expiresAt).toISOString() +
@@ -2079,7 +2079,7 @@ const worker = {
           }
           if (whatsappUnlinkTask) {
             if (actorResolution?.ok !== true) {
-              return await reply('I could not verify a linked WhatsApp account for this sender. No account link was changed.');
+              return await reply('I couldn't confirm that this WhatsApp account is linked to the right person. Nothing was changed.');
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
@@ -2090,14 +2090,14 @@ const worker = {
               actorId: actorResolution.actorId
             });
             return await reply(revoked.ok
-              ? 'Your WhatsApp account link has been revoked. mrAI will no longer send project reminders to this account.'
+              ? 'Your WhatsApp account is no longer linked to this project. mrAI won't send project reminders to this account.'
               : 'No active WhatsApp account link was found to revoke. No other project data was changed.');
           }
           if (reminderStatusTask) {
             const projectId = String(reminderStatusTask.entities?.project_id || '').trim();
-            if (!projectId) return await reply('Which project ID should I check?');
+            if (!projectId) return await reply('Which project should I check? You can send its name or ID.');
             if (actorResolution?.ok !== true) {
-              return await reply('I could not verify your WhatsApp identity for this project status request. No project data was changed.');
+              return await reply('I couldn't confirm that this WhatsApp account is linked to you. No project information was changed.');
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
@@ -2109,8 +2109,8 @@ const worker = {
             });
             if (!status.ok) {
               return await reply(status.code === 'PROJECT_ACCESS_NOT_AUTHORIZED'
-                ? 'You do not have permission to view reminder status for that project.'
-                : 'I could not retrieve reminder status. Check the project ID and try again.');
+                ? 'You aren't allowed to view reminders for that project. Ask the project owner to help.'
+                : 'I couldn't check the reminders. Please check the project name or ID and try again.');
             }
             const totals = new Map();
             for (const item of status.counts) {
@@ -2121,10 +2121,10 @@ const worker = {
             const latest = status.recent.slice(0, 5).map(item =>
               '• ' + item.reminderKind + ' — ' + item.state + ' / ' + item.deliveryStatus
             );
-            return await reply('📊 *Project reminder status*\n' +
+            return await reply('📊 *Project reminders*\n' +
               (lines.length ? lines.join('\n') : 'No reminders recorded yet.') +
               (latest.length ? '\n\n*Latest activity*\n' + latest.join('\n') : '') +
-              '\n\nSENT means the provider accepted the message; DELIVERED means it reached WhatsApp; READ means WhatsApp reported it read. Read receipts may be unavailable when the recipient disables them.');
+              '\n\n*Sent* means the message was accepted. *Delivered* means it reached WhatsApp. *Read* means WhatsApp says it was opened. You may not see whether it was read if the recipient has turned that feature off.');
           }
         }
 
@@ -2203,13 +2203,13 @@ const worker = {
             try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google account linking is not configured yet.' });
+              await transportAdapter.sendMessage(sender, { text: 'Connecting a Google account isn't ready yet.' });
             } else {
               const accounts = await oauth.listAccounts(sender);
               await transportAdapter.sendMessage(sender, {
                 text: accounts.length
                   ? '🔗 *Your connected Google account(s)*\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\n') + '\n\nYou control access and can revoke it from your Google Account security settings.'
-                  : 'No Google account is connected yet. Send *CONNECT GOOGLE* to link one.'
+                  : 'No Google account is connected yet. Send *CONNECT GOOGLE* if you'd like to connect one.'
               });
             }
           } catch (error) {
@@ -2250,10 +2250,10 @@ const worker = {
               s.pendingGoogleCapabilitySelection = true;
               await sessionEngine.saveSession(sender, s);
               await transportAdapter.sendMessage(sender, {
-                text: 'Which Google services would you like to connect: Gmail, Drive/Docs, Calendar, or all supported Google Workspace services? You can choose more than one, and add services later. mrAI will request only the permissions for your choices.'
+                text: 'Which Google tools would you like mrAI to use: Gmail, Drive and Docs, Calendar, or all of them? You can choose more than one and add others later. mrAI will ask only for the access needed for your choices.'
               });
             } else if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
+              await transportAdapter.sendMessage(sender, { text: 'The Google connection isn't ready yet because its setup is incomplete. No access to your account has been requested.' });
             } else {
               console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
                 userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
@@ -2269,7 +2269,7 @@ const worker = {
             }
           } catch (error) {
             console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
-            await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. The connection setup may still need its database migration or Google credentials. Nothing has been connected.' });
+            await transportAdapter.sendMessage(sender, { text: 'I couldn't start the Google connection. Its setup may still need to be completed. Nothing has been connected.' });
           }
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
@@ -2284,7 +2284,7 @@ const worker = {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
           }
           const resumed = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
-          await transportAdapter.sendMessage(sender, { text: resumed?.text || 'Your saved task has been restored.' });
+          await transportAdapter.sendMessage(sender, { text: resumed?.text || 'I'm ready to continue where we left off.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-resume', status: 'RESTORED' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
@@ -2315,7 +2315,7 @@ const worker = {
           }
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
-            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
+            await transportAdapter.sendMessage(sender, { text: 'For now, I can receive PDF files or Word documents. Please send one of those.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const stored = await saveJobResume(env, greenMessage.media, sender);
@@ -2363,7 +2363,7 @@ const worker = {
             : stored.classification
               ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
               : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
-          const reply = `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
+          const reply = `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? 'I could read the words in it and will use them to help with job matching.' : 'I couldn't read the words in it. It may be a scanned image or a file type I cannot read yet.'}\n\n${suggestionText}`;
           await transportAdapter.sendMessage(sender, { text: reply });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
@@ -2372,7 +2372,7 @@ const worker = {
         // bare YES here: another active journey or approval may own that response.
         if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
-          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
+          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but I can't search for jobs right now. Your saved profile and choices are unchanged. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
         const activeJourneyResponseForPrehandler = frontDoorInterpretation?.ok === true
@@ -2495,8 +2495,8 @@ const worker = {
               `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${dpsaAdvertInstructions}${z83Instructions}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n` +
               (pack.aiFit?.requirementMatches?.length ? `\n*AI evidence insights — please check these:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your evidence: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
               (pack.aiFit?.transferableSkills?.length ? `\n*Possible transferable strengths:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
-              (pack.aiNarrativeDraft ? '\n\nAI-assisted professional wording has been prepared from your supplied information. Please check every statement.' : '') +
-              `\nInspect the attached tailored CV. If every detail is accurate, reply *CV APPROVED ${ref}*. Then review the cover letter and answers and reply *PACK REVIEWED ${ref}*. Nothing has been shared or submitted. If required answers or documents are missing, approval will be blocked. You must separately approve this individual application with *APPROVE ${ref}*.`
+              (pack.aiNarrativeDraft ? '\n\nI've prepared suggested wording using the information you gave me. Please check that every statement is correct.' : '') +
+              `\nPlease check the attached CV. If every detail is correct, reply *CV APPROVED ${ref}*. Then check the cover letter and answers and reply *PACK REVIEWED ${ref}*. Nothing has been shared or sent. If anything required is missing, I cannot send the application yet. You must give a separate final approval for this job by replying *APPROVE ${ref}*.`
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
@@ -2637,7 +2637,7 @@ const worker = {
               const pendingDocuments = Array.isArray(baseProfile.pendingDocuments) ? baseProfile.pendingDocuments : [];
               const document = pendingDocuments.find(item => item.objectKey === pending.objectKey);
               if (!document?.objectKey) {
-                employmentReply = 'I could not find the privately stored CV record. Nothing has been imported or shared. Please upload the CV again.';
+                employmentReply = 'I couldn't find the CV you saved. Nothing has been added or shared. Please upload it again.';
               } else {
                 const draft = extractCandidateProfileDraft(document.extractedText || '');
                 if (Object.keys(draft.fields || {}).length) {
@@ -2680,7 +2680,7 @@ const worker = {
                   });
                   await jobOnboarding.saveOnboardingState(sender, onboardingState);
                   const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
-                  employmentReply = 'I could not reliably extract structured details, so I have not guessed or added any. Your original CV is attached privately. ' + stepResult.text;
+                  employmentReply = 'I couldn't read enough details from your CV, so I haven't guessed or added anything. Your original CV is saved privately. ' + stepResult.text;
                 }
               }
             }
@@ -2695,7 +2695,7 @@ const worker = {
                 receivedAt: draft.receivedAt
               };
               if (!draft.objectKey || !document.objectKey) {
-                employmentReply = 'I could not retrieve the CV review details safely. Nothing has been imported or shared. Please upload the CV again.';
+                employmentReply = 'I couldn't safely open the CV details for review. Nothing has been added or shared. Please upload the CV again.';
               } else {
                 const jobProfile = mergeConfirmedCvFields({
                   ...(baseProfile.jobProfile || {}), ...(onboardingState.data || {})
@@ -2719,7 +2719,7 @@ const worker = {
               employmentReply = getJobSeekerCurrentQuestion('AWAITING_CV_PROFILE_CONFIRMATION');
             }
           } else if (cvReviewQueueActive && regenerateCvCommand) {
-            employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
+            employmentReply = 'I still need one answer. Please reply or say *SKIP*. Then I'll prepare the updated draft for you to check.';
           } else if (cvReviewQueueActive && (isCvReviewJourneyAnswer || isCvReviewJourneyHelp) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
@@ -2736,7 +2736,7 @@ const worker = {
                 queue.awaitingEdit = true;
                 onboardingState.data.cvReviewQueue = queue;
                 await jobOnboarding.saveOnboardingState(sender, onboardingState);
-                employmentReply = 'Please type the exact wording or correction you want included. I will not guess what you mean. You can say *SKIP* instead.';
+                employmentReply = 'Please type the words you want changed or tell me what is wrong. I won't guess. You can say *SKIP* instead.';
               } else if (!result.resolved) {
                 employmentReply = 'I could not match that response to this CV question. ' + (queue.awaitingEdit
                   ? 'Please type the exact correction, or say *SKIP*.'
