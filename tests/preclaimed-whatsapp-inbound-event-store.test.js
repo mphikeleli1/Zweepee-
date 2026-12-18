@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPreclaimedWhatsAppInboundEventStore } from '../src/core/transport/preclaimedWhatsAppInboundEventStore.js';
+
+const identity = {
+  provider: 'GREEN_API',
+  eventId: 'wa-event-1',
+  actorId: '27820000000',
+  messageHash: 'a'.repeat(64),
+  token: 'worker-claim-token'
+};
+
+function callbacks(overrides = {}) {
+  const calls = [];
+  return {
+    calls,
+    assertClaimOwnership: async () => { calls.push('verify'); return true; },
+    complete: async (input) => { calls.push(['complete', input]); return { ok: true }; },
+    markRecoveryRequired: async (input) => { calls.push(['recovery', input]); return { ok: true }; },
+    recordPreparedResult: async (input) => { calls.push(['prepared', input]); return { ok: true }; },
+    reclaimRecovery: async (input) => { calls.push(['reclaim', input]); return { ok: true, claimed: true, token: identity.token }; },
+    ...overrides
+  };
+}
+
+test('preclaimed WhatsApp store verifies the Worker claim and never performs a second claim', async () => {
+  const cb = callbacks();
+  const store = createPreclaimedWhatsAppInboundEventStore({ identity, ...cb });
+  const result = await store.claim({ ...identity, message: 'hello', eventTimestamp: 1760000000000 });
+  assert.deepEqual(result, { ok: true, claimed: true, token: identity.token, preclaimed: true });
+  assert.deepEqual(cb.calls, ['verify']);
+});
+
+test('preclaimed WhatsApp store rejects a mismatched actor, event, provider or hash', async () => {
+  const cb = callbacks();
+  const store = createPreclaimedWhatsAppInboundEventStore({ identity, ...cb });
+  const result = await store.claim({ ...identity, actorId: '27829999999' });
+  assert.equal(result.code, 'INBOUND_EVENT_PRECLAIM_IDENTITY_CONFLICT');
+  assert.deepEqual(cb.calls, []);
+});
+
+test('preclaimed WhatsApp store delegates prepared and terminal lifecycle writes only after claim verification', async () => {
+  const cb = callbacks();
+  const store = createPreclaimedWhatsAppInboundEventStore({ identity, ...cb });
+  const input = { ...identity, result: { code: 'PREPARED' }, now: 1760000000000 };
+  assert.equal((await store.recordPreparedResult(input)).ok, true);
+  assert.equal((await store.complete(input)).ok, true);
+  assert.equal((await store.markRecoveryRequired(input)).ok, true);
+  assert.deepEqual(cb.calls.map(call => Array.isArray(call) ? call[0] : call), [
+    'verify', 'prepared', 'verify', 'complete', 'verify', 'recovery'
+  ]);
+});
+
+test('preclaimed WhatsApp store fails closed if the Worker no longer owns the token', async () => {
+  const cb = callbacks({ assertClaimOwnership: async () => false });
+  const store = createPreclaimedWhatsAppInboundEventStore({ identity, ...cb });
+  const result = await store.claim({ ...identity });
+  assert.equal(result.code, 'INBOUND_EVENT_PRECLAIM_NOT_OWNED');
+});
+
+test('preclaimed WhatsApp store requires every durable lifecycle callback', () => {
+  assert.throws(() => createPreclaimedWhatsAppInboundEventStore({
+    identity,
+    assertClaimOwnership: async () => true,
+    complete: async () => ({ ok: true }),
+    markRecoveryRequired: async () => ({ ok: true }),
+    recordPreparedResult: async () => ({ ok: true })
+  }), /reclaimRecovery/);
+});
