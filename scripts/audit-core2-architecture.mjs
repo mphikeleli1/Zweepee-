@@ -217,7 +217,8 @@ export async function collectCore2ArchitectureAudit() {
   const report = {
     scope: 'tracked JavaScript source under src/',
     sourceFileCount: files.length,
-    core2RuntimeEntrypointPresent: contents.has('src/core2/index.js') || contents.has('src/core2/runtime.js'),
+    core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),
+    workerInstantiatesCore2Runtime: worker.includes('createCoreV2Runtime('),
     legacyPhraseCounts,
     intentGateChecks,
     intentGateStatus,
