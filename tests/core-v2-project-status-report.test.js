@@ -126,3 +126,70 @@ test('handles an empty project without division errors', () => {
   assert.equal(report.progress.completionPercent, 0);
   assert.equal(report.schedule, null);
 });
+
+
+test('compares actual and committed costs with the approved budget baseline by line', () => {
+  const input = project();
+  input.budgetBaselines = [{
+    baselineId: 'budget-v1',
+    approvalRef: 'approval-1',
+    currency: 'ZAR',
+    status: 'CURRENT',
+    lines: [{ budgetLineId: 'works', approvedAmountMinor: 9_000 }]
+  }];
+  const report = buildProjectStatusReport({ project: input, asOf: 2_000 });
+  assert.equal(report.ok, true);
+  assert.deepEqual(report.budget.approvedBaseline, {
+    baselineId: 'budget-v1',
+    approvedMinor: 9_000,
+    actualVarianceMinor: -6_500,
+    committedVarianceMinor: -6_000,
+    lines: [{
+      budgetLineId: 'works',
+      approvedAmountMinor: 9_000,
+      actualMinor: 2_500,
+      committedMinor: 3_000,
+      actualVarianceMinor: -6_500,
+      committedVarianceMinor: -6_000
+    }]
+  });
+});
+
+test('flags actual spending and commitments above the approved budget without choosing an action', () => {
+  const input = project();
+  input.costRecords = [
+    { costId: 'actual-1', budgetLineId: 'works', kind: 'ACTUAL', amountMinor: 10_000 },
+    { costId: 'commit-1', budgetLineId: 'works', kind: 'COMMITMENT', amountMinor: 11_000 }
+  ];
+  input.budgetBaselines = [{
+    baselineId: 'budget-v1', approvalRef: 'approval-1',
+    currency: 'ZAR', status: 'CURRENT',
+    lines: [{ budgetLineId: 'works', approvedAmountMinor: 9_000 }]
+  }];
+  const report = buildProjectStatusReport({ project: input, asOf: 2_000 });
+  assert.equal(report.ok, true);
+  assert.equal(report.budget.approvedBaseline.actualVarianceMinor, 1_000);
+  assert.equal(report.budget.approvedBaseline.committedVarianceMinor, 2_000);
+  assert.deepEqual(report.attention.slice(-2), [
+    { code: 'BUDGET_ACTUAL_OVER_APPROVED', amountMinor: 1_000 },
+    { code: 'BUDGET_COMMITMENTS_OVER_APPROVED', amountMinor: 2_000 }
+  ]);
+});
+
+test('rejects incomplete, duplicate or competing current budget baselines', () => {
+  const input = project();
+  const valid = {
+    baselineId: 'budget-v1', approvalRef: 'approval-1',
+    currency: 'ZAR', status: 'CURRENT',
+    lines: [{ budgetLineId: 'works', approvedAmountMinor: 9_000 }]
+  };
+  input.budgetBaselines = [{ ...valid, lines: [] }];
+  assert.equal(buildProjectStatusReport({ project: input, asOf: 2_000 }).code,
+    'PROJECT_STATUS_REPORT_BUDGET_BASELINE_INVALID');
+  input.budgetBaselines = [
+    valid,
+    { ...valid, baselineId: 'budget-v2', approvalRef: 'approval-2' }
+  ];
+  assert.equal(buildProjectStatusReport({ project: input, asOf: 2_000 }).code,
+    'PROJECT_STATUS_REPORT_BUDGET_BASELINE_INVALID');
+});
