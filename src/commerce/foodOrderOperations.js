@@ -19,7 +19,7 @@ const CUSTOMER_STATUS_MESSAGES = Object.freeze({
 });
 
 const EXPIRED_PAYMENT_MESSAGE =
-  'The delivery price estimate expired after the payment link was created. Don't use the old link; it may still work. If you've already paid, don't pay again. Contact support.';
+  'The delivery price estimate expired after the payment link was created. Don’t use the old link; it may still work. If you’ve already paid, don't pay again. Contact support.';
 
 /**
  * Formats only persisted order facts. The caller must first retrieve the order
