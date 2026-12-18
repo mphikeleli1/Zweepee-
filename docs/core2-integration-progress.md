@@ -126,3 +126,12 @@ These scenarios are release acceptance tests for the universal coordinator, not 
 - The runtime deliberately has no tender adapter, so `public.procurement` remains `DISABLED` and Core planning fails closed. The legacy eTenders guide remains preparation-only behind the existing Core interpretation bridge; this is not a connected eTenders integration or Core task-runtime migration.
 - Canonical coverage is now **40 intents across 24 capability domains**. Five domains have built-in adapter registrations; 19 remain disabled, including tenders. The registration count is not a claim of full feature parity.
 - Added regression coverage for distinct tender classification/routing and fail-closed Core planning. Fresh CI for the resulting head is required before this change is considered validated.
+
+
+### Tender intent implementation validation (18 December 2026)
+
+- Tests workflow #6108 on implementation commit `3d6fe7026362ca14282be5add67bbe9437fd04be`: **1,383 passed, 0 failed**. All 65 SQL migrations replayed successfully and `PRAGMA foreign_key_check` was clean.
+- Cloudflare Worker dry-run #854 on that same implementation commit: **passed**. This is a build-only check, not a deployment or live WhatsApp ingress proof.
+- The checks include the new distinct `PUBLIC_TENDERS` intent, evidence-bound tender buyer/reference entities, fail-closed `public.procurement` planning without an adapter, and preparation-only routing to the existing eTenders guide.
+- Later commits `34a205c` and `f12a59d` only refresh the capability audit documentation and counts; no runtime code changed after the tested implementation commit.
+- PR #296 remains draft, open and unmerged. No production migration or deployment was performed. Tender execution remains disabled until its deterministic adapter, source verification, submission approval and receipt/recovery controls are built and tested.
