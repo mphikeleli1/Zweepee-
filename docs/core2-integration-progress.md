@@ -641,3 +641,12 @@ The next implementation sequence is: finish membership lifecycle and invitation 
 Added `docs/mrai-interaction-contract.md` as an acceptance contract for every mrAI service. Complexity stays behind the scenes; users interact in ordinary language, with one useful question at a time, progressive disclosure, plain-language choices, least-privilege defaults, understandable action previews, specific approvals, and easy correction/cancellation. Multi-business selection should be automatic only when unambiguous; otherwise ask one short question. A manager invitation must not become active until the intended person securely accepts and is bound to their own account.
 
 This is not a claim that every current journey already meets the contract. It is a standard against which existing and new flows must be audited and tested. Conversation simplicity must never bypass deterministic validation, explicit authority, action-specific approval or execution safety.
+
+
+### Professional practices and confidential office teams (18 December 2026)
+
+The interaction contract now explicitly covers professional practices and institutions, including doctor/practice administrator, lawyer/paralegal, accountant/bookkeeper, therapist/administrator, school principal/administrator and NGO director/coordinator workflows.
+
+The intended experience is ordinary WhatsApp conversation for permitted office coordination: scheduling, reminders, document preparation, filing, follow-ups and administration. The authority model must separate administrative access from confidential patient/client/student/case content and from professional judgement. An office administrator's role does not itself permit access to every record, diagnosis, prescription, legal opinion, signature or regulated decision. Sensitive record access must be purpose-bound, minimal, auditable and checked again at execution time.
+
+These are scope and safety requirements, not claims that these integrations or regulated workflows are live or legally compliant. Applicable privacy, professional and records-management controls must be reviewed before enabling sensitive data workflows.
