@@ -52,8 +52,11 @@ function makeCoreJourney(context = {}, message = '') {
   // When several journeys are parked, an exact answer/control may be routed
   // only if exactly one saved answer contract accepts the complete message.
   // This is merchant- and capability-neutral; it never selects by brand name.
+  const selectedJourney = journeys.length > 1
+    ? uniquelyMatchingJourney(message, journeys)
+    : null;
   const active = journeys.length > 1
-    ? (uniquelyMatchingJourney(message, journeys) ? [uniquelyMatchingJourney(message, journeys)] : [])
+    ? (selectedJourney ? [selectedJourney] : [])
     : journeys;
   if (!active.length) {
     const identity = journeys.map((item) => String(item.type || 'journey')).sort().join('|');
