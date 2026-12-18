@@ -47,7 +47,7 @@ function questionFor(pack, stage) {
     index: null,
     question: {
       questionId: 'application:review',
-      text: 'Have you checked the CV, cover letter and all answers for this job? Reply YES when you've checked everything, or NO if you need more time.',
+      text: 'Have you checked the CV, cover letter and all answers for this job? Reply YES when you’ve checked everything, or NO if you need more time.',
       answerContract: { type: 'choice', values: ['yes', 'no'] }
     }
   };
@@ -964,7 +964,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           data.stage = 'AWAITING_CANDIDATE_PACK_REVIEW';
           nextQuestion = {
             questionId: 'application:pack-review:' + pending.applicationRef,
-            text: 'Your application documents for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + ' are ready. Please check the attached CV, cover letter and answers to the employer's questions. If everything is accurate, reply DOCUMENTS CHECKED ' + pending.applicationRef + '. This only confirms that you've checked the documents. It does not send an application. If anything is wrong, ask me to correct it. Nothing has been sent to the employer.',
+            text: 'Your application documents for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + ' are ready. Please check the attached CV, cover letter and answers to the employer's questions. If everything is accurate, reply DOCUMENTS CHECKED ' + pending.applicationRef + '. This only confirms that you’ve checked the documents. It does not send an application. If anything is wrong, ask me to correct it. Nothing has been sent to the employer.',
             answerContract: { type: 'free_text', maxLength: 100 }
           };
           outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW';
@@ -985,7 +985,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         data.stage = 'AWAITING_APPLICATION_APPROVAL';
         nextQuestion = {
           questionId: 'application:approval:' + data.applicationRef,
-          text: 'You've confirmed that you've checked the documents. To approve this application only, reply APPROVE ' +
+          text: 'You've confirmed that you’ve checked the documents. To approve this application only, reply APPROVE ' +
             data.applicationRef + '. To decline only this application, reply DECLINE ' +
             data.applicationRef + '. A plain YES is not approval. Nothing is submitted until the exact approval is confirmed.',
           answerContract: { type: 'free_text', maxLength: 100 }
