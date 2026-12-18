@@ -22,3 +22,7 @@ test('evidence runtime composes intake, deletion recovery and audit read operati
   for(const name of ['ingest','requestDeletion','retryDeletion','recoverPendingDeletions','readAudit']) assert.equal(typeof runtime[name],'function');
   assert.equal(Object.isFrozen(runtime),true);
 });
+
+test('evidence runtime requires a configured system actor for recovery and aggregate unlink',()=>{
+  assert.throws(()=>createProjectEvidenceRuntime(dependencies({systemActorId:null})),/system actor identity/);
+});
