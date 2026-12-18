@@ -3030,7 +3030,7 @@ export class WhatsAppSessionEngine {
           };
           delete intakeSession.driveManagementDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `🔐 *Google Drive sharing preview — not shared*\\n\\nFile: ${draft.file.name}\\nRecipient: ${draft.recipient}\\nPermission: ${role}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to grant this access, or NO to cancel.` };
+          return { text: `🔐 *Google Drive sharing preview — not shared*\\n\\nFile: ${draft.file.name}\\nRecipient: ${draft.recipient}\\nWhat they can do: ${role}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to grant this access, or NO to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare sharing. No access has been granted.' };
         }
@@ -3344,7 +3344,7 @@ export class WhatsAppSessionEngine {
         const lines = result.events.map((event,index) =>
           `${index+1}. *${event.summary}*\\n   ${event.start}${event.end ? ' – '+event.end : ''}${event.location ? '\\n   '+event.location : ''}`
         );
-        return { text: `📅 *Upcoming Google Calendar events*\\n${lines.join('\\n\\n')}\\n\\nRead-only: no events were changed.` };
+        return { text: `📅 *Upcoming Google Calendar events*\\n${lines.join('\\n\\n')}\\n\\nI only looked at these events. I haven’t changed your calendar.` };
       } catch (_) {
         return { text: 'I could not retrieve Google Calendar. No events were changed.' };
       }
@@ -3366,7 +3366,7 @@ export class WhatsAppSessionEngine {
         const lines = result.messages.map((item,index) =>
           `${index+1}. ${item.unread ? '🔵 ' : ''}${item.subject}\\n   From: ${item.from}\\n   ${item.date}\\n   ${item.snippet}`
         );
-        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
+        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. I’ll only show you the messages. I won’t mark them as read, move them or delete them.` };
       } catch (_) {
         return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says I need more access, I’ll ask you before changing anything.' };
       }
@@ -3391,11 +3391,11 @@ export class WhatsAppSessionEngine {
             await this.saveSession(waId, intakeSession);
             const reference = result.evidence?.messageId || result.evidence?.eventId ||
               result.evidence?.documentId || result.evidence?.fileId || 'verified by provider';
-            return { text: '✅ The provider has now verified the original action. It was not submitted a second time. Reference: ' + reference + '.' };
+            return { text: '✅ The service has confirmed the original action. I did not send it a second time. Reference: ' + reference + '.' };
           }
           pending.recovery = true;
           await this.saveSession(waId, intakeSession);
-          return { text: 'The provider still cannot confirm whether the original action happened. I have kept it pending and have NOT repeated it. Please check the provider directly; do not approve or submit it again.' };
+          return { text: 'The service still cannot confirm whether the original action happened. I have not repeated it. Please check directly with the organisation before trying again.' };
         } catch (_) {
           await this.saveSession(waId, intakeSession);
           return { text: 'I could not reconcile the original action. It remains pending and will not be repeated automatically.' };
@@ -3502,7 +3502,7 @@ export class WhatsAppSessionEngine {
         /^send an email to\s+/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) {
-        return { text: 'Google email is not configured yet. Connect your Google account first; no email has been sent.' };
+        return { text: 'I can’t send Gmail messages yet. Connect your Google account first. No email has been sent.' };
       }
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
@@ -3594,7 +3594,7 @@ export class WhatsAppSessionEngine {
         (googleDocsCreateTask && !String(googleDocsCreateTask.entities?.title || '').trim())) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
-      if (!oauth || !service) return { text: 'Google Workspace is not configured yet. Connect your Google account first. Nothing has been created.' };
+      if (!oauth || !service) return { text: 'I can’t create this Google document yet. Connect your Google account first. Nothing has been created.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to create the event or document.' };
@@ -3845,7 +3845,7 @@ export class WhatsAppSessionEngine {
         if (result.status === 'COMPLETED') {
           delete pendingSession.pendingAgentExecution;
           await this.saveSession(waId, pendingSession);
-          return { text: `✅ Provider confirmed submission. Reference: *${result.providerReference}*. I will track this reference.`, execution: result };
+          return { text: `✅ The organisation confirmed it received your application. Reference: *${result.providerReference}*. I can help you check for updates.`, execution: result };
         }
         if (result.status === 'PROVIDER_NOT_CONNECTED') {
           const channel = getSubmissionChannel(pending.destinationId);
@@ -3857,13 +3857,13 @@ export class WhatsAppSessionEngine {
               pendingSession.pendingAgentExecution.portalUrl = portalUrl;
               await this.saveSession(waId, pendingSession);
               return {
-                text: `Your submission pack is ready and approved. mrAI cannot submit this application directly yet. Nothing has been submitted or lodged. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI’ll first record the reference you give me. I’ll only mark it as confirmed when the authority confirms it.`,
+                text: `Your submission pack is ready and approved. mrAI cannot submit this application directly yet. Nothing has been submitted or lodged. I cannot sign in to the authority’s account for you. Open the official website below, sign in there, and complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI’ll first record the reference you give me. I’ll only mark it as confirmed when the authority confirms it.`,
                 execution: { ...result, handoff }
               };
             }
           }
           await this.saveSession(waId, pendingSession);
-          return { text: 'I have your instruction, but no verified provider submission connection is available. Nothing has been submitted or lodged.', execution: result };
+          return { text: 'I have your instruction, but I can’t send this to the organisation yet. Nothing has been sent or filed.', execution: result };
         }
         await this.saveSession(waId, pendingSession);
         return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
@@ -3968,7 +3968,7 @@ export class WhatsAppSessionEngine {
         await this.employmentJourney.clearPendingLeverQuestions(waId, pending.applicationId);
         const journey = await this.employmentJourney.getCandidateJourney(waId);
         const submitted = (journey.applications || []).find((item) => item.application_ref === pending.applicationRef);
-        return { text: `✅ *Application submitted.*\n\n${pending.title} at ${pending.companyName} was received by the employer’s system. Reference: *${submitted?.provider_reference || pending.applicationRef}*.\n\nI can help you check for updates. This confirms receipt by the recruitment system, not a job offer.` };
+        return { text: `✅ *Application submitted.*\n\n${pending.title} at ${pending.companyName} was received by the employer. Reference: *${submitted?.provider_reference || pending.applicationRef}*.\n\nI can help you check for updates. This confirms the employer received your application. It does not mean you have been offered the job.` };
       }
       if (dispatch?.submissionUncertain > 0) return { text: '⚠️ The employer hasn’t confirmed whether your application went through. I stopped automatic retries so it isn’t sent twice. Please check with the employer before trying again.' };
       if (dispatch?.missingQuestions?.length) {
@@ -4802,7 +4802,7 @@ export class WhatsAppSessionEngine {
         if (dispatch?.applicationsSubmitted > 0) {
           const journey = await this.employmentJourney.getCandidateJourney(waId);
           const submitted = (journey.applications || []).find((item) => item.application_ref === result.applicationRef);
-          return { text: `✅ *Application submitted.*\n\n${result.title} at ${result.companyName} was received by the employer’s system. Reference: *${submitted?.provider_reference || result.applicationRef}*.\n\nI can help you check for updates. This confirms receipt by the recruitment system, not a job offer.` };
+          return { text: `✅ *Application submitted.*\n\n${result.title} at ${result.companyName} was received by the employer. Reference: *${submitted?.provider_reference || result.applicationRef}*.\n\nI can help you check for updates. This confirms the employer received your application. It does not mean you have been offered the job.` };
         }
         if (dispatch?.submissionUncertain > 0) {
           return { text: `⚠️ Your approval for *${result.applicationRef}* was recorded, but the employer's response was unclear. I have stopped automatic retries to avoid a duplicate application. Please check with the employer before trying again.` };
@@ -4876,7 +4876,7 @@ export class WhatsAppSessionEngine {
         return { text: 'Let’s finish your job-seeker profile first. Tell me what kind of work you want and I’ll start your profile.' };
       }
       if (profile.applicationMandate !== true) {
-        return { text: 'Your saved profile does not currently authorise me to prepare applications. I can still help build your CV, but I will not queue applications without your permission.' };
+        return { text: 'I don’t have your permission to prepare applications yet. I can still help build your CV, but I won’t prepare or send an application until you approve it.' };
       }
       const campaign = await this.employmentJourney.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
       if (!campaign?.success) return { text: 'I could not refresh your job search just now. Your saved profile is safe; please try again shortly.' };
@@ -5590,7 +5590,7 @@ export class WhatsAppSessionEngine {
     // 5. Interactive Button Tap Handlers
     if (buttonPayload) {
       if (buttonPayload.startsWith('request_ground_transfer_')) {
-        return { text: 'Airport transfers are not operated or dispatched by mrAI. No driver has been booked. Please arrange transport directly with a transport provider.' };
+        return { text: 'mrAI cannot book an airport ride yet. No driver has been booked. Please arrange transport directly with a transport company.' };
       }
 
       if (!this.flightsLive && /^(request_tax_invoice_|flight_free_|flight_concierge_)/.test(buttonPayload)) return { text: FLIGHTS_NOT_LIVE_TEXT };
@@ -5687,7 +5687,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload.startsWith('accept_counter_')) {
-        return { text: 'Your counter-offer acceptance has been recorded in this chat only. No provider has confirmed payment, courier collection or delivery, so no order or dispatch is marked active. The next step is to confirm both parties’ approval and obtain a real courier booking.' };
+        return { text: 'Your acceptance of the new price is recorded in this chat only. No payment company has confirmed payment, and no delivery company has confirmed collection or delivery. The order is not active yet. Both sides must agree and a delivery company must confirm the booking.' };
       }
 
       if (buttonPayload.startsWith('decline_counter_')) {
@@ -5722,7 +5722,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'action_food') {
-        return { text: '🍔 *Restaurant click-and-collect*\\n\\nmrAI is being built to order through each chain’s existing customer-facing collection channel — no restaurant API or partnership required.\\n\\nSupported chain targets: KFC, Burger King, Hungry Lion, Steers, Nando’s and McDonald’s.\\n\\nSend your area or suburb. I will only show live menus and confirm an order when the public checkout returns genuine order evidence. No sample prices and no invented confirmations.' };
+        return { text: '🍔 *Restaurant click-and-collect*\\n\\nmrAI is being built to let you order through each shop’s existing ordering page. You won’t need a separate ordering app.\\n\\nSupported chain targets: KFC, Burger King, Hungry Lion, Steers, Nando’s and McDonald’s.\\n\\nSend your area or suburb. I’ll only show current menus and confirm an order when the shop confirms it. No made-up prices or confirmations.' };
       }
 
       if (buttonPayload === 'action_groceries') {
@@ -5806,7 +5806,7 @@ export class WhatsAppSessionEngine {
         if (txId !== session.transactionId) {
           return { text: 'That approval request has expired. Please start again.' };
         }
-        return { text: 'I have your approval, but I cannot confirm payment, booking or dispatch without a verified payment and live provider confirmation. Nothing has been paid or dispatched.' };
+        return { text: 'I have your approval, but I can’t confirm that payment was made or that a delivery was booked. Nothing has been paid or sent.' };
       }
 
       if (buttonPayload.startsWith('tap_cancel_')) {
@@ -6304,7 +6304,7 @@ export class WhatsAppSessionEngine {
       const travelRes = await this.saStack.queryAmadeusTravel({ origin: null, destination: null, hotelCity: null });
       if (!travelRes.executed) {
         return {
-          text: "✈️ I can help organise flights, accommodation and car hire, but live travel-provider search is not connected yet. I will not invent prices, hotels or availability. Tell me your origin, destination and travel dates and I can prepare the search details."
+          text: "✈️ I can help organise flights, accommodation and car hire, but I can’t check current flights, hotels or car hire prices yet. I won’t make up prices or availability. Tell me your origin, destination and travel dates and I can prepare the search details."
         };
       }
     }
