@@ -3393,7 +3393,7 @@ const worker = {
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || !record?.pack?.readyForCandidateReview) {
-                employmentReply = 'I cannot confirm that a complete application documents was delivered for that reference. Nothing has been approved. Send *find jobs* to refresh your matches.';
+                employmentReply = 'I can't confirm that the application documents were sent to you for checking. Nothing has been approved. Send *find jobs* to see current job listings.';
               } else {
                 const unansweredIndex = (record.pack.screeningAnswers || []).findIndex(item => !item.answer);
                 if (unansweredIndex >= 0) {
@@ -3404,7 +3404,7 @@ const worker = {
                   await env.USERS_KV.put(activeKey, ref, { expirationTtl: 7 * 24 * 60 * 60 });
                   const question = record.pack.screeningAnswers[unansweredIndex];
                   employmentReply = question.z83Confirmation
-                    ? `Before this public-service application can be completed, please finish the official Z83 form privately: ${record.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Do not send sensitive declarations in WhatsApp.\n\n*${unansweredIndex + 1}. ${question.question}*`
+                    ? `Before this government job application can be completed, please fill in the official government job application form (Z83) outside WhatsApp: ${record.pack.z83Support?.formUrl || 'use the official Department of Public Service and Administration (DPSA) Z83 form'}. Do not send sensitive declarations in WhatsApp.\n\n*${unansweredIndex + 1}. ${question.question}*`
                     : `Before this application can be completed, I need your answer to one employer question.\n\n*${unansweredIndex + 1}. ${question.question}*\nPlease answer in your own words. I will not invent an answer.`;
                 } else {
                   record.reviewedAt = Date.now();
@@ -3415,7 +3415,7 @@ const worker = {
                     ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
                     : '';
                   employmentReply = missing.length || record.pack.readyForSubmission !== true
-                    ? `Your pack for *${ref}* is reviewed, but the application is not ready to send yet. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing your details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
+                    ? `You've checked the documents for *${ref}*, but the application isn't ready to send yet. I won't accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please add the missing details or documents, then ask me to refresh your application documents.'}\nNothing has been submitted.`
                     : `You've checked all the application documents for *${ref}*.${z83Note} Nothing has been submitted. To approve this application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
                 }
               }
@@ -3432,7 +3432,7 @@ const worker = {
                 let cvBytes = null;
                 try { cvBytes = record.cvStorageKey ? await cvStore?.get?.(record.cvStorageKey) : null; } catch {}
                 if (typeof cvBytes !== 'string' || !record.pack.candidateId) {
-                  employmentReply = `I could not retrieve the exact CV prepared for this job for *${ref}*. Nothing has been approved. Please open your application documents and check them again and review it again.`;
+                  employmentReply = `I could not retrieve the exact CV prepared for this job for *${ref}*. Nothing has been approved. Please open your application documents and check them again.`;
                 } else {
                   const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
                   try {
@@ -3452,9 +3452,9 @@ const worker = {
                     record.cvApprovedVersion = record.pack.packVersion || ref;
                     record.approvedCvObjectKey = durableCvKey;
                     await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
-                    employmentReply = `Your CV prepared for *${ref}* is approved and saved safely for this application only. Please review the rest of the pack and reply *DOCUMENTS CHECKED ${ref}*; the application itself still needs separate approval.`;
+                    employmentReply = `Your CV prepared for *${ref}* is approved and saved safely for this application only. Please check the rest of your application documents and reply *DOCUMENTS CHECKED ${ref}*; the application itself still needs separate approval.`;
                   } catch {
-                    employmentReply = `I could not securely save the approved CV for *${ref}*. Nothing has been approved for submission. Please try again.`;
+                    employmentReply = `I couldn't save your approved CV for *${ref}*. Nothing has been sent. Please try again.`;
                   }
                 }
               }
@@ -3465,15 +3465,15 @@ const worker = {
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || !record?.cvApprovedAt) {
-                employmentReply = `I have not recorded explicit approval of the tailored CV for *${ref}*. Nothing has been approved or submitted. Inspect it and reply *CV APPROVED ${ref}* only if accurate.`;
+                employmentReply = `I haven't recorded your approval of the CV prepared for this job for *${ref}*. Nothing has been approved or sent. Check it and reply *CV APPROVED ${ref}* only if accurate.`;
               } else if (!record?.reviewedAt) {
                 employmentReply = `I haven't recorded that you've checked all the application documents for *${ref}*. Nothing has been sent. Check the cover letter and answers, then reply *DOCUMENTS CHECKED ${ref}*.`;
               } else if (record.pack?.readyForSubmission !== true || (record.pack?.missingCandidateInput || []).length > 0) {
                 const missing = Array.isArray(record.pack?.missingCandidateInput) ? record.pack.missingCandidateInput : [];
-                employmentReply = `I cannot approve *${ref}* yet. Required your information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'The pack has not passed its completeness check.'}\nNothing has been approved or submitted.`;
+                employmentReply = `I cannot approve *${ref}* yet. Some information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Some required information is still missing.'}\nNothing has been approved or submitted.`;
               } else {
                 if (!record.approvedCvObjectKey || !record.candidateProfile || !record.pack?.vacancySnapshot) {
-                  employmentReply = `I cannot safely approve *${ref}* because the exact reviewed saved details or approved CV is missing. Nothing has been submitted. Please open your application documents and check them again.`;
+                  employmentReply = `I can't approve *${ref}* because the details you checked or your approved CV are missing. Nothing has been submitted. Please open your application documents and check them again.`;
                 } else {
                   const frozenCandidateProfile = {
                     ...record.candidateProfile,
@@ -3484,12 +3484,12 @@ const worker = {
                   const approvedSnapshot = { candidateId: record.pack.candidateId, applicationRef: ref, packVersion: record.pack.packVersion, candidateProfile: frozenCandidateProfile, vacancySnapshot: record.pack.vacancySnapshot, vacancyRawJson: record.vacancyRawJson || '{}', cvObjectKey: record.approvedCvObjectKey, coverLetter: record.pack.coverLetter || '', screeningAnswers: record.pack.screeningAnswers || [], approvedAt: Date.now() };
                   const result = await employment.approveApplication(sender, ref, approvedSnapshot);
                 employmentReply = result.success
-                  ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
+                  ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. Your application is ready to be sent. I'll tell you once the employer confirms it has received the application.`
                   : result.status === 'VACANCY_STALE'
                     ? 'That job listing is no longer current or I can't confirm it, so I did not approve or send an application. Send *find jobs* to see current listings.'
                     : result.status === 'APPLICATION_NOT_FOUND'
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
-                      : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
+                      : 'This application is no longer waiting for your approval. Send *my job applications* to check its status.';
                 }
               }
             } else if (outcomeMatch) {
@@ -3498,8 +3498,8 @@ const worker = {
               employmentReply = result.success
                 ? `I have recorded your report of ${outcomeLabels[result.outcome] || 'an application update'} for *${result.title}* at *${result.companyName}*. This is your update; the employer has not independently confirmed it.`
                 : result.status === 'APPLICATION_NOT_SUBMITTED'
-                  ? 'I can only record an interview, rejection, offer or withdrawal after the application has been recorded as submitted.'
-                  : 'I could not find a application sent to the employer with that reference. Please check the reference and try again.';
+                  ? 'I can only record an interview, rejection, offer or withdrawal after the application has been sent to the employer.'
+                  : 'I couldn't find an application sent to the employer with that reference. Please check the reference and try again.';
             } else if (appliedMatch) {
               const result = await employment.recordCandidateReportedApplication(sender, appliedMatch[1]);
               employmentReply = result.success
@@ -3638,7 +3638,7 @@ const worker = {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
                 if (!savedAnswer.success) {
                   employmentReply = savedAnswer.reason === 'Z83_COMPLETION_REQUIRED'
-                    ? `I have not marked the Z83 as complete. Please finish and sign the official form privately first: ${activePackRecord.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Then reply YES. Do not send sensitive details in WhatsApp.`
+                    ? `I have not marked the Z83 as complete. Please finish and sign the official form privately first: ${activePackRecord.pack.z83Support?.formUrl || 'use the official Department of Public Service and Administration (DPSA) Z83 form'}. Then reply YES. Do not send sensitive details in WhatsApp.`
                     : 'I could not safely save that answer. Please answer the current employer question in your own words.';
                 } else {
                   activePackRecord.pack = savedAnswer.pack;
