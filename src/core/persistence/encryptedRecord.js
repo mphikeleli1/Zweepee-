@@ -13,7 +13,7 @@ function decode(value) {
 
 function contextBytes(context) {
   if (!context || typeof context !== 'object' ||
-      !['core_v2_tasks', 'core_v2_journeys', 'core_v2_business_state', 'core_v2_business_ledger_state'].includes(context.table) ||
+      !['core_v2_tasks', 'core_v2_journeys', 'core_v2_business_state', 'core_v2_business_ledger_state', 'core_v2_projects'].includes(context.table) ||
       typeof context.actorId !== 'string' || !context.actorId ||
       typeof context.recordId !== 'string' || !context.recordId ||
       !Number.isSafeInteger(context.version) || context.version < 1 ||
