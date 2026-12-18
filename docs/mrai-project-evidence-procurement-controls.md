@@ -114,3 +114,6 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - The initial evidence record still identifies the actual uploader as owner/creator. System attribution applies only to automated lifecycle transitions.
 - Intake now checks transition results before proceeding. If rejection or recovery-state persistence cannot be confirmed, it returns an explicit uncertain, non-retry-safe outcome instead of presenting a normal upload failure or retryable result that could conceal an inconsistent ledger state.
 - This remains a composition requirement: no production system actor has been configured because the intake service is not yet wired into the Worker. Do not enable uploads until the trusted actor, scanner, storage, audit store and recovery path are composed and tested together.
+
+
+- Deletion now converts storage-adapter exceptions, D1 read failures, D1 transition exceptions and aggregate-unlink failures into explicit retryable/uncertain results. It does not let an exception masquerade as successful deletion or clear ledger metadata prematurely. Regression tests cover storage and ledger outages.
