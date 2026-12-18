@@ -40,6 +40,13 @@ export const ENTITY_SCHEMAS = Object.freeze({
   APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference', 'vacancy_reference'],
   APPLICATION_PACK_ANSWER: ['question_number', 'answer'],
   PUBLIC_TENDERS: ['operation', 'buyer', 'tender_reference', 'category', 'closing_date', 'location', 'supplier_name', 'business_size', 'csd_status'],
+  ACCOMMODATION: ['operation', 'location', 'property_type', 'stay_duration', 'move_in_date', 'budget', 'bedrooms', 'lease_term', 'tenant_screening', 'property_reference'],
+  IMMIGRATION_DIASPORA: ['operation', 'service', 'nationality', 'destination_country', 'visa_type', 'application_reference', 'expiry_date', 'location'],
+  FAMILY_LIFE_EVENTS: ['operation', 'event_type', 'service', 'date', 'location', 'relationship', 'document_type'],
+  PROPERTY_MUNICIPAL: ['operation', 'municipality', 'service', 'property_reference', 'address', 'date', 'amount'],
+  GROUPS_STOKVELS: ['operation', 'group_type', 'contribution_amount', 'payout_date', 'member_count', 'member', 'purpose', 'reference'],
+  PUBLIC_SERVICE_GOVERNMENT: ['operation', 'department', 'service', 'location', 'reference', 'date'],
+  SAFETY_SECURITY: ['operation', 'incident_type', 'location', 'urgency', 'date', 'agency', 'safe_contact_method'],
   SMALL_TALK_GREETING: [],
   OTHER: []
 });
@@ -81,6 +88,13 @@ export const CONFIDENCE_THRESHOLDS = Object.freeze({
   APPLICATION_ANSWER_CORRECTION: 0.85,
   APPLICATION_PACK_ANSWER: 0.85,
   PUBLIC_TENDERS: 0.85,
+  ACCOMMODATION: 0.82,
+  IMMIGRATION_DIASPORA: 0.85,
+  FAMILY_LIFE_EVENTS: 0.85,
+  PROPERTY_MUNICIPAL: 0.82,
+  GROUPS_STOKVELS: 0.85,
+  PUBLIC_SERVICE_GOVERNMENT: 0.82,
+  SAFETY_SECURITY: 0.92,
   SMALL_TALK_GREETING: 0.65,
   OTHER: 0.65
 });
