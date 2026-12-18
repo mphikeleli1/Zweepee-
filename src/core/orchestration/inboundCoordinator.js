@@ -16,12 +16,18 @@ import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
+async function markCoreEventPhase(eventStore, identity, phase, now) {
+  if (typeof eventStore?.markPhase !== 'function') return { ok: true, skipped: true };
+  try { return await eventStore.markPhase({ ...identity, phase, now: now() }); }
+  catch (_) { return fail('INBOUND_EVENT_PHASE_NOT_RECORDED', { retrySafe: true }); }
+}
+
 /**
  * Start queued actor tasks in FIFO order. A task that asks the user a question
  * owns the conversation until it completes; immediately prepared tasks may be
  * followed by the next planned task. The task store remains the source of truth.
  */
-export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore = null, adapterContext = {}, now = () => Date.now() } = {}) {
+export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore = null, adapterContext = {}, eventStore = null, eventIdentity = null, now = () => Date.now() } = {}) {
   if (!taskAdapters) return { ok: true, startedTasks: [], waitingForUser: false, queuedTaskIds: [] };
   if (typeof actorId !== 'string' || !actorId.trim()) {
     return fail('TASK_DISPATCH_ACTOR_INVALID');
@@ -71,6 +77,10 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, j
         startedTasks: started
       });
     }
+    const phase = await markCoreEventPhase(eventStore, eventIdentity, 'SIDE_EFFECT', now);
+    if (!phase.ok) return fail('TASK_ADAPTER_PHASE_NOT_RECORDED', {
+      retrySafe: true, taskId: task.taskId, startedTasks: started, reason: phase.code
+    });
     let result;
     try { result = await adapter.start({ ...adapterContext, actorId, task, now: now() }); }
     catch (_) {
@@ -286,6 +296,12 @@ async function coordinateClaimedInboundMessage({
           retrySafe: true, reason: prepared?.code || 'PREPARED_RESULT_WRITE_FAILED'
         });
       }
+      const phase = await markCoreEventPhase(eventStore, {
+        provider, eventId, actorId, messageHash, token: eventClaimToken
+      }, 'SESSION_MUTATION', now);
+      if (!phase.ok) return fail('JOURNEY_ANSWER_PHASE_NOT_RECORDED', {
+        retrySafe: true, reason: phase.code
+      });
       let handled;
       try {
         handled = await adapter.advance({
@@ -343,7 +359,7 @@ async function coordinateClaimedInboundMessage({
         });
       }
       if (handled?.outcome === 'CANDIDATE_PROFILE_SAVED' || handled?.journey?.status === 'COMPLETED') {
-        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext, now });
+        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext, eventStore, eventIdentity: { provider, eventId, actorId, messageHash, token: eventClaimToken }, now });
         if (!followOn.ok) return fail('FOLLOW_ON_TASK_DISPATCH_PENDING', {
           retrySafe: true, reason: followOn.code, completedJourneyId: currentJourney.journeyId
         });
@@ -401,6 +417,13 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
+  const taskPhase = await markCoreEventPhase(eventStore, {
+    provider, eventId, actorId, messageHash: inboundMessageHash, token: eventClaimToken
+  }, 'SESSION_MUTATION', now);
+  if (!taskPhase.ok) return fail('TASK_BATCH_PHASE_NOT_RECORDED', {
+    retrySafe: true, reason: taskPhase.code
+  });
+
   const persisted = await createTaskBatch(
     taskStore,
     plan,
@@ -442,7 +465,7 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
-  const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, now });
+  const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, eventStore, eventIdentity: { provider, eventId, actorId, messageHash: inboundMessageHash, token: eventClaimToken }, now });
   if (!dispatch.ok) return fail(dispatch.code, {
     retrySafe: dispatch.retrySafe === true,
     taskId: dispatch.taskId || null,
