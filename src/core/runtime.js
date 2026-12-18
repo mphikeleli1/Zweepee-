@@ -25,8 +25,13 @@ import { createLegacyFoodStateStore } from './compatibility/legacyFoodStateStore
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
+import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null } = {}) {
+  // Compose the shared encrypted execution service at the Core boundary by default.
+  // Tests and controlled integrations may still inject an explicit service.
+  const universalExecutionRuntime = executionService ? null : createUniversalExecutionRuntime(env);
+  const resolvedExecutionService = executionService || universalExecutionRuntime?.service || null;
   const rawDb = env?.DB;
   if (!rawDb || typeof rawDb.prepare !== 'function' || typeof rawDb.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
@@ -360,11 +365,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     taskStore,
     eventStore,
     approvalStore,
+    executionService: resolvedExecutionService,
+    executionRegistry: universalExecutionRuntime?.registry || null,
+    googleOAuth: universalExecutionRuntime?.googleOAuth || null,
     prepareAction(input = {}) {
-      return prepareCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
+      return prepareCoreAction({ ...input, executionService: resolvedExecutionService, approvalStore, assertWriteOwnership });
     },
     executeAction(input = {}) {
-      return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
+      return executeCoreAction({ ...input, executionService: resolvedExecutionService, approvalStore, assertWriteOwnership });
     },
     legacyStateReader,
     legacyFoodStateStore,
