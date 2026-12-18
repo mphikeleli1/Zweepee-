@@ -95,6 +95,6 @@ test('all four consequential back-office writes remain fail-closed and mutation-
     assert.equal(result.code, 'BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED');
     assert.equal(task.status, 'PLANNED');
     assert.equal(task.preparedActionRef, null);
-    assert.equal(mutations, 0);
+    assert.equal(mutationCount(), 0, operation + ' must not mutate USERS_KV');
   }
 });
