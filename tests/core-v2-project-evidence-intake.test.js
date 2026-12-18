@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProjectEvidenceIntake } from '../src/core/projects/projectEvidenceIntake.js';
 
+async function hashBytes(bytes) {
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
 function fixture({clean=true, scannerThrows=false}={}) {
   const records = new Map();
   const objects = new Map();
@@ -19,7 +23,7 @@ function fixture({clean=true, scannerThrows=false}={}) {
     }
   };
   const makeStorage=(prefix)=>({
-    async put(input){const id=prefix+'_'+String(++seq).padStart(16,'0'); const hash='b'.repeat(64);
+    async put(input){const id=prefix+'_'+String(++seq).padStart(16,'0'); const hash=await hashBytes(input.bytes);
       objects.set(id,{bytes:new Uint8Array(input.bytes),contentType:input.contentType,sha256:hash});
       return {ok:true,evidence:{storageRef:'ev:'+id,sha256:hash,byteLength:input.bytes.length,contentType:input.contentType}};},
     async get(input){const id=input.storageRef.slice(3),o=objects.get(id); return o?{ok:true,bytes:o.bytes,contentType:o.contentType,sha256:o.sha256,byteLength:o.bytes.length}:{ok:false};}
@@ -31,7 +35,7 @@ function fixture({clean=true, scannerThrows=false}={}) {
   });
   return {intake,records};
 }
-const bytes=new Uint8Array([1,2,3,4]);
+const bytes=new TextEncoder().encode('%PDF-1.7\\nEvidence test');
 const input={actorId:'actor-1',workspaceId:'workspace-1',projectId:'project-1',classification:'INTERNAL',bytes,contentType:'application/pdf'};
 
 test('only clean scan results reach AVAILABLE',async()=>{
@@ -50,6 +54,12 @@ test('malicious and unavailable scans never promote to AVAILABLE',async()=>{
  const retry=await offline.intake.ingest(input);
  assert.equal(retry.code,'PROJECT_EVIDENCE_SCANNER_UNAVAILABLE');
  assert.equal([...offline.records.values()][0].status,'QUARANTINED');
+});
+test('rejects spoofed file signatures before creating a ledger record',async()=>{
+ const {intake,records}=fixture();
+ const result=await intake.ingest({...input,bytes:new Uint8Array([1,2,3,4])});
+ assert.equal(result.code,'PROJECT_EVIDENCE_UPLOAD_INVALID');
+ assert.equal(records.size,0);
 });
 test('rejects invalid upload identity and type before creating ledger record',async()=>{
  const {intake,records}=fixture();
