@@ -37,6 +37,7 @@ export function createD1ProjectApplicationService({
   db,
   encryptionSecret,
   resolveWorkspaceAuthorityContext,
+  verifyProjectApproval,
   now = () => Date.now()
 } = {}) {
   if (typeof resolveWorkspaceAuthorityContext !== 'function') {
@@ -123,7 +124,26 @@ export function createD1ProjectApplicationService({
         now: timestamp,
         context: {
           actorId,
-          authorize: async ({ permission }) => hasPermission(permission)
+          authorize: async ({ permission }) => hasPermission(permission),
+          ...(typeof verifyProjectApproval === 'function' ? {
+            verifyApproval: async (binding) => {
+              // The verifier is injected by trusted server composition. It must
+              // consume an actor-, project-, action-, payload- and version-bound
+              // single-use approval from the authoritative approval ledger.
+              if (binding.actorId !== actorId ||
+                  binding.workspaceId !== project.workspaceId ||
+                  binding.projectId !== project.projectId ||
+                  !['project.schedule.baseline', 'project.procurement.award'].includes(binding.action)) {
+                return false;
+              }
+              return verifyProjectApproval({
+                ...binding,
+                expectedProjectVersion: project.version,
+                organizationId: resolved.organizationId,
+                businessId: resolved.businessId ?? null
+              }) === true;
+            }
+          } : {})
         }
       });
       if (!applied.ok) return applied;
