@@ -2057,7 +2057,7 @@ const worker = {
               return await reply('I couldn’t confirm that this WhatsApp number is linked to your mrAI account. Nothing was changed. Please ask the mrAI team to check your account.');
             }
             if (!projectId || !targetActorId) {
-              return await reply('I couldn’t identify the project or team member. Please tell me the project name and the person's name.');
+              return await reply('I couldn’t identify the project or team member. Please tell me the project name and the person’s name.');
             }
             const invitation = await projectService.createProjectWhatsAppLinkInvitation({
               actorId: actorResolution.actorId, projectId, targetActorId
