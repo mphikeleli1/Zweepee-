@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planProjectWorkReminders, validateProjectReminderPreference } from '../src/core/projects/projectReminderPolicy.js';
+import { planProjectWorkReminders, validateProjectReminderPreference, validateProjectReminderBeforeDispatch } from '../src/core/projects/projectReminderPolicy.js';
 
 const project = () => ({
   schemaVersion: 1, projectId: 'project-1', workspaceId: 'workspace-1', version: 4, status: 'ACTIVE',
@@ -38,12 +38,12 @@ test('disabled preferences create no reminders and no implicit recipients', () =
   assert.deepEqual(result.plans, []);
 });
 
-test('reminder planner skips past lead times and past due work', () => {
+test('reminder planner keeps a missed lead-time reminder due when the work itself is still upcoming', () => {
   const result = planProjectWorkReminders(project(), {
     now: 9.5 * 60 * 60 * 1000, preferences: [preference()]
   });
-  assert.equal(result.plans.length, 1);
-  assert.equal(result.plans[0].reminderKind, 'AT_DUE');
+  assert.equal(result.plans.length, 2);
+  assert.deepEqual(result.plans.map((plan) => plan.reminderKind), ['LEAD_TIME', 'AT_DUE']);
 });
 
 test('reminder planner fails closed on invalid consent, timezone, or cross-project preference', () => {
@@ -89,4 +89,46 @@ test('paused or completed projects produce no reminder or escalation plans', () 
     now: 0, preferences: [preference({ receiveEscalations: true })]
   });
   assert.deepEqual(result.plans, []);
+});
+
+test('dispatch guard rejects reminders after consent revocation, reassignment, closure or deadline change', () => {
+  const currentProject = project();
+  const preferenceNow = preference();
+  const planned = planProjectWorkReminders(currentProject, {
+    now: 0, preferences: [preferenceNow]
+  }).plans[0];
+  const row = {
+    dedupe_key: planned.dedupeKey, project_id: planned.projectId,
+    workspace_id: planned.workspaceId, work_item_id: planned.workItemId,
+    recipient_actor_id: planned.recipientActorId, reminder_kind: planned.reminderKind,
+    due_at: planned.dueAt, scheduled_at: planned.scheduledAt
+  };
+  const valid = validateProjectReminderBeforeDispatch({
+    project: currentProject, preference: preferenceNow, reminder: row,
+    now: planned.scheduledAt
+  });
+  assert.equal(valid.ok, true);
+
+  assert.equal(validateProjectReminderBeforeDispatch({
+    project: currentProject, preference: { ...preferenceNow, enabled: false, consentedAt: null },
+    reminder: row, now: planned.scheduledAt
+  }).code, 'PROJECT_REMINDER_NO_LONGER_VALID');
+
+  const reassigned = project();
+  reassigned.workItems[0].ownerActorId = 'another-actor';
+  assert.equal(validateProjectReminderBeforeDispatch({
+    project: reassigned, preference: preferenceNow, reminder: row, now: planned.scheduledAt
+  }).code, 'PROJECT_REMINDER_NO_LONGER_VALID');
+
+  const closed = project();
+  closed.workItems[0].status = 'DONE';
+  assert.equal(validateProjectReminderBeforeDispatch({
+    project: closed, preference: preferenceNow, reminder: row, now: planned.scheduledAt
+  }).code, 'PROJECT_REMINDER_NO_LONGER_VALID');
+
+  const rescheduled = project();
+  rescheduled.workItems[0].dueAt += 1000;
+  assert.equal(validateProjectReminderBeforeDispatch({
+    project: rescheduled, preference: preferenceNow, reminder: row, now: planned.scheduledAt
+  }).code, 'PROJECT_REMINDER_NO_LONGER_VALID');
 });
