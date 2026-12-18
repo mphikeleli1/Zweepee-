@@ -71,7 +71,7 @@ export class AgentFactory {
 
   collectData(agentId, data) {
     const record = this.drafts.get(agentId);
-    if (!record) throw new Error(`I couldn't find the saved business setup`);
+    if (!record) throw new Error("I couldn't find the saved business setup.");
 
     const agent = record.agent;
     if (data.location) agent.location = { ...agent.location, ...data.location };
@@ -102,7 +102,7 @@ export class AgentFactory {
 
   activate(agentId) {
     const record = this.drafts.get(agentId);
-    if (!record) throw new Error(`Draft agent ${agentId} not found`);
+    if (!record) throw new Error("I couldn't find the saved business setup.");
 
     const validation = this.validateConfig(record.agent);
     if (!validation.valid) {
