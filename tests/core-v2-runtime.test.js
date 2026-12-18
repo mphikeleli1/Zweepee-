@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCoreV2Runtime } from '../src/core/runtime.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
+import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
 
 test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
@@ -218,4 +219,24 @@ test('Core 2.0 default runtime exposes only its four implemented capability adap
       assert.deepEqual(item.supportedIntents, [], item.capabilityId + ' must remain disabled without an adapter');
     }
   }
+});
+
+
+test('Core 2.0 preserves the full back-office feature inventory without falsely enabling an unmigrated adapter', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+  });
+  const businessFeatures = CORE_V2_FEATURE_CATALOG.filter(feature =>
+    ['BUSINESS_HELP', 'TRADES_HIRE'].some(intent => feature.intent.includes(intent))
+  );
+  const ids = new Set(businessFeatures.map(feature => feature.id));
+  for (const id of [
+    'business.profiles_ledger',
+    'business.quote_preparation',
+    'business.invoice_preparation'
+  ]) assert.ok(ids.has(id), 'missing preserved back-office feature: ' + id);
+  assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').capabilityId, 'business.administration');
+  assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').availability, 'DISABLED');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').supportedIntents, []);
 });
