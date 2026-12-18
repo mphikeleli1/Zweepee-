@@ -205,3 +205,14 @@ The isolated Core 2.0 typed-event coordinator now claims the provider event in t
 Regression tests assert that duplicate typed events do not repeat modality preparation, Core interpretation or handler execution, and that failed interpretation is recorded rather than silently left in PROCESSING.
 
 This is an isolated coordinator improvement only. It does not replace the production Worker's existing WhatsApp inbound ledger, sender fencing, media preprocessing or legacy session engine, and it does not mean typed Core ingress is live in production. The production Worker remains on the existing interpretation bridge plus legacy deterministic handlers until the full state, adapter and recovery parity work is completed.
+
+
+## WhatsApp bridge boundary regression coverage (18 December 2026)
+
+The isolated createWhatsAppCoreBridge now has regression coverage for provider identity, text routing, BUTTON, LOCATION, AUDIO, VIDEO and STICKER preservation, sender-fence rejection before Core mutation, and malformed provider-event rejection. VIDEO and STICKER are preserved as distinct typed content values with opaque media references; they are not flattened into text.
+
+Validation on commit 66316abd538c3b8f2e3058627d13358fb54928f1 completed successfully:
+- Tests workflow run #6181 (run ID 50243284177): success.
+- Cloudflare Worker dry-run build #927 (run ID 50243284195): success.
+
+This remains boundary-level test coverage, not production integration. The production Worker still does not instantiate createCoreV2Runtime or route its authenticated webhook events through createWhatsAppCoreBridge. The runtime's typed-event coordinator also has no default modality adapters: BUTTON, LOCATION, AUDIO, DOCUMENT, IMAGE, VIDEO and STICKER require explicitly registered adapters. Until those adapters and the Worker state/recovery bridge are implemented and tested, typed Core ingress is not production-ready.
