@@ -6,10 +6,11 @@
 import { encryptCoreRecord, decryptCoreRecord, hasCoreRecordEncryptionKey } from '../persistence/encryptedRecord.js';
 
 const TABLE = 'core_v2_journeys';
+const recordContext = (record) => ({ table: TABLE, actorId: record.actorId, recordId: record.journeyId, version: record.version, status: record.status });
 
 async function decode(row, encryptionSecret) {
   if (!row || typeof row.record_json !== 'string') return null;
-  const record = await decryptCoreRecord(row.record_json, encryptionSecret);
+  const record = await decryptCoreRecord(row.record_json, encryptionSecret, { table: TABLE, actorId: row.actor_id, recordId: row.journey_id, version: row.version, status: row.status });
   if (!record || record.schemaVersion !== 1 || record.version !== row.version ||
       record.actorId !== row.actor_id || record.journeyId !== row.journey_id ||
       record.taskId !== row.task_id || record.status !== row.status) return null;
@@ -26,7 +27,7 @@ export function createD1JourneyStore(db, { encryptionSecret } = {}) {
 
   return Object.freeze({
     async insert(record) {
-      const encrypted = await encryptCoreRecord(record, encryptionSecret);
+      const encrypted = await encryptCoreRecord(record, encryptionSecret, recordContext(record));
       if (!encrypted) return false;
       const result = await db.prepare(
         `INSERT INTO ${TABLE} (journey_id, actor_id, task_id, status, version, record_json, created_at, updated_at)
@@ -46,7 +47,7 @@ export function createD1JourneyStore(db, { encryptionSecret } = {}) {
     },
 
     async compareAndSwap(actorId, journeyId, expectedVersion, nextRecord) {
-      const encrypted = await encryptCoreRecord(nextRecord, encryptionSecret);
+      const encrypted = await encryptCoreRecord(nextRecord, encryptionSecret, recordContext(nextRecord));
       if (!encrypted) return false;
       const result = await db.prepare(
         `UPDATE ${TABLE}
