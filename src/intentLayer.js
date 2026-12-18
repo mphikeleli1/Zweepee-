@@ -689,8 +689,19 @@ export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) 
   if (intent === 'BUSINESS_HELP' && entities?.business_operation === 'CREATE_QUOTE') {
     return { handler: 'BACK_OFFICE_QUOTE', dispatch: 'QUOTE_FLOW', destinationId: 'QUOTE', capability: 'quote-preparation', availability: 'CONNECTED' };
   }
+  if (intent === 'BUSINESS_HELP' && entities?.business_operation === 'CREATE_INVOICE') {
+    return { handler: 'BACK_OFFICE_INVOICE', dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE', capability: 'invoice-preparation', availability: 'CONNECTED' };
+  }
   if (intent === 'BUSINESS_HELP' && entities?.business_operation === 'CREATE_TRADES_QUOTE' && entities?.trade) {
     return { handler: 'BACK_OFFICE_TRADES', dispatch: 'TRADES_QUOTE_FLOW', destinationId: 'TRADES', capability: 'trades-quote-preparation', availability: 'CONNECTED' };
+  }
+  const ledgerDispatches = {
+    SHOW_OUTSTANDING: 'BACK_OFFICE_SHOW_OUTSTANDING', LIST_QUOTES: 'BACK_OFFICE_LIST_QUOTES',
+    LIST_INVOICES: 'BACK_OFFICE_LIST_INVOICES', LIST_CUSTOMERS: 'BACK_OFFICE_LIST_CUSTOMERS',
+    MARK_INVOICE_PAID: 'BACK_OFFICE_MARK_INVOICE_PAID', SEND_DOCUMENT: 'BACK_OFFICE_SEND_DOCUMENT'
+  };
+  if (intent === 'BUSINESS_HELP' && ledgerDispatches[entities?.business_operation]) {
+    return { handler: 'BACK_OFFICE_LEDGER', dispatch: ledgerDispatches[entities.business_operation], destinationId: 'BUSINESS_LEDGER', capability: 'business-ledger', availability: 'CONNECTED' };
   }
   const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] ||
     (intent === 'LEGAL_HELP' && (/\blegal\b/i.test(legalEvidence)) ? 'LEGAL' : null);
