@@ -16,6 +16,7 @@ import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createD1BusinessStateStore } from './business/d1BusinessStateStore.js';
+import { createD1BusinessLedgerStateStore } from './business/d1BusinessLedgerStateStore.js';
 import { createD1OrganizationAuthorityStore } from './organizations/d1OrganizationAuthorityStore.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
@@ -70,6 +71,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   }
   const approvalStore = createD1ApprovalStore(db);
   const businessStateStore = createD1BusinessStateStore(db, { encryptionSecret: coreRecordEncryptionSecret });
+  const businessLedgerStateStore = createD1BusinessLedgerStateStore(db, { encryptionSecret: coreRecordEncryptionSecret });
   const organizationAuthorityStore = createD1OrganizationAuthorityStore(db);
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
@@ -416,6 +418,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     eventStore,
     approvalStore,
     businessStateStore,
+    businessLedgerStateStore,
     organizationAuthorityStore,
     executionService: resolvedExecutionService,
     executionRegistry: universalExecutionRuntime?.registry || null,
