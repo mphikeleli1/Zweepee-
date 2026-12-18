@@ -216,3 +216,16 @@ Validation on commit 66316abd538c3b8f2e3058627d13358fb54928f1 completed successf
 - Cloudflare Worker dry-run build #927 (run ID 50243284195): success.
 
 This remains boundary-level test coverage, not production integration. The production Worker still does not instantiate createCoreV2Runtime or route its authenticated webhook events through createWhatsAppCoreBridge. The runtime's typed-event coordinator also has no default modality adapters: BUTTON, LOCATION, AUDIO, DOCUMENT, IMAGE, VIDEO and STICKER require explicitly registered adapters. Until those adapters and the Worker state/recovery bridge are implemented and tested, typed Core ingress is not production-ready.
+
+
+## Multiple active journey disambiguation (18 December 2026)
+
+Core 2.0 no longer rejects every inbound event simply because an actor has more than one active journey. The typed inbound coordinator now supplies all actor-owned active journey candidates, including each exact journey/question/version reference and its answer validator, to the interpreter. The interpreter must identify exactly one matching candidate before an ANSWER, HELP or MIXED disposition can refer to it. A new independent request can be recognised without being forced into an unfinished journey; an ambiguous or invalid reference fails closed. The legacy single-active-journey context remains the final prompt line for compatibility with existing consumers.
+
+Regression coverage verifies selection of the exact matching journey, rejection of unknown references, and typed inbound coordinator handoff of multiple active journeys. A follow-up CI run exposed two compatibility issues: NEW_REQUEST must retain a valid reference to the journey it is parking, and the new prompt line must not follow the legacy active-journey JSON line. Both were corrected.
+
+Validation on commit a9549695be1a15291e65cc6d3f3578503b56f01e completed successfully:
+- Tests workflow run ID 50244480053: success.
+- Cloudflare Worker dry-run build run ID 50244479971: success.
+
+This improves Core's interpretation and typed-coordinator boundary only. It does not yet wire the production Worker into the Core runtime, register production modality adapters, or migrate active legacy journey state.
