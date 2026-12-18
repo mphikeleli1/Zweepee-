@@ -1,3 +1,5 @@
+import { createPersonalMemoryStore } from '../memory/personalMemoryStore.js';
+
 /**
  * Shared, fail-closed settlement coordinator for signed Paystack webhooks and
  * audited operator recovery. Provider transaction IDs are never conflated with
@@ -97,40 +99,29 @@ export async function settleVerifiedFoodOrder({
       String(settledOrder.paystack_transaction_id || '') !== transactionId) {
     return { ok: false, reason: 'PAYMENT_NOT_DURABLY_VERIFIED', fulfillmentStarted: false };
   }
-  // A verified paid order is a confirmed life event. Save a small, encrypted
-  // memory record for the customer's own Personal Vault; never let memory failure
-  // delay payment settlement or courier fulfilment.
+  // A verified paid order is a confirmed personal event. Save it to the
+  // customer's encrypted, owner-isolated memory store. Memory failure never
+  // delays payment settlement or courier fulfilment.
   try {
-    const phone = String(settledOrder.customer_phone || '').replace(/[^0-9]/g, '');
-    const namespace = env?.USER_PASSPORT_DO;
-    if (phone && namespace?.idFromName && namespace?.get) {
-      const vault = namespace.get(namespace.idFromName('whatsapp:' + phone));
-      const items = String(settledOrder.item_name || '').slice(0, 300);
-      const response = await vault.fetch('https://user-passport-do/vault/record', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          category: 'purchases_and_orders',
-          source: 'PAID_FOOD_ORDER',
-          sourceId: String(settledOrder.order_id),
-          summary: 'Paid order at ' + String(settledOrder.restaurant_name || 'a restaurant').slice(0, 160),
-          details: {
-            merchant: String(settledOrder.restaurant_name || '').slice(0, 160),
-            items,
-            amountCents: amountCents,
-            currency: 'ZAR',
-            paidAt: Number(settledOrder.paid_at || paymentData.paidAt) || Date.now()
-          },
-          confidence: 'confirmed',
-          userConfirmed: false
-        })
-      });
-      if (!response.ok) {
-        console.warn('[personal-vault] verified food purchase was not saved:', response.status);
-      }
+    const owner = String(settledOrder.customer_phone || '').replace(/[^0-9]/g, '');
+    const memoryStore = createPersonalMemoryStore({
+      db: env.DB,
+      encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+    });
+    const merchant = String(settledOrder.restaurant_name || 'a restaurant').slice(0, 160);
+    const item = String(settledOrder.item_name || 'food order').slice(0, 300);
+    const remembered = await memoryStore.remember(owner, {
+      category: 'PURCHASE',
+      statement: 'Paid order at ' + merchant + ': ' + item + '. Total ZAR ' + (amountCents / 100).toFixed(2) + '.',
+      sourceType: 'CONNECTED_SERVICE',
+      sourceRef: String(settledOrder.order_id),
+      status: 'SYSTEM_VERIFIED'
+    });
+    if (!remembered.ok) {
+      console.warn('[personal-memory] verified food purchase was not saved:', remembered.code);
     }
-  } catch (vaultError) {
-    console.warn('[personal-vault] verified food purchase capture failed:', vaultError?.message || 'unknown');
+  } catch (memoryError) {
+    console.warn('[personal-memory] verified food purchase capture failed:', memoryError?.message || 'unknown');
   }
   const fulfillment = await fulfillOrder(settledOrder, reference);
   const booking = fulfillment?.booking || null;
