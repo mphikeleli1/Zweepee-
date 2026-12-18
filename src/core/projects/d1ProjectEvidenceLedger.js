@@ -9,6 +9,7 @@ const HASH = /^[a-f0-9]{64}$/;
 const REF = /^ev:[A-Za-z0-9_-]{16,128}$/;
 const STATES = new Set(['INITIATED','QUARANTINED','SCANNING','AVAILABLE','REJECTED','DELETE_PENDING','DELETED']);
 const CLASSIFICATIONS = new Set(['INTERNAL','CONFIDENTIAL','RESTRICTED']);
+const TRANSITION_FIELDS = new Set(['status','quarantineRef','storageRef','sha256','contentType','byteLength','scanProvider','scanResult','rejectionCode']);
 const TRANSITIONS = Object.freeze({
   INITIATED: new Set(['QUARANTINED','REJECTED']),
   QUARANTINED: new Set(['SCANNING','REJECTED']),
@@ -76,6 +77,7 @@ export function createD1ProjectEvidenceLedger(db) {
       const current = await this.get({ evidenceId, projectId, workspaceId });
       if (!current) return { ok: false, code: 'PROJECT_EVIDENCE_NOT_FOUND' };
       if (current.version !== expectedVersion) return { ok: false, code: 'PROJECT_EVIDENCE_VERSION_CONFLICT' };
+      if (Object.keys(next).some((key) => !TRANSITION_FIELDS.has(key))) return { ok: false, code: 'PROJECT_EVIDENCE_TRANSITION_INVALID' };
       if (!TRANSITIONS[current.status]?.has(next.status)) return { ok: false, code: 'PROJECT_EVIDENCE_TRANSITION_NOT_ALLOWED' };
       const updated = { ...current, ...next, version: current.version + 1, updatedAt: now };
       if (!validTransition(updated)) return { ok: false, code: 'PROJECT_EVIDENCE_TRANSITION_INVALID' };
