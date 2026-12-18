@@ -5099,15 +5099,11 @@ export class WhatsAppSessionEngine {
     // 4. New User Onboarding Check
     let userProfile = await this.onboardingEngine.getUserProfile(waId);
     const isPendingBusinessClarificationAnswer =
-      !!session.pendingBusinessOperationClarification &&
-      activeJourneyAnswer('business-operation-clarification');
-    console.log('[onboarding-gate] business-clarification ownership', JSON.stringify({
-      pendingInSession: !!session.pendingBusinessOperationClarification,
-      pendingInGateSession: !!gateSession.pendingBusinessOperationClarification,
-      activeAnswer: gateInterpretation?.interpretation?.active_journey_response?.is_answer === true,
-      journeyType: String(gateInterpretation?.interpretation?.active_journey_response?.journey_type || ''),
-      bypass: isPendingBusinessClarificationAnswer
-    }));
+      (!!session.pendingBusinessOperationClarification &&
+        activeJourneyAnswer('business-operation-clarification')) ||
+      (internalDispatch?.intent === 'BUSINESS_HELP' &&
+        ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(internalDispatch.dispatch) &&
+        typeof internalDispatch.evidence === 'string' && !!internalDispatch.evidence.trim());
     if (!userProfile && !isPendingBusinessClarificationAnswer) {
       if (!session.onboardingStep) {
         session.onboardingStep = 'ONBOARDING_START';
