@@ -493,3 +493,14 @@ A first live Core-owned request cannot be enabled until all of the following are
 ### Current decision
 
 No Worker routing change is made in this step. The safe next implementation unit is an integration harness that composes the real Worker claim, bridge-produced envelope, callback facade and Core runtime under test, with a deliberately limited allowlist of intents and explicit assertions that legacy journeys and unsupported capabilities never dispatch. Only after that harness proves no duplicate interpretation, claim, send or execution should the Worker path be wired. Production remains on its current handlers; PR #296 remains draft and unmerged.
+
+
+## Unsupported Core intent returns to the Worker without consuming its claim (18 December 2026)
+
+The first unsupported-capability regression exposed an important distinction: a capability that has not migrated is not a failed Core execution. Marking the inbound event UNCERTAIN would prevent the existing Worker route from safely handling the same request.
+
+The coordinator now returns an explicit `handoffToWorker: true` result for `CAPABILITY_UNAVAILABLE` before any Core task persistence or adapter dispatch. The inbound wrapper recognizes this outcome and deliberately does not call `complete` or `markRecoveryRequired`. The original Worker claim remains PROCESSING under its original token, so the caller can continue through the established service route and retain responsibility for final acknowledgement.
+
+The harness asserts that the exact bridge envelope is reused, no second interpretation occurs, no Core task is prepared, and neither completion nor recovery/quarantine is invoked for the unsupported capability.
+
+This is a Core hand-back contract and regression test, not yet a live Worker handoff. `src/worker.js` still does not instantiate the Core runtime or consume this result. The next integration step must wire the explicit hand-back into the real Worker request path while preserving the same claim, sender lock, complete legacy-journey inventory and tracked transport. No production routing or deployment has changed.
