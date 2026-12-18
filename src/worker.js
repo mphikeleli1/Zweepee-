@@ -2015,7 +2015,7 @@ const worker = {
               : googleAccountTask.entities?.capability;
             const capabilityText = String(capabilityEntity || '').toLowerCase();
             const requestedCapabilities = [];
-            const requestsAllWorkspace = /\\b(all|everything|workspace|all services)\\b/.test(capabilityText);
+            const requestsAllWorkspace = /\b(all|everything|workspace|all services)\b/.test(capabilityText);
             if (requestsAllWorkspace) {
               requestedCapabilities.push('workspace');
             } else {
