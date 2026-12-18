@@ -87,7 +87,8 @@ function fakeDb() {
             : null;
         }
         if (sql.includes('SELECT l.actor_id') &&
-            sql.includes('FROM core_v2_whatsapp_actor_links l')) {
+            sql.includes('FROM core_v2_whatsapp_actor_links l') &&
+            !sql.includes('SELECT l.actor_id, l.provider')) {
           const [provider, cutoff, sender, senderChat] = values;
           for (const link of links.values()) {
             const event = events.get(key(link.provider, link.inbound_message_id));
