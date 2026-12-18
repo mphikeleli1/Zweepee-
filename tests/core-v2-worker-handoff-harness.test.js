@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createCoreV2Runtime } from '../src/core/runtime.js';
+import { createPreclaimedWhatsAppInboundEventStore } from '../src/core/transport/preclaimedWhatsAppInboundEventStore.js';
+import { interpretWhatsAppWithCore } from '../src/core/compatibility/whatsappIntentBridge.js';
+
+function makeDb() {
+  return {
+    prepare() {
+      return {
+        bind() {
+          return {
+            async run() { return { success: true, meta: { changes: 1 } }; },
+            async first() { return null; },
+            async all() { return { results: [] }; }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+    }
+  };
+}
+
+test('Worker handoff harness binds the exact bridge envelope to one existing Worker claim', async () => {
+  const message = 'Hello mrAI';
+  const calls = { bind: [], assert: 0, phase: 0, prepared: 0, complete: 0, recovery: 0, claim: 0, interpreter: 0 };
+  const workerIdentity = {
+    provider: 'GREEN_API',
+    eventId: 'worker-message-001',
+    actorId: '27820000000',
+    token: 'worker-claim-token-001'
+  };
+  const eventStore = createPreclaimedWhatsAppInboundEventStore({
+    identity: workerIdentity,
+    async bindCoreMessageHash(identity) {
+      calls.bind.push(identity.messageHash);
+      return { ok: true };
+    },
+    async assertClaimOwnership(identity) {
+      calls.assert += 1;
+      assert.equal(identity.token, workerIdentity.token);
+      return true;
+    },
+    async markPhase() { calls.phase += 1; return { ok: true }; },
+    async recordPreparedResult() { calls.prepared += 1; return { ok: true }; },
+    async complete() { calls.complete += 1; return { ok: true }; },
+    async markRecoveryRequired() { calls.recovery += 1; return { ok: true }; }
+  });
+
+  const bridge = await interpretWhatsAppWithCore({
+    AI: {
+      async run() {
+        calls.interpreter += 1;
+        return { response: JSON.stringify({
+          schemaVersion: '2.0',
+          interpretationId: 'worker-handoff-envelope',
+          language: 'en',
+          tasks: [],
+          journey: { disposition: 'NONE' }
+        }) };
+      }
+    }
+  }, message);
+
+  assert.equal(bridge.ok, true);
+  assert.ok(bridge.validatedEnvelope);
+  const runtime = createCoreV2Runtime({
+    env: {
+      DB: makeDb(),
+      AI: { async run() { throw new Error('A second interpretation is forbidden'); } },
+      EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456'
+    },
+    interpretInbound: async () => {
+      throw new Error('The Worker-validated envelope must be reused exactly');
+    },
+    inboundEventStore: eventStore
+  });
+
+  const result = await runtime.coordinateInbound({
+    message,
+    actorId: workerIdentity.actorId,
+    provider: workerIdentity.provider,
+    eventId: workerIdentity.eventId,
+    eventTimestamp: Date.now(),
+    validatedEnvelope: bridge.validatedEnvelope,
+    legacyJourneyContextPresent: false
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(calls.interpreter, 1);
+  assert.equal(calls.bind.length, 1);
+  assert.match(calls.bind[0], /^[a-f0-9]{64}$/);
+  assert.ok(calls.assert >= 1);
+  assert.equal(calls.complete, 1);
+  assert.equal(calls.recovery, 0);
+});
