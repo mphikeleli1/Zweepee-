@@ -183,3 +183,27 @@ As of this review:
 - The production Worker does not yet instantiate the Core 2.0 runtime. This branch is not a production cutover.
 
 These limitations are blockers to claiming full multi-user organisational readiness. No production data or routing is changed by this review.
+
+
+## 14. Source-level findings from the first architecture pass
+
+The following are confirmed in the current branch source, not hypothetical design concerns:
+
+- Migration 0055 keys durable journeys by actor and journey ID; its active-journey uniqueness rule is one active journey per actor.
+- Migration 0057 keys tasks by actor and task ID. The task manager creates actor-owned task records and retrieves/transitions them using actor ID.
+- The journey manager creates, reads, interrupts, resumes and advances journeys using actor ID as the owner.
+- Migration 0056 keys approvals by actor and approval ID. The approval store serialises approval records as ordinary JSON rather than using the encrypted Core record envelope used by task and journey stores.
+- The execution gateway binds preparation and approval to actor, task, provider/domain/action, target account, payload/preview hashes and preview version. It does not yet bind a general organisation, legal entity, department/team scope, resource policy version or acting-on-behalf-of principal.
+- The current authority store is separate from the execution gateway. The existence of an authority decision API does not prove every task read, action preparation, approval consumption and provider execution is checking organisational authority.
+- The current authority audit API is a callable helper, not a mandatory transactional audit trail around every grant, denial, revocation, membership change or execution decision.
+- Current Core journey/task stores do not provide a shared team-owned queue or multi-person access model.
+
+### Consequences
+
+1. Simply adding team IDs to the current task rows would leave ownership, retrieval, approval and execution semantics actor-centric.
+2. A manager could not safely see shared work merely by being assigned a role; every read and transition needs a scope-aware policy check.
+3. Approval records need confidentiality protection and must bind the organisation/resource context and relevant versions, not only actor/task/action.
+4. The single-active-journey-per-actor invariant is a personal conversation-continuity rule, not an organisational workflow model. Shared work items must support concurrent participants without turning one person's chat journey into the owner of the whole process.
+5. A person chatting on behalf of a team must remain individually accountable. The system must record both the human actor and the organisational principal/context, without treating the team name as an authenticated person.
+
+These findings reinforce the reset decision: build a generic organisation/resource/policy/work model before enabling team invitations or shared execution.
