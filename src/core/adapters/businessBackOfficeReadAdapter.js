@@ -36,7 +36,16 @@ function operationOf(task) {
   const entity = Array.isArray(task?.entities)
     ? task.entities.find((item) => item?.type === 'operation')
     : null;
-  return READ_OPERATIONS[normalize(entity?.value)] || null;
+  const value = normalize(entity?.value);
+  if (READ_OPERATIONS[value]) return READ_OPERATIONS[value];
+  // Canonicalise only the AI-extracted operation entity, never the raw inbound
+  // message. These suffix families are read-only and cannot select a write.
+  if (value.endsWith('quotes')) return 'LIST_QUOTES';
+  if (value.endsWith('invoices') && !value.includes('outstanding')) return 'LIST_INVOICES';
+  if (value.endsWith('customers')) return 'LIST_CUSTOMERS';
+  if (value.includes('outstanding') || value.includes('owesme')) return 'SHOW_OUTSTANDING';
+  if (value.includes('businessprofile') || value.includes('businessdetails')) return 'SHOW_BUSINESS_PROFILE';
+  return null;
 }
 
 function render(operation, ledger, profile) {
