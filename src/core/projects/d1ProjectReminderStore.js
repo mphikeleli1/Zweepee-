@@ -226,6 +226,13 @@ export function createD1ProjectReminderStore(db) {
             providerTimestamp, receivedAt, failureCode).run();
         const duplicate = Number(inserted?.meta?.changes || 0) !== 1;
         if (duplicate) return { ok: true, matched: true, duplicate: true, status: normalized };
+        const latestReceipt = await db.prepare(`SELECT MAX(provider_timestamp) AS latest_timestamp
+          FROM core_v2_project_reminder_delivery_receipts
+          WHERE outbox_dedupe_key=?`).bind(matched.dedupe_key).first();
+        if (Number.isSafeInteger(latestReceipt?.latest_timestamp) &&
+            providerTimestamp < latestReceipt.latest_timestamp) {
+          return { ok: true, matched: true, duplicate: false, stale: true, status: normalized };
+        }
         const result = await db.prepare(`UPDATE core_v2_project_reminder_outbox
           SET delivery_status = CASE
                 WHEN delivery_status='READ' THEN 'READ'
@@ -236,7 +243,7 @@ export function createD1ProjectReminderStore(db) {
               delivered_at = CASE WHEN ? IN ('DELIVERED','READ') THEN COALESCE(delivered_at, ?) ELSE delivered_at END,
               read_at = CASE WHEN ?='READ' THEN COALESCE(read_at, ?) ELSE read_at END,
               delivery_failure_code = CASE
-                WHEN ? IN ('DELIVERED','READ') THEN NULL
+                WHEN ? IN ('SENT','DELIVERED','READ') THEN NULL
                 WHEN ? IN ('FAILED','UNDELIVERABLE','SUSPENDED') THEN ?
                 ELSE delivery_failure_code END,
               updated_at=MAX(updated_at, ?)
