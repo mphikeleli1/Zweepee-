@@ -1,3 +1,5 @@
+import { PLAIN_LANGUAGE_INSTRUCTIONS } from '../core/presentation/plainLanguage.js';
+
 /**
  * AI-assisted employment intelligence.
  *
@@ -99,6 +101,7 @@ export async function analyseEmploymentFitWithAI(env, profile = {}, vacancy = {}
     {
       role: 'system',
       content: [
+        ...PLAIN_LANGUAGE_INSTRUCTIONS,
         'You are an employment evidence analyst for South African job seekers.',
         'The candidate may describe work informally, colloquially, or in imperfect English. Identify relevant transferable experience without judging writing quality.',
         'Use only the supplied vacancy and candidate evidence. Never invent qualifications, licences, years, achievements, authority, or responsibilities.',
@@ -202,6 +205,7 @@ export async function draftEmploymentNarrativeWithAI(env, profile = {}, vacancy 
     {
       role: 'system',
       content: [
+        ...PLAIN_LANGUAGE_INSTRUCTIONS,
         'You are a professional CV and application writer for South African job seekers.',
         'The candidate may describe work informally, colloquially, or with imperfect grammar. Improve clarity, structure and professional wording without judging the person.',
         'Use only the supplied candidate evidence and vacancy facts. Do not invent qualifications, years, metrics, achievements, licences, authority, job titles, employers or responsibilities.',
@@ -270,6 +274,7 @@ export async function rankEmploymentVacanciesWithAI(env, profile = {}, vacancies
     {
       role: 'system',
       content: [
+        ...PLAIN_LANGUAGE_INSTRUCTIONS,
         'You are a semantic job matching analyst for South African job seekers.',
         'Find direct and transferable fit, including informal work, practical skills and different wording for equivalent duties.',
         'Do not judge writing quality. Do not invent candidate facts, qualifications, licences, years, authority or experience.',
