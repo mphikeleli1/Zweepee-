@@ -5,7 +5,7 @@
  */
 const ID=/^[A-Za-z0-9:_-]{1,128}$/;
 export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalStorage,authorize,now=()=>Date.now()}={}) {
-  if(!ledger||typeof ledger.get!=='function'||typeof ledger.transition!=='function') throw new TypeError('A durable evidence ledger is required');
+  if(!ledger||typeof ledger.get!=='function'||typeof ledger.transition!=='function'||typeof ledger.listPendingDeletes!=='function') throw new TypeError('A durable evidence ledger is required');
   for(const storage of [quarantineStorage,finalStorage]) if(!storage||typeof storage.delete!=='function') throw new TypeError('Identity-scoped storage deletion adapters are required');
   if(typeof authorize!=='function') throw new TypeError('A trusted evidence deletion authorization callback is required');
   if(typeof now!=='function') throw new TypeError('A trusted clock is required');
@@ -57,6 +57,18 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
         pending=transition.record;
       }
       return purge(actorId,pending);
+    },
+    async recoverPending({systemActorId,limit=50}={}) {
+      if(!ID.test(systemActorId||'')||!Number.isSafeInteger(limit)||limit<1||limit>200)
+        return {ok:false,code:'PROJECT_EVIDENCE_RECOVERY_INPUT_INVALID'};
+      const pending=await ledger.listPendingDeletes({limit});
+      if(!pending?.ok) return pending;
+      const results=[];
+      for(const record of pending.records) {
+        results.push(await this.retry({actorId:systemActorId,workspaceId:record.workspaceId,
+          projectId:record.projectId,evidenceId:record.evidenceId}));
+      }
+      return {ok:true,processed:results.length,results};
     },
     async retry({actorId,workspaceId,projectId,evidenceId}={}) {
       if(![actorId,workspaceId,projectId,evidenceId].every(v=>ID.test(v||'')))
