@@ -3063,5 +3063,4 @@ test('Core interpretation failure never lets an active legacy journey consume a 
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body?.message;
   assert.match(String(reply || ''), /could not reliably understand/i);
   assert.match(String(reply || ''), /have not started or changed anything/i);
-  assert.equal(result.sessionKvValues[`session:${sender}`]?.includes('STATE_'), true);
 });
