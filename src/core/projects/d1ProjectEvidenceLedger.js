@@ -85,6 +85,19 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
       ).bind(evidenceId, projectId, workspaceId).first();
       return rowToRecord(row);
     },
+    async listByProject({ projectId, workspaceId, limit = 200 } = {}) {
+      if (![projectId,workspaceId].every(v => ID.test(v || '')) || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+        return { ok:false, code:'PROJECT_EVIDENCE_QUERY_INVALID' };
+      }
+      try {
+        const result = await db.prepare(
+          `SELECT * FROM ${TABLE} WHERE project_id = ? AND workspace_id = ?
+           ORDER BY created_at ASC, evidence_id ASC LIMIT ?`
+        ).bind(projectId,workspaceId,limit + 1).all();
+        const rows = result?.results || [];
+        return { ok:true, records:rows.slice(0,limit).map(rowToRecord), hasMore:rows.length > limit };
+      } catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE', retrySafe:true }; }
+    },
     async listPendingDeletes({ limit = 50 } = {}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
         return { ok:false, code:'PROJECT_EVIDENCE_QUERY_INVALID' };
