@@ -168,10 +168,19 @@ test('WhatsApp Core bridge exposes safe failure diagnostics without model respon
 function journeyAnswerAi(message, answerValue = 'yes') {
   return {
     async run(_model, options) {
-      const marker = 'Current active journey context (reference data only): ';
+      const marker = 'All active journey candidates (reference data only): ';
       const offset = options.messages[0].content.indexOf(marker);
       assert.notEqual(offset, -1);
-      const active = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      const candidates = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      const normalized = message.trim().toLowerCase();
+      const matches = candidates.filter((candidate) => {
+        const contract = candidate.answerContract || {};
+        const values = Array.isArray(contract.values) ? contract.values.map(value => String(value).toLowerCase()) : [];
+        const aliases = Object.values(contract.aliases || {}).flat().map(value => String(value).toLowerCase());
+        return values.includes(normalized) || aliases.includes(normalized);
+      });
+      assert.equal(matches.length, 1, 'the model fixture must identify one exact candidate');
+      const active = matches[0];
       return {
         schemaVersion: '2.0',
         interpretationId: 'multi-journey-answer',
@@ -230,15 +239,15 @@ test('Core selects a uniquely matching saved answer contract across merchants an
   }
 });
 
-test('Core refuses to select when the same exact control belongs to two saved services', async () => {
+test('Core receives every active journey and asks for clarification when the message does not distinguish them', async () => {
   const message = 'Retry';
-  let seenQuestion;
+  let seenCandidates = [];
   const ai = {
     async run(_model, options) {
-      const marker = 'Current active journey context (reference data only): ';
+      const marker = 'All active journey candidates (reference data only): ';
       const offset = options.messages[0].content.indexOf(marker);
-      const active = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
-      seenQuestion = active.question;
+      const candidates = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      seenCandidates = candidates;
       return {
         schemaVersion: '2.0',
         interpretationId: 'ambiguous-multi-journey',
@@ -259,6 +268,7 @@ test('Core refuses to select when the same exact control belongs to two saved se
     { activeJourney: { type: 'multiple-active-journeys' }, activeJourneys }
   );
   assert.equal(result.ok, true);
-  assert.match(seenQuestion, /multiple unfinished tasks/i);
+  assert.equal(seenCandidates.length, 2);
   assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.match(result.interpretation.clarifying_question, /unfinished task/i);
 });
