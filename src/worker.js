@@ -6,6 +6,7 @@ import { runGreenApiProjectReminderDeliveryPage } from './core/projects/projectR
 import { createD1ProjectReminderStore } from './core/projects/d1ProjectReminderStore.js';
 import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
 import { createD1OrganizationAuthorityStore } from './core/organizations/d1OrganizationAuthorityStore.js';
+import { formatProjectReminderStatus, formatProjectReminderCount } from './core/presentation/plainLanguage.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
@@ -2047,30 +2048,30 @@ const worker = {
                 messageId: inboundMessageId, processingToken: inboundEventClaim.token
               });
               return await reply(redeemed.ok
-                ? '✅ Your WhatsApp account is now linked to your mrAI project identity. You can receive project reminders only where you have separately opted in.'
+                ? '✅ Your WhatsApp number is now linked to this project. You'll receive reminders only if you've turned them on for this project.'
                 : redeemed.code === 'WHATSAPP_LINK_CODE_INVALID' || redeemed.code === 'WHATSAPP_LINK_INVITATION_EXPIRED'
-                  ? 'That linking code is invalid or has expired. Ask the project owner to issue a new one. No account was linked.'
-                  : 'I could not complete that account link safely. The code may already have been used or this WhatsApp identity may not be verified. No reminder has been sent.');
+                  ? 'That one-time code is wrong or has expired. Ask the project owner for a new one. Your WhatsApp number has not been linked.'
+                  : 'I couldn't connect this WhatsApp number. The code may have been used already, or this may not be the number the project owner invited. No reminder has been sent.');
             }
             if (actorResolution?.ok !== true) {
-              return await reply('I couldn't confirm that this WhatsApp account is linked to you. Nothing was changed. Please ask the mrAI team to check the account setup.');
+              return await reply('I couldn't confirm that this WhatsApp number is linked to your mrAI account. Nothing was changed. Please ask the mrAI team to check your account.');
             }
             if (!projectId || !targetActorId) {
-              return await reply('To link a team member, I need the project ID and that person's account ID for the project. I'll create a private, one-time code for you to share with them.');
+              return await reply('I couldn't identify the project or team member. Please tell me the project name and the person's name.');
             }
             const invitation = await projectService.createProjectWhatsAppLinkInvitation({
               actorId: actorResolution.actorId, projectId, targetActorId
             });
             if (!invitation.ok) {
               return await reply(invitation.code === 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT'
-                ? 'That person is not listed as the project owner or as someone responsible for a task. I haven't sent an invitation.'
+                ? 'That person isn't listed as the project owner or as someone who works on the project. I haven't sent an invitation.'
                 : invitation.code === 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED'
                   ? 'You aren't allowed to invite this team member. Ask the project owner to help.'
-                  : 'I couldn't create the invitation. Please check the project and team member details with the project owner. Nothing was linked.');
+                  : 'I couldn't create the invitation. Please check the project and team member's details with the project owner. Nothing was linked.');
             }
-            return await reply('🔐 One-time WhatsApp link code: *' + invitation.code +
+            return await reply('🔐 One-time WhatsApp code: *' + invitation.code +
               '*\nExpires: ' + new Date(invitation.expiresAt).toISOString() +
-              '\nShare this code privately with the intended project member. They must send the code to mrAI from their own Green-API WhatsApp chat. The code is single-use; do not post it in a group.');
+              '\nShare this code privately with the intended project member. They must send the code to mrAI from their own WhatsApp account. The code is single-use; do not post it in a group.');
           }
           if (whatsappUnlinkTask) {
             if (actorResolution?.ok !== true) {
@@ -2086,11 +2087,11 @@ const worker = {
             });
             return await reply(revoked.ok
               ? 'Your WhatsApp account is no longer linked to this project. mrAI won't send project reminders to this account.'
-              : 'No active WhatsApp account link was found to revoke. No other project data was changed.');
+              : 'This WhatsApp number isn't linked to the project, so there's nothing to disconnect. No other project information was changed.');
           }
           if (reminderStatusTask) {
             const projectId = String(reminderStatusTask.entities?.project_id || '').trim();
-            if (!projectId) return await reply('Which project should I check? You can send its name or ID.');
+            if (!projectId) return await reply('Which project should I check? Please tell me its name.');
             if (actorResolution?.ok !== true) {
               return await reply('I couldn't confirm that this WhatsApp account is linked to you. No project information was changed.');
             }
@@ -2104,22 +2105,17 @@ const worker = {
             });
             if (!status.ok) {
               return await reply(status.code === 'PROJECT_ACCESS_NOT_AUTHORIZED'
-                ? 'You aren't allowed to view reminders for that project. Ask the project owner to help.'
-                : 'I couldn't check the reminders. Please check the project name or ID and try again.');
+                ? 'You don't have access to reminders for that project. Ask the project owner to help.'
+                : 'I couldn't find that project. Check its name and try again.');
             }
-            const totals = new Map();
-            for (const item of status.counts) {
-              const key = item.deliveryStatus || item.state;
-              totals.set(key, (totals.get(key) || 0) + item.count);
-            }
-            const lines = [...totals.entries()].map(([key, count]) => '• ' + key + ': ' + count);
+            const lines = status.counts.map(item => '• ' + formatProjectReminderCount(item));
             const latest = status.recent.slice(0, 5).map(item =>
-              '• ' + item.reminderKind + ' — ' + item.state + ' / ' + item.deliveryStatus
+              '• ' + formatProjectReminderStatus(item)
             );
             return await reply('📊 *Project reminders*\n' +
               (lines.length ? lines.join('\n') : 'No reminders recorded yet.') +
               (latest.length ? '\n\n*Latest activity*\n' + latest.join('\n') : '') +
-              '\n\n*Sent* means the message was accepted. *Delivered* means it reached WhatsApp. *Read* means WhatsApp says it was opened. You may not see whether it was read if the recipient has turned that feature off.');
+              '\n\n*Sent* means WhatsApp accepted the message. *Delivered* means it reached the person. *Opened* means WhatsApp says they opened it. You may not see whether it was opened if they have turned off the setting that shows when a message is opened.');
           }
         }
 

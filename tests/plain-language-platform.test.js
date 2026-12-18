@@ -7,6 +7,7 @@ import { formatOrchestrationPlan, formatOrchestrationStatus } from '../src/inten
 import { HEAVYWEIGHT_GUIDES } from '../src/lib/heavyweightGuides.js';
 import { P2PCommerceEngine } from '../src/trust/p2pFeatures.js';
 import { renderWhatsAppCoreOutcome } from '../src/core/transport/whatsappCoreResponse.js';
+import { formatProjectReminderStatus, formatProjectReminderCount } from '../src/core/presentation/plainLanguage.js';
 
 test('Google connection messages explain access in everyday language', () => {
   const connected = buildGoogleConnectionResultMessage({
@@ -136,4 +137,14 @@ test('saved-request replies do not expose internal task wording', () => {
   const result = renderWhatsAppCoreOutcome({ ok: true, outcome: 'INBOUND_EVENT_TASK_QUEUED' });
   assert.match(result.text, /saved your new request/);
   assert.doesNotMatch(result.text, /task/i);
+});
+
+test('project reminder updates translate internal reminder states into plain language', () => {
+  const latest = formatProjectReminderStatus({
+    reminderKind: 'LEAD_TIME', state: 'SENT', deliveryStatus: 'DELIVERED'
+  });
+  assert.equal(latest, 'Before the due date — Sent — Delivered');
+  const count = formatProjectReminderCount({ deliveryStatus: 'READ', count: 2 });
+  assert.equal(count, 'Opened: 2');
+  assert.doesNotMatch(latest + count, /LEAD_TIME|DELIVERED|READ|SENT/);
 });
