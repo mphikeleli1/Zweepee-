@@ -3,14 +3,17 @@ import { buildGmailRawMessage } from './gmail.js';
 const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const API = 'https://www.googleapis.com';
-// Minimum scopes for the Google operations currently implemented.
-// gmail.modify already covers read/send/archive/trash; drive.file is per-file
-// access and supports the Docs API. Unimplemented APIs are not requested.
+// Capability-specific OAuth grants. A Gmail connection does not grant Drive
+// or Calendar access, and vice versa. Drive/Docs use per-file access.
+export const GOOGLE_IDENTITY_SCOPES = Object.freeze(['openid','email','profile']);
+export const GOOGLE_CAPABILITY_SCOPES = Object.freeze({
+  gmail: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/gmail.modify']),
+  calendar: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/calendar.events']),
+  drive: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/drive.file']),
+  docs: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/drive.file'])
+});
 export const GOOGLE_WORKSPACE_SCOPES = Object.freeze([
-  'openid','email','profile',
-  'https://www.googleapis.com/auth/gmail.modify',
-  'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/drive.file'
+  ...new Set(Object.values(GOOGLE_CAPABILITY_SCOPES).flat())
 ]);
 export const GOOGLE_REQUIRED_SCOPES = Object.freeze({
   gmail: 'https://www.googleapis.com/auth/gmail.modify',
@@ -199,9 +202,13 @@ export class GoogleWorkspaceOAuth {
     this.secret = secret; this.fetchImpl = fetchImpl.bind(globalThis);
   }
 
-  async createAuthorizationUrl({ userId, returnTo = 'whatsapp', scopes = SCOPES }) {
+  async createAuthorizationUrl({ userId, returnTo = 'whatsapp', capability = null, scopes = null }) {
     userId = need(userId,'userId');
-    const requestedScopes = parseGrantedScopes(scopes.join(' '));
+    const selectedScopes = scopes || (capability
+      ? GOOGLE_CAPABILITY_SCOPES[String(capability).toLowerCase()]
+      : GOOGLE_IDENTITY_SCOPES);
+    if (!Array.isArray(selectedScopes)) throw new Error('GOOGLE_OAUTH_CAPABILITY_NOT_SUPPORTED');
+    const requestedScopes = parseGrantedScopes(selectedScopes.join(' '));
     if (!requestedScopes.length || requestedScopes.some(scope => !SCOPES.includes(scope) && !['openid','email','profile'].includes(scope))) {
       throw new Error('GOOGLE_OAUTH_SCOPE_REQUEST_NOT_ALLOWED');
     }
