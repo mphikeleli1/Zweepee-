@@ -1,3 +1,47 @@
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isCents = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 1000000000000;
+const isText = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max;
+const hasOnlyKeys = (value, allowed) => isRecord(value) && Object.keys(value).every(key => allowed.includes(key));
+
+function validateToolCall(name, args) {
+  if (!isRecord(args)) return 'arguments must be an object';
+  const contracts = {
+    discover_supply_demand: {
+      allowed: ['query', 'vertical', 'maxBudgetCents'],
+      required: ['query'],
+      validate: value => isText(value.query, 500) &&
+        (value.vertical === undefined || ['COMMERCE', 'JOBS', 'PROPERTY', 'TRAVEL', 'BUNDLE'].includes(value.vertical)) &&
+        (value.maxBudgetCents === undefined || isCents(value.maxBudgetCents))
+    },
+    post_supply_offer: {
+      allowed: ['agentId', 'itemName', 'askingPriceCents', 'category'],
+      required: ['agentId', 'itemName', 'askingPriceCents'],
+      validate: value => isText(value.agentId, 120) && isText(value.itemName, 200) &&
+        isCents(value.askingPriceCents) &&
+        (value.category === undefined || isText(value.category, 80))
+    },
+    negotiate_a2a_deal: {
+      allowed: ['buyerMaxCents', 'askingPriceCents', 'sellerMinCents'],
+      required: ['buyerMaxCents', 'askingPriceCents', 'sellerMinCents'],
+      validate: value => isCents(value.buyerMaxCents) && isCents(value.askingPriceCents) &&
+        isCents(value.sellerMinCents) && value.sellerMinCents <= value.askingPriceCents
+    },
+    request_transaction_checkout: {
+      allowed: ['buyerAgentId', 'sellerAgentId', 'agreedPriceCents', 'itemDescription'],
+      required: ['buyerAgentId', 'sellerAgentId', 'agreedPriceCents'],
+      validate: value => isText(value.buyerAgentId, 120) && isText(value.sellerAgentId, 120) &&
+        isCents(value.agreedPriceCents) &&
+        (value.itemDescription === undefined || isText(value.itemDescription, 200))
+    }
+  };
+  const contract = contracts[name];
+  if (!contract) return null;
+  if (!hasOnlyKeys(args, contract.allowed)) return 'arguments contain unsupported fields';
+  if (contract.required.some(key => args[key] === undefined)) return 'required arguments are missing';
+  if (!contract.validate(args)) return 'arguments do not satisfy the tool contract';
+  return null;
+}
+
 /**
  * Open Model Context Protocol (MCP) Server Adapter for myAI™
  * Provides JSON-RPC 2.0 endpoints for external AI agents (Meta AI, Claude/Anthropic, OpenAI, Google A2A, Mastra)
@@ -22,52 +66,56 @@ export class MCPServerAdapter {
         inputSchema: {
           type: 'object',
           properties: {
-            query: { type: 'string', description: 'Search intent query' },
-            vertical: { type: 'string', description: 'COMMERCE | JOBS | PROPERTY | TRAVEL | BUNDLE' },
-            maxBudgetCents: { type: 'number', description: 'Budget limit in Rand cents' }
+            query: { type: 'string', minLength: 1, maxLength: 500, description: 'Search intent query' },
+            vertical: { type: 'string', enum: ['COMMERCE', 'JOBS', 'PROPERTY', 'TRAVEL', 'BUNDLE'] },
+            maxBudgetCents: { type: 'integer', minimum: 0, maximum: 1000000000000, description: 'Budget limit in Rand cents' }
           },
-          required: ['query']
+          required: ['query'],
+          additionalProperties: false
         }
       },
       {
         name: 'post_supply_offer',
-        description: 'Allows external Personal or Business Agents to register structured offers in the myAI open network.',
+        description: 'Reserved tool. Offer registration is not implemented; calls create no offer.',
         inputSchema: {
           type: 'object',
           properties: {
-            agentId: { type: 'string' },
-            itemName: { type: 'string' },
-            askingPriceCents: { type: 'number' },
-            category: { type: 'string' }
+            agentId: { type: 'string', minLength: 1, maxLength: 120 },
+            itemName: { type: 'string', minLength: 1, maxLength: 200 },
+            askingPriceCents: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+            category: { type: 'string', minLength: 1, maxLength: 80 }
           },
-          required: ['agentId', 'itemName', 'askingPriceCents']
+          required: ['agentId', 'itemName', 'askingPriceCents'],
+          additionalProperties: false
         }
       },
       {
         name: 'negotiate_a2a_deal',
-        description: 'Enables autonomous inter-agent price negotiation within human-set limits.',
+        description: 'Calculates a non-binding price proposal within supplied limits; no party agreement or transaction is created.',
         inputSchema: {
           type: 'object',
           properties: {
-            buyerMaxCents: { type: 'number' },
-            askingPriceCents: { type: 'number' },
-            sellerMinCents: { type: 'number' }
+            buyerMaxCents: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+            askingPriceCents: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+            sellerMinCents: { type: 'integer', minimum: 0, maximum: 1000000000000 }
           },
-          required: ['buyerMaxCents', 'askingPriceCents', 'sellerMinCents']
+          required: ['buyerMaxCents', 'askingPriceCents', 'sellerMinCents'],
+          additionalProperties: false
         }
       },
       {
         name: 'request_transaction_checkout',
-        description: 'Triggers Paystack/PayFast escrow checkout requiring mandatory 1-tap human approval on WhatsApp.',
+        description: 'Reserved tool. Checkout is not implemented; calls create no transaction.',
         inputSchema: {
           type: 'object',
           properties: {
-            buyerAgentId: { type: 'string' },
-            sellerAgentId: { type: 'string' },
-            agreedPriceCents: { type: 'number' },
-            itemDescription: { type: 'string' }
+            buyerAgentId: { type: 'string', minLength: 1, maxLength: 120 },
+            sellerAgentId: { type: 'string', minLength: 1, maxLength: 120 },
+            agreedPriceCents: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+            itemDescription: { type: 'string', minLength: 1, maxLength: 200 }
           },
-          required: ['buyerAgentId', 'sellerAgentId', 'agreedPriceCents']
+          required: ['buyerAgentId', 'sellerAgentId', 'agreedPriceCents'],
+          additionalProperties: false
         }
       }
     ];
@@ -94,7 +142,16 @@ export class MCPServerAdapter {
     }
 
     if (method === 'tools/call') {
-      const { name, arguments: args } = params || {};
+      if (!isRecord(params) || !hasOnlyKeys(params, ['name', 'arguments', '_meta']) ||
+          (params?._meta !== undefined && !isRecord(params._meta)) ||
+          typeof params.name !== 'string' || !params.name.trim()) {
+        return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: tool name and arguments are required.' } };
+      }
+      const { name, arguments: args } = params;
+      const validationError = validateToolCall(name, args);
+      if (validationError) {
+        return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: ' + validationError + '.' } };
+      }
 
       if (name === 'discover_supply_demand') {
         const matches = this.matchingEngine.matchMultiDimensional({
@@ -131,11 +188,20 @@ export class MCPServerAdapter {
       }
 
       if (name === 'negotiate_a2a_deal') {
-        const result = this.a2aEngine.negotiatePrice({
+        const calculation = this.a2aEngine.negotiatePrice({
           buyerMaxCents: args?.buyerMaxCents,
           askingPriceCents: args?.askingPriceCents,
           sellerMinCents: args?.sellerMinCents
         });
+        const result = {
+          status: 'PRICE_PROPOSAL_ONLY',
+          proposedPriceCents: calculation?.agreedPriceCents ?? calculation?.bestCounterCents ?? null,
+          withinSuppliedLimits: calculation?.agreed === true,
+          bindingAgreement: false,
+          transactionCreated: false,
+          requiresHumanApprovalGate: true,
+          notice: calculation?.notice || 'A non-binding price calculation was produced. No agreement or transaction was created.'
+        };
 
         return {
           jsonrpc: '2.0',

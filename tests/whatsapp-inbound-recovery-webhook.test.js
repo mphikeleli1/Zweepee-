@@ -165,9 +165,14 @@ function makeRecoveryD1() {
                 return { success: true, meta: { changes: row ? 1 : 0 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
-                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt] = args;
+                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt,
+                  eventProvider, eventId, eventClaimToken] = args;
                 const key = [provider, messageId, actionKey].join(':');
-                if (actions.has(key)) return { success: true, meta: { changes: 0 } };
+                const parent = events.get(eventKey(eventProvider, eventId));
+                if (!parent || parent.status !== 'PROCESSING' ||
+                    parent.processing_token !== eventClaimToken || actions.has(key)) {
+                  return { success: true, meta: { changes: 0 } };
+                }
                 actions.set(key, { provider, message_id: messageId, action_key: actionKey,
                   action_type: actionType, request_hash: requestHash, status: 'PROCESSING',
                   processing_token: token, created_at: createdAt, updated_at: updatedAt });

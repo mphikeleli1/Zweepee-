@@ -106,6 +106,67 @@ test('verification exceptions retain submission and a safe provider error code',
 });
 
 
+test('expired APPROVED lease is reconciled while a slow executor is live and stale owner cannot overwrite', async () => {
+  let now = '2026-12-18T06:00:00.000Z';
+  let token = 0;
+  let unblockExecute;
+  const executeGate = new Promise(resolve => { unblockExecute = resolve; });
+  const calls = { execute: 0, lookup: 0, verify: 0 };
+  const adapter = {
+    supportsIdempotencyKey: true,
+    async prepare() { return { preview: { action: 'Submit bid' }, operation: { tenderId: 'tender-1' } }; },
+    async execute() { calls.execute++; await executeGate; return { providerSubmissionId: 'late-original' }; },
+    async lookupByIdempotencyKey(operation, context) {
+      calls.lookup++;
+      assert.equal(context.idempotencyKey, context.executionId);
+      return { status: 'FOUND', submission: { providerSubmissionId: 'provider-accepted' } };
+    },
+    async verify(submission) {
+      calls.verify++;
+      return { verified: submission.providerSubmissionId === 'provider-accepted', evidence: { receipt: submission.providerSubmissionId } };
+    }
+  };
+  const store = new MemoryExecutionStore();
+  const registry = new ConnectorRegistry().register({ provider: 'tender-provider', domains: ['applications'], adapter });
+  const service = new ExecutionService({ registry, store, clock: () => now, idFactory: () => 'owner-' + (++token) });
+  const item = await service.prepare({ userId: 'u1', provider: 'tender-provider', domain: 'applications', action: 'submit', input: {} });
+  const original = service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.execute, 1);
+  assert.equal((await store.get(item.id)).state, EXECUTION_STATES.APPROVED);
+
+  now = '2026-12-18T06:06:00.000Z';
+  const recovered = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(recovered.state, EXECUTION_STATES.SUCCEEDED);
+  assert.deepEqual(recovered.evidence, { receipt: 'provider-accepted' });
+
+  unblockExecute();
+  const lateOriginal = await original;
+  assert.equal(lateOriginal.state, EXECUTION_STATES.SUCCEEDED);
+  assert.deepEqual(lateOriginal.evidence, { receipt: 'provider-accepted' });
+  assert.deepEqual(calls, { execute: 1, lookup: 1, verify: 1 });
+});
+
+test('stale APPROVED execution without provider idempotency remains manual and is never replayed', async () => {
+  let now = '2026-12-18T07:00:00.000Z';
+  let lookups = 0;
+  const adapter = {
+    async prepare() { return { preview: { action: 'Send document' }, operation: { documentId: 'doc-1' } }; },
+    async execute() { throw new Error('not invoked during recovery'); },
+    async verify() { return { verified: false }; }
+  };
+  const store = new MemoryExecutionStore();
+  const registry = new ConnectorRegistry().register({ provider: 'no-idempotency', domains: ['documents'], adapter });
+  const service = new ExecutionService({ registry, store, clock: () => now, idFactory: () => 'manual-owner' });
+  const item = await service.prepare({ userId: 'u1', provider: 'no-idempotency', domain: 'documents', action: 'send', input: {} });
+  assert.equal(await store.claimExecution(item.id, 'crashed-owner', now, '2026-12-18T07:05:00.000Z'), true);
+  now = '2026-12-18T07:06:00.000Z';
+  const result = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(result.state, EXECUTION_STATES.APPROVED);
+  assert.equal(lookups, 0);
+  assert.equal((await store.get(item.id)).recoveryToken, 'crashed-owner');
+});
+
 test('unknown execution is reconciled as already completed without resubmission', async () => {
   let executions = 0;
   const adapter = {

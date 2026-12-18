@@ -16,6 +16,7 @@ import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
+import { buildCoreInterpretationInput } from './core/transport/whatsappInteractionInput.js';
 import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
@@ -56,6 +57,7 @@ import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
+import { isCoreAuthorizedCvDocumentIntake } from './core/compatibility/documentIntakeGate.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
@@ -77,6 +79,32 @@ async function constantTimeSecretMatch(expected, supplied) {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
+}
+
+export function buildGoogleConnectionResultMessage(linked = {}) {
+  const requestedCapabilities = Array.isArray(linked.requestedCapabilities)
+    ? linked.requestedCapabilities : linked.requestedCapabilities ? [linked.requestedCapabilities] : [];
+  const grantedCapabilities = new Set(Array.isArray(linked.grantedCapabilities) ? linked.grantedCapabilities : []);
+  const serviceLabels = {
+    gmail: 'Gmail',
+    calendar: 'Google Calendar',
+    drive: 'Google Drive and Docs'
+  };
+  const grantedLabels = requestedCapabilities
+    .filter(capability => grantedCapabilities.has(capability))
+    .map(capability => serviceLabels[capability] || 'Google service');
+  const missingLabels = requestedCapabilities
+    .filter(capability => !grantedCapabilities.has(capability))
+    .map(capability => serviceLabels[capability] || 'Google service');
+  const requestedLabels = requestedCapabilities
+    .map(capability => serviceLabels[capability] || 'Google service');
+  if (requestedCapabilities.length > 0 && missingLabels.length === 0) {
+    return `✅ ${requestedLabels.join(', ')} connected for *${linked.email}*. Only these services were requested. I will still show you each action and ask your approval before sending, editing or sharing anything.`;
+  }
+  if (requestedCapabilities.length > 0) {
+    return `Your Google account identity was linked. Google granted: ${grantedLabels.join(', ') || 'none of the requested services'}. Not granted: ${missingLabels.join(', ')}. Services without permission are not ready to use. You can ask mrAI to connect the missing services later.`;
+  }
+  return `Your Google account identity was linked for *${linked.email}*. No Google service permissions were requested.`;
 }
 
 export async function readJsonBodyLimited(request, maxBytes = 256 * 1024) {
@@ -175,10 +203,12 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
   // Recovery is optional. If the encryption secret is unavailable, retain no
   // message text, phone number, button payload or location in D1.
   const safePayload = await encryptInboundPayload(normalizedPayload, encryptionSecret);
+  const actorId = typeof normalizedPayload?.sender === 'string' && normalizedPayload.sender
+    ? normalizedPayload.sender : null;
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
-    (provider, message_id, received_at, status, processing_token, updated_at, payload_json)
-    VALUES (?, ?, ?, 'PROCESSING', ?, ?, ?)`)
-    .bind(source, id, now, token, now, safePayload).run();
+    (provider, message_id, received_at, status, processing_token, updated_at, payload_json, actor_id)
+    VALUES (?, ?, ?, 'PROCESSING', ?, ?, ?, ?)`)
+    .bind(source, id, now, token, now, safePayload, actorId).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token };
   const reclaimed = await db.prepare(`UPDATE whatsapp_inbound_events
     SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL,
@@ -216,20 +246,43 @@ export function getWhatsAppDuplicateInboundResponse(lock) {
 }
 
 export async function completeWhatsAppInboundEvent(db, provider, messageId, token) {
-  if (!token) return;
-  await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
+  if (!db?.prepare || !token) return { ok: false, code: 'INBOUND_EVENT_COMPLETION_IDENTITY_REQUIRED' };
+  // Completion and the absence of unresolved outbound actions are checked in
+  // one SQLite statement. Action claims independently require this event to
+  // remain PROCESSING, so whichever write wins closes the other race.
+  const updated = await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
     processing_token=NULL, completed_at=?, updated_at=?
-    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
-    .bind(Date.now(), Date.now(), provider, messageId, token).run();
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?
+      AND NOT EXISTS (
+        SELECT 1 FROM whatsapp_inbound_actions
+        WHERE provider=? AND message_id=? AND status IN ('PROCESSING','UNCERTAIN')
+      )`)
+    .bind(Date.now(), Date.now(), provider, messageId, token, provider, messageId).run();
+  if (Number(updated?.meta?.changes || 0) === 1) return { ok: true };
+  const row = await db.prepare(`SELECT status, processing_token FROM whatsapp_inbound_events
+    WHERE provider=? AND message_id=? LIMIT 1`).bind(provider, messageId).first();
+  if (row?.status === 'COMPLETED' && row.processing_token == null) {
+    return { ok: true, alreadyCompleted: true };
+  }
+  const actions = await db.prepare(`SELECT COUNT(*) AS total FROM whatsapp_inbound_actions
+    WHERE provider=? AND message_id=? AND status IN ('PROCESSING','UNCERTAIN')`)
+    .bind(provider, messageId).first();
+  if (Number(actions?.total || 0) > 0) {
+    return { ok: false, code: 'INBOUND_ACTION_RECONCILIATION_REQUIRED' };
+  }
+  return { ok: false, code: 'INBOUND_EVENT_COMPLETION_NOT_RECORDED' };
 }
 
 export async function markWhatsAppInboundEventPhase(db, provider, messageId, token, phase) {
   if (!token || !['SAFE_PREPARATION', 'SESSION_MUTATION', 'SIDE_EFFECT'].includes(phase)) return;
-  await db.prepare(`UPDATE whatsapp_inbound_events
+  const updated = await db.prepare(`UPDATE whatsapp_inbound_events
     SET processing_phase=CASE WHEN processing_phase='SIDE_EFFECT' THEN 'SIDE_EFFECT' ELSE ? END,
         updated_at=?
     WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
     .bind(phase, Date.now(), provider, messageId, token).run();
+  if (Number(updated?.meta?.changes || 0) !== 1) {
+    throw new Error('WHATSAPP_INBOUND_PHASE_NOT_RECORDED');
+  }
 }
 
 export async function failWhatsAppInboundEvent(db, provider, messageId, token, retryable, error) {
@@ -275,6 +328,16 @@ export function extractMetaWhatsAppMessages(body) {
     }
   }
   return messages;
+}
+
+// Meta delivers media as typed messages, not the Green-API normalized shape.
+// Until a Core-owned modality adapter can safely fetch and process the media,
+// surface the type to Core and fail closed rather than silently dropping it.
+export function getMetaUnsupportedMediaType(message) {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) return null;
+  const type = typeof message.type === 'string' ? message.type.trim().toLowerCase() : '';
+  if (!type || ['text', 'interactive', 'location', 'button'].includes(type)) return null;
+  return /^[a-z0-9_-]{1,40}$/.test(type) ? type : 'unknown';
 }
 
 export function isRetryableCourierBookingFailure(booking) {
@@ -643,10 +706,10 @@ const worker = {
         if (linked.returnTo === 'GREEN_API' || linked.returnTo === 'META_WEBHOOK') {
           const transport = new WhatsAppTransportAdapter(linked.returnTo, env);
           await transport.sendMessage(linked.userId, {
-            text: `✅ Google account connected: *${linked.email}*\n\nGmail, Calendar, Drive and Docs are now linked. I will still show you each action and ask your approval before sending, booking, editing or sharing anything.`
+            text: buildGoogleConnectionResultMessage(linked)
           });
         }
-        return new Response('Google account connected successfully. You can return to WhatsApp.', {
+        return new Response('Google account linking was processed. You can return to WhatsApp.', {
           headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       } catch (error) {
@@ -866,6 +929,7 @@ const worker = {
 
         const response = await interop.handleExternalAgentQuery(body);
         return new Response(JSON.stringify(response), {
+          status: response?.status === 'INVALID_REQUEST' ? 400 : 200,
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (err) {
@@ -1050,14 +1114,27 @@ const worker = {
           let inboundMessageIdForOutcome = null;
           const inboundResponse = async (...args) => {
             if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
-              await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
+              const completion = await completeWhatsAppInboundEvent(
+                env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token
+              );
+              if (!completion?.ok) {
+                console.error('[whatsapp-inbound] refusing successful acknowledgement without durable completion:', completion?.code || 'UNKNOWN');
+                return new Response(JSON.stringify({
+                  success: false,
+                  retry: true,
+                  error: completion?.code || 'INBOUND_EVENT_COMPLETION_NOT_RECORDED'
+                }), {
+                  status: 503,
+                  headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
+                });
+              }
             }
             return new Response(...args);
           };
 
           const trackInboundTransport = (adapter) => {
             if (!inboundEventClaim?.token || !inboundMessageId) return adapter;
-            const tracked = createInboundActionTrackedTransport(adapter, env?.DB, providerType, inboundMessageId);
+            const tracked = createInboundActionTrackedTransport(adapter, env?.DB, providerType, inboundMessageId, inboundEventClaim.token);
             return new Proxy(tracked, {
               get(target, property) {
                 if (property === 'sendMessage') return async (...args) => {
@@ -1093,9 +1170,10 @@ const worker = {
           let messageText;
           let buttonPayload;
           let locationObj;
+          let unsupportedMedia;
           let inboundMessageId = null;
           if (greenMessage) {
-            ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
+            ({ sender, messageText, buttonPayload, locationObj, unsupportedMedia } = greenMessage);
             inboundMessageId = greenMessage.messageId || null;
           } else {
             inboundMessageId = typeof metaMessage?.id === 'string' ? metaMessage.id : null;
@@ -1103,6 +1181,7 @@ const worker = {
             messageText = metaMessage?.text?.body || '';
             buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
+            unsupportedMedia = getMetaUnsupportedMediaType(metaMessage);
           }
           // Validate the same provider-ID contract used by durable deduplication.
           // Meta messages also require a sender identity before any session handling.
@@ -1243,31 +1322,32 @@ const worker = {
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
+        let voiceTranscriptionFailed = false;
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
           const earlyTransport = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
-          if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
-            inboundPhase = 'SIDE_EFFECT';
-            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
-            await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
-          }
           if (greenMessage.audio) {
             const heard = await transcribeVoiceNote(env, greenMessage.audio);
             if (heard.ok) {
               voiceHeard = heard.text;
-              messageText = heard.text;
+              // Keep any WhatsApp caption as separate user evidence alongside the transcript.
+              messageText = [String(messageText || '').trim(), heard.text].filter(Boolean).join('\n');
             } else {
               console.error(`[voice] transcription failed: ${heard.reason}`);
               try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
-              inboundPhase = 'SIDE_EFFECT';
-            if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
-              await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
-              return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
+              if (!String(messageText || '').trim()) {
+                inboundPhase = 'SIDE_EFFECT';
+                if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
+                await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
+                return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
+              }
+              // If a caption exists, let Core interpret the caption while explicitly marking
+              // the audio transcript as unavailable. Do not discard the user's typed request.
+              voiceTranscriptionFailed = true;
             }
           }
         }
 
-        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media)) {
+        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia)) {
           console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
           return await inboundResponse(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
@@ -1307,78 +1387,20 @@ const worker = {
           }
         });
         const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
-        if (greenMessage?.media?.kind === 'document') {
-          const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
-          if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
-            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          const stored = await saveJobResume(env, greenMessage.media, sender);
-          if (!stored.success) {
-            const reason = stored.status === 'RESUME_TOO_LARGE'
-              ? 'That document is too large. Please send a file smaller than 10 MB.'
-              : stored.status === 'RESUME_PASSWORD_PROTECTED'
-                ? 'This Word document appears to be encrypted or password-protected. Please remove the password protection and resend it. I have not tried to bypass its protection.'
-                : stored.status === 'RESUME_FILE_INVALID'
-                  ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
-                  : 'I could not safely save that document. Please try again.';
-            await transportAdapter.sendMessage(sender, { text: reason });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
-          const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
-          pendingDocuments.push({
-            objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType,
-            size: stored.size, receivedAt: Date.now(), extractedText: stored.extractedText || '',
-            suggestedClassification: stored.classification || null, classificationConfidence: stored.confidence || 'none',
-            classificationReason: stored.reason || '', extractionMethod: stored.extractionMethod || 'none'
-          });
-          await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
-          const intakeSession = await sessionEngine.getSession(sender);
-          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
-          if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
-          await sessionEngine.saveSession(sender, intakeSession);
-          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const jobCvState = await jobCvEngine.getOnboardingState(sender);
-          const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
-          const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
-          if (awaitingExistingCv) {
-            jobCvState.step = 'AWAITING_CV_CONFIRMATION';
-            jobCvState.data ||= {};
-            jobCvState.data.pendingCvDocument = {
-              objectKey: stored.key, fileName: stored.fileName,
-              classificationSuggestion: stored.classification || null,
-              extractedTextAvailable: !!stored.extractedText,
-              replacement: awaitingCvReplacement
-            };
-            await jobCvEngine.saveOnboardingState(sender, jobCvState);
-          }
-          const onboardingReply = !profile.name
-            ? await sessionEngine.handleIncomingMessage(sender, 'hello')
-            : null;
-          const suggestionText = awaitingExistingCv
-            ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
-            : stored.classification
-              ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
-              : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
-          const reply = onboardingReply?.text
-            ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
-            : `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
-          await transportAdapter.sendMessage(sender, { text: reply });
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
-        }
-        if (greenMessage?.media) {
+        let menuImageExtractionFailure = null;
+        if (greenMessage?.media && greenMessage.media.kind === 'image') {
           const ownerSession = await sessionEngine.getSession(sender);
-          if (ownerSession.restaurantMenuStep !== 'ITEMS') {
-            await transportAdapter.sendMessage(sender, { text: 'To add a restaurant menu photo, first send *add my restaurant* or *update my menu* and follow the WhatsApp steps. I only process menu photos during menu setup.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-outside-setup' }), { headers: { 'Content-Type': 'application/json' } });
+          if (ownerSession.restaurantMenuStep === 'ITEMS') {
+            const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
+            if (extracted.ok) {
+              // Preserve the user's caption: it may contain a separate request or constraint.
+              messageText = [String(messageText || '').trim(), extracted.text].filter(Boolean).join('\n');
+            } else {
+              menuImageExtractionFailure = extracted.reason || 'I could not read that menu image.';
+            }
           }
-          const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
-          if (!extracted.ok) {
-            await transportAdapter.sendMessage(sender, { text: extracted.reason });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          messageText = extracted.text;
+          // Outside menu setup, the image and its caption still pass through Core.
+          // A downstream capability may handle it; this branch must not choose a service.
         }
         // Every natural-language message is interpreted by the same AI front door.
         // No phrase recogniser may select, suppress, or authorise a destination.
@@ -1395,6 +1417,9 @@ const worker = {
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        const savedDocumentProfile = sender
+          ? await sessionEngine.onboardingEngine.getUserProfile(sender).catch(() => ({})) || {}
+          : {};
 
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
@@ -1441,15 +1466,53 @@ const worker = {
         // A completed employment profile can still have an open CV review queue,
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
-        // Business-operation clarification is short-lived. Expire it before it
-        // can compete with a later checkout or approval response.
-        if (s.pendingBusinessOperationClarification) {
-          if (!isPendingBusinessOperationClarificationFresh(s.pendingBusinessOperationClarification)) {
-            delete s.pendingBusinessOperationClarification;
-            await sessionEngine.saveSession(sender, s);
-          }
+        // Expire stale clarification context in memory before Core classifies
+        // this message. Do not persist any session mutation before the universal
+        // intent gate; a clarification or safe failure must leave stored state intact.
+        const expiredBusinessOperationClarification = !!s.pendingBusinessOperationClarification &&
+          !isPendingBusinessOperationClarificationFresh(s.pendingBusinessOperationClarification);
+        if (expiredBusinessOperationClarification) {
+          delete s.pendingBusinessOperationClarification;
         }
         const activeJourneyContexts = [];
+        if (s.pendingGoogleCapabilitySelection === true) {
+          activeJourneyContexts.push({
+            type: 'google-workspace-capability-selection',
+            journeyLabel: 'Google Workspace service selection',
+            currentQuestion: 'The user was asked which Google services to connect. Interpret their latest natural-language reply as the service selection (Gmail, Drive/Docs, Calendar, or all supported services). Preserve the selection across turns. Do not start OAuth until the user has clearly selected at least one service.',
+            answerContract: {
+              allowedValues: ['gmail', 'drive', 'docs', 'calendar', 'workspace'],
+              allowNaturalLanguage: true,
+              allowMultiple: true,
+              requireExplicitSelection: true
+            }
+          });
+        }
+        const savedPendingDocuments = Array.isArray(savedDocumentProfile.pendingDocuments)
+          ? savedDocumentProfile.pendingDocuments : [];
+        const pendingDocumentForCore = s.pendingDocumentIntake ||
+          [...savedPendingDocuments].reverse().find(doc =>
+            doc?.objectKey && !doc.classification && !doc.classificationConfirmed
+          );
+        if (pendingDocumentForCore) activeJourneyContexts.push({
+          type: 'document-intake-classification',
+          journeyLabel: 'private document classification',
+          currentQuestion: s.pendingCvProfileDraft
+            ? 'A private CV document has been saved and extracted details are awaiting the user’s choice to add those details to their career profile or keep only the CV. Do not update the profile until the user confirms.'
+            : 'A private document has been saved. Ask the user to classify it as CV, RESUME, QUALIFICATION, CERTIFICATE, REFERENCE or OTHER. Do not share or add it to a profile until confirmed.',
+          answerContract: {
+            type: 'choice',
+            values: s.pendingCvProfileDraft
+              ? ['CONFIRM CV DETAILS', 'CONFIRM PROFILE', 'YES, ADD DETAILS', 'CV ONLY', 'KEEP CV ONLY', 'DO NOT ADD DETAILS']
+              : ['CV', 'RESUME', 'QUALIFICATION', 'CERTIFICATE', 'REFERENCE', 'OTHER']
+          }
+        });
+        if (s.pendingAccountErasure) activeJourneyContexts.push({
+          type: 'account-erasure-confirmation',
+          journeyLabel: 'mrAI personal account deletion',
+          currentQuestion: 'The user has requested deletion of their mrAI personal account and personal data. Ask whether they confirm deletion or want to cancel. Do not delete unless the exact confirmation is supplied.',
+          answerContract: { type: 'choice', values: ['CONFIRM DELETE MY ACCOUNT', 'CANCEL'] }
+        });
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
             type: 'employment', step: savedEmploymentState.step,
@@ -1514,8 +1577,21 @@ const worker = {
           step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
         });
         if (s.flow?.rb) activeJourneyContexts.push({
-          type: 'rulebook-flow', ruleBook: s.flow.rb, step: s.flow.step || 0,
-          problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {})
+          type: 'rulebook-flow',
+          ruleBook: s.flow.rb,
+          step: s.flow.step || 0,
+          problem: s.flow.problem || null,
+          knownFields: Object.keys(s.flow.answers || {}),
+          currentQuestion: 'The user is answering an active ' + String(s.flow.rb) + ' preparation flow at step ' + String(s.flow.step || 0) + '. Determine whether this message answers the current flow question or is a separate new request. Never treat a new request as an answer.',
+          answerContract: { type: 'free_text' }
+        });
+        if (!s.flow && s.parkedFlow?.rb) activeJourneyContexts.push({
+          type: 'parked-rulebook-flow',
+          ruleBook: s.parkedFlow.rb,
+          step: s.parkedFlow.step || 0,
+          problem: s.parkedFlow.problem || null,
+          currentQuestion: 'The user has a paused ' + String(s.parkedFlow.rb) + ' preparation flow. Resume it only if the user explicitly says continue, resume, carry on, go on or go back. Otherwise leave it paused.',
+          answerContract: { type: 'choice', values: ['continue', 'resume', 'carry on', 'go on', 'go back'] }
         });
         if (s.pendingLeverQuestions?.applicationId && !pendingEmployerQuestionContext) {
           const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
@@ -1529,11 +1605,28 @@ const worker = {
         if (s.driveManagementDraft) activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
         if (s.driveBrowseDraft) activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
         if (s.driveFileResults) activeJourneyContexts.push({ type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 });
+        if (s.gmailInboxResults) activeJourneyContexts.push({ type: 'google-gmail-result-selection', count: s.gmailInboxResults.messages?.length || 0 });
         if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', step: s.googleDocDraft.step || null });
         if (s.pendingUniversalExecution) activeJourneyContexts.push({ type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null });
-        if (s.pendingAgentExecution) activeJourneyContexts.push({ type: 'submission-approval', destination: s.pendingAgentExecution.destinationId || null, status: s.pendingAgentExecution.status || null });
-        if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
-        if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
+        if (s.pendingAgentExecution) activeJourneyContexts.push({
+          type: 'submission-approval',
+          destination: s.pendingAgentExecution.destinationId || null,
+          status: s.pendingAgentExecution.status || null,
+          currentQuestion: 'A previously prepared submission is awaiting the user’s instruction. Interpret submit, cancel, status or a user-reported submission reference only as a response to this exact saved execution; do not submit a different task.',
+          answerContract: { type: 'free_text' }
+        });
+        if (s.employerRegistrationDraft) activeJourneyContexts.push({
+          type: 'employer-registration',
+          step: s.employerRegistrationDraft.step || null,
+          currentQuestion: 'The employer registration draft is waiting for the next field at step ' + String(s.employerRegistrationDraft.step || 'unknown') + '. Treat the message as an answer only if it supplies that field; a separate request must not advance the draft.',
+          answerContract: { type: 'free_text' }
+        });
+        if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({
+          type: 'multi-task-orchestration',
+          step: s.pendingOrchestration.step || null,
+          currentQuestion: 'The user has a saved multi-task plan. Interpret task-list, pause, cancel, completion, next-task and task-number commands only as controls for this exact saved plan. A separate request must not change the plan.',
+          answerContract: { type: 'free_text' }
+        });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
         const savedBlockedOperations = Array.isArray(s.blockedOperations)
           ? s.blockedOperations.filter(operation =>
@@ -1579,7 +1672,14 @@ const worker = {
           step: 'BUSINESS_OPERATION',
           answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
         });
-        if (s.restaurantMenuStep) activeJourneyContexts.push({ type: 'restaurant-menu-setup', step: s.restaurantMenuStep });
+        if (s.restaurantMenuStep) activeJourneyContexts.push({
+          type: 'restaurant-menu-setup',
+          step: s.restaurantMenuStep,
+          currentQuestion: 'The restaurant menu setup is waiting at step ' + String(s.restaurantMenuStep) + '. Treat the message as an answer only if it answers that exact setup step; a separate request must not advance the setup.',
+          answerContract: s.restaurantMenuStep === 'AUTH'
+            ? { type: 'choice', values: ['YES', 'NO'] }
+            : { type: 'free_text' }
+        });
         if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({
           type: 'restaurant-area-selection',
           brand: s.pendingPublicRestaurantBrand,
@@ -1596,8 +1696,7 @@ const worker = {
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
-        if (savedEmploymentState && env?.DB?.prepare && sender &&
-            /\b(job|jobs|work|employment|career|vacanc|cv|resume)\b/i.test(incomingForIntent)) {
+        if (savedEmploymentState && env?.DB?.prepare && sender) {
           try {
             const phoneNumber = String(sender).replace(/[^0-9]/g, '');
             const candidate = await env.DB.prepare(
@@ -1627,8 +1726,9 @@ const worker = {
                   : 'TARGET_ROLE';
                 savedEmploymentState.isPaused = false;
               }
-              await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
-              console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
+              // Hydrate the in-memory context for Core classification only.
+              // Persistence is deferred until a Core-authorized downstream action.
+              console.log('[employment-profile] restored durable candidate fields in memory for Core classification');
             }
           } catch (error) {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
@@ -1649,16 +1749,69 @@ const worker = {
           storedSelectionIndex < savedWhatsAppSession.gmailInboxResults.messages.length;
         const isStoredGoogleSelection = !buttonPayload && !locationObj &&
           (isStoredDriveSelection || isStoredGmailSelection);
+        const coreInterpretationInput = buildCoreInterpretationInput({
+          messageText,
+          buttonPayload,
+          location: locationObj,
+          media: greenMessage?.media ? {
+            kind: greenMessage.media.kind || 'media',
+            fileName: greenMessage.media.fileName || null,
+            mimeType: greenMessage.media.mimeType || greenMessage.media.contentType || null
+          } : unsupportedMedia ? {
+            kind: String(unsupportedMedia).slice(0, 40)
+          } : greenMessage?.audio ? {
+            kind: 'audio',
+            transcriptionFailed: voiceTranscriptionFailed
+          } : null,
+          storedSelection: isStoredGoogleSelection ? {
+            index: storedSelectionIndex + 1,
+            source: isStoredDriveSelection ? 'DRIVE' : 'GMAIL'
+          } : null
+        });
+        const savedSelectionItems = isStoredDriveSelection
+          ? savedWhatsAppSession.driveFileResults.files
+          : isStoredGmailSelection
+            ? savedWhatsAppSession.gmailInboxResults.messages
+            : [];
+        const savedSelectionLabels = savedSelectionItems.map((item, index) =>
+          (index + 1) + '. ' + String(item?.name || item?.subject || item?.fileName || 'Saved result').slice(0, 160)
+        ).join('; ').slice(0, 2400);
+        const savedSelectionJourneyContext = isStoredGoogleSelection ? {
+          type: isStoredDriveSelection ? 'google-drive-result-selection' : 'google-gmail-result-selection',
+          journeyLabel: isStoredDriveSelection ? 'saved Google Drive results' : 'saved Gmail inbox results',
+          currentQuestion: 'The user has already been shown these saved results: ' + savedSelectionLabels +
+            '. Interpret the incoming number as a selection from this exact list. Do not start a new search or perform a write.',
+          answerContract: {
+            type: 'choice',
+            values: savedSelectionItems.map((_item, index) => String(index + 1))
+          }
+        } : null;
+        const existingSelectionContextIndex = isStoredDriveSelection
+          ? activeJourneyContexts.findIndex(item => item.type === 'google-drive-file-selection')
+          : isStoredGmailSelection
+            ? activeJourneyContexts.findIndex(item => item.type === 'google-gmail-result-selection')
+            : -1;
+        const coreActiveJourneyContexts = !savedSelectionJourneyContext
+          ? activeJourneyContexts
+          : existingSelectionContextIndex >= 0
+            ? activeJourneyContexts.map((item, index) =>
+                index === existingSelectionContextIndex ? savedSelectionJourneyContext : item)
+            : [...activeJourneyContexts, savedSelectionJourneyContext];
+        const coreActiveJourneyContext = savedSelectionJourneyContext
+          ? (coreActiveJourneyContexts.length === 1
+              ? savedSelectionJourneyContext
+              : { type: 'multiple-active-journeys', currentQuestion: 'There are multiple unfinished tasks. Do not treat the message as an answer to any one task; identify a new request or ask which task the user wants to continue.' })
+          : activeJourneyContext;
 
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
+        if (coreInterpretationInput.length > 0) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
-              frontDoorInterpretation = await classifyMessage(env, incomingForIntent, {
-                activeJourney: activeJourneyContext,
-                activeJourneys: activeJourneyContexts
+              frontDoorInterpretation = await classifyMessage(env, coreInterpretationInput, {
+                activeJourney: coreActiveJourneyContext,
+                activeJourneys: coreActiveJourneyContexts
               });
-              try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
+              try { await logInterpretation(env?.SESSIONS_KV, sender, coreInterpretationInput, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
             } catch (error) {
               frontDoorAiFailure = error?.message || 'AI intent classification failed';
@@ -1667,6 +1820,55 @@ const worker = {
             frontDoorAiFailure = 'AI binding not configured';
           }
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
+        }
+        // Test-only composition seam: exercise the real Worker claim, sender lock,
+        // same-isolate validated envelope and Core runtime together. Production does
+        // not supply this dependency; normal legacy service routing remains unchanged.
+        if (frontDoorInterpretation?.ok &&
+            typeof internalDeps.coordinateCoreInboundForTest === 'function') {
+          if (!inboundEventClaim?.token || !inboundMessageId) {
+            throw new Error('CORE_HANDOFF_REQUIRES_WORKER_EVENT_CLAIM');
+          }
+          const coreHandoffResult = await internalDeps.coordinateCoreInboundForTest({
+            env,
+            message: coreInterpretationInput,
+            validatedEnvelope: frontDoorInterpretation.validatedEnvelope,
+            actorId: sender,
+            provider: providerType,
+            eventId: inboundMessageId,
+            eventClaim: inboundEventClaim,
+            legacyJourneyContextPresent: coreActiveJourneyContexts.length > 0,
+            assertSenderLockOwnership: async () => {
+              if (!senderLock || senderLock.lost) {
+                throw new Error('CORE_HANDOFF_SENDER_LOCK_NOT_OWNED');
+              }
+              const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: senderLock.token })
+              });
+              if (!verified.ok) {
+                senderLock.lost = true;
+                throw new Error('CORE_HANDOFF_SENDER_LOCK_VERIFICATION_FAILED');
+              }
+              const ownership = await verified.json();
+              if (ownership?.fence !== senderLock.fence) {
+                senderLock.lost = true;
+                throw new Error('CORE_HANDOFF_SENDER_LOCK_FENCE_MISMATCH');
+              }
+              return true;
+            }
+          });
+          if (coreHandoffResult?.handoffToWorker !== true) {
+            throw new Error('CORE_HANDOFF_TEST_DID_NOT_RETURN_TO_WORKER');
+          }
+        }
+
+        // Persist stale-journey cleanup only after Core has successfully classified
+        // this inbound request. A failed/ambiguous interpretation must not mutate
+        // the user's saved journey state.
+        if (frontDoorInterpretation?.ok && expiredBusinessOperationClarification) {
+          await sessionEngine.saveSession(sender, s);
         }
         const frontDoorRawTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks
@@ -1840,7 +2042,34 @@ const worker = {
             if (inboundEventClaim?.token && inboundMessageId) await markWhatsAppInboundEventPhase(env?.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT');
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
-            if (!oauth) {
+            const capabilityEntity = Array.isArray(googleAccountTask.entities)
+              ? googleAccountTask.entities.find(entity => entity?.type === 'capability')?.value
+              : googleAccountTask.entities?.capability;
+            const capabilityText = String(capabilityEntity || '').toLowerCase();
+            const requestedCapabilities = [];
+            const requestsAllWorkspace = /\b(all|everything|workspace|all services)\b/.test(capabilityText);
+            if (requestsAllWorkspace) {
+              requestedCapabilities.push('workspace');
+            } else {
+              if (capabilityText.includes('gmail') || capabilityText.includes('mail')) requestedCapabilities.push('gmail');
+              if (capabilityText.includes('calendar')) requestedCapabilities.push('calendar');
+              if (capabilityText.includes('drive')) requestedCapabilities.push('drive');
+              if (capabilityText.includes('docs') || capabilityText.includes('document')) requestedCapabilities.push('docs');
+            }
+            const capability = requestedCapabilities.length === 0 ? null
+              : requestedCapabilities.length === 1 ? requestedCapabilities[0]
+              : [...new Set(requestedCapabilities)];
+            if (capability && s.pendingGoogleCapabilitySelection) {
+              delete s.pendingGoogleCapabilitySelection;
+              await sessionEngine.saveSession(sender, s);
+            }
+            if (!capability) {
+              s.pendingGoogleCapabilitySelection = true;
+              await sessionEngine.saveSession(sender, s);
+              await transportAdapter.sendMessage(sender, {
+                text: 'Which Google services would you like to connect: Gmail, Drive/Docs, Calendar, or all supported Google Workspace services? You can choose more than one, and add services later. mrAI will request only the permissions for your choices.'
+              });
+            } else if (!oauth) {
               await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
             } else {
               console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
@@ -1850,7 +2079,7 @@ const worker = {
                 runtimeOAuthPresent: !!oauth,
                 timestamp: Math.floor(Date.now() / 1000)
               }));
-              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
+              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType, capability });
               await transportAdapter.sendMessage(sender, {
                 text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
               });
@@ -1880,10 +2109,80 @@ const worker = {
         // Deterministic phrase shortcuts remain available only when no journey is active;
         // they must never override an ANSWER, UNCLEAR, or failed classification.
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        if (frontDoorAiFailure && coreInterpretationInput.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (menuImageExtractionFailure) {
+          await transportAdapter.sendMessage(sender, { text: menuImageExtractionFailure });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (unsupportedMedia) {
+          await transportAdapter.sendMessage(sender, { text: `I received your ${String(unsupportedMedia).slice(0, 40)} attachment, but I can't process that attachment yet. I have not acted on its contents. Please send the request as text or use a supported document/voice route. 🙏` });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (greenMessage?.media?.kind === 'document') {
+          // A document event is not an authorization signal. The legacy intake
+          // path currently stores candidate documents, so require Core to have
+          // identified a CV/job request before touching resume storage or state.
+          if (!isCoreAuthorizedCvDocumentIntake(frontDoorInterpretation)) {
+            await transportAdapter.sendMessage(sender, { text: 'I received the document, but I have not stored it as a CV. Tell me you are uploading your CV, or explain what you want done with this document.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-intake-not-authorized-by-core', status: 'NO_STORAGE' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
+          if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
+            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const stored = await saveJobResume(env, greenMessage.media, sender);
+          if (!stored.success) {
+            const reason = stored.status === 'RESUME_TOO_LARGE'
+              ? 'That document is too large. Please send a file smaller than 10 MB.'
+              : stored.status === 'RESUME_PASSWORD_PROTECTED'
+                ? 'This Word document appears to be encrypted or password-protected. Please remove the password protection and resend it. I have not tried to bypass its protection.'
+                : stored.status === 'RESUME_FILE_INVALID'
+                  ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
+                  : 'I could not safely save that document. Please try again.';
+            await transportAdapter.sendMessage(sender, { text: reason });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+          const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
+          pendingDocuments.push({
+            objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType,
+            size: stored.size, receivedAt: Date.now(), extractedText: stored.extractedText || '',
+            suggestedClassification: stored.classification || null, classificationConfidence: stored.confidence || 'none',
+            classificationReason: stored.reason || '', extractionMethod: stored.extractionMethod || 'none'
+          });
+          await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
+          const intakeSession = await sessionEngine.getSession(sender);
+          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
+          if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
+          await sessionEngine.saveSession(sender, intakeSession);
+          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const jobCvState = await jobCvEngine.getOnboardingState(sender);
+          const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
+          const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
+          if (awaitingExistingCv) {
+            jobCvState.step = 'AWAITING_CV_CONFIRMATION';
+            jobCvState.data ||= {};
+            jobCvState.data.pendingCvDocument = {
+              objectKey: stored.key, fileName: stored.fileName,
+              classificationSuggestion: stored.classification || null,
+              extractedTextAvailable: !!stored.extractedText,
+              replacement: awaitingCvReplacement
+            };
+            await jobCvEngine.saveOnboardingState(sender, jobCvState);
+          }
+          const suggestionText = awaitingExistingCv
+            ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
+            : stored.classification
+              ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+              : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
+          const reply = `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
+          await transportAdapter.sendMessage(sender, { text: reply });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
         // Employment-mandate replies are handled only by the owning onboarding journey
         // after the universal gate has established answer ownership. Never intercept a
@@ -1893,7 +2192,22 @@ const worker = {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+        const activeJourneyResponseForPrehandler = frontDoorInterpretation?.ok === true
+          ? frontDoorInterpretation.interpretation?.active_journey_response : null;
+        const activeJourneyOwnerForPrehandler = String(activeJourneyResponseForPrehandler?.journey_type || '');
+        const foreignActiveJourneyOwnsAnswer = activeJourneyResponseForPrehandler?.is_answer === true &&
+          activeJourneyOwnerForPrehandler !== 'employment' &&
+          !/^(?:cv-review-|application-pack-|employer-screening-questions$)/.test(activeJourneyOwnerForPrehandler);
+        // A pending business-operation clarification is itself durable ownership
+        // evidence. Do not let the employment pre-handler consume its answer when
+        // the legacy session context has not yet been projected into Core's journey
+        // contract. A separately classified new job-search task may still proceed.
+        const pendingBusinessClarificationOwnsMessage =
+          !!s?.pendingBusinessOperationClarification &&
+          (activeJourneyResponseForPrehandler?.is_answer === true || !isJobSearchRequest);
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj &&
+            String(messageText || '').trim() && !foreignActiveJourneyOwnsAnswer &&
+            !pendingBusinessClarificationOwnsMessage) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
@@ -4417,12 +4731,12 @@ const worker = {
             method: 'POST', headers, body: JSON.stringify(replayBody)
           }), env, ctx);
         },
-        notify: async ({ provider, messageId, sender, text, senderLock }) => {
+        notify: async ({ provider, messageId, sender, text, senderLock, token }) => {
           if (senderLock?.lost) throw new Error('SENDER_LOCK_LOST_BEFORE_NOTICE');
           const fingerprint = JSON.stringify({ recipient: sender, text });
           const actionKey = 'inbound-recovery-notice-v1';
           const action = await claimWhatsAppInboundAction(env.DB, provider, messageId,
-            actionKey, 'WHATSAPP_RECOVERY_NOTICE', fingerprint);
+            actionKey, 'WHATSAPP_RECOVERY_NOTICE', fingerprint, token);
           if (!action.claimed) return action.completed === true;
           try {
             const transport = new WhatsAppTransportAdapter(provider, env);

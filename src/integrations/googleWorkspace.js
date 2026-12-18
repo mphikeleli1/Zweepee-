@@ -3,22 +3,67 @@ import { buildGmailRawMessage } from './gmail.js';
 const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const API = 'https://www.googleapis.com';
-// Incremental Google Workspace authorisation. Existing stored tokens remain valid;
-// these additional grants are requested only when the user explicitly connects or
-// upgrades Google access. Never revoke an existing token as part of this flow.
+// Capability-specific OAuth grants. A Gmail connection does not grant Drive
+// or Calendar access, and vice versa. Drive/Docs use per-file access.
+export const GOOGLE_IDENTITY_SCOPES = Object.freeze(['openid','email','profile']);
+export const GOOGLE_CAPABILITY_SCOPES = Object.freeze({
+  gmail: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/gmail.modify']),
+  calendar: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/calendar.events']),
+  drive: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/drive.file']),
+  docs: Object.freeze([...GOOGLE_IDENTITY_SCOPES,'https://www.googleapis.com/auth/drive.file']),
+  // An explicit opt-in for users who want the full implemented Workspace set.
+  // This remains narrower than unrestricted Drive access.
+  workspace: Object.freeze([...new Set(Object.values({
+    gmail: 'https://www.googleapis.com/auth/gmail.modify',
+    calendar: 'https://www.googleapis.com/auth/calendar.events',
+    drive: 'https://www.googleapis.com/auth/drive.file'
+  }).concat(GOOGLE_IDENTITY_SCOPES))])
+});
 export const GOOGLE_WORKSPACE_SCOPES = Object.freeze([
-  'openid','email','profile',
-  'https://www.googleapis.com/auth/gmail.send',
-  'https://www.googleapis.com/auth/gmail.modify',
-  'https://www.googleapis.com/auth/calendar',
-  'https://www.googleapis.com/auth/drive',
-  'https://www.googleapis.com/auth/documents',
-  'https://www.googleapis.com/auth/spreadsheets',
-  'https://www.googleapis.com/auth/presentations',
-  'https://www.googleapis.com/auth/contacts',
-  'https://www.googleapis.com/auth/tasks'
+  ...new Set(Object.values(GOOGLE_CAPABILITY_SCOPES).flat())
 ]);
+export const GOOGLE_REQUIRED_SCOPES = Object.freeze({
+  gmail: 'https://www.googleapis.com/auth/gmail.modify',
+  calendar: 'https://www.googleapis.com/auth/calendar.events',
+  drive: 'https://www.googleapis.com/auth/drive.file'
+});
 const SCOPES = GOOGLE_WORKSPACE_SCOPES;
+
+function parseGrantedScopes(value) {
+  if (typeof value !== 'string') return [];
+  return [...new Set(value.split(/\s+/).map(scope => scope.trim()).filter(Boolean))].sort();
+}
+
+function capabilitiesForScopes(scopes) {
+  const granted = new Set(scopes || []);
+  return Object.entries(GOOGLE_REQUIRED_SCOPES)
+    .filter(([, scope]) => granted.has(scope))
+    .map(([capability]) => capability);
+}
+
+function assertGrantedScopes(grantedScopes, requiredScopes) {
+  const granted = new Set(grantedScopes || []);
+  const missing = (requiredScopes || []).filter(scope => !granted.has(scope));
+  if (missing.length) {
+    const error = new Error('GOOGLE_REQUIRED_SCOPE_NOT_GRANTED');
+    error.code = 'GOOGLE_REQUIRED_SCOPE_NOT_GRANTED';
+    error.missingScopes = missing;
+    throw error;
+  }
+}
+
+function extractGoogleDocsText(node, chunks = []) {
+  if (!node || typeof node !== 'object') return chunks;
+  if (Array.isArray(node)) {
+    for (const item of node) extractGoogleDocsText(item, chunks);
+    return chunks;
+  }
+  if (typeof node.textRun?.content === 'string') chunks.push(node.textRun.content);
+  for (const [key, value] of Object.entries(node)) {
+    if (key !== 'textRun') extractGoogleDocsText(value, chunks);
+  }
+  return chunks;
+}
 const json = (value) => JSON.stringify(value);
 const now = () => Math.floor(Date.now() / 1000);
 const b64 = (bytes) => {
@@ -171,8 +216,20 @@ export class GoogleWorkspaceOAuth {
     this.secret = secret; this.fetchImpl = fetchImpl.bind(globalThis);
   }
 
-  async createAuthorizationUrl({ userId, returnTo = 'whatsapp' }) {
+  async createAuthorizationUrl({ userId, returnTo = 'whatsapp', capability = null, scopes = null }) {
     userId = need(userId,'userId');
+    const selectedScopes = scopes || (capability
+      ? (Array.isArray(capability) ? capability : [capability]).flatMap(name => {
+          const selected = GOOGLE_CAPABILITY_SCOPES[String(name).toLowerCase()];
+          if (!selected) throw new Error('GOOGLE_OAUTH_CAPABILITY_NOT_SUPPORTED');
+          return selected;
+        })
+      : GOOGLE_IDENTITY_SCOPES);
+    if (!Array.isArray(selectedScopes) || !selectedScopes.length) throw new Error('GOOGLE_OAUTH_CAPABILITY_NOT_SUPPORTED');
+    const requestedScopes = parseGrantedScopes(selectedScopes.join(' '));
+    if (!requestedScopes.length || requestedScopes.some(scope => !SCOPES.includes(scope) && !['openid','email','profile'].includes(scope))) {
+      throw new Error('GOOGLE_OAUTH_SCOPE_REQUEST_NOT_ALLOWED');
+    }
     // Use a short opaque state so messaging clients and browser redirects
     // cannot alter a long signed payload. The user mapping stays server-side in D1.
     const state = Array.from(crypto.getRandomValues(new Uint8Array(20)), b => b.toString(16).padStart(2, '0')).join('');
@@ -180,14 +237,14 @@ export class GoogleWorkspaceOAuth {
     const expiresAt = createdAt + 600;
     const stateHash = await oauthStateHash(state);
     await this.db.prepare(
-      'INSERT INTO mrai_google_oauth_states (state,user_id,return_to,expires_at,created_at) VALUES (?,?,?,?,?)'
-    ).bind(stateHash,userId,String(returnTo).slice(0,80),expiresAt,createdAt).run();
+      'INSERT INTO mrai_google_oauth_states (state,user_id,return_to,requested_scopes,expires_at,created_at) VALUES (?,?,?,?,?,?)'
+    ).bind(stateHash,userId,String(returnTo).slice(0,80),requestedScopes.join(' '),expiresAt,createdAt).run();
 
     const url = new URL(GOOGLE_AUTH);
     url.searchParams.set('client_id',this.clientId);
     url.searchParams.set('redirect_uri',this.redirectUri);
     url.searchParams.set('response_type','code');
-    url.searchParams.set('scope',SCOPES.join(' '));
+    url.searchParams.set('scope',requestedScopes.join(' '));
     url.searchParams.set('access_type','offline');
     url.searchParams.set('prompt','consent');
     url.searchParams.set('include_granted_scopes','true');
@@ -212,7 +269,7 @@ export class GoogleWorkspaceOAuth {
       // and the WhatsApp identity associated with the authorization request.
       const stateHash = await oauthStateHash(suppliedState);
       const savedState = await this.db.prepare(
-        'DELETE FROM mrai_google_oauth_states WHERE state = ? AND expires_at > ? RETURNING user_id, return_to, expires_at'
+        'DELETE FROM mrai_google_oauth_states WHERE state = ? AND expires_at > ? RETURNING user_id, return_to, requested_scopes, expires_at'
       ).bind(stateHash,now()).first();
 
       if (!savedState) {
@@ -255,11 +312,26 @@ export class GoogleWorkspaceOAuth {
 
       stage = 'existing-token-decryption';
       const oldTokens = existing?.encrypted_tokens ? await decrypt(existing.encrypted_tokens,this.secret) : {};
+      // OAuth's scope response is optional only when the granted scope set is
+      // identical to the requested set. Never substitute the product's full
+      // scope catalogue. Unknown legacy grants are intentionally not trusted.
+      const grantedScopes = parseGrantedScopes(
+        typeof tokens.scope === 'string' && tokens.scope.trim()
+          ? tokens.scope
+          : [...new Set([
+              ...(Array.isArray(oldTokens.granted_scopes) ? oldTokens.granted_scopes : []),
+              ...parseGrantedScopes(savedState.requested_scopes)
+            ])].join(' ')
+      );
+      if (!grantedScopes.includes('openid') || !grantedScopes.includes('email')) {
+        throw new Error('GOOGLE_IDENTITY_SCOPE_NOT_GRANTED');
+      }
       const stored = {
         access_token:tokens.access_token,
         refresh_token:tokens.refresh_token || oldTokens.refresh_token || null,
         token_type:tokens.token_type || 'Bearer',
-        scope:tokens.scope || SCOPES.join(' '),
+        granted_scopes:grantedScopes,
+        scope_verified:true,
         expiry:now() + Number(tokens.expires_in || 3600),
         email
       };
@@ -276,7 +348,11 @@ export class GoogleWorkspaceOAuth {
       `).bind(userId,email,encrypted,now()).run();
 
       console.log('[google-oauth] callback-completed', JSON.stringify({stage:'account-save',emailDomain:email.split('@')[1] || 'unknown'}));
-      return { userId,email,returnTo,connected:true };
+      return {
+        userId,email,returnTo,connected:true,
+        requestedCapabilities:capabilitiesForScopes(parseGrantedScopes(savedState.requested_scopes)),
+        grantedCapabilities:capabilitiesForScopes(grantedScopes)
+      };
     } catch (error) {
       const message = String(error?.message || error || 'unknown').replace(/(access_token|refresh_token|client_secret|authorization code)[^ ]*/gi,'[redacted]').slice(0,180);
       console.error('[google-oauth] callback-stage-failed', JSON.stringify({
@@ -288,12 +364,16 @@ export class GoogleWorkspaceOAuth {
     }
   }
 
-  async getAccessToken({ userId, email }) {
+  async getAccessToken({ userId, email, requiredScopes = [] }) {
     const row = await this.db.prepare(
       'SELECT encrypted_tokens FROM mrai_google_accounts WHERE user_id = ? AND email = ?'
     ).bind(need(userId,'userId'),need(email,'Google account email').toLowerCase()).first();
     if (!row) throw new Error('GOOGLE_ACCOUNT_NOT_CONNECTED');
     const tokens = await decrypt(row.encrypted_tokens,this.secret);
+    if (tokens.scope_verified !== true || !Array.isArray(tokens.granted_scopes)) {
+      throw new Error('GOOGLE_SCOPE_GRANTS_REQUIRE_REAUTHORIZATION');
+    }
+    assertGrantedScopes(tokens.granted_scopes,requiredScopes);
     if (tokens.expiry > now() + 60) return tokens.access_token;
     if (!tokens.refresh_token) throw new Error('GOOGLE_REAUTHORIZATION_REQUIRED');
     const response = await this.fetchImpl(GOOGLE_TOKEN, {
@@ -306,6 +386,7 @@ export class GoogleWorkspaceOAuth {
     const refreshed = await response.json().catch(() => ({}));
     if (!response.ok || !refreshed.access_token) throw new Error('GOOGLE_TOKEN_REFRESH_FAILED');
     const updated = {...tokens,access_token:refreshed.access_token,expiry:now()+Number(refreshed.expires_in||3600)};
+    assertGrantedScopes(updated.granted_scopes,requiredScopes);
     await this.db.prepare(
       'UPDATE mrai_google_accounts SET encrypted_tokens = ?, updated_at = ? WHERE user_id = ? AND email = ?'
     ).bind(await encrypt(updated,this.secret),now(),userId,email.toLowerCase()).run();
@@ -368,7 +449,7 @@ export class GoogleWorkspaceAdapter {
 
   async lookupByIdempotencyKey(operation, context) {
     if (operation.kind !== 'calendar.create' || !operation.eventId) return { status:'UNSUPPORTED' };
-    const token = await this.oauth.getAccessToken({userId:context.userId,email:operation.email});
+    const token = await this.oauth.getAccessToken({userId:context.userId,email:operation.email,requiredScopes:[GOOGLE_REQUIRED_SCOPES.calendar]});
     try {
       const event = await googleFetch(token,
         '/calendar/v3/calendars/'+encodeURIComponent(operation.calendarId || 'primary')+
@@ -386,7 +467,7 @@ export class GoogleWorkspaceAdapter {
   // Read-only Gmail operations. These do not enter the approval queue because
   // they do not modify the user's mailbox or send anything.
   async listGmailMessages({ userId, email, query = '', maxResults = 10 }) {
-    const token = await this.oauth.getAccessToken({ userId, email });
+    const token = await this.oauth.getAccessToken({ userId, email, requiredScopes:[GOOGLE_REQUIRED_SCOPES.gmail] });
     const limit = Math.max(1, Math.min(25, Number(maxResults) || 10));
     const params = new URLSearchParams({ maxResults:String(limit) });
     if (typeof query === 'string' && query.trim()) params.set('q', query.trim().slice(0,500));
@@ -411,7 +492,7 @@ export class GoogleWorkspaceAdapter {
   }
 
   async listCalendarEvents({ userId, email, timeMin = new Date().toISOString(), maxResults = 10 }) {
-    const token = await this.oauth.getAccessToken({ userId, email });
+    const token = await this.oauth.getAccessToken({ userId, email, requiredScopes:[GOOGLE_REQUIRED_SCOPES.calendar] });
     const limit = Math.max(1, Math.min(25, Number(maxResults) || 10));
     const params = new URLSearchParams({
       timeMin,
@@ -436,7 +517,7 @@ export class GoogleWorkspaceAdapter {
   }
 
   async listDriveFiles({ userId, email, query = '', folderId = '', maxResults = 10, pageToken = '' }) {
-    const token = await this.oauth.getAccessToken({ userId, email });
+    const token = await this.oauth.getAccessToken({ userId, email, requiredScopes:[GOOGLE_REQUIRED_SCOPES.drive] });
     const limit = Math.max(1, Math.min(25, Number(maxResults) || 10));
     const clauses = ["trashed = false"];
     if (folderId) {
@@ -467,7 +548,7 @@ export class GoogleWorkspaceAdapter {
   }
 
   async listDriveFolders({ userId, email, query = '', maxResults = 10 }) {
-    const token = await this.oauth.getAccessToken({ userId, email });
+    const token = await this.oauth.getAccessToken({ userId, email, requiredScopes:[GOOGLE_REQUIRED_SCOPES.drive] });
     const clauses = ["trashed = false", "mimeType = 'application/vnd.google-apps.folder'"];
     if (query.trim()) {
       const escaped = query.trim().slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
@@ -482,7 +563,7 @@ export class GoogleWorkspaceAdapter {
   }
 
   async getDriveFile({ userId, email, fileId }) {
-    const token = await this.oauth.getAccessToken({ userId, email });
+    const token = await this.oauth.getAccessToken({ userId, email, requiredScopes:[GOOGLE_REQUIRED_SCOPES.drive] });
     const id = need(fileId,'Google Drive file ID');
     const file = await googleFetch(token,
       `/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,modifiedTime,size,webViewLink,description`,
@@ -528,7 +609,7 @@ export class GoogleWorkspaceAdapter {
   }
 
   async getGmailMessage({ userId, email, messageId }) {
-    const token = await this.oauth.getAccessToken({ userId, email });
+    const token = await this.oauth.getAccessToken({ userId, email, requiredScopes:[GOOGLE_REQUIRED_SCOPES.gmail] });
     const id = need(messageId, 'Gmail message ID');
     const message = await googleFetch(token,
       `/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`, {}, this.fetchImpl);
@@ -567,6 +648,13 @@ export class GoogleWorkspaceAdapter {
         return found;
       })()
     };
+  }
+
+  #requiredScopesForOperation(operation) {
+    if (operation.kind.startsWith('gmail.')) return [GOOGLE_REQUIRED_SCOPES.gmail];
+    if (operation.kind === 'calendar.create') return [GOOGLE_REQUIRED_SCOPES.calendar];
+    if (operation.kind.startsWith('drive.') || operation.kind === 'docs.create') return [GOOGLE_REQUIRED_SCOPES.drive];
+    return [];
   }
 
   async prepare(input, context) {
@@ -658,7 +746,7 @@ export class GoogleWorkspaceAdapter {
   }
 
   async execute(operation, context) {
-    const token = await this.oauth.getAccessToken({userId:context.userId,email:operation.email});
+    const token = await this.oauth.getAccessToken({userId:context.userId,email:operation.email,requiredScopes:this.#requiredScopesForOperation(operation)});
     if (operation.kind === 'gmail.send') {
       const result = await googleFetch(token,'/gmail/v1/users/me/messages/send',{
         method:'POST',body:json({raw:operation.raw})
@@ -694,10 +782,23 @@ export class GoogleWorkspaceAdapter {
       const doc = await googleFetch(token,'/docs/v1/documents',{
         method:'POST',body:json({title:operation.title})
       },this.fetchImpl);
-      if (operation.text) await googleFetch(token,`/docs/v1/documents/${encodeURIComponent(doc.documentId)}:batchUpdate`,{
-        method:'POST',body:json({requests:[{insertText:{location:{index:1},text:operation.text}}]})
-      },this.fetchImpl);
-      return {provider:'docs',documentId:doc.documentId,title:doc.title};
+      let contentWriteStatus = operation.text ? 'SUBMITTED' : 'NOT_REQUIRED';
+      if (operation.text) {
+        try {
+          await googleFetch(token,`/docs/v1/documents/${encodeURIComponent(doc.documentId)}:batchUpdate`,{
+            method:'POST',body:json({requests:[{insertText:{location:{index:1},text:operation.text}}]})
+          },this.fetchImpl);
+        } catch {
+          // Keep the provider document identity so verification can reconcile
+          // a lost/failed batchUpdate response instead of claiming success.
+          contentWriteStatus = 'UNKNOWN';
+        }
+      }
+      return {
+        provider:'docs',documentId:doc.documentId,title:doc.title,contentWriteStatus,
+        expectedTextHash:await oauthStateHash(operation.text || ''),
+        expectedTextWithNewlineHash:await oauthStateHash((operation.text || '')+'\n')
+      };
     }
     if (operation.kind === 'drive.create' || operation.kind === 'drive.update') {
       const boundary = 'mrai-' + crypto.randomUUID();
@@ -747,7 +848,10 @@ export class GoogleWorkspaceAdapter {
   async verify(submission, context) {
     const operationKind = submission.provider;
     const operation = submission;
-    const token = await this.oauth.getAccessToken({userId:context.userId,email:context.accountId});
+    const requiredScopes = operationKind === 'gmail' ? [GOOGLE_REQUIRED_SCOPES.gmail]
+      : operationKind === 'calendar' ? [GOOGLE_REQUIRED_SCOPES.calendar]
+      : operationKind === 'docs' || operationKind === 'drive' ? [GOOGLE_REQUIRED_SCOPES.drive] : [];
+    const token = await this.oauth.getAccessToken({userId:context.userId,email:context.accountId,requiredScopes});
     if (operationKind === 'gmail') {
       const result = await googleFetch(token,`/gmail/v1/users/me/messages/${encodeURIComponent(operation.messageId)}?format=metadata`,{},this.fetchImpl);
       const labels = result.labelIds || [];
@@ -766,7 +870,19 @@ export class GoogleWorkspaceAdapter {
     }
     if (operationKind === 'docs') {
       const result = await googleFetch(token,`/docs/v1/documents/${encodeURIComponent(operation.documentId)}`,{},this.fetchImpl);
-      return {verified:!!result.documentId,evidence:{documentId:result.documentId,title:result.title}};
+      const actualText = extractGoogleDocsText(result.body?.content || []).join('');
+      const actualHash = await oauthStateHash(actualText);
+      const contentMatches = operation.expectedTextHash
+        ? actualHash === operation.expectedTextHash || actualHash === operation.expectedTextWithNewlineHash
+        : false;
+      const titleMatches = result.title === operation.title;
+      return {
+        verified:!!result.documentId && titleMatches && contentMatches,
+        evidence:{
+          documentId:result.documentId,title:result.title,
+          titleMatches,contentMatches,contentWriteStatus:operation.contentWriteStatus || 'UNKNOWN'
+        }
+      };
     }
     if (operationKind === 'drive' && operation.action === 'delete') {
       const result = await googleFetch(token,`/drive/v3/files/${encodeURIComponent(operation.fileId)}?fields=id,trashed`,{},this.fetchImpl);

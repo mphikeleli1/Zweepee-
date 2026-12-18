@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleWebhookRequest } from '../src/worker.js';
+import { handleWebhookRequest, getMetaUnsupportedMediaType, buildGoogleConnectionResultMessage } from '../src/worker.js';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
 import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
 import { ExecutionService } from '../src/execution/index.js';
@@ -8,6 +8,9 @@ import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { buildOrchestrationTasks, normalizeInterpretation, interpretMessage } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
+import { createCoreV2Runtime } from '../src/core/runtime.js';
+import { createPreclaimedWhatsAppInboundEventStore } from '../src/core/transport/preclaimedWhatsAppInboundEventStore.js';
+import { createWhatsAppCoreInboundEventCallbacks } from '../src/whatsapp/coreInboundEventCallbacks.js';
 
 function makeKv(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -57,9 +60,12 @@ async function senderLockRequest(stub, path, token) {
 
 function makeDb() {
   const inboundActions = new Map();
+  const inboundEvents = new Map();
   const inboundRejections = new Map();
   const journeyStates = new Map();
   return {
+    inboundActions,
+    inboundEvents,
     inboundRejections,
     journeyStates,
     prepare(sql) {
@@ -83,6 +89,47 @@ function makeDb() {
                 return { success: true, meta: { changes: 1 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+                const [provider, messageId, receivedAt, token, updatedAt, payloadJson, actorId] = args;
+                const key = provider + ':' + messageId;
+                if (inboundEvents.has(key)) return { success: true, meta: { changes: 0 } };
+                inboundEvents.set(key, { provider, message_id: messageId, received_at: receivedAt,
+                  status: 'PROCESSING', processing_token: token, updated_at: updatedAt,
+                  payload_json: payloadJson, actor_id: actorId, processing_phase: 'SAFE_PREPARATION' });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('UPDATE whatsapp_inbound_events') && query.includes('SET core_message_hash =')) {
+                const [messageHash, coreUpdatedAt, provider, messageId, actorId, token, expectedHash] = args;
+                const row = inboundEvents.get(provider + ':' + messageId);
+                if (!row || row.actor_id !== actorId || row.status !== 'PROCESSING' ||
+                    row.processing_token !== token ||
+                    (row.core_message_hash != null && row.core_message_hash !== expectedHash)) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                row.core_message_hash = messageHash;
+                row.core_updated_at = coreUpdatedAt;
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith("UPDATE whatsapp_inbound_events SET status='COMPLETED'")) {
+                const [completedAt, updatedAt, provider, messageId, token, actionProvider, actionMessageId] = args;
+                const row = inboundEvents.get(provider + ':' + messageId);
+                const unresolved = [...inboundActions.values()].some(action =>
+                  action.provider === actionProvider && action.messageId === actionMessageId &&
+                  ['PROCESSING', 'UNCERTAIN'].includes(action.status)
+                );
+                if (!row || row.status !== 'PROCESSING' || row.processing_token !== token || unresolved) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                Object.assign(row, { status: 'COMPLETED', processing_token: null, completed_at: completedAt, updated_at: updatedAt });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.includes('SET processing_phase=CASE') && query.includes('whatsapp_inbound_events')) {
+                const [phase, updatedAt, provider, messageId, token] = args;
+                const row = inboundEvents.get(provider + ':' + messageId);
+                if (!row || row.status !== 'PROCESSING' || row.processing_token !== token) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                if (row.processing_phase !== 'SIDE_EFFECT') row.processing_phase = phase;
+                row.updated_at = updatedAt;
                 return { success: true, meta: { changes: 1 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_rejections')) {
@@ -93,9 +140,14 @@ function makeDb() {
                 return { success: true, meta: { changes: 1 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
-                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt] = args;
+                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt,
+                  eventProvider, eventId, eventClaimToken] = args;
                 const key = [provider, messageId, actionKey].join(':');
-                if (inboundActions.has(key)) return { success: true, meta: { changes: 0 } };
+                const parent = inboundEvents.get(eventProvider + ':' + eventId);
+                if (!parent || parent.status !== 'PROCESSING' ||
+                    parent.processing_token !== eventClaimToken || inboundActions.has(key)) {
+                  return { success: true, meta: { changes: 0 } };
+                }
                 inboundActions.set(key, { provider, messageId, actionKey, actionType, requestHash, status: 'PROCESSING', processing_token: token, created_at: createdAt, updated_at: updatedAt });
                 return { success: true, meta: { changes: 1 } };
               }
@@ -126,6 +178,27 @@ function makeDb() {
               if (query.includes('FROM mrai_journey_state')) {
                 return journeyStates.get(args[0]) || null;
               }
+              if (query.includes('FROM whatsapp_inbound_events') &&
+                  query.includes('SELECT actor_id, core_message_hash, status, processing_token')) {
+                const row = inboundEvents.get(args[0] + ':' + args[1]);
+                return row ? {
+                  actor_id: row.actor_id,
+                  core_message_hash: row.core_message_hash ?? null,
+                  status: row.status,
+                  processing_token: row.processing_token
+                } : null;
+              }
+              if (query.includes('FROM whatsapp_inbound_events') && query.includes('SELECT status, processing_token')) {
+                const row = inboundEvents.get(args[0] + ':' + args[1]);
+                return row ? { status: row.status, processing_token: row.processing_token } : null;
+              }
+              if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*) AS total')) {
+                const [provider, messageId] = args;
+                return { total: [...inboundActions.values()].filter(row =>
+                  row.provider === provider && row.messageId === messageId &&
+                  ['PROCESSING', 'UNCERTAIN'].includes(row.status)
+                ).length };
+              }
               if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*)')) {
                 const [provider, messageId] = args;
                 return { count: [...inboundActions.values()].filter(row => row.provider === provider && row.messageId === messageId).length };
@@ -141,6 +214,9 @@ function makeDb() {
           };
         }
       };
+    },
+    async batch(statements) {
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
     }
   };
 }
@@ -198,7 +274,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null, coordinateCoreInboundForTest = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -222,6 +298,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-data-encryption-key-123456789',
     ...(browserBinding ? { BROWSER: browserBinding } : {}),
     ...(googleEnabled ? {
       GOOGLE_CLIENT_ID: 'test-client-id',
@@ -269,6 +346,9 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
         return result;
       }
     };
+    if (typeof coordinateCoreInboundForTest === 'function') {
+      deps.coordinateCoreInboundForTest = coordinateCoreInboundForTest;
+    }
     const response = await handleWebhookRequest(request, env, ctx, deps);
     await Promise.all(pending);
     return {
@@ -290,6 +370,43 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     globalThis.fetch = originalFetch;
   }
 }
+
+test('Google connection confirmation reports every selected service and any missing grants', () => {
+  const allGranted = buildGoogleConnectionResultMessage({
+    email: 'owner@example.com',
+    requestedCapabilities: ['gmail', 'calendar', 'drive'],
+    grantedCapabilities: ['gmail', 'calendar', 'drive']
+  });
+  assert.match(allGranted, /Gmail, Google Calendar, Google Drive and Docs connected/);
+  assert.match(allGranted, /Only these services were requested/);
+
+  const partialGrant = buildGoogleConnectionResultMessage({
+    email: 'owner@example.com',
+    requestedCapabilities: ['gmail', 'calendar'],
+    grantedCapabilities: ['gmail']
+  });
+  assert.match(partialGrant, /Google granted: Gmail/);
+  assert.match(partialGrant, /Not granted: Google Calendar/);
+  assert.doesNotMatch(partialGrant, /Google Calendar connected/);
+
+  const identityOnly = buildGoogleConnectionResultMessage({
+    email: 'owner@example.com',
+    requestedCapabilities: [],
+    grantedCapabilities: []
+  });
+  assert.match(identityOnly, /No Google service permissions were requested/);
+});
+
+test('Meta WhatsApp media types are surfaced for Core and unsupported modalities fail closed', () => {
+  for (const type of ['audio', 'document', 'image', 'video', 'sticker']) {
+    assert.equal(getMetaUnsupportedMediaType({ type, [type]: { id: 'media-1' } }), type);
+  }
+  for (const type of ['text', 'interactive', 'location', 'button']) {
+    assert.equal(getMetaUnsupportedMediaType({ type }), null);
+  }
+  assert.equal(getMetaUnsupportedMediaType(null), null);
+  assert.equal(getMetaUnsupportedMediaType({ type: 'x'.repeat(50) }), 'unknown');
+});
 
 const noTask = {
   language: 'en',
@@ -1608,8 +1725,8 @@ test('business clarification answer "a quote" is owned and dispatches the valida
   });
   assert.equal(result.response.status, 200);
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
-  assert.equal(session.orchestrationDispatch, undefined, 'one-shot dispatch must be consumed by the quote flow');
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined);
+  assert.equal(session.orchestrationDispatch ?? undefined, undefined, 'one-shot dispatch must be consumed by the quote flow');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
 });
@@ -1621,6 +1738,7 @@ test('business clarification answer "an invoice" clears the question instead of 
     text: message,
     initialState: completedState(),
     initialSession: { pendingBusinessOperationClarification: pending },
+    captureClassifierContext: true,
     aiResults: [{
       language: 'en',
       tasks: [],
@@ -1632,9 +1750,10 @@ test('business clarification answer "an invoice" clears the question instead of 
     }]
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /Invoice preparation is not connected/i);
+  assert.equal(session.flow?.problem, 'INVOICE', `invoice choice must create an invoice Rule Book checkpoint; saved session=${JSON.stringify(session)}; reply=${reply}; classifier=${JSON.stringify(result.classifierResults)}; workerResult=${JSON.stringify(result.result)}; outbound=${JSON.stringify(result.outbound)}`);
+  assert.ok(reply.length > 0, 'invoice Rule Book must return its next question');
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
 });
 
@@ -1656,7 +1775,7 @@ test('business clarification answer "something else" clears the question and ask
     }]
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /What would you like to prepare or do for your business/i);
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
@@ -1671,7 +1790,7 @@ test('business clarification cancellation clears only its own pending journey', 
     aiResults: [noTask]
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.equal(session.pendingBusinessOperationClarification ?? undefined, undefined);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /Business document preparation cancelled/i);
 });
@@ -1697,7 +1816,7 @@ test('an unrelated food request parks the unanswered business clarification with
     item.fields?.pendingBusinessOperationClarification?.taskId === pending.taskId));
 });
 
-test('expired business clarification is removed before a checkout YES is interpreted', async () => {
+test('expired business clarification is cleaned after Core classification before a checkout YES is handled', async () => {
   const message = 'Yes';
   const result = await sendWhatsAppMessage({
     text: message,
@@ -1724,7 +1843,8 @@ test('expired business clarification is removed before a checkout YES is interpr
   });
   assert.equal(result.response.status, 200);
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
+  assert.equal(session.pendingBusinessOperationClarification, undefined,
+    'stale business clarification must be cleaned up after successful Core classification');
   assert.deepEqual(session.cart, [{ name: 'Chicken meal', priceCents: 10000, quantity: 1 }]);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.doesNotMatch(reply, /Which task are you answering|job-search permission is already saved|What would you like to prepare/i);
@@ -1895,12 +2015,12 @@ test('Google account connection cannot bypass the universal intent gate', async 
 });
 
 test('grounded Google account connection task reaches the OAuth handoff handler', async () => {
-  const message = 'Connect my Google account';
+  const message = 'Connect my Google account for Gmail';
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: completedState(),
     aiResults: [{
-      language: 'en', tasks: [task('GOOGLE_ACCOUNT_CONNECT', message, 'connect Google account')],
+      language: 'en', tasks: [{...task('GOOGLE_ACCOUNT_CONNECT', message, 'connect Google account'),entities:{capability:'Gmail'}}],
       active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
       clarifying_question: null
     }]
@@ -1908,6 +2028,91 @@ test('grounded Google account connection task reaches the OAuth handoff handler'
   assert.ok(result.aiCalls >= 1);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /Google connection is not configured yet/i);
+});
+
+test('generic Google connection asks which service before requesting permissions', async () => {
+  const message = 'Connect my Google account';
+  const result = await sendWhatsAppMessage({
+    text:message,
+    initialState:completedState(),
+    aiResults:[{
+      language:'en',tasks:[task('GOOGLE_ACCOUNT_CONNECT',message,'connect Google account')],
+      active_journey_response:{is_answer:false,is_help_request:false,evidence:''},
+      clarifying_question:null
+    }]
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply,/Gmail, Drive\/Docs, Calendar, or all supported Google Workspace services/i);
+  assert.doesNotMatch(reply,/accounts.google.com|authorization code/i);
+});
+
+test('Google Workspace service choice survives a WhatsApp follow-up and clears after selection', async () => {
+  const message = 'Connect my Google account';
+  const first = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('GOOGLE_ACCOUNT_CONNECT', message, 'connect Google account')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const savedAfterQuestion = JSON.parse(first.sessionKvValues[`session:${sender}`]);
+  assert.equal(savedAfterQuestion.pendingGoogleCapabilitySelection, true,
+    'the service-selection question must be durable across WhatsApp turns');
+
+  const followUp = 'Drive and Docs';
+  const second = await sendWhatsAppMessage({
+    text: followUp,
+    initialState: completedState(),
+    sessionsKv: first.sessionsKv,
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        ...task('GOOGLE_ACCOUNT_CONNECT', followUp, 'connect Google Drive and Docs'),
+        entities: { capability: 'Drive and Docs' }
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.match(JSON.stringify(second.aiInputs), /Google Workspace service selection/,
+    'Core interpretation must receive the pending service-selection context');
+  const savedAfterSelection = JSON.parse(second.sessionKvValues[`session:${sender}`]);
+  assert.equal(savedAfterSelection.pendingGoogleCapabilitySelection, undefined,
+    'the pending selection must clear once the user has selected services');
+  const reply = second.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Google connection is not configured yet/i);
+});
+
+test('an unrelated request does not consume a pending Google service choice', async () => {
+  const first = await sendWhatsAppMessage({
+    text: 'Connect my Google account',
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('GOOGLE_ACCOUNT_CONNECT', 'Connect my Google account', 'connect Google account')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const second = await sendWhatsAppMessage({
+    text: 'What is the weather like?',
+    initialState: completedState(),
+    sessionsKv: first.sessionsKv,
+    aiResults: [{
+      language: 'en',
+      tasks: [task('SMALL_TALK_GREETING', 'What is the weather like?', 'answer unrelated question')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const saved = JSON.parse(second.sessionKvValues[`session:${sender}`]);
+  assert.equal(saved.pendingGoogleCapabilitySelection, true,
+    'an unrelated request must not silently cancel the Google service selection');
+  assert.match(JSON.stringify(second.aiInputs), /Google Workspace service selection/,
+    'the pending choice remains available for the user to resume later');
 });
 
 test('unvalidated Google Drive request cannot fall through to a legacy raw-text handler', async () => {
@@ -1994,8 +2199,11 @@ test('numbered Drive selection uses stored results and never starts a new search
       },
       aiResults: [{
         language: 'en',
-        tasks: [task('SMALL_TALK_GREETING', '1', 'numbered selection')],
-        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        tasks: [],
+        active_journey_response: {
+          is_answer: true, is_help_request: false, evidence: '1',
+          answer_value: '1', journey_type: 'google-drive-file-selection'
+        },
         clarifying_question: null
       }]
     });
@@ -2656,4 +2864,183 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
   assert.equal(saved.blockedOperations?.[0]?.status, 'DONE');
   assert.equal(saved.blockedOperations?.[0]?.channelUrl, 'https://order.kfc.co.za/sandton');
   assert.equal(saved.pendingPublicBranchSelection ?? undefined, undefined);
+});
+
+
+test('real Worker claim hands an unsupported Core NSFAS request back to the legacy Rule Book without a second claim', async () => {
+  const message = 'My NSFAS application was rejected';
+  const db = makeDb();
+  const coreCalls = { bind: 0, complete: 0, recovery: 0, prepared: 0, interpreter: 0 };
+  let coreResult = null;
+
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    aiResults: [coreEnvelope(message, 'NSFAS')],
+    messageId: 'worker-core-nsfas-handoff-001',
+    db,
+    useCoreInterpreter: true,
+    coordinateCoreInboundForTest: async ({
+      env, message: exactMessage, validatedEnvelope, actorId, provider, eventId,
+      eventClaim, legacyJourneyContextPresent, assertSenderLockOwnership
+    }) => {
+      assert.equal(exactMessage, message);
+      assert.ok(validatedEnvelope);
+      assert.equal(legacyJourneyContextPresent, false);
+      assert.ok(eventClaim?.token, 'the real Worker claim token must be passed into Core');
+      const callbacks = createWhatsAppCoreInboundEventCallbacks({
+        db: env.DB,
+        encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const eventStore = createPreclaimedWhatsAppInboundEventStore({
+        identity: { provider, eventId, actorId, token: eventClaim.token },
+        async bindCoreMessageHash(identity) {
+          coreCalls.bind += 1;
+          return callbacks.bindCoreMessageHash(identity);
+        },
+        assertClaimOwnership: callbacks.assertClaimOwnership,
+        markPhase: callbacks.markPhase,
+        async recordPreparedResult(input) {
+          coreCalls.prepared += 1;
+          return callbacks.recordPreparedResult(input);
+        },
+        async complete(input) {
+          coreCalls.complete += 1;
+          return callbacks.complete(input);
+        },
+        async markRecoveryRequired(input) {
+          coreCalls.recovery += 1;
+          return callbacks.markRecoveryRequired(input);
+        }
+      });
+      const runtime = createCoreV2Runtime({
+        env,
+        assertWriteOwnership: assertSenderLockOwnership,
+        inboundEventStore: eventStore,
+        interpretInbound: async () => {
+          coreCalls.interpreter += 1;
+          throw new Error('The real Worker-validated envelope must be reused without reinterpretation');
+        }
+      });
+      coreResult = await runtime.coordinateInbound({
+        message: exactMessage,
+        actorId,
+        provider,
+        eventId,
+        eventTimestamp: Date.now(),
+        validatedEnvelope,
+        legacyJourneyContextPresent
+      });
+      assert.equal(coreResult.code, 'CAPABILITY_UNAVAILABLE');
+      assert.equal(coreResult.handoffToWorker, true);
+      return coreResult;
+    }
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(coreCalls.bind, 1, 'Core must bind to the already claimed Worker event');
+  assert.equal(coreCalls.complete, 0, 'Core must not complete a request handed back to Worker');
+  assert.equal(coreCalls.recovery, 0, 'Core must not quarantine a request handed back to Worker');
+  assert.equal(coreCalls.prepared, 0, 'an unsupported capability must not create a Core task');
+  assert.equal(coreCalls.interpreter, 0, 'the Worker bridge envelope must be reused exactly');
+  assert.equal(coreResult.handoffToWorker, true);
+
+  const inbound = db.inboundEvents.get('GREEN_API:worker-core-nsfas-handoff-001');
+  assert.equal(inbound.status, 'COMPLETED', 'the existing Worker route must perform the final acknowledgement');
+  assert.ok(inbound.core_message_hash, 'Core hash must be attached to the original Worker event');
+  assert.equal(inbound.core_result_json, undefined);
+  assert.ok(result.outbound.length > 0, 'the established NSFAS Rule Book must continue handling the same request');
+});
+
+
+test('real Worker handoff preserves an active work-history journey while routing a new drone-pilot request', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const original = originalState();
+  original.data.workHistoryInterview.questions = getWorkHistoryQuestions(original);
+  original.data.workHistoryInterview.index = Math.min(1, original.data.workHistoryInterview.questions.length - 1);
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const db = makeDb();
+  const coreCalls = { bind: 0, complete: 0, recovery: 0, prepared: 0 };
+  let coreResult = null;
+
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    initialSession: { jobOnboardingActive: true, parkedJobOnboarding: false },
+    aiResults: [coreEnvelope(message, 'JOB_SEEKING', { role: 'drone specialist pilot' })],
+    messageId: 'worker-core-active-journey-001',
+    db,
+    useCoreInterpreter: true,
+    coordinateCoreInboundForTest: async ({
+      env, message: exactMessage, validatedEnvelope, actorId, provider, eventId,
+      eventClaim, legacyJourneyContextPresent, assertSenderLockOwnership
+    }) => {
+      assert.equal(exactMessage, message);
+      assert.ok(validatedEnvelope);
+      assert.equal(legacyJourneyContextPresent, true,
+        'the Worker must pass its complete active legacy journey inventory');
+      assert.ok(eventClaim?.token);
+      const callbacks = createWhatsAppCoreInboundEventCallbacks({
+        db: env.DB,
+        encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const eventStore = createPreclaimedWhatsAppInboundEventStore({
+        identity: { provider, eventId, actorId, token: eventClaim.token },
+        async bindCoreMessageHash(identity) {
+          coreCalls.bind += 1;
+          return callbacks.bindCoreMessageHash(identity);
+        },
+        assertClaimOwnership: callbacks.assertClaimOwnership,
+        markPhase: callbacks.markPhase,
+        async recordPreparedResult(input) {
+          coreCalls.prepared += 1;
+          return callbacks.recordPreparedResult(input);
+        },
+        async complete(input) {
+          coreCalls.complete += 1;
+          return callbacks.complete(input);
+        },
+        async markRecoveryRequired(input) {
+          coreCalls.recovery += 1;
+          return callbacks.markRecoveryRequired(input);
+        }
+      });
+      const runtime = createCoreV2Runtime({
+        env,
+        assertWriteOwnership: assertSenderLockOwnership,
+        inboundEventStore: eventStore,
+        interpretInbound: async () => {
+          throw new Error('The Worker-validated envelope must not be interpreted twice');
+        }
+      });
+      coreResult = await runtime.coordinateInbound({
+        message: exactMessage,
+        actorId,
+        provider,
+        eventId,
+        eventTimestamp: Date.now(),
+        validatedEnvelope,
+        legacyJourneyContextPresent
+      });
+      assert.equal(coreResult.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+      assert.equal(coreResult.handoffToWorker, true);
+      return coreResult;
+    }
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(coreCalls.bind, 1);
+  assert.equal(coreCalls.complete, 0, 'Core must not complete while a legacy journey is active');
+  assert.equal(coreCalls.recovery, 0);
+  assert.equal(coreCalls.prepared, 0);
+  assert.equal(result.savedState.step, 'COMPLETED');
+  assert.equal(result.savedState.data.targetRole, 'drone specialist pilot');
+  assert.ok(result.savedState.data.workHistoryInterviewPausedAt);
+  assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
+  assert.ok(result.outbound.some(item => item.url.includes('/sendMessage/')));
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.ok(!replies.some(item => /sales cycle|store manager interview/i.test(String(item.body?.message || ''))),
+    'the new drone-pilot request must not be consumed as an answer to the old interview');
+  const inbound = db.inboundEvents.get('GREEN_API:worker-core-active-journey-001');
+  assert.equal(inbound.status, 'COMPLETED', 'the Worker remains responsible for final acknowledgement');
 });

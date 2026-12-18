@@ -77,20 +77,134 @@ export async function collectCore2ArchitectureAudit() {
   // a future migration must move each path behind Core, not merely hide the
   // legacy session-engine markers.
   const workerPreCoreDomainDispatchMarkers = [
-    "if (greenMessage?.media?.kind === 'document')",
-    "if (greenMessage?.media)",
     "sessionEngine.universalExecution?.googleOAuth",
     "new EmploymentJourneyEngine(env.DB)",
     "new JobSeekerOnboardingEngine(env.USERS_KV)",
     "new RestaurantMenuService(env?.DB)",
-    "fulfillVerifiedFoodOrder({ env, restaurantOrders"
+    "fulfillVerifiedFoodOrder({ env, restaurantOrders",
+    "new MCPServerAdapter(matching, p2p, a2a)",
+    "new ExternalAgentInteropAdapter(matching)"
   ].filter(marker => worker.includes(marker));
 
+  const workerPostCoreDomainDispatchMarkers = [
+    "if (greenMessage?.media?.kind === 'document')",
+    "if (unsupportedMedia)"
+  ].filter(marker => worker.includes(marker));
+
+  // Back-office is a required service family. Keep its legacy write paths
+  // explicit until each is moved into a Core-owned typed action lifecycle.
+  const backOfficeAdapter = get('src/core/adapters/businessBackOfficeReadAdapter.js');
+  const legacyBackOfficeWriteMarkers = [
+    'addDoc(ledger,',
+    'saveLedger(this.kvUsers, waId, ledger)',
+    'markPaid(ledger, ptext)',
+    "action: 'SEND_DOCUMENT'",
+    'clearBizProfile(this.kvUsers, waId)',
+    'saveBizProfile(this.kvUsers, waId,'
+  ].filter(marker => session.includes(marker));
+  const legacyBackOfficePersistenceErrorsAreSwallowed =
+    session.includes("console.error('[ledger] save failed'") &&
+    session.includes("console.error('[bizprofile] save failed'");
+  const coreBackOfficeWriteBoundaryIsReadOnly =
+    backOfficeAdapter.includes("readOnly: true") &&
+    backOfficeAdapter.includes("BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED") &&
+    backOfficeAdapter.includes("return fail('BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED'");
+  const coreFailureGateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
+  const documentDispatchIndex = worker.indexOf("if (greenMessage?.media?.kind === 'document')");
   const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
   const intentGateChecks = {
     workerDefaultsToCoreInterpreter: worker.includes(': interpretWhatsAppWithCore'),
-    workerClassifiesFreeTextBeforeDispatch: worker.includes('incomingForIntent.length > 0 && !isStoredGoogleSelection'),
-    workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && !buttonPayload && !locationObj'),
+    workerClassifiesEveryInboundInteractionBeforeDispatch:
+      worker.includes('buildCoreInterpretationInput') &&
+      worker.includes('if (coreInterpretationInput.length > 0)') &&
+      worker.includes('classifyMessage(env, coreInterpretationInput') &&
+      worker.includes('media: greenMessage?.media') &&
+      worker.includes('unsupportedMedia') &&
+      worker.includes('getMetaUnsupportedMediaType(metaMessage)') &&
+      !worker.includes('if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection'),
+    workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && coreInterpretationInput.length > 0)'),
+    workerDoesNotPersistSessionOrCandidateStateBeforeCore:
+      (() => {
+        const gateIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
+        if (gateIndex < 0) return false;
+        const preGate = worker.slice(0, gateIndex);
+        return !preGate.includes('sessionEngine.saveSession(sender, s)') &&
+          !preGate.includes('saveOnboardingState(sender, savedEmploymentState)');
+      })(),
+    workerCandidateHydrationIsNotPhraseGated:
+      worker.includes('if (savedEmploymentState && env?.DB?.prepare && sender)') &&
+      !worker.includes('vacanc|cv|resume)\\b/i.test(incomingForIntent)'),
+    workerDocumentIntakeAfterCoreGate: documentDispatchIndex > coreFailureGateIndex &&
+      worker.includes('media: greenMessage?.media') &&
+      worker.includes('isCoreAuthorizedCvDocumentIntake(frontDoorInterpretation)') &&
+      !worker.includes("sessionEngine.handleIncomingMessage(sender, 'hello')"),
+    workerUnsupportedMediaFallbackAfterCoreGate:
+      worker.indexOf("if (unsupportedMedia)") > coreFailureGateIndex,
+    workerSuppliesAccountErasureJourneyContext: worker.includes("type: 'account-erasure-confirmation'") &&
+      worker.includes("values: ['CONFIRM DELETE MY ACCOUNT', 'CANCEL']"),
+    sessionAccountErasureRequiresCoreIntent:
+      session.includes("task.intent === 'ACCOUNT_MANAGEMENT'") &&
+      session.indexOf("task.intent === 'ACCOUNT_MANAGEMENT'") > session.indexOf('const gateTasks =') &&
+      !session.includes("if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)"),
+    sessionAccountErasureConfirmationRequiresOwnedJourney:
+      session.includes("gateSession.pendingAccountErasure &&") &&
+      session.includes("gateInterpretation.interpretation.active_journey_response?.is_answer === true") &&
+      session.includes("journey_type === 'account-erasure-confirmation'"),
+    sessionBusinessAndCvRoutesRequireCore:
+      session.includes("hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_EMPLOYER')") &&
+      session.includes("hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_RESTAURANT')") &&
+      session.includes("hasCoreOperation('CV_REQUEST', 'DELETE_SAVED_CV')") &&
+      session.includes("hasCoreOperation('JOB_SEEKING', 'CHECK_APPLICATION_STATUS')") &&
+      session.includes("hasCoreTask('CV_REQUEST')") &&
+      session.includes("coreBusinessOperation === 'CLEAR_BUSINESS_PROFILE'") &&
+      session.includes("coreBusinessOperation === 'SHOW_OUTSTANDING'") &&
+      session.includes("coreBusinessOperation === 'MARK_INVOICE_PAID'") &&
+      session.includes("coreBusinessOperation === 'SEND_DOCUMENT'") &&
+      session.includes("const readOnlyLedgerCmd = !buttonPayload && ['SHOW_OUTSTANDING', 'LIST_QUOTES', 'LIST_INVOICES', 'LIST_CUSTOMERS'].includes(coreBusinessOperation)"),
+    sessionNameChangesRequireCore:
+      session.includes("hasCoreOperation('PROFILE_MANAGEMENT', 'UPDATE_NAME')"),
+    sessionSubmissionControlsRequireOwnedJourney:
+      session.includes("activeJourneyAnswer('submission-approval')") &&
+      session.includes("activeJourneyAnswer('employer-registration')") &&
+      session.includes("activeJourneyAnswer('restaurant-menu-setup')"),
+    sessionDocumentClassificationRequiresOwnedJourney:
+      session.includes("activeJourneyAnswer('document-intake-classification')") &&
+      session.includes("if (intakeSession.pendingDocumentIntake &&") &&
+      !session.includes("intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED'"),
+    sessionTaskPlanControlsRequireOwnedJourney:
+      session.includes("taskPlan?.tasks?.length && activeJourneyAnswer('multi-task-orchestration')") &&
+      worker.includes("type: 'multi-task-orchestration'") &&
+      worker.includes("The user has a saved multi-task plan."),
+    sessionRulebookResumeRequiresCoreAnswer:
+      session.includes("activeJourneyAnswer('parked-rulebook-flow')") &&
+      worker.includes("type: 'parked-rulebook-flow'") &&
+      session.includes("activeResponse?.journey_type === 'business-operation-clarification'"),
+    workerSuppliesActiveJourneyAnswerContracts:
+      worker.includes("type: 'submission-approval'") &&
+      worker.includes("type: 'employer-registration'") &&
+      worker.includes("type: 'restaurant-menu-setup'") &&
+      worker.includes("type: 'document-intake-classification'") &&
+      worker.includes("type: 'rulebook-flow'") &&
+      worker.includes("type: 'parked-rulebook-flow'") &&
+      worker.includes("answerContract: { type: 'free_text' }"),
+    workerSessionDispatchesRequireCoreInterpretation: (() => {
+      const dispatchMarker = 'sessionEngine.handleIncomingMessage(';
+      const dispatches = [];
+      let cursor = -1;
+      while ((cursor = worker.indexOf(dispatchMarker, cursor + 1)) >= 0) dispatches.push(cursor);
+      const gateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
+      const inputIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
+      const resumeGuardIndex = worker.indexOf('if (!buttonPayload && !locationObj && isCoreAuthorizedSavedTaskResume');
+      const normalGuardIndex = worker.lastIndexOf('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }');
+      return dispatches.length === 2 &&
+        gateIndex >= 0 && inputIndex >= 0 &&
+        dispatches.every(index => index > inputIndex) &&
+        dispatches[1] > gateIndex &&
+        resumeGuardIndex >= 0 && resumeGuardIndex < dispatches[0] &&
+        worker.includes("task.intent === 'RESUME_SAVED_TASK' && task.evidence === incomingForIntent") &&
+        normalGuardIndex >= 0 && normalGuardIndex < dispatches[1] &&
+        worker.includes("return { ok: false, reason: 'CORE_FRONT_DOOR_CONTEXT_MISMATCH' }");
+    })(),
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
     sessionDoesNotResolveRawDestination: !session.includes('resolveDestination(incoming)'),
@@ -124,13 +238,18 @@ export async function collectCore2ArchitectureAudit() {
   const report = {
     scope: 'tracked JavaScript source under src/',
     sourceFileCount: files.length,
-    core2RuntimeEntrypointPresent: contents.has('src/core2/index.js') || contents.has('src/core2/runtime.js'),
+    core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),
+    workerInstantiatesCore2Runtime: worker.includes('createCoreV2Runtime('),
     legacyPhraseCounts,
     intentGateChecks,
     intentGateStatus,
     workerBypassMarkers,
     workerLegacyDispatchMarkers,
     workerPreCoreDomainDispatchMarkers,
+    workerPostCoreDomainDispatchMarkers,
+    legacyBackOfficeWriteMarkers,
+    legacyBackOfficePersistenceErrorsAreSwallowed,
+    coreBackOfficeWriteBoundaryIsReadOnly,
     legacySessionCalls,
     independentExecutionAuthorities: executionAuthorities,
     status: 'LEGACY_ORCHESTRATION_REMAINS',
@@ -143,7 +262,8 @@ export async function collectCore2ArchitectureAudit() {
 
   const hasLegacy = Object.values(legacyPhraseCounts).some(Boolean) ||
     workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 ||
-    workerPreCoreDomainDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
+    workerPreCoreDomainDispatchMarkers.length > 0 || workerPostCoreDomainDispatchMarkers.length > 0 ||
+    legacyBackOfficeWriteMarkers.length > 0 || legacySessionCalls.length > 0 ||
     executionAuthorities.length > 1 || !report.core2RuntimeEntrypointPresent;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;

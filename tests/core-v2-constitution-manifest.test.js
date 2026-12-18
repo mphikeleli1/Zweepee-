@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MRAI_CONSTITUTION_PILLARS, MRAI_CROSS_CUTTING_LOCK, PROFESSIONAL_WORK_OS_PROFESSIONS,
+  MRAI_RULE_BOOKS, MRAI_RULE_BOOK_REGISTRY_EVIDENCE, MRAI_HEAVYWEIGHT_ANCHOR_IDS,
+  MRAI_CORE_MIGRATION_INVARIANTS } from '../src/core/planning/constitutionManifest.js';
+import { HEAVYWEIGHT_GUIDES } from '../src/lib/heavyweightGuides.js';
+import { RULEBOOK_FLOW_REGISTRY } from '../src/lib/ruleBookRegistry.js';
+import { HEAVYWEIGHT_VERTICALS } from '../src/core/planning/heavyweightVerticals.js';
+
+test('Constitution preserves all nine numbered pillars and the separate Gallery Watch lock', () => {
+  assert.equal(MRAI_CONSTITUTION_PILLARS.length, 9);
+  assert.equal(new Set(MRAI_CONSTITUTION_PILLARS.map((item) => item.id)).size, 9);
+  assert.equal(MRAI_CROSS_CUTTING_LOCK.id, 'gallery_watch');
+  assert.equal(MRAI_CROSS_CUTTING_LOCK.status, 'RETAINED_AS_UNNUMBERED_LOCK_LAYER');
+});
+
+test('Professional Work OS preserves the exact 14 professions without expansion or substitution', () => {
+  assert.deepEqual(PROFESSIONAL_WORK_OS_PROFESSIONS, [
+    'Lawyer', 'CA', 'Doctor', 'Estate Agent', 'Trades', 'Tutor', 'Recruiter',
+    'Architect', 'Beauty', 'Auto', 'Cleaning', 'Broker', 'IT', 'Driving School'
+  ]);
+  assert.equal(PROFESSIONAL_WORK_OS_PROFESSIONS.length, 14);
+});
+
+test('all 18 product Rule Books are preserved independently of the 18 heavyweight anchors', () => {
+  assert.equal(MRAI_RULE_BOOKS.length, 18);
+  assert.equal(new Set(MRAI_RULE_BOOKS.map((item) => item.id)).size, 18);
+  assert.equal(MRAI_HEAVYWEIGHT_ANCHOR_IDS.length, 18);
+  assert.equal(new Set(MRAI_HEAVYWEIGHT_ANCHOR_IDS).size, 18);
+  assert.equal(HEAVYWEIGHT_VERTICALS.length, 18);
+  assert.deepEqual(new Set(MRAI_HEAVYWEIGHT_ANCHOR_IDS), new Set(HEAVYWEIGHT_VERTICALS.map((item) => item.id)));
+});
+
+test('manifest records all existing guide assets and does not mislabel guides as executable flows', () => {
+  assert.equal(Object.keys(HEAVYWEIGHT_GUIDES).length, 18);
+  assert.equal(MRAI_RULE_BOOK_REGISTRY_EVIDENCE.executableDeterministicFlowIds.length, 5);
+  assert.deepEqual(
+    [...Object.keys(RULEBOOK_FLOW_REGISTRY)].sort(),
+    [...MRAI_RULE_BOOK_REGISTRY_EVIDENCE.executableDeterministicFlowIds].sort()
+  );
+  assert.equal(MRAI_RULE_BOOK_REGISTRY_EVIDENCE.legacyScenarioLabels.length, 19);
+});
+
+test('Core migration invariants preserve the universal gate, deterministic execution and parked-scope boundary', () => {
+  for (const invariant of [
+    'CORE_IS_THE_SINGLE_NATURAL_LANGUAGE_INGRESS_AND_FOLLOW_UP_GATE',
+    'AI_INTERPRETS_AND_PLANS_ONLY',
+    'DETERMINISTIC_VALIDATED_CODE_EXECUTES',
+    'NO_SERVICE_OR_RULE_BOOK_IS_DROPPED_DURING_MIGRATION',
+    'NO_GENERIC_APPROVAL_REUSE_ACROSS_ACTIONS',
+    'PRESERVE_OWNER_SCOPE_IDEMPOTENCY_STATE_CONTINUITY_AND_RECOVERY',
+    'E_HAILING_RIDE_BOOKING_AND_DRIVER_DISPATCH_ONLY_ARE_PARKED',
+    'BACK_OFFICE_REMAINS_A_FIRST_CLASS_SERVICE'
+  ]) assert.ok(MRAI_CORE_MIGRATION_INVARIANTS.includes(invariant), invariant);
+  assert.equal(MRAI_RULE_BOOKS.find((item) => item.id === 'e_hailing').status, 'PARKED');
+  assert.ok(MRAI_RULE_BOOKS.some((item) => item.id === 'trade_back_office'));
+});

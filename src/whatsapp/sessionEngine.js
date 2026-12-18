@@ -46,10 +46,10 @@ import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
 import { extractTradesQuotePrefill } from '../lib/tradesIntent.js';
-import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
+import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
-import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
+import { loadBizProfile, saveBizProfile, clearBizProfile } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
@@ -2582,46 +2582,8 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
-    const rawInboundText = String(incomingText || '').trim();
-    if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
-      const erasureSession = await this.getSession(waId);
-      erasureSession.pendingAccountErasure = true;
-      await this.saveSession(waId, erasureSession);
-      return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
-    }
-
-    if (!buttonPayload && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
-      const erasureSession = await this.getSession(waId);
-      if (!erasureSession.pendingAccountErasure) {
-        return { text: 'There is no pending account deletion request. Nothing was deleted.' };
-      }
-      try {
-        const result = await erasePersonalAccount({
-          env: this.env,
-          waId,
-          googleOAuth: this.universalExecution?.googleOAuth || null
-        });
-        if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
-        const googleNote = result.googleRevocationUnconfirmed
-          ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
-          : '';
-        return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and third-party employer/payment-provider records are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
-      } catch (error) {
-        console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
-        return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
-      }
-    }
-
-    if (!buttonPayload && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
-      const erasureSession = await this.getSession(waId);
-      if (erasureSession.pendingAccountErasure) {
-        delete erasureSession.pendingAccountErasure;
-        await this.saveSession(waId, erasureSession);
-        return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
-      }
-    }
-
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatch = null) {
+    // Account-erasure requests and confirmations are dispatched only after the Core gate below.
 
     // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
     // single front-door interpretation is authoritative; this layer only parks
@@ -2633,6 +2595,58 @@ export class WhatsAppSessionEngine {
     const gateTasks = gateInterpretation?.ok
       ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6 && typeof task.evidence === 'string' && task.evidence.trim())
       : [];
+    const hasCoreTask = (intent) => gateTasks.some(task =>
+      task.intent === intent && typeof task.evidence === 'string' && task.evidence.trim() &&
+      gateText.includes(task.evidence)
+    );
+    const hasCoreOperation = (intent, operation) => gateTasks.some(task =>
+      task.intent === intent && task.entities?.operation === operation &&
+      typeof task.evidence === 'string' && gateText.includes(task.evidence)
+    );
+    const activeJourneyAnswer = (journeyType) =>
+      gateInterpretation?.ok &&
+      gateInterpretation.interpretation.active_journey_response?.is_answer === true &&
+      gateInterpretation.interpretation.active_journey_response?.journey_type === journeyType;
+
+    // Account deletion is a consequential action. Core must identify the request,
+    // and a later confirmation must belong to this exact active journey.
+    const accountErasureTask = gateTasks.find(task =>
+      task.intent === 'ACCOUNT_MANAGEMENT' &&
+      task.evidence === gateText
+    );
+    if (!buttonPayload && accountErasureTask) {
+      gateSession.pendingAccountErasure = true;
+      await this.saveSession(waId, gateSession);
+      return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside our control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
+    }
+    if (!buttonPayload && gateSession.pendingAccountErasure &&
+        gateInterpretation?.ok &&
+        gateInterpretation.interpretation.active_journey_response?.is_answer === true &&
+        gateInterpretation.interpretation.active_journey_response?.journey_type === 'account-erasure-confirmation') {
+      if (/^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(gateText)) {
+        try {
+          const result = await erasePersonalAccount({
+            env: this.env,
+            waId,
+            googleOAuth: this.universalExecution?.googleOAuth || null
+          });
+          if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
+          const googleNote = result.googleRevocationUnconfirmed
+            ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
+            : '';
+          return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and third-party employer/payment-provider records are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
+        } catch (error) {
+          console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
+          return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
+        }
+      }
+      if (/^CANCEL[.! ]*$/i.test(gateText)) {
+        delete gateSession.pendingAccountErasure;
+        await this.saveSession(waId, gateSession);
+        return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
+      }
+      return { text: 'Please reply exactly *CONFIRM DELETE MY ACCOUNT* to erase your mrAI personal data, or *CANCEL* to keep your account.' };
+    }
     const gateAllowsNewGoogleTask = gateInterpretation?.ok &&
       gateInterpretation.interpretation.active_journey_response?.is_answer !== true &&
       gateInterpretation.interpretation.active_journey_response?.is_help_request !== true;
@@ -3605,7 +3619,8 @@ export class WhatsAppSessionEngine {
     const savedDocuments = Array.isArray(documentProfile.pendingDocuments) ? documentProfile.pendingDocuments : [];
     // The profile is the durable source of truth. Recover an interrupted document
     // classification after a WhatsApp session expires or is recreated.
-    if (!intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
+    if (!intakeSession.pendingDocumentIntake &&
+        activeJourneyAnswer('document-intake-classification') &&
         !buttonPayload && /^(CV|RESUME|QUALIFICATION|CERTIFICATE|REFERENCE|OTHER|CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS|CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(documentReply)) {
       const resumable = [...savedDocuments].reverse().find((doc) =>
         doc.objectKey && !doc.classification && !doc.classificationConfirmed
@@ -3614,7 +3629,8 @@ export class WhatsAppSessionEngine {
         objectKey: resumable.objectKey, fileName: resumable.fileName, contentType: resumable.contentType
       };
     }
-    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
+    if (intakeSession.pendingDocumentIntake &&
+        activeJourneyAnswer('document-intake-classification') && !buttonPayload) {
       const classification = documentReply;
       const profile = documentProfile;
       const pendingDocuments = savedDocuments;
@@ -3659,6 +3675,13 @@ export class WhatsAppSessionEngine {
         : 'Please identify the document: reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.' };
       const index = pendingDocuments.findIndex((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
       if (index >= 0) pendingDocuments[index] = { ...pendingDocuments[index], classification: kind, classificationConfirmed: true, classifiedAt: Date.now() };
+      if (kind === 'CV' && !profile.name) {
+        if (index >= 0) pendingDocuments[index] = { ...pendingDocuments[index], classification: kind, classificationConfirmed: true, classifiedAt: Date.now() };
+        await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
+        delete intakeSession.pendingDocumentIntake;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Your CV is classified and stored privately. Before I can attach it to a job-seeker profile, please tell me your name using *My name is ...*. Nothing has been shared with an employer.' };
+      }
       if (kind === 'CV') {
         const draft = extractCandidateProfileDraft(document?.extractedText || '');
         if (Object.keys(draft.fields).length) {
@@ -3694,17 +3717,17 @@ export class WhatsAppSessionEngine {
 
 
     const employerRegistrationSession = await this.getSession(waId);
-    if (!buttonPayload && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
+    if (!buttonPayload && hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_EMPLOYER') && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
       employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nI will collect your company details for review. Registration does not automatically verify your company or give access to jobseekers.\n\n*1/7 — What is your company’s registered name?*\n\nReply CANCEL at any time to stop.' };
     }
-    if (buttonPayload === 'register_employer' || buttonPayload === 'connect_job_agent') {
+    if ((buttonPayload === 'register_employer' || buttonPayload === 'connect_job_agent') && hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_EMPLOYER')) {
       employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nFirst, what is your company’s registered name? Registration is subject to verification. Reply CANCEL to stop.' };
     }
-    if (employerRegistrationSession.employerRegistrationDraft) {
+    if (employerRegistrationSession.employerRegistrationDraft && activeJourneyAnswer('employer-registration')) {
       const draft = employerRegistrationSession.employerRegistrationDraft;
       if (/^cancel$/i.test(text)) {
         delete employerRegistrationSession.employerRegistrationDraft;
@@ -3760,7 +3783,7 @@ export class WhatsAppSessionEngine {
       return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
     }
 
-    if (!buttonPayload && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+    if (!buttonPayload && hasCoreOperation('CV_REQUEST', 'DELETE_SAVED_CV') && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
       const saved = await this.onboardingEngine.getUserProfile(waId);
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
@@ -3795,7 +3818,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Submission approval, official portal hand-off and reference capture.
-    if (this.db && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
+    if (this.db && activeJourneyAnswer('submission-approval') && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
       if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
@@ -3871,6 +3894,14 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    // The worker has already completed Core interpretation before entering this handler.
+    // Expire stale business clarification only now, after the universal gate, and persist
+    // the cleanup so it cannot compete with a new request such as checkout approval.
+    if (session.pendingBusinessOperationClarification &&
+        !isPendingBusinessOperationClarificationFresh(session.pendingBusinessOperationClarification)) {
+      delete session.pendingBusinessOperationClarification;
+      await this.saveSession(waId, session);
+    }
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
       const durablePending = await this.employmentJourney.getPendingLeverQuestions(waId);
@@ -3996,7 +4027,7 @@ export class WhatsAppSessionEngine {
     }
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
-    const orchestrationDispatch = session.orchestrationDispatch || null;
+    const orchestrationDispatch = internalDispatch || session.orchestrationDispatch || null;
     if (orchestrationDispatch) {
       delete session.orchestrationDispatch;
       await this.saveSession(waId, session);
@@ -4129,19 +4160,25 @@ export class WhatsAppSessionEngine {
     // choice contract. Separate requests are left for the normal interruption
     // path, which parks this pending state instead of consuming it.
     const pendingBusinessChoice = session.pendingBusinessOperationClarification;
-    const activeResponse = frontDoorInterpretation?.active_journey_response;
+    // Use the same immutable front-door result captured at method entry.
+    // Later compatibility helpers must not replace or drop the answer contract.
+    const activeResponse = gateInterpretation?.interpretation?.active_journey_response;
     const ownsBusinessChoice = pendingBusinessChoice &&
       activeResponse?.is_answer === true &&
       activeResponse?.journey_type === 'business-operation-clarification' &&
       activeResponse?.evidence &&
       String(activeResponse.evidence).trim() === String(text || '').trim();
-    if (!buttonPayload && pendingBusinessChoice && /^(?:cancel|stop)[.! ]*$/i.test(String(text || '').trim())) {
+    if (!buttonPayload && pendingBusinessChoice &&
+        activeResponse?.is_answer === true &&
+        activeResponse?.journey_type === 'business-operation-clarification' &&
+        /^(?:cancel|stop)[.! ]*$/i.test(String(text || '').trim())) {
       delete session.pendingBusinessOperationClarification;
       await this.saveSession(waId, session);
       return { text: 'Business document preparation cancelled. Nothing was created or sent.' };
     }
     if (!buttonPayload && ownsBusinessChoice) {
       const choice = String(activeResponse.answer_value || '').toLowerCase();
+      console.log('[business-choice] validated answer', JSON.stringify({ choice, hasTaskId: !!pendingBusinessChoice.taskId, evidenceMatches: String(activeResponse.evidence).trim() === String(text || '').trim() }));
       delete session.pendingBusinessOperationClarification;
       if (choice === 'cancel') {
         await this.saveSession(waId, session);
@@ -4149,7 +4186,14 @@ export class WhatsAppSessionEngine {
       }
       if (choice === 'quote' || choice === 'trades_quote') {
         const tradesQuote = choice === 'trades_quote';
-        session.orchestrationDispatch = {
+        // The user has explicitly selected the business journey. Preserve any
+        // active employment onboarding checkpoint, but park it so it cannot
+        // consume this validated business dispatch.
+        if (session.jobOnboardingActive) {
+          session.jobOnboardingActive = false;
+          session.parkedJobOnboarding = true;
+        }
+        const businessDispatch = {
           taskId: pendingBusinessChoice.taskId,
           intent: 'BUSINESS_HELP',
           evidence: pendingBusinessChoice.evidence,
@@ -4157,13 +4201,25 @@ export class WhatsAppSessionEngine {
           dispatch: tradesQuote ? 'TRADES_QUOTE_FLOW' : 'QUOTE_FLOW',
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
+        session.orchestrationDispatch = businessDispatch;
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
+        return await this.handleIncomingMessage(waId, text, null, null, businessDispatch);
+      }
+      if (choice === 'invoice') {
+        // Preserve employment progress while giving the explicitly selected
+        // invoice flow exclusive ownership of this message. Persist the cleared
+        // clarification and validated dispatch together as one checkpoint.
+        if (session.jobOnboardingActive) {
+          session.jobOnboardingActive = false;
+          session.parkedJobOnboarding = true;
+        }
+        const invoiceDispatch = { taskId: pendingBusinessChoice.taskId, intent: 'BUSINESS_HELP', evidence: pendingBusinessChoice.evidence, entities: { business_operation: 'CREATE_INVOICE' }, dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE' };
+        session.orchestrationDispatch = invoiceDispatch;
+        console.log('[business-choice] invoice dispatch ready', JSON.stringify({ dispatch: invoiceDispatch.dispatch, destinationId: invoiceDispatch.destinationId }));
+        await this.saveSession(waId, session);
+        return await this.handleIncomingMessage(waId, text, null, null, invoiceDispatch);
       }
       await this.saveSession(waId, session);
-      if (choice === 'invoice') {
-        return { text: 'Invoice preparation is not connected to this guided business flow yet. Your request has been cleared safely; nothing has been created or sent. Tell me what you need for the invoice and I can clarify the next available step.' };
-      }
       if (choice === 'other') {
         return { text: 'No problem. What would you like to prepare or do for your business?' };
       }
@@ -4179,7 +4235,7 @@ export class WhatsAppSessionEngine {
       return { text: `I can help identify the right legal pathway, but first I need to know what kind of help you need:\n\n${options}\n\nReply with a number or service name. Nothing has started.` };
     }
     if (!buttonPayload && !orchestrationDispatch && singleFrontDoorTask?.intent === 'BUSINESS_HELP' &&
-        !['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(singleFrontDoorTask.route?.dispatch)) {
+        !singleFrontDoorTask.entities?.business_operation) {
       session.pendingBusinessOperationClarification = {
         taskId: singleFrontDoorTask.id,
         evidence: singleFrontDoorTask.evidence,
@@ -4590,13 +4646,13 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasCoreOperation('BUSINESS_REGISTRATION', 'REGISTER_RESTAURANT') && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
       session.restaurantMenuStep = 'NAME';
       session.restaurantMenuDraft = {};
       await this.saveSession(waId, session);
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
     }
-    if (!buttonPayload && session.restaurantMenuStep) {
+    if (!buttonPayload && session.restaurantMenuStep && activeJourneyAnswer('restaurant-menu-setup')) {
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         session.restaurantMenuStep = null;
@@ -4788,7 +4844,7 @@ export class WhatsAppSessionEngine {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
-    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasCoreOperation('JOB_SEEKING', 'CHECK_APPLICATION_STATUS') && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
@@ -4799,7 +4855,7 @@ export class WhatsAppSessionEngine {
       });
       return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to refresh your matches.` };
     }
-    if (!buttonPayload && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasCoreTask('CV_REQUEST') && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'First complete your job-seeker profile. Then say *make my CV* and I will build it from the facts you supplied.' };
@@ -5049,7 +5105,21 @@ export class WhatsAppSessionEngine {
 
     // 4. New User Onboarding Check
     let userProfile = await this.onboardingEngine.getUserProfile(waId);
-    if (!userProfile) {
+    const isPendingBusinessClarificationAnswer =
+      (!!session.pendingBusinessOperationClarification &&
+        activeJourneyAnswer('business-operation-clarification')) ||
+      (orchestrationDispatch?.intent === 'BUSINESS_HELP' &&
+        (['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(orchestrationDispatch.dispatch) ||
+          orchestrationDispatch.destinationId === 'INVOICE') &&
+        typeof orchestrationDispatch.evidence === 'string' && !!orchestrationDispatch.evidence.trim());
+    console.log('[onboarding-gate] dispatch bypass', JSON.stringify({
+      pending: !!session.pendingBusinessOperationClarification,
+      activeBusinessAnswer: activeJourneyAnswer('business-operation-clarification'),
+      internalDispatch: internalDispatch?.dispatch || null,
+      internalIntent: internalDispatch?.intent || null,
+      bypass: isPendingBusinessClarificationAnswer
+    }));
+    if (!userProfile && !isPendingBusinessClarificationAnswer) {
       if (!session.onboardingStep) {
         session.onboardingStep = 'ONBOARDING_START';
       }
@@ -5087,10 +5157,10 @@ export class WhatsAppSessionEngine {
     const isGreeting = looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
-    const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
+    const coreBusinessOperation = singleFrontDoorTask?.intent === 'BUSINESS_HELP' ? singleFrontDoorTask.entities?.business_operation : null;
+    const readOnlyLedgerCmd = !buttonPayload && ['SHOW_OUTSTANDING', 'LIST_QUOTES', 'LIST_INVOICES', 'LIST_CUSTOMERS'].includes(coreBusinessOperation);
     // Resume a paused flow ("continue")
-    if (session.parkedFlow && !buttonPayload && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
+    if (session.parkedFlow && !buttonPayload && activeJourneyAnswer('parked-rulebook-flow') && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
       session.flow = null;
       const prb = RULEBOOK_FLOWS[pf.rb];
@@ -5228,7 +5298,8 @@ export class WhatsAppSessionEngine {
           }, Date.now(), this.db)
         };
       }
-      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+      const sp = coreBusinessOperation === 'SEND_DOCUMENT' ? parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) : null;
+      if (coreBusinessOperation === 'SEND_DOCUMENT' && !sp) return { text: 'Which saved quote or invoice should I send, and to which South African cellphone number? For example: *send INV-0001 to 0821234567*. Nothing has been sent.' };
       if (sp) {
         const ledger = await loadLedger(this.kvUsers, waId);
         const doc = ledger.docs.find((x) => x.no === sp.no);
@@ -5241,9 +5312,11 @@ export class WhatsAppSessionEngine {
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
     if (!buttonPayload && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
-      const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
-      const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
+      const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const wantsOwed = coreBusinessOperation === 'SHOW_OUTSTANDING';
+      const wantsPaid = coreBusinessOperation === 'MARK_INVOICE_PAID';
+      const wantsList = coreBusinessOperation === 'LIST_QUOTES' ? 'QUOTE' : coreBusinessOperation === 'LIST_INVOICES' ? 'INVOICE' : null;
+      const wantsCust = coreBusinessOperation === 'LIST_CUSTOMERS';
       if (wantsOwed || wantsPaid || wantsList || wantsCust) {
         const ledger = await loadLedger(this.kvUsers, waId);
         const openNote = session.flow ? '\n\n_(Your quote is still open. Answer where we left off, or say *cancel* to drop it.)_' : '';
@@ -5253,11 +5326,12 @@ export class WhatsAppSessionEngine {
         if (wantsPaid && ledger.docs.some((d) => d.kind === 'INVOICE')) {
           const r = markPaid(ledger, ptext);
           if (!r.nomatch) { if (r.changed) await saveLedger(this.kvUsers, waId, ledger); return { text: r.text }; }
+          return { text: 'I could not match that payment to an unpaid invoice. Send the invoice reference (for example *INV-0001*) or the exact customer name. I have not changed your records.' };
         }
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && coreBusinessOperation === 'CLEAR_BUSINESS_PROFILE') {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
@@ -5274,7 +5348,9 @@ export class WhatsAppSessionEngine {
         fl.found.push(...extracted.found);
         if (validatedEntities.trade) pre.trade = validatedEntities.trade;
       }
-      const st = startFlow(rb, textIn, userProfile.name, pre);
+      const forcedProblem = validatedEntities.business_operation === 'CREATE_INVOICE' ? 'INVOICE' :
+        ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'].includes(validatedEntities.business_operation) ? 'QUOTE' : null;
+      const st = startFlow(rb, textIn, userProfile?.name || 'there', pre, forcedProblem);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
       if (prof) notes.push(`💾 Using your saved details: ${prettyName(prof.business)}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
@@ -5283,10 +5359,20 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') {
+    if (!buttonPayload && !session.flow && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') {
+      if (session.jobOnboardingActive) {
+        session.jobOnboardingActive = false;
+        session.parkedJobOnboarding = true;
+        await this.saveSession(waId, session);
+      }
       return await startBackOffice(TRADES, text, orchestrationDispatch.entities || {});
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'QUOTE_FLOW') {
+    if (!buttonPayload && !session.flow && orchestrationDispatch?.dispatch === 'QUOTE_FLOW') {
+      if (session.jobOnboardingActive) {
+        session.jobOnboardingActive = false;
+        session.parkedJobOnboarding = true;
+        await this.saveSession(waId, session);
+      }
       return await startBackOffice(QUOTE, text, orchestrationDispatch.entities || {});
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
@@ -5405,7 +5491,7 @@ export class WhatsAppSessionEngine {
       const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
       return { text: jres.text };
     }
-    const nameChange = !buttonPayload && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
+    const nameChange = !buttonPayload && hasCoreOperation('PROFILE_MANAGEMENT', 'UPDATE_NAME') && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
     if (nameChange) {
       const newName = cleanName(nameChange[2]);
       if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
@@ -6028,7 +6114,7 @@ export class WhatsAppSessionEngine {
 
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
-    if (!buttonPayload && taskPlan?.tasks?.length) {
+    if (!buttonPayload && taskPlan?.tasks?.length && activeJourneyAnswer('multi-task-orchestration')) {
       if (/^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
         return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
       }

@@ -8,7 +8,7 @@
  */
 
 const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
-const TYPES = new Set(['TEXT', 'BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE']);
+const TYPES = new Set(['TEXT', 'BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE', 'VIDEO', 'STICKER']);
 
 const fail = (code) => ({ ok: false, code });
 
@@ -120,7 +120,9 @@ export function createWhatsAppCoreInboundEnvelope({
   } else if (mediaRef) {
     const type = mediaKind === 'audio' ? 'AUDIO'
       : mediaKind === 'document' ? 'DOCUMENT'
-      : mediaKind === 'image' ? 'IMAGE' : null;
+      : mediaKind === 'image' ? 'IMAGE'
+      : mediaKind === 'video' ? 'VIDEO'
+      : mediaKind === 'sticker' ? 'STICKER' : null;
     if (!type) return fail('INBOUND_MEDIA_KIND_UNSUPPORTED');
     content = { type, mediaRef, mimeType, fileName, durationSeconds };
   } else {

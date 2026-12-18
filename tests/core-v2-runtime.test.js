@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCoreV2Runtime } from '../src/core/runtime.js';
+import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
+import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
+import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
+import { createBusinessBackOfficeReadAdapter } from '../src/core/adapters/businessBackOfficeReadAdapter.js';
 
 test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
@@ -8,7 +12,7 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   assert.equal(typeof runtime.coordinateInbound, 'function');
   assert.equal(typeof runtime.journeyStore.listByActor, 'function');
@@ -16,12 +20,40 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   assert.equal(typeof runtime.approvalStore.insert, 'function');
   assert.equal(typeof runtime.approvalStore.get, 'function');
   assert.equal(typeof runtime.approvalStore.compareAndSwap, 'function');
+  assert.equal(typeof runtime.businessStateStore.insert, 'function');
+  assert.equal(typeof runtime.businessStateStore.get, 'function');
+  assert.equal(typeof runtime.businessStateStore.compareAndSwap, 'function');
+  assert.equal(typeof runtime.businessLedgerStateStore.insert, 'function');
+  assert.equal(typeof runtime.businessLedgerStateStore.get, 'function');
+  assert.equal(typeof runtime.businessLedgerStateStore.compareAndSwap, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.createOrganization, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.addMembership, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.setMembershipStatus, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.grantAuthority, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.authorize, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.revokeAuthority, 'function');
+  assert.equal(typeof runtime.organizationAuthorityStore.recordAudit, 'function');
   assert.equal(typeof runtime.prepareAction, 'function');
   assert.equal(typeof runtime.executeAction, 'function');
-  assert.equal((await runtime.prepareAction({})).code, 'EXECUTION_SERVICE_UNAVAILABLE');
-  assert.equal((await runtime.executeAction({})).code, 'EXECUTION_SERVICE_UNAVAILABLE');
+  assert.equal((await runtime.prepareAction({})).code, 'INVALID_ACTION_OWNERSHIP');
+  assert.equal((await runtime.executeAction({})).code, 'INVALID_ACTION_OWNERSHIP');
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').capabilityId, 'employment.candidate');
   assert.equal(runtime.capabilityRegistry.getByIntent('CV_REQUEST').capabilityId, 'employment.cv');
+});
+
+test('Core 2.0 composes the encrypted universal execution service when configured', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: {
+      DB: db,
+      AI: { async run() { return { response: '{}' }; } },
+      EXECUTION_DATA_ENCRYPTION_KEY: 'x'.repeat(32)
+    }
+  });
+  assert.ok(runtime.executionService);
+  assert.ok(runtime.executionRegistry);
+  assert.equal(typeof runtime.prepareAction, 'function');
+  assert.equal(typeof runtime.executeAction, 'function');
 });
 
 test('Core 2.0 rechecks the sender fence immediately before its D1 writes', async () => {
@@ -45,7 +77,7 @@ test('Core 2.0 rechecks the sender fence immediately before its D1 writes', asyn
     }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     assertWriteOwnership: async () => {
       ownershipChecks += 1;
       throw new Error('SENDER_FENCE_LOST');
@@ -68,10 +100,22 @@ test('Core 2.0 runtime refuses to start without isolated D1 and AI bindings', ()
   }), /Workers AI/);
 });
 
+test('Core 2.0 rejects modality adapters that cannot prepare interpretation input', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const adapter = {
+    async handle() { return { ok: true }; },
+    async reconcile() { return { ok: true }; }
+  };
+  assert.throws(() => createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
+    modalityAdapters: { IMAGE: adapter }
+  }), /deterministic interpret\(\), handle\(\) and reconcile\(\)/);
+});
+
 test('Core 2.0 exposes built-in merchant discovery as preparation-only and disables unconnected domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').availability, 'PREPARATION_ONLY');
   assert.equal(runtime.capabilityRegistry.getByIntent('RETAIL_SHOPPING').availability, 'PREPARATION_ONLY');
@@ -79,6 +123,7 @@ test('Core 2.0 exposes built-in merchant discovery as preparation-only and disab
   assert.equal(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_DRIVE').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_GMAIL_REPLY').availability, 'DISABLED');
+  assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').availability, 'PREPARATION_ONLY');
 });
 
@@ -92,7 +137,7 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
     async reconcile() { return { ok: true, outcome: 'FOOD_TASK_RECONCILED' }; }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     capabilityAdapters: { 'commerce.food': foodAdapter }
   });
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').availability, 'PREPARATION_ONLY');
@@ -100,15 +145,15 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').supportedIntents, ['FOOD_GROCERY_ORDER']);
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').supportedIntents.includes('RETAIL_SHOPPING'), false);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     capabilityAdapters: { 'commerce.unknown': foodAdapter }
   }), /Unknown Core 2.0 capability adapter/);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     capabilityAdapters: { 'commerce.food': { capabilityId: 'commerce.food', async start() {}, async advance() {} } }
   }), /exact supportedIntents allowlist/);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     capabilityAdapters: { 'commerce.food': {
       capabilityId: 'commerce.food',
       async start() {}, async advance() {}, async reconcile() {}
@@ -136,7 +181,7 @@ test('Core 2.0 exposes a read-only legacy state reader without replacing legacy 
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   const snapshot = await runtime.legacyStateReader.readSnapshot('+27 82 123 4567');
   assert.equal(snapshot.ok, true);
@@ -166,7 +211,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   const inventory = await runtime.inspectLegacyState('+27 82 123 4567');
   assert.equal(inventory.ok, true);
@@ -181,4 +226,204 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
   assert.equal(JSON.stringify(inventory).includes('candidate data'), false);
   assert.equal(JSON.stringify(inventory).includes('employer data'), false);
   assert.match(inventory.sourceHash, /^[a-f0-9]{64}$/);
+});
+
+
+test('Core 2.0 default runtime exposes only its five implemented capability adapter registrations', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
+  });
+  const expectedRegistered = [
+    'business.administration',
+    'commerce.food',
+    'commerce.retail',
+    'employment.candidate',
+    'employment.cv'
+  ];
+  const defaultDomains = DEFAULT_CAPABILITY_REGISTRY.list().map((item) => item.capabilityId).sort();
+  const runtimeDomains = runtime.capabilityRegistry.list();
+  const registered = runtimeDomains
+    .filter((item) => item.availability !== 'DISABLED')
+    .map((item) => item.capabilityId)
+    .sort();
+  const disabled = runtimeDomains
+    .filter((item) => item.availability === 'DISABLED')
+    .map((item) => item.capabilityId)
+    .sort();
+
+  assert.equal(defaultDomains.length, 25);
+  assert.equal(runtimeDomains.length, 25);
+  assert.deepEqual(registered, expectedRegistered);
+  assert.equal(disabled.length, 20);
+  for (const item of runtimeDomains) {
+    if (expectedRegistered.includes(item.capabilityId)) {
+      assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
+    } else {
+      assert.deepEqual(item.supportedIntents, [], item.capabilityId + ' must remain disabled without an adapter');
+    }
+  }
+});
+
+
+test('Core 2.0 preserves the full back-office feature inventory without falsely enabling an unmigrated adapter', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
+  });
+  const businessFeatures = CORE_V2_FEATURE_CATALOG.filter(feature =>
+    ['BUSINESS_HELP', 'TRADES_HIRE'].some(intent => feature.intent.includes(intent))
+  );
+  const ids = new Set(businessFeatures.map(feature => feature.id));
+  for (const id of [
+    'business.profiles_ledger',
+    'business.quote_preparation',
+    'business.invoice_preparation'
+  ]) assert.ok(ids.has(id), 'missing preserved back-office feature: ' + id);
+  assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').capabilityId, 'business.administration');
+  assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').supportedIntents, ['BUSINESS_HELP']);
+});
+
+test('Core 2.0 accepts an explicitly injected inbound event store for coordinated webhook-ledger integration', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const inboundEventStore = {
+    async claim() { return { ok: true, claimed: true, token: 'preclaimed' }; },
+    async complete() { return { ok: true }; },
+    async markRecoveryRequired() { return { ok: true }; },
+    async recordPreparedResult() { return { ok: true }; },
+    async reclaimRecovery() { return { ok: true, claimed: true, token: 'recovery' }; }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
+    inboundEventStore
+  });
+  assert.equal(runtime.eventStore, inboundEventStore);
+});
+
+test('Core 2.0 rejects an injected inbound event store missing recovery-safe lifecycle methods', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  assert.throws(() => createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
+    inboundEventStore: { async claim() {}, async complete() {} }
+  }), /durable inbound-event lifecycle contract/);
+});
+
+
+test('Core runtime forwards the exact validated envelope without a second interpretation', async () => {
+  const db = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            async all() { return { results: [] }; },
+            async first() { return null; },
+            async run() { return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  let interpreterCalls = 0;
+  let completed = 0;
+  const inboundEventStore = {
+    async claim() { return { ok: true, claimed: true, token: 'worker-owned-token' }; },
+    async complete() { completed += 1; return { ok: true }; },
+    async markRecoveryRequired() { return { ok: true }; },
+    async recordPreparedResult() { return { ok: true }; },
+    async reclaimRecovery() { return { ok: true, claimed: false }; }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { throw new Error('unexpected model call'); } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
+    inboundEventStore,
+    interpretInbound: async () => { interpreterCalls += 1; throw new Error('second interpretation forbidden'); }
+  });
+  const validated = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'bridge-interpretation-1',
+    language: 'en',
+    tasks: [],
+    journey: { disposition: 'NONE' }
+  }, 'hello');
+  assert.equal(validated.ok, true);
+  const result = await runtime.coordinateInbound({
+    message: 'hello',
+    actorId: '+27820000000',
+    provider: 'GREEN_API',
+    eventId: 'provider-event-1',
+    eventTimestamp: 1800000000000,
+    validatedEnvelope: validated.value
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'NO_TASKS');
+  assert.equal(interpreterCalls, 0);
+  assert.equal(completed, 1);
+
+  const blockedLegacyHandoff = await runtime.coordinateInbound({
+    message: 'hello',
+    actorId: '+27820000000',
+    provider: 'GREEN_API',
+    eventId: 'provider-event-2',
+    eventTimestamp: 1800000000001,
+    validatedEnvelope: validated.value,
+    legacyJourneyContextPresent: true
+  });
+  assert.equal(blockedLegacyHandoff.ok, false);
+  assert.equal(blockedLegacyHandoff.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+  assert.equal(interpreterCalls, 0);
+});
+
+
+test('Core back-office read adapter refuses invoice creation, paid marking, document sending and profile changes without side effects', async () => {
+  const actorId = '27820001111';
+  const writeAttempts = [];
+  const operationValues = [
+    'CREATE_INVOICE',
+    'MARK_INVOICE_PAID',
+    'SEND_DOCUMENT',
+    'CLEAR_BUSINESS_PROFILE'
+  ];
+  const taskStore = {
+    async get(owner, taskId) {
+      assert.equal(owner, actorId);
+      return {
+        schemaVersion: 1,
+        taskId,
+        actorId,
+        capabilityId: 'business.administration',
+        intent: 'BUSINESS_HELP',
+        status: 'PLANNED',
+        version: 1,
+        entities: [{ type: 'operation', value: taskId }]
+      };
+    }
+  };
+  const adapter = createBusinessBackOfficeReadAdapter({
+    taskStore,
+    env: {
+      USERS_KV: {
+        async get() { return null; },
+        async put(key) { writeAttempts.push(['put', key]); },
+        async delete(key) { writeAttempts.push(['delete', key]); }
+      }
+    }
+  });
+
+  assert.deepEqual(adapter.supportedIntents, ['BUSINESS_HELP']);
+  for (const operation of operationValues) {
+    const result = await adapter.start({
+      actorId,
+      task: {
+        taskId: operation,
+        actorId,
+        capabilityId: 'business.administration',
+        intent: 'BUSINESS_HELP'
+      }
+    });
+    assert.equal(result.ok, false, operation);
+    assert.equal(result.code, 'BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED', operation);
+  }
+  assert.deepEqual(writeAttempts, [],
+    'unmigrated back-office writes must not alter the legacy ledger or business profile');
 });

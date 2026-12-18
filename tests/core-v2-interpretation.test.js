@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
+import { ENTITY_SCHEMAS } from '../src/core/interpretation/entitySchemas.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 
 const message = 'Please find me a job as a drone pilot';
@@ -208,4 +209,47 @@ test('education applications are a first-class Core intent with a separate prepa
   assert.equal(capability.capabilityId, 'education.applications');
   assert.equal(capability.availability, 'PREPARATION_ONLY');
   assert.ok(capability.featureIds.includes('education.profile_and_application_domain'));
+});
+
+test('profile name updates require a first-class Core capability', () => {
+  const nameMessage = 'My name is Busani';
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'profile-name-1', language: 'en',
+    tasks: [{ taskId: 'profile-name-task', intent: 'PROFILE_MANAGEMENT',
+      evidence: [{ start: 0, end: nameMessage.length, text: nameMessage }],
+      entities: [
+        { type: 'operation', value: 'My name is', evidence: { start: 0, end: 10, text: 'My name is' } },
+        { type: 'name', value: 'Busani', evidence: { start: 11, end: 17, text: 'Busani' } }
+      ],
+      missing: [], confidence: 0.99 }],
+    journey: { disposition: 'NONE' }
+  }, nameMessage, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, true);
+  assert.equal(DEFAULT_CAPABILITY_REGISTRY.getByIntent('PROFILE_MANAGEMENT').capabilityId, 'profile.personal_details');
+});
+
+test('account deletion is a Core intent with a deterministic privacy capability', () => {
+  const request = 'Please delete my mrAI account';
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'account-erasure-1',
+    language: 'en',
+    tasks: [{
+      taskId: 'account-erasure-task',
+      intent: 'ACCOUNT_MANAGEMENT',
+      evidence: [{ start: 0, end: request.length, text: request }],
+      entities: [{
+        type: 'operation',
+        value: 'delete my mrAI account',
+        evidence: { start: 7, end: request.length, text: 'delete my mrAI account' }
+      }],
+      missing: [],
+      confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, request, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, true);
+  const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent('ACCOUNT_MANAGEMENT');
+  assert.equal(capability.capabilityId, 'privacy.account_management');
+  assert.ok(capability.featureIds.includes('privacy.account_management'));
 });

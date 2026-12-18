@@ -90,3 +90,15 @@ The current Core stores are deliberately isolated from the existing `mrai_journe
 
 ## Immediate implementation blocker
 The current Worker still restores and writes the legacy session model and calls the legacy intent/session orchestration. Core 2.0 is not imported by `src/worker.js`. The new Core task/journey tables do not by themselves preserve or resume the state above. Therefore Worker cutover is blocked until the state compatibility layer and all deterministic capability adapters are implemented and tested.
+
+## Core 2.0 task and journey record confidentiality
+
+The isolated core_v2_tasks and core_v2_journeys stores now encrypt the complete record_json payload at the D1 adapter boundary using AES-GCM with a fresh 96-bit IV for each write. Version 2 authenticates the table, actor, record ID, version and status as additional authenticated data (AAD), preventing ciphertext from being transplanted between D1 rows or task versions. The Core record key is domain-separated from other uses of EXECUTION_DATA_ENCRYPTION_KEY. The key is required when composing the Core runtime; missing or short keys fail closed.
+
+- Actor, task/journey IDs, status, version and other minimal indexed columns remain available for owner-scoped lookup and compare-and-swap. Candidate answers, question data, evidence, entities and other record payload fields are encrypted.
+- Reads require the core:v2: authenticated format and verify decrypted record identity against the indexed D1 columns. Wrong keys, tampering and legacy plaintext rows return no record; there is no plaintext fallback.
+- Task batch creation encrypts every record before issuing the atomic D1 batch. Journey inserts and both stores' compare-and-swap writes also encrypt before persistence.
+- The runtime uses the existing EXECUTION_DATA_ENCRYPTION_KEY binding. This change does not create, rotate or expose a secret.
+- This is an isolated Core 2.0 store change. The production Worker does not instantiate Core 2.0, no production state was rewritten, and no deployment or migration was performed. Existing Core rows written in the earlier plaintext format are intentionally unreadable through the new strict decoder and would need an explicit reviewed migration/re-entry plan before any cutover.
+
+The encryption tests cover plaintext non-disclosure, successful round-trip, wrong-key rejection, tamper rejection, legacy plaintext rejection and missing-key failure. Full CI validation is required before treating this boundary as complete.

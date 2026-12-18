@@ -26,7 +26,7 @@ export const INTENT_WHITELIST = Object.freeze([
   'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'JOB_SEEKING', 'RESUME_SAVED_TASK', 'CV_REQUEST', 'GOOGLE_ACCOUNT_STATUS', 'GOOGLE_ACCOUNT_CONNECT', 'GOOGLE_DRIVE', 'GOOGLE_DOCS_CREATE', 'GOOGLE_GMAIL_READ', 'GOOGLE_CALENDAR', 'GOOGLE_GMAIL_REPLY', 'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH',
   'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TRADES_HIRE', 'LEGAL_HELP', 'HEALTH_REFERRAL', 'TRAVEL_BOOKING',
   'MOVING_TRANSPORT', 'SELL_ITEM', 'BUY_USED_ITEM', 'TAX_SARS', 'BUSINESS_HELP', 'BUSINESS_REGISTRATION',
-  'WORK_ASSISTANT', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'APPLICATION_ANSWER_CORRECTION', 'APPLICATION_PACK_ANSWER', 'SMALL_TALK_GREETING', 'OTHER'
+  'WORK_ASSISTANT', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'APPLICATION_ANSWER_CORRECTION', 'APPLICATION_PACK_ANSWER', 'PUBLIC_TENDERS', 'SMALL_TALK_GREETING', 'OTHER'
 ]);
 
 /** Parse explicit task selection commands without interpreting free-form messages. */
@@ -294,6 +294,22 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || concurrentJourneyClarification || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
 }
 
+function matchActiveJourneyChoiceAnswer(userText, context = null) {
+  const primaryJourney = context?.activeJourney;
+  const journeys = primaryJourney && primaryJourney.type !== 'multiple-active-journeys'
+    ? [primaryJourney]
+    : (Array.isArray(context?.activeJourneys) ? context.activeJourneys : []);
+  const matches = [];
+  for (const journey of journeys) {
+    const contract = journey?.answerContract;
+    if (contract?.type !== 'choice' || !Array.isArray(contract.values)) continue;
+    const answerValue = matchExplicitChoiceAnswer(userText, contract.values, contract.aliases || {});
+    if (answerValue !== null) matches.push({ journey, answerValue });
+  }
+  // Never choose arbitrarily when the same answer could belong to multiple journeys.
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function matchExplicitChoiceAnswer(userText, allowedValues = [], aliases = {}) {
   const text = String(userText || '').trim().toLowerCase()
     .replace(/[’']/g, "'").replace(/[.!?,;]+$/g, '').replace(/\s+/g, ' ');
@@ -353,25 +369,37 @@ export async function interpretMessage(env, userText, context = null) {
       };
     }
   }
+  const matchedJourneyChoice = matchActiveJourneyChoiceAnswer(userText, context);
+  if (matchedJourneyChoice) {
+    const journeyType = String(matchedJourneyChoice.journey?.type || '');
+    const journeyTypeIsLegacyOwned = [
+      'business-operation-clarification',
+      'blocked-operation-expiry-confirmation',
+      'public-restaurant-branch-selection'
+    ].includes(journeyType);
+    return {
+      ok: true,
+      interpretation: {
+        language: 'unknown',
+        tasks: [],
+        droppedUnsupported: [],
+        active_journey_response: {
+          is_answer: true,
+          evidence: String(userText).trim(),
+          answer_value: String(matchedJourneyChoice.answerValue).toLowerCase(),
+          ...(journeyTypeIsLegacyOwned ? { journey_type: journeyType } : {})
+        },
+        clarifying_question: null
+      },
+      ms: 0,
+      model: 'deterministic-choice'
+    };
+  }
+  // Keep journey context so the model can distinguish a help request from
+  // a new task. Only one unique exact choice across all active journeys advances.
   const choiceContract = context?.activeJourney?.answerContract;
   if (choiceContract?.type === 'choice') {
-    const answerValue = matchExplicitChoiceAnswer(userText, choiceContract.values || [], choiceContract.aliases || {});
-    if (answerValue !== null) {
-      return {
-        ok: true,
-        interpretation: {
-          language: 'unknown',
-          tasks: [],
-          droppedUnsupported: [],
-          active_journey_response: { is_answer: true, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase(), ...(['business-operation-clarification', 'blocked-operation-expiry-confirmation', 'public-restaurant-branch-selection'].includes(context?.activeJourney?.type) ? { journey_type: context.activeJourney.type } : {}) },
-          clarifying_question: null
-        },
-        ms: 0,
-        model: 'deterministic-choice'
-      };
-    }
-    // Keep journey context so the model can distinguish a help request from
-    // a new task. Only an exact allowed choice can advance deterministically.
+    // No unique match was found above, so do not force a choice from a multi-journey context.
   }
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   const started = Date.now();
@@ -595,6 +623,7 @@ export const INTENT_DESTINATIONS = Object.freeze({
   GIFT_OR_DELIVERY_TO_OTHER: 'Commerce / delivery',
   JOB_SEEKING: 'Employment',
   CV_REQUEST: 'Employment',
+  PUBLIC_TENDERS: 'Public procurement / government tenders',
   GOV_APPLICATION: 'Government services',
   NSFAS: 'NSFAS Rule Book',
   SASSA: 'SASSA services',
@@ -645,6 +674,7 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 });
 
 const DESTINATION_CATEGORIES_BY_INTENT = Object.freeze({
+  PUBLIC_TENDERS: ['BUSINESS'],
   GOV_APPLICATION: ['GOVERNMENT', 'TRANSPORT', 'AGRICULTURE', 'BUSINESS', 'EDUCATION'],
   LEGAL_HELP: ['LEGAL', 'EMPLOYMENT', 'HOUSING'],
   HEALTH_REFERRAL: ['HEALTH'],
@@ -689,8 +719,19 @@ export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) 
   if (intent === 'BUSINESS_HELP' && entities?.business_operation === 'CREATE_QUOTE') {
     return { handler: 'BACK_OFFICE_QUOTE', dispatch: 'QUOTE_FLOW', destinationId: 'QUOTE', capability: 'quote-preparation', availability: 'CONNECTED' };
   }
+  if (intent === 'BUSINESS_HELP' && entities?.business_operation === 'CREATE_INVOICE') {
+    return { handler: 'BACK_OFFICE_INVOICE', dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE', capability: 'invoice-preparation', availability: 'CONNECTED' };
+  }
   if (intent === 'BUSINESS_HELP' && entities?.business_operation === 'CREATE_TRADES_QUOTE' && entities?.trade) {
     return { handler: 'BACK_OFFICE_TRADES', dispatch: 'TRADES_QUOTE_FLOW', destinationId: 'TRADES', capability: 'trades-quote-preparation', availability: 'CONNECTED' };
+  }
+  const ledgerDispatches = {
+    SHOW_OUTSTANDING: 'BACK_OFFICE_SHOW_OUTSTANDING', LIST_QUOTES: 'BACK_OFFICE_LIST_QUOTES',
+    LIST_INVOICES: 'BACK_OFFICE_LIST_INVOICES', LIST_CUSTOMERS: 'BACK_OFFICE_LIST_CUSTOMERS',
+    MARK_INVOICE_PAID: 'BACK_OFFICE_MARK_INVOICE_PAID', SEND_DOCUMENT: 'BACK_OFFICE_SEND_DOCUMENT'
+  };
+  if (intent === 'BUSINESS_HELP' && ledgerDispatches[entities?.business_operation]) {
+    return { handler: 'BACK_OFFICE_LEDGER', dispatch: ledgerDispatches[entities.business_operation], destinationId: 'BUSINESS_LEDGER', capability: 'business-ledger', availability: 'CONNECTED' };
   }
   const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] ||
     (intent === 'LEGAL_HELP' && (/\blegal\b/i.test(legalEvidence)) ? 'LEGAL' : null);

@@ -41,6 +41,49 @@ test('ambiguous answer cannot advance either of two concurrent journeys', async 
   assert.equal(env.calls(), 1, 'no verifier may assign a generic answer to one journey');
 });
 
+test('a unique choice answer is matched against all active journey contracts', async () => {
+  const activeJourneys = [
+    { type: 'employment', currentQuestion: 'What was your last job title?', answerContract: { type: 'free_text' } },
+    {
+      type: 'business-operation-clarification',
+      currentQuestion: 'What would you like to prepare?',
+      answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
+    }
+  ];
+  const result = await interpretMessage(null, 'an invoice', {
+    activeJourney: {
+      type: 'multiple-active-journeys',
+      currentQuestion: 'There are multiple unfinished tasks.'
+    },
+    activeJourneys
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.model, 'deterministic-choice');
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.answer_value, 'invoice');
+  assert.equal(result.interpretation.active_journey_response.journey_type, 'business-operation-clarification');
+});
+
+test('a choice shared by multiple active journeys is never assigned arbitrarily', async () => {
+  const activeJourneys = [
+    { type: 'employment-consent', answerContract: { type: 'choice', values: ['yes', 'no'] } },
+    { type: 'business-approval', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+  ];
+  const env = envReturning({
+    language: 'en',
+    tasks: [],
+    active_journey_response: { is_answer: true, is_help_request: false, evidence: 'Yes', answer_value: 'yes' },
+    clarifying_question: null
+  });
+  const result = await interpretMessage(env, 'Yes', {
+    activeJourney: { type: 'multiple-active-journeys' },
+    activeJourneys
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.equal(result.interpretation.clarifying_question, 'You have more than one unfinished task. Which task are you answering or would you like to continue? Your saved progress is unchanged.');
+});
+
 test('a separately classified new request survives the concurrent-journey guard', async () => {
   const message = 'Get me kcf';
   const env = envReturning({

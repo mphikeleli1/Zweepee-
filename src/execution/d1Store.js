@@ -67,6 +67,7 @@ export class D1ExecutionStore {
       errorCode: row.error_code,
       createdAt: row.created_at, updatedAt: row.updated_at,
       approvedAt: row.approved_at, submittedAt: row.submitted_at, verifiedAt: row.verified_at,
+      recoveryToken: row.recovery_token,
       recoveryLeaseUntil: row.recovery_lease_until
     };
   }
@@ -88,19 +89,63 @@ export class D1ExecutionStore {
     ).run();
   }
 
-  // Keep the execution UNKNOWN while reconciling. The token and expiry are
-  // claimed atomically, so a crashed worker cannot strand APPROVED forever.
+  // Approval and its executor lease are claimed in one conditional update.
+  async claimExecution(id, token, now, leaseUntil) {
+    const result = await this.db.prepare(`
+      UPDATE mrai_executions
+      SET state = 'APPROVED', approved_at = ?, updated_at = ?,
+          recovery_token = ?, recovery_lease_until = ?
+      WHERE id = ? AND state = 'PREPARED'
+    `).bind(now, now, token, leaseUntil, id).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
+  // Every transition by the original executor is fenced by its exact token.
+  // Terminal/uncertain states release the lease so reconciliation can claim it.
+  async compareAndSetOwned(id, expectedState, token, now, patch) {
+    if (!VALID_STATES.has(expectedState) || !VALID_STATES.has(patch.state)) {
+      throw new Error('INVALID_EXECUTION_STATE');
+    }
+    const columns = {
+      state: 'state', approvedAt: 'approved_at', submittedAt: 'submitted_at',
+      verifiedAt: 'verified_at', updatedAt: 'updated_at', errorCode: 'error_code'
+    };
+    const sets = [];
+    const values = [];
+    for (const [key, column] of Object.entries(columns)) {
+      if (Object.hasOwn(patch, key)) { sets.push(column + ' = ?'); values.push(patch[key]); }
+    }
+    for (const [key, column] of [['submission','submission_json'],['evidence','evidence_json']]) {
+      if (Object.hasOwn(patch, key)) {
+        sets.push(column + ' = ?');
+        values.push(await encryptJson(patch[key], this.encryptionSecret));
+      }
+    }
+    if (!sets.length) throw new Error('EMPTY_EXECUTION_UPDATE');
+    if (['SUCCEEDED', 'FAILED', 'UNKNOWN'].includes(patch.state)) {
+      sets.push('recovery_token = NULL', 'recovery_lease_until = NULL');
+    }
+    values.push(id, expectedState, token);
+    const result = await this.db.prepare(
+      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE id = ? AND state = ? AND recovery_token = ? AND recovery_lease_until > ?`
+    ).bind(...values, now).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
+  // Claim UNKNOWN or stale APPROVED/SUBMITTED records only after their current
+  // executor/recovery lease expires. Provider idempotency + lookup are required
+  // by the service before it calls this method.
   async claimRecovery(id, token, now, leaseUntil) {
     const result = await this.db.prepare(`
       UPDATE mrai_executions
       SET recovery_token = ?, recovery_lease_until = ?, updated_at = ?
-      WHERE id = ? AND state = 'UNKNOWN'
+      WHERE id = ? AND state IN ('UNKNOWN', 'APPROVED', 'SUBMITTED')
         AND (recovery_token IS NULL OR recovery_lease_until IS NULL OR recovery_lease_until <= ?)
     `).bind(token, leaseUntil, now, id, now).run();
     return Number(result.meta?.changes || 0) === 1;
   }
 
-  async finishRecovery(id, token, patch) {
+  async finishRecovery(id, token, now, patch) {
     const columns = {
       state: 'state', updatedAt: 'updated_at', submittedAt: 'submitted_at',
       verifiedAt: 'verified_at', errorCode: 'error_code'
@@ -118,9 +163,9 @@ export class D1ExecutionStore {
     }
     if (!sets.length) throw new Error('EMPTY_EXECUTION_UPDATE');
     sets.push('recovery_token = NULL', 'recovery_lease_until = NULL');
-    values.push(id, token);
+    values.push(id, token, now);
     const result = await this.db.prepare(
-      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE id = ? AND state = 'UNKNOWN' AND recovery_token = ?`
+      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE id = ? AND state IN ('UNKNOWN', 'APPROVED', 'SUBMITTED') AND recovery_token = ? AND recovery_lease_until > ?`
     ).bind(...values).run();
     return Number(result.meta?.changes || 0) === 1;
   }
@@ -129,8 +174,8 @@ export class D1ExecutionStore {
     const result = await this.db.prepare(`
       UPDATE mrai_executions
       SET recovery_token = NULL, recovery_lease_until = NULL, updated_at = ?
-      WHERE id = ? AND state = 'UNKNOWN' AND recovery_token = ?
-    `).bind(now, id, token).run();
+      WHERE id = ? AND state IN ('UNKNOWN', 'APPROVED', 'SUBMITTED') AND recovery_token = ? AND recovery_lease_until > ?
+    `).bind(now, id, token, now).run();
     return Number(result.meta?.changes || 0) === 1;
   }
 

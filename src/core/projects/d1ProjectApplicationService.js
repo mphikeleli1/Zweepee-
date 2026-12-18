@@ -1,0 +1,580 @@
+/**
+ * Trusted project application service.
+ *
+ * This is the only supported bridge between the pure project domain kernel,
+ * encrypted D1 storage and organisation authority. Workspace-to-organisation
+ * resolution is supplied by trusted server configuration, never by a message.
+ */
+import { applyProjectCommand } from './projectDomain.js';
+import { createD1ProjectStore } from './d1ProjectStore.js';
+import { createD1OrganizationAuthorityStore } from '../organizations/d1OrganizationAuthorityStore.js';
+import { createD1ApprovalStore } from '../policy/d1ApprovalStore.js';
+import { issueProjectApproval, consumeProjectApproval } from './projectApprovalLedger.js';
+import { createProjectEvidenceStorage } from './projectEvidenceStorage.js';
+import { readProjectEvidence } from './projectEvidenceAccess.js';
+import { buildProjectWorkQueue } from './projectWorkQueue.js';
+import { createD1ProjectEvidenceLedger } from './d1ProjectEvidenceLedger.js';
+import { createD1ProjectEvidenceAuditStore } from './d1ProjectEvidenceAudit.js';
+
+const ID = /^[A-Za-z0-9:_-]{1,128}$/;
+
+/**
+ * Strip internal idempotency fingerprints and evidence above the caller's
+ * explicitly granted classification. Project.read alone never grants access
+ * to confidential or restricted evidence metadata.
+ */
+export function redactProjectForRead(project, {
+  canReadConfidentialEvidence = false,
+  canReadRestrictedEvidence = false,
+  canReadRisks = false,
+  canReadGovernance = false,
+  canReadResources = false,
+  canReadFinance = false,
+  canReadProcurement = false
+} = {}) {
+  if (!project || typeof project !== 'object') return null;
+  const evidenceRecords = (Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [])
+    .filter((item) => item.classification === 'INTERNAL' ||
+      (item.classification === 'CONFIDENTIAL' && canReadConfidentialEvidence === true) ||
+      (item.classification === 'RESTRICTED' && canReadRestrictedEvidence === true))
+    .map(({ storageRef, ...safeEvidence }) => safeEvidence);
+  const events = (Array.isArray(project.events) ? project.events : []).map((event) => {
+    const { fingerprint, ...safeEvent } = event || {};
+    return safeEvent;
+  });
+  return {
+    ...project,
+    evidenceRecords,
+    risks: canReadRisks ? (project.risks || []) : [],
+    issues: canReadRisks ? (project.issues || []) : [],
+    decisions: canReadGovernance ? (project.decisions || []) : [],
+    changeRequests: canReadGovernance ? (project.changeRequests || []) : [],
+    resourceAssignments: canReadResources ? (project.resourceAssignments || []) : [],
+    budgetLines: canReadFinance ? (project.budgetLines || []) : [],
+    costRecords: canReadFinance ? (project.costRecords || []) : [],
+    procurementRequests: canReadProcurement ? (project.procurementRequests || []) : [],
+    procurementBids: canReadProcurement ? (project.procurementBids || []) : [],
+    procurementAwards: canReadProcurement ? (project.procurementAwards || []) : [],
+    events
+  };
+}
+
+
+export function createD1ProjectApplicationService({
+  db,
+  encryptionSecret,
+  resolveWorkspaceAuthorityContext,
+  verifyProjectApproval,
+  evidenceBucket,
+  evidenceEncryptionSecret = encryptionSecret,
+  systemActorId = null,
+  now = () => Date.now()
+} = {}) {
+  if (typeof resolveWorkspaceAuthorityContext !== 'function') {
+    throw new TypeError('A trusted workspace authority resolver is required');
+  }
+  if (typeof now !== 'function') throw new TypeError('A clock function is required');
+
+  const projects = createD1ProjectStore(db, { encryptionSecret });
+  const authority = createD1OrganizationAuthorityStore(db);
+  const projectApprovalStore = createD1ApprovalStore(db);
+  const evidenceAuditStore = createD1ProjectEvidenceAuditStore(db);
+  const evidenceLedger = createD1ProjectEvidenceLedger(db, { auditStore:evidenceAuditStore });
+  const evidenceStorage = evidenceBucket
+    ? createProjectEvidenceStorage({ bucket: evidenceBucket, encryptionSecret: evidenceEncryptionSecret })
+    : null;
+
+  async function resolveAuthority(actorId, workspaceId) {
+    if (!ID.test(actorId || '') || !ID.test(workspaceId || '')) return null;
+    let resolved;
+    try {
+      resolved = await resolveWorkspaceAuthorityContext({ actorId, workspaceId });
+    } catch (_) {
+      return null;
+    }
+    if (!resolved || resolved.actorId !== actorId || resolved.workspaceId !== workspaceId ||
+        !ID.test(resolved.organizationId || '') ||
+        (resolved.businessId != null && !ID.test(resolved.businessId))) return null;
+    return resolved;
+  }
+
+  const service = {
+    /**
+     * Read-only, project-authorised operational view. Only project.read is
+     * required; the projection contains task metadata, not evidence content,
+     * storage references, financial records or governance records.
+     */
+    async readWorkQueue({ actorId, projectId, dueSoonWindowMs } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '')) {
+        return { ok: false, code: 'PROJECT_WORK_QUEUE_QUERY_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      let access;
+      try {
+        access = await authority.authorize({
+          actorId,
+          organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null,
+          permissionKey: 'project.read',
+          now: timestamp
+        });
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      }
+      if (access.ok !== true || access.allowed !== true) {
+        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      }
+      const queue = buildProjectWorkQueue(project, {
+        now: timestamp,
+        ...(dueSoonWindowMs === undefined ? {} : { dueSoonWindowMs })
+      });
+      if (!queue.ok) return queue;
+      return {
+        ok: true,
+        project: {
+          projectId: project.projectId,
+          name: project.name,
+          status: project.status,
+          version: project.version
+        },
+        queue
+      };
+    },
+    /**
+     * Resolve evidence upload/delete authority against the project's actual workspace.
+     * The caller cannot select an organisation or business authority context.
+     */
+    async authorizeEvidenceAction({ actorId, workspaceId, projectId, permission } = {}) {
+      if (![actorId,workspaceId,projectId].every(v => ID.test(v || '')) || !['project.evidence.upload','project.evidence.delete'].includes(permission)) return false;
+      try {
+        const project = await projects.getByProjectId(projectId);
+        if (!project || project.workspaceId !== workspaceId) return false;
+        const resolved = await resolveAuthority(actorId, workspaceId);
+        if (!resolved) return false;
+        const timestamp = now();
+        if (!Number.isSafeInteger(timestamp) || timestamp < 0) return false;
+        const result = await authority.authorize({
+          actorId, organizationId:resolved.organizationId, businessId:resolved.businessId ?? null,
+          permissionKey:permission, now:timestamp
+        });
+        return result?.ok === true && result.allowed === true;
+      } catch (_) { return false; }
+    },
+    /**
+     * Register only a fully scanned AVAILABLE evidence object into the project aggregate.
+     * Storage references are obtained from the trusted lifecycle ledger, never caller input.
+     */
+    async registerAvailableEvidence({ actorId, projectId, evidenceId, commandId, title, kind, workItemId } = {}) {
+      if (![actorId,projectId,evidenceId,commandId].every(v => ID.test(v || '')) ||
+          typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 240) {
+        return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok:false, code:'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe:true };
+      const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId:project.workspaceId });
+      if (!record || record.status !== 'AVAILABLE' || !record.storageRef || !record.sha256) {
+        return { ok:false, code:'PROJECT_EVIDENCE_NOT_AVAILABLE' };
+      }
+      const existing = (project.evidenceRecords || []).find(item => item.evidenceId === evidenceId);
+      if (existing) {
+        const same = existing.storageRef === record.storageRef && existing.sha256 === record.sha256 &&
+          existing.classification === record.classification && existing.title === title.trim() &&
+          existing.kind === kind && (existing.workItemId || null) === (workItemId || null);
+        if (!same) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_CONFLICT' };
+        // A matching aggregate record is an idempotent retry, but it must
+        // still pass the same read and registration authority checks.
+        const timestamp = now();
+        if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+        for (const permissionKey of ['project.read','project.evidence.register']) {
+          const permission = await authority.authorize({
+            actorId, organizationId:resolved.organizationId,
+            businessId:resolved.businessId ?? null, permissionKey, now:timestamp
+          });
+          if (permission.ok !== true || permission.allowed !== true) {
+            return { ok:false, code:'PROJECT_ACTION_NOT_AUTHORIZED', permission:permissionKey };
+          }
+        }
+        return { ok:true, duplicate:true, evidenceId, projectVersion:project.version };
+      }
+      return service.applyCommand({ actorId, projectId, command:{
+        commandId, type:'EVIDENCE_REGISTER', expectedVersion:project.version,
+        evidence:{ evidenceId, title:title.trim(), kind, storageRef:record.storageRef,
+          sha256:record.sha256, classification:record.classification, workItemId:workItemId || null }
+      }});
+    },
+
+    /**
+     * Authorize bounded server-side recovery for one pending evidence record.
+     * This is not a user permission and must only be called by trusted scheduled composition.
+     */
+    async authorizeEvidenceRecovery({ actorId, workspaceId, projectId, evidenceId } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId || ![workspaceId,projectId,evidenceId].every(v => ID.test(v || ''))) return false;
+      try {
+        const project = await projects.getByProjectId(projectId);
+        if (!project || project.workspaceId !== workspaceId) return false;
+        const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId });
+        return record?.status === 'DELETE_PENDING';
+      } catch (_) { return false; }
+    },
+
+    /**
+     * Internal, narrowly scoped aggregate unlink. Only the configured system actor
+     * may remove an evidence reference, and only while its ledger record is pending deletion.
+     */
+    async finalizePendingEvidenceDeletion({ actorId, projectId, evidenceId } = {}) {
+      if (!ID.test(systemActorId || '') || actorId !== systemActorId || ![projectId,evidenceId].every(v => ID.test(v || ''))) return { ok:false, code:'PROJECT_EVIDENCE_RECOVERY_NOT_AUTHORIZED' };
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
+      const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId:project.workspaceId });
+      if (!record || record.status !== 'DELETE_PENDING') return { ok:false, code:'PROJECT_EVIDENCE_DELETE_NOT_PENDING' };
+      if (!project.evidenceRecords.some(item => item.evidenceId === evidenceId)) return { ok:true, duplicate:true, evidenceId };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+      const applied = await applyProjectCommand({
+        project,
+        command:{ commandId:'evidence-unlink-' + evidenceId, type:'EVIDENCE_UNREGISTER', expectedVersion:project.version, evidenceId },
+        now:timestamp,
+        context:{ actorId, authorize:async ({ permission }) => permission === 'project.evidence.delete' }
+      });
+      if (!applied.ok) return applied;
+      if (applied.duplicate) return { ok:true, duplicate:true, evidenceId };
+      let saved = false;
+      try { saved = await projects.compareAndSwapInWorkspace(project.workspaceId, project.projectId, project.version, applied.project); }
+      catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_UNLINK_PERSISTENCE_UNCERTAIN', retrySafe:false }; }
+      if (!saved) return { ok:false, code:'PROJECT_VERSION_CONFLICT', retrySafe:true };
+      return { ok:true, evidenceId, projectVersion:applied.project.version };
+    },
+    /**
+     * Read-only consistency inspection across the project aggregate, lifecycle ledger
+     * and append-only event history. Returns identifiers and discrepancy codes only.
+     * It never repairs, deletes, or exposes storage references or file contents.
+     */
+    async inspectEvidenceConsistency({ actorId, projectId, limit=200 } = {}) {
+      if (![actorId,projectId].every(v => ID.test(v || '')) || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+        return { ok:false, code:'PROJECT_EVIDENCE_CONSISTENCY_QUERY_INVALID' };
+      }
+      try {
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok:false, code:'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe:true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+      // A full consistency audit can reveal the existence of evidence records.
+      // Require authority for every evidence classification before running it.
+      for (const permissionKey of ['project.read','audit.read','project.evidence.read.confidential','project.evidence.read.restricted']) {
+        const permission = await authority.authorize({
+          actorId, organizationId:resolved.organizationId,
+          businessId:resolved.businessId ?? null, permissionKey, now:timestamp
+        });
+        if (permission.ok !== true || permission.allowed !== true) {
+          return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_NOT_AUTHORIZED' };
+        }
+      }
+      const listed = await evidenceLedger.listByProject({ projectId, workspaceId:project.workspaceId, limit });
+      if (listed?.ok !== true) return listed;
+      const ledgerRecords = listed.records || [];
+      const aggregateRecords = Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [];
+      const visibleLedgerRecords = ledgerRecords;
+      const visibleAggregateRecords = aggregateRecords;
+      const ledgerById = new Map(visibleLedgerRecords.map(record => [record.evidenceId,record]));
+      const aggregateById = new Map(visibleAggregateRecords.map(record => [record.evidenceId,record]));
+      const discrepancies = [];
+      const add = (evidenceId, code) => discrepancies.push({ evidenceId, code });
+      for (const record of visibleLedgerRecords) {
+        const aggregate = aggregateById.get(record.evidenceId);
+        if (record.status === 'AVAILABLE' && record.registrationStatus === 'PENDING') add(record.evidenceId,'REGISTRATION_PENDING');
+        if (record.status === 'AVAILABLE' && !aggregate && record.registrationStatus === 'REGISTERED') add(record.evidenceId,'REGISTERED_BUT_MISSING_FROM_PROJECT');
+        else if (record.status === 'AVAILABLE' && !aggregate && record.registrationStatus === 'NOT_REQUIRED') add(record.evidenceId,'AVAILABLE_WITHOUT_PROJECT_REFERENCE');
+        if (aggregate && (aggregate.storageRef !== record.storageRef || aggregate.sha256 !== record.sha256 ||
+            aggregate.classification !== record.classification)) add(record.evidenceId,'AGGREGATE_LEDGER_METADATA_MISMATCH');
+        if (record.status !== 'AVAILABLE' && aggregate) add(record.evidenceId,'PROJECT_REFERENCES_NON_AVAILABLE_EVIDENCE');
+        const history = await evidenceAuditStore.list({
+          evidenceId:record.evidenceId, projectId, workspaceId:project.workspaceId, limit:500
+        });
+        if (history?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNAVAILABLE', retrySafe:true };
+        const events = history.events || [];
+        if (record.version > 500 || events.length !== record.version) {
+          add(record.evidenceId,'AUDIT_HISTORY_INCOMPLETE');
+        } else {
+          let previous = null;
+          let valid = events.length > 0;
+          const allowedTransitions = {
+            INITIATED:['QUARANTINED','REJECTED','DELETE_PENDING'],
+            QUARANTINED:['SCANNING','REJECTED','DELETE_PENDING'],
+            SCANNING:['AVAILABLE','QUARANTINED','REJECTED','DELETE_PENDING'],
+            AVAILABLE:['DELETE_PENDING'], REJECTED:['DELETE_PENDING'],
+            DELETE_PENDING:['DELETED'], DELETED:[]
+          };
+          for (let i=0;i<events.length;i++) {
+            const event=events[i];
+            const identityMatches = event.evidence_id === record.evidenceId &&
+              event.project_id === projectId && event.workspace_id === project.workspaceId;
+            const initialEvent = i===0 && event.from_status === null && event.to_status === 'INITIATED';
+            const transitionValid = i>0 && event.from_status === previous &&
+              (allowedTransitions[previous] || []).includes(event.to_status);
+            if (!identityMatches || event.evidence_version !== i+1 ||
+                !(initialEvent || transitionValid)) valid=false;
+            previous=event.to_status;
+          }
+          if (!valid || previous !== record.status) add(record.evidenceId,'AUDIT_LEDGER_STATE_MISMATCH');
+        }
+      }
+      for (const record of visibleAggregateRecords) {
+        if (!ledgerById.has(record.evidenceId)) add(record.evidenceId,'PROJECT_REFERENCE_WITHOUT_LEDGER_RECORD');
+      }
+      return {
+        ok:true, projectId, inspectedLedgerRecords:visibleLedgerRecords.length,
+        inspectedProjectReferences:visibleAggregateRecords.length,
+        incomplete:listed.hasMore === true,
+        discrepancies
+      };
+      } catch (_) {
+        return { ok:false, code:'PROJECT_EVIDENCE_CONSISTENCY_UNAVAILABLE', retrySafe:true };
+      }
+    },
+
+    /**
+     * Read evidence lifecycle history only with both project read and organisation audit authority.
+     */
+    async readEvidenceAudit({ actorId, projectId, evidenceId, limit=100 } = {}) {
+      if (![actorId,projectId,evidenceId].every(v => ID.test(v || '')) || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_QUERY_INVALID' };
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok:false, code:'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok:false, code:'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe:true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
+      for (const permissionKey of ['project.read','audit.read']) {
+        const permission = await authority.authorize({ actorId, organizationId:resolved.organizationId, businessId:resolved.businessId ?? null, permissionKey, now:timestamp });
+        if (permission.ok !== true || permission.allowed !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_NOT_AUTHORIZED' };
+      }
+      const record = await evidenceLedger.get({ evidenceId, projectId, workspaceId:project.workspaceId });
+      if (!record) return { ok:false, code:'PROJECT_EVIDENCE_NOT_FOUND' };
+      return evidenceAuditStore.list({ evidenceId, projectId, workspaceId:project.workspaceId, limit });
+    },
+    /**
+     * Read an existing project evidence object only after project and
+     * classification-specific authority checks. No caller-supplied storage key.
+     */
+    async readEvidence({ actorId, projectId, evidenceId } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') || !ID.test(evidenceId || '')) {
+        return { ok: false, code: 'PROJECT_EVIDENCE_READ_INVALID' };
+      }
+      if (!evidenceStorage) return { ok: false, code: 'PROJECT_EVIDENCE_STORAGE_NOT_CONFIGURED' };
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      return readProjectEvidence({
+        actorId, project, evidenceId, storage: evidenceStorage,
+        authorize: async (permissionKey) => {
+          const result = await authority.authorize({
+            actorId,
+            organizationId: resolved.organizationId,
+            businessId: resolved.businessId ?? null,
+            permissionKey,
+            now: timestamp
+          });
+          return result.ok === true && result.allowed === true;
+        }
+      });
+    },
+
+    /**
+     * Create a pending, version-bound approval after the exact command preview
+     * has been shown. This does not approve or execute the command.
+     */
+    async issueApproval({ actorId, projectId, action, approvalRef, command, expiresAt } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') ||
+          typeof action !== 'string' || typeof approvalRef !== 'string' ||
+          !command || typeof command !== 'object' || Array.isArray(command)) {
+        return { ok: false, code: 'PROJECT_APPROVAL_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      const allowedActions = {
+        'project.schedule.baseline': 'SCHEDULE_BASELINE_SET',
+        'project.procurement.award': 'PROCUREMENT_AWARD_PROPOSE'
+      };
+      if (allowedActions[action] !== command.type || command.expectedVersion !== project.version) {
+        return { ok: false, code: 'PROJECT_APPROVAL_BINDING_INVALID' };
+      }
+      const permission = await authority.authorize({
+        actorId,
+        organizationId: resolved.organizationId,
+        businessId: resolved.businessId ?? null,
+        permissionKey: action,
+        now: timestamp
+      });
+      if (permission.ok !== true || permission.allowed !== true) {
+        return { ok: false, code: 'PROJECT_ACTION_NOT_AUTHORIZED' };
+      }
+      const issued = await issueProjectApproval(projectApprovalStore, {
+        actorId,
+        workspaceId: project.workspaceId,
+        projectId: project.projectId,
+        action,
+        approvalRef,
+        command,
+        expectedProjectVersion: project.version,
+        expiresAt
+      }, timestamp);
+      if (!issued.ok) return issued;
+      return {
+        ok: true,
+        approval: {
+          approvalId: issued.approval.approvalId,
+          action: issued.approval.actionId,
+          stateVersion: issued.approval.stateVersion,
+          expiresAt: issued.approval.expiresAt,
+          status: issued.approval.status
+        }
+      };
+    },
+
+    async applyCommand({ actorId, projectId, command } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') ||
+          !command || typeof command !== 'object' || Array.isArray(command)) {
+        return { ok: false, code: 'PROJECT_APPLICATION_INPUT_INVALID' };
+      }
+
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+
+      // Idempotent retries can return the saved aggregate without applying a
+      // new command. Recheck read authority first so revoked members cannot
+      // retrieve project data through a previously used command identifier.
+      const readAccess = await authority.authorize({
+        actorId,
+        organizationId: resolved.organizationId,
+        businessId: resolved.businessId ?? null,
+        permissionKey: 'project.read',
+        now: timestamp
+      });
+      if (readAccess.ok !== true || readAccess.allowed !== true) {
+        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      }
+
+      const hasPermission = async (permissionKey) => {
+        const result = await authority.authorize({
+          actorId,
+          organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null,
+          permissionKey,
+          now: timestamp
+        });
+        return result.ok === true && result.allowed === true;
+      };
+
+      const canReadConfidentialEvidence = await hasPermission('project.evidence.read.confidential');
+      const canReadRestrictedEvidence = await hasPermission('project.evidence.read.restricted');
+      const canReadRisks = await hasPermission('project.risk.read');
+      const canReadGovernance = await hasPermission('project.governance.read');
+      const canReadResources = await hasPermission('project.resource.read');
+      const canReadFinance = await hasPermission('project.finance.read');
+      const canReadProcurement = await hasPermission('project.procurement.read');
+      const present = (value) => ({
+        ...value,
+        project: redactProjectForRead(value.project, {
+          canReadConfidentialEvidence,
+          canReadRestrictedEvidence,
+          canReadRisks,
+          canReadGovernance,
+          canReadResources,
+          canReadFinance,
+          canReadProcurement
+        }),
+        ...(value.event ? {
+          event: Object.fromEntries(Object.entries(value.event).filter(([key]) => key !== 'fingerprint'))
+        } : {})
+      });
+
+      const applied = await applyProjectCommand({
+        project,
+        command,
+        now: timestamp,
+        context: {
+          actorId,
+          authorize: async ({ permission }) => hasPermission(permission),
+          isActorInWorkspace: async ({ actorId: targetActorId }) => {
+            const membership = await authority.isActiveMember({
+              actorId: targetActorId,
+              organizationId: resolved.organizationId
+            });
+            return membership.ok === true && membership.active === true;
+          },
+          verifyApproval: async (binding) => {
+              // Consume an actor-, project-, action-, payload- and version-bound
+              // single-use approval. A custom verifier is a trusted composition override.
+              if (binding.actorId !== actorId ||
+                  binding.workspaceId !== project.workspaceId ||
+                  binding.projectId !== project.projectId ||
+                  !['project.schedule.baseline', 'project.procurement.award'].includes(binding.action)) {
+                return false;
+              }
+              const approvalBinding = {
+                ...binding,
+                expectedProjectVersion: project.version,
+                organizationId: resolved.organizationId,
+                businessId: resolved.businessId ?? null
+              };
+              if (typeof verifyProjectApproval === 'function') {
+                return (await verifyProjectApproval(approvalBinding)) === true;
+              }
+              const consumed = await consumeProjectApproval(projectApprovalStore, approvalBinding, timestamp);
+              return consumed.ok === true;
+          }
+        }
+      });
+      if (!applied.ok) return applied;
+      if (applied.duplicate) return present(applied);
+
+      const approvalRequired = command.type === 'SCHEDULE_BASELINE_SET' ||
+        command.type === 'PROCUREMENT_AWARD_PROPOSE';
+      let saved = false;
+      try {
+        saved = await projects.compareAndSwapInWorkspace(
+          project.workspaceId,
+          project.projectId,
+          project.version,
+          applied.project
+        );
+      } catch (_) {
+        return approvalRequired
+          ? { ok: false, code: 'PROJECT_PERSISTENCE_UNCERTAIN_AFTER_APPROVAL_CONSUMPTION', retrySafe: false, approvalConsumed: true }
+          : { ok: false, code: 'PROJECT_PERSISTENCE_UNAVAILABLE', retrySafe: true };
+      }
+      if (!saved) return approvalRequired
+        ? { ok: false, code: 'PROJECT_VERSION_CONFLICT_APPROVAL_CONSUMED', retrySafe: false, approvalConsumed: true }
+        : { ok: false, code: 'PROJECT_VERSION_CONFLICT', retrySafe: true };
+      return present({ ok: true, duplicate: false, project: applied.project, event: applied.event });
+    }
+  };
+  return Object.freeze(service);
+}

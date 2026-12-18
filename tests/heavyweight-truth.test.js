@@ -123,6 +123,22 @@ test('Accommodation booking intake requests dates and budget but never invents a
 });
 
 
+test('public tenders use their distinct Core intent and the existing preparation-only destination', () => {
+  const request = 'Help me find government tenders for plumbing';
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'PUBLIC_TENDERS', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(task.route.destinationId, 'TENDERS');
+  assert.equal(task.route.availability, 'PREPARATION_ONLY');
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  cacheTask(engine, request, 'PUBLIC_TENDERS');
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
+  assert.ok(result);
+  assert.match(result.finalRenderText, /etenders\.gov\.za/i);
+  assert.match(result.finalRenderText, /Tender reference and closing date/i);
+});
+
 for (const [request, expected, officialDomain] of [
   ['I need help with my SASSA disability grant review', /grant type|review/i, 'services.sassa.gov.za'],
   ['Help with my SARS VAT return', /VAT|tax/i, 'sars.gov.za'],
@@ -317,6 +333,13 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
     put: async (_key, value) => { saved = JSON.parse(value); }
   };
   const engine = new WhatsAppSessionEngine(kvSessions, null, null, db, {});
+  engine._lastAiInterpretation = {
+    text: 'SUBMIT',
+    result: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, is_help_request: false, journey_type: 'submission-approval', evidence: 'SUBMIT' }
+    } }
+  };
   const result = await engine.handleIncomingMessage('27820000000', 'SUBMIT');
   assert.match(result.text, /no verified submission connection yet/i);
   assert.match(result.text, /Nothing has been submitted or lodged/i);

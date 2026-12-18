@@ -4,6 +4,7 @@
  */
 import { CORE_INTENTS } from '../interpretation/schema.js';
 import { CORE_V2_FEATURE_CATALOG } from './featureCatalog.js';
+import { HEAVYWEIGHT_VERTICALS } from './heavyweightVerticals.js';
 
 export const CAPABILITY_AVAILABILITY = Object.freeze([
   'PREPARATION_ONLY',
@@ -19,6 +20,8 @@ const INTENT_CAPABILITIES = Object.freeze({
   GIFT_OR_DELIVERY_TO_OTHER: 'commerce.delivery',
   JOB_SEEKING: 'employment.candidate',
   RESUME_SAVED_TASK: 'conversation',
+  ACCOUNT_MANAGEMENT: 'privacy.account_management',
+  PROFILE_MANAGEMENT: 'profile.personal_details',
   CV_REQUEST: 'employment.cv',
   GOV_APPLICATION: 'services.sa_administration',
   NSFAS: 'services.sa_administration',
@@ -35,6 +38,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   BUSINESS_HELP: 'business.administration',
   BUSINESS_REGISTRATION: 'business.registration',
   WORK_ASSISTANT: 'productivity.work_assistant',
+  PROJECT_MANAGEMENT: 'work.project-management',
   GOOGLE_ACCOUNT_STATUS: 'productivity.work_assistant',
   GOOGLE_ACCOUNT_CONNECT: 'productivity.work_assistant',
   GOOGLE_DRIVE: 'productivity.work_assistant',
@@ -49,6 +53,14 @@ const INTENT_CAPABILITIES = Object.freeze({
   COMPLAINT_DISPUTE: 'trust.disputes',
   APPLICATION_ANSWER_CORRECTION: 'employment.candidate',
   APPLICATION_PACK_ANSWER: 'employment.candidate',
+  PUBLIC_TENDERS: 'public.procurement',
+  ACCOMMODATION: 'travel.booking',
+  IMMIGRATION_DIASPORA: 'services.sa_administration',
+  FAMILY_LIFE_EVENTS: 'services.sa_administration',
+  PROPERTY_MUNICIPAL: 'services.sa_administration',
+  GROUPS_STOKVELS: 'payments',
+  PUBLIC_SERVICE_GOVERNMENT: 'services.sa_administration',
+  SAFETY_SECURITY: 'trust.disputes',
   SMALL_TALK_GREETING: 'conversation',
   OTHER: 'clarification'
 });
@@ -64,6 +76,7 @@ export function createCapabilityRegistry(overrides = {}) {
         intents: [],
         supportedIntents: [],
         featureIds: [],
+        verticalIds: [],
         availability: 'PREPARATION_ONLY',
         requiresApproval: true
       });
@@ -75,6 +88,17 @@ export function createCapabilityRegistry(overrides = {}) {
       if (feature.intent.includes(intent) && !descriptor.featureIds.includes(feature.id)) {
         descriptor.featureIds.push(feature.id);
       }
+    }
+  }
+
+  // Expose heavyweight vertical coverage on the same descriptors used by the Core planner.
+  // These are capability coverage candidates, not a per-task vertical classification.
+  // This is inventory/crosswalk metadata only; it does not enable a disabled adapter.
+  for (const vertical of HEAVYWEIGHT_VERTICALS) {
+    for (const capabilityId of vertical.capabilityIds) {
+      const descriptor = descriptors.get(capabilityId);
+      if (!descriptor) throw new Error('Heavyweight vertical references unknown capability: ' + capabilityId);
+      if (!descriptor.verticalIds.includes(vertical.id)) descriptor.verticalIds.push(vertical.id);
     }
   }
 
@@ -95,7 +119,8 @@ export function createCapabilityRegistry(overrides = {}) {
       ...override,
       intents: [...current.intents],
       supportedIntents: [...(override.supportedIntents ?? current.supportedIntents)],
-      featureIds: [...current.featureIds]
+      featureIds: [...current.featureIds],
+      verticalIds: [...current.verticalIds]
     });
   }
 
@@ -107,7 +132,8 @@ export function createCapabilityRegistry(overrides = {}) {
         ...descriptor,
         intents: Object.freeze([...descriptor.intents]),
         supportedIntents: Object.freeze([...descriptor.supportedIntents]),
-        featureIds: Object.freeze([...descriptor.featureIds])
+        featureIds: Object.freeze([...descriptor.featureIds]),
+        verticalIds: Object.freeze([...descriptor.verticalIds])
       }) : null;
     },
     list() {
@@ -115,7 +141,8 @@ export function createCapabilityRegistry(overrides = {}) {
         ...descriptor,
         intents: Object.freeze([...descriptor.intents]),
         supportedIntents: Object.freeze([...descriptor.supportedIntents]),
-        featureIds: Object.freeze([...descriptor.featureIds])
+        featureIds: Object.freeze([...descriptor.featureIds]),
+        verticalIds: Object.freeze([...descriptor.verticalIds])
       }));
     }
   });

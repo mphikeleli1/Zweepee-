@@ -42,6 +42,9 @@ test('WhatsApp Core bridge returns grounded job intent in the legacy handler con
   assert.equal(result.interpretation.tasks[0].entities.target_role, 'drone specialist pilot');
   assert.equal(result.interpretation.active_journey_response.is_answer, false);
   assert.equal(result.coreSchemaVersion, '2.0');
+  assert.equal(result.validatedEnvelope.schemaVersion, '2.0');
+  assert.equal(result.validatedEnvelope.tasks[0].intent, 'JOB_SEEKING');
+  assert.equal(result.validatedEnvelope.tasks[0].entities[0].value, 'drone specialist pilot');
 });
 
 test('WhatsApp Core bridge preserves KFC food intent without a legacy phrase classifier', async () => {
@@ -162,4 +165,181 @@ test('WhatsApp Core bridge exposes safe failure diagnostics without model respon
   assert.match(result.reason, /responseShape/);
   assert.match(result.reason, /response/);
   assert.equal(result.reason.includes(secret), false);
+});
+
+
+function journeyAnswerAi(message, answerValue = 'yes') {
+  return {
+    async run(_model, options) {
+      const marker = 'All active journey candidates (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      assert.notEqual(offset, -1);
+      const candidates = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      const normalized = message.trim().toLowerCase();
+      const matches = candidates.filter((candidate) => {
+        const contract = candidate.answerContract || {};
+        const values = Array.isArray(contract.values) ? contract.values.map(value => String(value).toLowerCase()) : [];
+        const aliases = Object.values(contract.aliases || {}).flat().map(value => String(value).toLowerCase());
+        return values.includes(normalized) || aliases.includes(normalized);
+      });
+      assert.equal(matches.length, 1, 'the model fixture must identify one exact candidate');
+      const active = matches[0];
+      return {
+        schemaVersion: '2.0',
+        interpretationId: 'multi-journey-answer',
+        language: 'en',
+        tasks: [],
+        journey: {
+          disposition: 'ANSWER',
+          journeyId: active.journeyId,
+          questionId: active.questionId,
+          stateVersion: active.stateVersion,
+          answer: { value: answerValue, evidence: span(message, message) }
+        }
+      };
+    }
+  };
+}
+
+test('Core selects a uniquely matching saved answer contract across merchants and service families', async () => {
+  const savedOperations = [
+    { label: 'KFC order', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'McDonald’s order', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'Checkers grocery order', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'Home Affairs preparation', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'accommodation request', type: 'blocked-operation-expiry-confirmation' },
+    { label: 'transport booking', type: 'blocked-operation-expiry-confirmation' }
+  ];
+  for (const operation of savedOperations) {
+    const message = 'Retry';
+    const activeJourneys = [
+      {
+        type: 'employment',
+        currentQuestion: 'What role are you looking for?',
+        answerContract: { type: 'free_text' }
+      },
+      {
+        type: operation.type,
+        selector: operation.label,
+        journeyLabel: operation.label,
+        currentQuestion: 'The saved ' + operation.label + ' expired. Confirm whether to retry this exact operation.',
+        answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry', 'try again', 'continue'] } }
+      },
+      {
+        type: 'business-operation-clarification',
+        currentQuestion: 'Which business document should be prepared?',
+        answerContract: { type: 'choice', values: ['quote', 'invoice', 'cancel'] }
+      }
+    ];
+    const result = await interpretWhatsAppWithCore(
+      { AI: journeyAnswerAi(message, 'yes') },
+      message,
+      { activeJourney: { type: 'multiple-active-journeys' }, activeJourneys }
+    );
+    assert.equal(result.ok, true, operation.label + ': ' + JSON.stringify(result));
+    assert.equal(result.interpretation.active_journey_response.is_answer, true, operation.label);
+    assert.equal(result.interpretation.active_journey_response.journey_type, operation.type, operation.label);
+  }
+});
+
+test('Core receives every active journey and asks for clarification when the message does not distinguish them', async () => {
+  const message = 'Retry';
+  let seenCandidates = [];
+  const ai = {
+    async run(_model, options) {
+      const marker = 'All active journey candidates (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      const candidates = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      seenCandidates = candidates;
+      return {
+        schemaVersion: '2.0',
+        interpretationId: 'ambiguous-multi-journey',
+        language: 'en',
+        tasks: [],
+        journey: { disposition: 'UNCLEAR' }
+      };
+    }
+  };
+  const activeJourneys = ['food-order-checkout', 'transport-booking-recovery'].map(type => ({
+    type,
+    currentQuestion: 'Do you want to retry?',
+    answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry'] } }
+  }));
+  const result = await interpretWhatsAppWithCore(
+    { AI: ai },
+    message,
+    { activeJourney: { type: 'multiple-active-journeys' }, activeJourneys }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(seenCandidates.length, 2);
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.match(result.interpretation.clarifying_question, /unfinished task/i);
+});
+
+
+test('Core recognises a separate new request while multiple legacy journeys remain active', async () => {
+  const message = 'Get khc';
+  const ai = {
+    async run(_model, options) {
+      const marker = 'All active journey candidates (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      const candidates = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      assert.equal(candidates.length, 2);
+      return {
+        ...modelEnvelope(message, 'FOOD_GROCERY_ORDER', [['store', 'khc']]),
+        journey: { disposition: 'NEW_REQUEST' }
+      };
+    }
+  };
+  const result = await interpretWhatsAppWithCore({ AI: ai }, message, {
+    activeJourneys: [
+      { type: 'employment-interview', currentQuestion: 'What role are you looking for?', answerContract: { type: 'free_text' } },
+      { type: 'business-invoice', currentQuestion: 'Which invoice?', answerContract: { type: 'free_text' } }
+    ]
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.equal(result.interpretation.clarifying_question, null);
+});
+
+
+test('same-type active journeys retain distinct stable references when their saved operations differ', async () => {
+  const message = 'Retry';
+  let candidates = [];
+  const ai = {
+    async run(_model, options) {
+      const marker = 'All active journey candidates (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      candidates = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      const selected = candidates.find(candidate => candidate.question.includes('McDonald'));
+      assert.ok(selected);
+      return {
+        schemaVersion: '2.0',
+        interpretationId: 'same-type-distinct-journeys',
+        language: 'en',
+        tasks: [],
+        journey: {
+          disposition: 'ANSWER',
+          journeyId: selected.journeyId,
+          questionId: selected.questionId,
+          stateVersion: selected.stateVersion,
+          answer: { value: 'yes', evidence: span(message, message) }
+        }
+      };
+    }
+  };
+  const activeJourneys = ['KFC', 'McDonald'].map(merchant => ({
+    type: 'blocked-operation-expiry-confirmation',
+    selector: merchant,
+    currentQuestion: 'The saved ' + merchant + ' order expired. Retry this exact order?',
+    answerContract: { type: 'choice', values: ['yes', 'no'], aliases: { yes: ['retry'] } }
+  }));
+  const result = await interpretWhatsAppWithCore({ AI: ai }, message, { activeJourneys });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(candidates.length, 2);
+  assert.notEqual(candidates[0].journeyId, candidates[1].journeyId);
+  assert.notEqual(candidates[0].questionId, candidates[1].questionId);
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.journey_type, 'blocked-operation-expiry-confirmation');
 });

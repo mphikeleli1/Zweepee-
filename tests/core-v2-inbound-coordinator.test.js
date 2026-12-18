@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { coordinateInboundMessage, dispatchPlannedTasks } from '../src/core/orchestration/inboundCoordinator.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { createPublicClickCollectTaskAdapter } from '../src/core/adapters/publicClickCollectTaskAdapter.js';
+import { interpretInboundMessage } from '../src/core/interpretation/interpreter.js';
 
 function modelEnv(message, disposition = 'NONE') {
   const output = {
@@ -182,6 +183,100 @@ test('creates deterministic tasks through the universal gate with no active jour
   assert.equal(result.tasks.length, 1);
   assert.match(result.tasks[0].taskId, /^task-[a-f0-9]{40}-0$/);
   assert.equal(result.tasks[0].inboundEventId, base.provider + ':' + base.eventId);
+});
+
+test('reuses the exact Core-validated envelope without a second interpretation', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  let modelCalls = 0;
+  const env = {
+    AI: {
+      async run() {
+        modelCalls += 1;
+        return { response: JSON.stringify({
+          schemaVersion: '2.0',
+          interpretationId: 'prevalidated-worker-envelope',
+          language: 'en',
+          tasks: [{
+            taskId: 'validated-job-task',
+            intent: 'JOB_SEEKING',
+            evidence: [{ start: 0, end: message.length, text: message }],
+            entities: [{
+              type: 'role',
+              value: 'drone specialist pilot',
+              evidence: {
+                start: message.indexOf('drone specialist pilot'),
+                end: message.length,
+                text: 'drone specialist pilot'
+              }
+            }],
+            missing: [],
+            confidence: 0.99
+          }],
+          journey: { disposition: 'NONE' }
+        }) };
+      }
+    }
+  };
+  const interpreted = await interpretInboundMessage(env, message, {});
+  assert.equal(interpreted.ok, true);
+  const modelCallsAfterBridgeValidation = modelCalls;
+  const tasks = taskStore();
+  const events = memoryEventStore();
+  const result = await coordinateInboundMessage({
+    ...base,
+    env,
+    message,
+    validatedEnvelope: interpreted.value,
+    eventStore: events,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.outcome, 'TASKS_CREATED');
+  assert.equal(modelCalls, modelCallsAfterBridgeValidation);
+  assert.equal(result.tasks[0].intent, 'JOB_SEEKING');
+  assert.equal(result.tasks[0].entities[0].value, 'drone specialist pilot');
+  assert.equal(events.records.get(base.provider + ':' + base.eventId).status, 'COMPLETED');
+});
+
+test('rejects a prevalidated envelope when a legacy journey context is present', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const env = modelEnv(message);
+  const interpreted = await interpretInboundMessage(env, message, {});
+  assert.equal(interpreted.ok, true);
+  const result = await coordinateInboundMessage({
+    ...base,
+    env,
+    message,
+    validatedEnvelope: interpreted.value,
+    legacyJourneyContextPresent: true,
+    journeyStore: journeyStore([]),
+    taskStore: taskStore()
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+  assert.equal(result.handoffToWorker, true);
+});
+
+test('rejects a prevalidated envelope when Core has an active journey', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const env = modelEnv(message);
+  const interpreted = await interpretInboundMessage(env, message, {});
+  assert.equal(interpreted.ok, true);
+  const result = await coordinateInboundMessage({
+    ...base,
+    env,
+    message,
+    validatedEnvelope: interpreted.value,
+    journeyStore: journeyStore(activeJourney()),
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: value => typeof value === 'string' })
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+  assert.equal(result.handoffToWorker, undefined,
+    'a Core-owned active journey must not be handed to legacy Worker handlers');
+  assert.equal(result.retrySafe, true);
 });
 
 test('parks the exact active journey only after new tasks are durably created', async () => {
@@ -952,4 +1047,228 @@ test('Core universal inbound gate dispatches retail through verified open-world 
   assert.equal(result.startedTask.discovery.identityEvidenceId, 'retail-evidence-1');
   assert.equal(result.startedTask.discovery.catalogue[0].priceCents, 1999);
   assert.equal(result.startedTask.orderSubmissionEnabled, false);
+});
+
+
+test('dispatcher refuses an altered task-list snapshot before any adapter can execute', async () => {
+  const tasks = taskStore();
+  const message = 'Find me a job as a drone pilot';
+  const created = await coordinateInboundMessage({
+    ...base, env: modelEnv(message), message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks
+  });
+  assert.equal(created.ok, true);
+  const originalList = tasks.listByActor.bind(tasks);
+  tasks.listByActor = async (actorId) => {
+    const rows = await originalList(actorId);
+    return rows.map((row) => ({ ...row, capabilityId: 'business.administration', intent: 'BUSINESS_HELP' }));
+  };
+  let executions = 0;
+  const dispatched = await dispatchPlannedTasks({
+    actorId: base.actorId,
+    taskStore: tasks,
+    taskAdapters: {
+      'business.administration': {
+        supportedIntents: ['BUSINESS_HELP'],
+        async start() { executions += 1; return { ok: true, outcome: 'SHOULD_NOT_RUN' }; }
+      },
+      'employment.candidate': {
+        supportedIntents: ['JOB_SEEKING'],
+        async start() { executions += 1; return { ok: true, outcome: 'SHOULD_NOT_RUN' }; }
+      }
+    }
+  });
+  assert.equal(dispatched.ok, false);
+  assert.equal(dispatched.code, 'TASK_DISPATCH_RECORD_MISMATCH');
+  assert.equal(executions, 0);
+});
+
+test('dispatcher rejects a task-list row belonging to another actor', async () => {
+  let executions = 0;
+  const store = {
+    async listByActor() {
+      return [{
+        actorId: 'other-owner', taskId: 'foreign-task',
+        capabilityId: 'employment.candidate', intent: 'JOB_SEEKING',
+        status: 'PLANNED', version: 1, createdAt: 1, order: 0
+      }];
+    },
+    async get() { return null; }
+  };
+  const result = await dispatchPlannedTasks({
+    actorId: base.actorId, taskStore: store,
+    taskAdapters: {
+      'employment.candidate': {
+        supportedIntents: ['JOB_SEEKING'],
+        async start() { executions += 1; return { ok: true }; }
+      }
+    }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'TASK_DISPATCH_RECORD_IDENTITY_INVALID');
+  assert.equal(executions, 0);
+});
+
+
+test('selects the exact matching journey when multiple Core journeys are active', async () => {
+  const first = activeJourney();
+  first.journeyId = 'journey-first';
+  first.currentQuestion.questionId = 'question-first';
+  first.currentQuestion.text = 'Which store role are you seeking?';
+  const second = activeJourney();
+  second.journeyId = 'journey-second';
+  second.capability = 'employment.candidate';
+  second.currentQuestion.questionId = 'question-second';
+  second.currentQuestion.text = 'Which city should we search in?';
+  const message = 'Sandton';
+  const calls = [];
+  const journeys = {
+    async listByActor(actorId) {
+      return actorId === base.actorId ? [structuredClone(first), structuredClone(second)] : [];
+    },
+    async get(actorId, journeyId) {
+      return actorId === base.actorId && journeyId === second.journeyId ? structuredClone(second) : null;
+    }
+  };
+  const result = await coordinateInboundMessage({
+    ...base,
+    env: {
+      AI: {
+        async run() {
+          return { response: JSON.stringify({
+            schemaVersion: '2.0',
+            interpretationId: 'select-second-active-journey',
+            language: 'en',
+            tasks: [],
+            journey: {
+              disposition: 'ANSWER',
+              journeyId: second.journeyId,
+              questionId: second.currentQuestion.questionId,
+              stateVersion: second.version,
+              answer: { value: message, evidence: { start: 0, end: message.length, text: message } }
+            }
+          }) };
+        }
+      }
+    },
+    message,
+    journeyStore: journeys,
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' }),
+    journeyAdapters: {
+      'employment.candidate': {
+        async advance(input) {
+          calls.push(input);
+          return { ok: true, outcome: 'EXACT_JOURNEY_ADVANCED' };
+        }
+      }
+    }
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.outcome, 'EXACT_JOURNEY_ADVANCED');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].journey.journeyId, second.journeyId);
+  assert.equal(calls[0].expectedVersion, second.version);
+  assert.equal(calls[0].answer, message);
+});
+
+
+test('a new request is not arbitrarily attached to or used to park one of multiple active journeys', async () => {
+  const first = activeJourney();
+  first.journeyId = 'journey-first-independent';
+  const second = activeJourney();
+  second.journeyId = 'journey-second-independent';
+  const message = 'Find me a job as a drone pilot';
+  const tasks = taskStore();
+  const journeys = {
+    async listByActor(actorId) {
+      return actorId === base.actorId ? [structuredClone(first), structuredClone(second)] : [];
+    }
+  };
+  const result = await coordinateInboundMessage({
+    ...base,
+    env: modelEnv(message, 'NEW_REQUEST'),
+    message,
+    journeyStore: journeys,
+    taskStore: tasks,
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' })
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.outcome, 'TASKS_CREATED');
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].interruptedJourneyId, null);
+  const remaining = await journeys.listByActor(base.actorId);
+  assert.deepEqual(remaining.map((item) => item.status), ['ACTIVE', 'ACTIVE']);
+});
+
+
+test('passes the current Worker recovery claim token into the recovery callback', async () => {
+  let receivedIdentity = null;
+  let completedToken = null;
+  const store = {
+    async claim() {
+      return {
+        ok: true, recovery: true, token: 'worker-recovery-token',
+        previousResult: { recoveryPayload: { code: 'TASK_ADAPTER_START_PENDING', taskId: 'task-1' } }
+      };
+    },
+    async complete(input) { completedToken = input.token; return { ok: true }; },
+    async markRecoveryRequired() { throw new Error('unexpected pending recovery'); }
+  };
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: store,
+    message: 'Continue my saved task',
+    eventTimestamp: 1000,
+    actorId: base.actorId,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: taskStore(),
+    recoverInboundEvent: async (input) => {
+      receivedIdentity = input;
+      return { ok: true, outcome: 'RECOVERED' };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(receivedIdentity.eventClaimToken, 'worker-recovery-token');
+  assert.equal(receivedIdentity.provider, base.provider);
+  assert.equal(receivedIdentity.eventId, base.eventId);
+  assert.equal(completedToken, 'worker-recovery-token');
+});
+
+test('passes the Worker-owned reclaimed token into replay recovery callback', async () => {
+  let receivedIdentity = null;
+  let completedToken = null;
+  const store = {
+    async claim() {
+      return {
+        ok: true, replay: true, recoveryRequired: true,
+        result: { recoveryPayload: { code: 'TASK_ADAPTER_START_PENDING', taskId: 'task-1' } }
+      };
+    },
+    async reclaimRecovery() {
+      return {
+        ok: true, claimed: true, token: 'worker-reclaimed-token',
+        previousResult: { recoveryPayload: { code: 'TASK_ADAPTER_START_PENDING', taskId: 'task-1' } }
+      };
+    },
+    async complete(input) { completedToken = input.token; return { ok: true }; },
+    async markRecoveryRequired() { throw new Error('unexpected pending recovery'); }
+  };
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: store,
+    message: 'Continue my saved task',
+    eventTimestamp: 1000,
+    actorId: base.actorId,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: taskStore(),
+    recoverInboundEvent: async (input) => {
+      receivedIdentity = input;
+      return { ok: true, outcome: 'RECOVERED' };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(receivedIdentity.eventClaimToken, 'worker-reclaimed-token');
+  assert.equal(completedToken, 'worker-reclaimed-token');
 });

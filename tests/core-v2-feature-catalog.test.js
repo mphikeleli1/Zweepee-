@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CORE_V2_FEATURE_CATALOG, getFeatureById, getFeaturesForIntent } from '../src/core/planning/featureCatalog.js';
+import { CORE_V2_FEATURE_CATALOG, CORE_V2_DESTINATION_FEATURE_MAP, getFeatureById, getFeaturesForIntent } from '../src/core/planning/featureCatalog.js';
+import { listDestinations } from '../src/lib/destinationRegistry.js';
+import { CORE_INTENTS } from '../src/core/interpretation/schema.js';
 
 test('feature migration catalogue has unique stable IDs and explicit truthful statuses', () => {
   const ids = CORE_V2_FEATURE_CATALOG.map((feature) => feature.id);
@@ -49,6 +51,29 @@ test('every legacy source file is represented in the preservation catalogue', ()
   const catalogued = new Set(CORE_V2_FEATURE_CATALOG.flatMap((feature) => feature.sourceModules));
   const missing = files.filter((file) => !catalogued.has(file));
   assert.deepEqual(missing, []);
+});
+
+test('every canonical destination maps to existing preserved Core feature entries', () => {
+  const destinations = listDestinations().map((item) => item.id).sort();
+  const mappedDestinations = Object.keys(CORE_V2_DESTINATION_FEATURE_MAP).sort();
+  assert.deepEqual(mappedDestinations, destinations);
+  for (const [destinationId, featureIds] of Object.entries(CORE_V2_DESTINATION_FEATURE_MAP)) {
+    assert.ok(featureIds.length > 0, destinationId + ' must map to at least one feature');
+    for (const featureId of featureIds) {
+      assert.ok(getFeatureById(featureId), destinationId + ' references missing feature ' + featureId);
+    }
+  }
+});
+
+test('the tender destination maps to the dedicated public procurement feature as well as its preserved guide', () => {
+  assert.ok(CORE_V2_DESTINATION_FEATURE_MAP.TENDERS.includes('public.tenders'));
+  assert.ok(CORE_V2_DESTINATION_FEATURE_MAP.TENDERS.includes('business.tenders'));
+  assert.deepEqual(getFeaturesForIntent('PUBLIC_TENDERS').map((feature) => feature.id), ['public.tenders']);
+});
+
+test('every canonical Core intent is represented in the feature preservation catalogue', () => {
+  const uncovered = CORE_INTENTS.filter((intent) => getFeaturesForIntent(intent).length === 0);
+  assert.deepEqual(uncovered, []);
 });
 
 test('Google Workspace intents map only to their matching preserved feature areas', () => {

@@ -10,20 +10,31 @@
  * exact-batch persistence make a retry safe after a partial orchestration step.
  */
 import { interpretInboundMessage } from '../interpretation/interpreter.js';
+import { isValidatedInterpretation } from '../interpretation/validator.js';
 import { planValidatedTasks } from '../planning/planner.js';
-import { createTaskBatch } from '../tasks/taskManager.js';
+import { createTaskBatch, getTask } from '../tasks/taskManager.js';
 import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+
+async function markCoreEventPhase(eventStore, identity, phase, now) {
+  if (typeof eventStore?.markPhase !== 'function') return { ok: true, skipped: true };
+  try { return await eventStore.markPhase({ ...identity, phase, now: now() }); }
+  catch (_) { return fail('INBOUND_EVENT_PHASE_NOT_RECORDED', { retrySafe: true }); }
+}
 
 /**
  * Start queued actor tasks in FIFO order. A task that asks the user a question
  * owns the conversation until it completes; immediately prepared tasks may be
  * followed by the next planned task. The task store remains the source of truth.
  */
-export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore = null, adapterContext = {}, now = () => Date.now() } = {}) {
+export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore = null, adapterContext = {}, eventStore = null, eventIdentity = null, now = () => Date.now() } = {}) {
   if (!taskAdapters) return { ok: true, startedTasks: [], waitingForUser: false, queuedTaskIds: [] };
-  if (!taskStore || typeof taskStore.listByActor !== 'function') {
+  if (typeof actorId !== 'string' || !actorId.trim()) {
+    return fail('TASK_DISPATCH_ACTOR_INVALID');
+  }
+  if (!taskStore || typeof taskStore.listByActor !== 'function' ||
+      typeof taskStore.get !== 'function') {
     return fail('TASK_DISPATCH_STORE_UNAVAILABLE', { retrySafe: true });
   }
   let records;
@@ -32,7 +43,28 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, j
   const planned = records.filter((task) => task.status === 'PLANNED')
     .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0) || Number(a.order || 0) - Number(b.order || 0));
   const started = [];
-  for (const task of planned) {
+  for (const listedTask of planned) {
+    if (!listedTask || listedTask.actorId !== actorId ||
+        typeof listedTask.taskId !== 'string' || !listedTask.taskId.trim()) {
+      return fail('TASK_DISPATCH_RECORD_IDENTITY_INVALID', {
+        retrySafe: false, startedTasks: started
+      });
+    }
+    // listByActor is a scheduling index, not execution authority. Re-read the
+    // exact actor-owned durable task and reject stale or altered list snapshots.
+    const durable = await getTask(taskStore, actorId, listedTask.taskId);
+    if (!durable.ok) return fail('TASK_DISPATCH_DURABLE_LOOKUP_PENDING', {
+      retrySafe: true, taskId: listedTask.taskId, startedTasks: started
+    });
+    const task = durable.task;
+    if (task.actorId !== actorId || task.taskId !== listedTask.taskId ||
+        task.capabilityId !== listedTask.capabilityId ||
+        task.intent !== listedTask.intent || task.status !== 'PLANNED' ||
+        task.version !== listedTask.version) {
+      return fail('TASK_DISPATCH_RECORD_MISMATCH', {
+        retrySafe: true, taskId: listedTask.taskId, startedTasks: started
+      });
+    }
     const adapter = taskAdapters && taskAdapters[task.capabilityId];
     if (!adapter || typeof adapter.start !== 'function') {
       return fail('CAPABILITY_ADAPTER_UNAVAILABLE', {
@@ -46,6 +78,10 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, j
         startedTasks: started
       });
     }
+    const phase = await markCoreEventPhase(eventStore, eventIdentity, 'SIDE_EFFECT', now);
+    if (!phase.ok) return fail('TASK_ADAPTER_PHASE_NOT_RECORDED', {
+      retrySafe: true, taskId: task.taskId, startedTasks: started, reason: phase.code
+    });
     let result;
     try { result = await adapter.start({ ...adapterContext, actorId, task, now: now() }); }
     catch (_) {
@@ -137,6 +173,8 @@ async function coordinateClaimedInboundMessage({
   eventStore = null,
   eventClaimToken = null,
   messageHash = null,
+  validatedEnvelope = null,
+  legacyJourneyContextPresent = false,
   now = () => Date.now()
 }) {
   if (typeof actorId !== 'string' || !actorId.trim() ||
@@ -158,40 +196,78 @@ async function coordinateClaimedInboundMessage({
     return fail('JOURNEY_PERSISTENCE_FAILED', { retrySafe: true });
   }
   const active = journeys.filter((item) => item.status === 'ACTIVE');
-  if (active.length > 1) return fail('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
-  const currentJourney = active[0] || null;
+  if (active.length && typeof resolveAnswerSchema !== 'function') {
+    return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
+  }
 
-  let answerSchema = null;
-  if (currentJourney) {
-    if (typeof resolveAnswerSchema !== 'function') return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
-    try {
-      answerSchema = resolveAnswerSchema(currentJourney);
-    } catch (_) {
-      return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
-    }
+  const activeCandidates = [];
+  for (const journey of active) {
+    let answerSchema;
+    try { answerSchema = resolveAnswerSchema(journey); }
+    catch (_) { return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE'); }
     if (!answerSchema || typeof answerSchema.validate !== 'function') {
       return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
     }
-    if (!currentJourney.currentQuestion?.questionId ||
-        !currentJourney.currentQuestion?.text ||
-        !currentJourney.currentQuestion?.answerContract) {
+    if (!journey.currentQuestion?.questionId ||
+        !journey.currentQuestion?.text ||
+        !journey.currentQuestion?.answerContract) {
       return fail('ACTIVE_JOURNEY_QUESTION_INVALID');
     }
+    activeCandidates.push(activeJourneyContext(journey, answerSchema));
   }
 
-  if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
-  const interpretation = await interpretInbound(env, message, {
-    activeJourney: activeJourneyContext(currentJourney, answerSchema)
-  });
-  if (!interpretation.ok) return fail(interpretation.code, {
-    attempts: interpretation.attempts || [],
-    // Keep the original inbound payload in RECOVERY_REQUIRED when model
-    // interpretation fails; a transient AI failure must not consume the answer.
-    retrySafe: true
-  });
+  let interpretation;
+  if (validatedEnvelope !== null) {
+    // The Worker may hand over the exact envelope already validated by Core's
+    // WhatsApp bridge. Reuse it only when it was validated in this same isolate,
+    // against a context with no legacy or Core active journey. Legacy journey
+    // identifiers are not Core journey authority, so they must never be silently
+    // treated as absent during a prevalidated handoff.
+    // against its exact durable question/version instead.
+    if (!isValidatedInterpretation(validatedEnvelope)) {
+      return fail('PREVALIDATED_ENVELOPE_NOT_CORE_VALIDATED');
+    }
+    if (active.length > 0) {
+      return fail('PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED', { retrySafe: true });
+    }
+    if (legacyJourneyContextPresent === true) {
+      // The Worker still owns this legacy conversation. Hand the same claimed
+      // event back before Core persists, quarantines or completes anything.
+      return fail('PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED', {
+        handoffToWorker: true
+      });
+    }
+    if (validatedEnvelope.journey?.disposition !== 'NONE') {
+      return fail('PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED', { retrySafe: true });
+    }
+    interpretation = { ok: true, value: validatedEnvelope, attempts: [] };
+  } else {
+    if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
+    interpretation = await interpretInbound(env, message, activeCandidates.length > 1
+      ? { activeJourneys: activeCandidates }
+      : { activeJourney: activeCandidates[0] || null });
+    if (!interpretation.ok) return fail(interpretation.code, {
+      attempts: interpretation.attempts || [],
+      // Keep the original inbound payload in RECOVERY_REQUIRED when model
+      // interpretation fails; a transient AI failure must not consume the answer.
+      retrySafe: true
+    });
+  }
 
   const envelope = interpretation.value;
   const disposition = envelope.journey.disposition;
+  // A multi-journey answer/help must identify one exact actor-owned question.
+  // A new request is independent of all active journeys; do not arbitrarily
+  // park one journey or bind the new task to whichever happens to sort first.
+  let currentJourney = active.length === 1 ? active[0] : null;
+  if (['ANSWER', 'HELP', 'MIXED'].includes(disposition) && active.length > 1) {
+    currentJourney = active.find((journey) =>
+      journey.journeyId === envelope.journey.journeyId &&
+      journey.currentQuestion?.questionId === envelope.journey.questionId &&
+      journey.version === envelope.journey.stateVersion) || null;
+    if (!currentJourney) return fail('ACTIVE_JOURNEY_SELECTION_NOT_FOUND');
+  }
+  if (active.length > 1 && disposition === 'NEW_REQUEST') currentJourney = null;
   // WhatsApp providers commonly send Unix seconds; internal journey clocks
   // use milliseconds. Normalize once before persistence and stale-answer checks.
   const eventTimeMs = eventTimestamp < 1e12 ? eventTimestamp * 1000 : eventTimestamp;
@@ -250,6 +326,12 @@ async function coordinateClaimedInboundMessage({
           retrySafe: true, reason: prepared?.code || 'PREPARED_RESULT_WRITE_FAILED'
         });
       }
+      const phase = await markCoreEventPhase(eventStore, {
+        provider, eventId, actorId, messageHash, token: eventClaimToken
+      }, 'SESSION_MUTATION', now);
+      if (!phase.ok) return fail('JOURNEY_ANSWER_PHASE_NOT_RECORDED', {
+        retrySafe: true, reason: phase.code
+      });
       let handled;
       try {
         handled = await adapter.advance({
@@ -307,7 +389,7 @@ async function coordinateClaimedInboundMessage({
         });
       }
       if (handled?.outcome === 'CANDIDATE_PROFILE_SAVED' || handled?.journey?.status === 'COMPLETED') {
-        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext, now });
+        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext, eventStore, eventIdentity: { provider, eventId, actorId, messageHash, token: eventClaimToken }, now });
         if (!followOn.ok) return fail('FOLLOW_ON_TASK_DISPATCH_PENDING', {
           retrySafe: true, reason: followOn.code, completedJourneyId: currentJourney.journeyId
         });
@@ -342,7 +424,13 @@ async function coordinateClaimedInboundMessage({
   const plan = planValidatedTasks(envelope, capabilityRegistry, {
     taskIdFactory: (index) => 'task-' + eventFingerprint.slice(0, 40) + '-' + index
   });
-  if (!plan.ok) return fail(plan.code, { taskId: plan.taskId || null, intent: plan.intent || null });
+  if (!plan.ok) return fail(plan.code, {
+    taskId: plan.taskId || null,
+    intent: plan.intent || null,
+    // Core has not taken ownership of this request. Return control to the
+    // existing Worker service route without completing or quarantining its claim.
+    handoffToWorker: plan.code === 'CAPABILITY_UNAVAILABLE'
+  });
 
   if (taskAdapters) {
     const unsupported = plan.tasks.find((task) => {
@@ -364,6 +452,13 @@ async function coordinateClaimedInboundMessage({
       );
     }
   }
+
+  const taskPhase = await markCoreEventPhase(eventStore, {
+    provider, eventId, actorId, messageHash: inboundMessageHash, token: eventClaimToken
+  }, 'SESSION_MUTATION', now);
+  if (!taskPhase.ok) return fail('TASK_BATCH_PHASE_NOT_RECORDED', {
+    retrySafe: true, reason: taskPhase.code
+  });
 
   const persisted = await createTaskBatch(
     taskStore,
@@ -406,7 +501,7 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
-  const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, now });
+  const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, eventStore, eventIdentity: { provider, eventId, actorId, messageHash: inboundMessageHash, token: eventClaimToken }, now });
   if (!dispatch.ok) return fail(dispatch.code, {
     retrySafe: dispatch.retrySafe === true,
     taskId: dispatch.taskId || null,
@@ -472,7 +567,7 @@ export async function coordinateInboundMessage(input = {}) {
     const recoveryPayload = claimed.previousResult?.recoveryPayload ?? claimed.previousResult;
     try {
       recovered = await input.recoverInboundEvent({
-        actorId, provider, eventId, messageHash,
+        actorId, provider, eventId, messageHash, eventClaimToken: claimed.token,
         previousResult: recoveryPayload,
         now: now()
       });
@@ -529,7 +624,7 @@ export async function coordinateInboundMessage(input = {}) {
         try {
           const recoveryPayload = reclaimed.previousResult?.recoveryPayload ?? reclaimed.previousResult;
           recovered = await input.recoverInboundEvent({
-            actorId, provider, eventId, messageHash,
+            actorId, provider, eventId, messageHash, eventClaimToken: reclaimed.token,
             previousResult: recoveryPayload,
             now: now()
           });
@@ -568,11 +663,17 @@ export async function coordinateInboundMessage(input = {}) {
       ...input,
       adapterContext: { ...(input.adapterContext || {}), inboundPayload: payload },
       eventClaimToken: claimed.token,
-      messageHash
+      messageHash,
+      validatedEnvelope: input.validatedEnvelope ?? null
     });
   } catch (_) {
     result = fail('INBOUND_EVENT_PROCESSING_FAILED', { retrySafe: true });
   }
+  // An unavailable capability is a deliberate hand-back, not a failed
+  // Core execution. Leave the original Worker claim PROCESSING so its legacy
+  // route can handle this same message and perform the one final completion.
+  if (result?.handoffToWorker === true) return result;
+
   const recoveryRequired = result?.retrySafe === true;
   const recorded = recoveryRequired
     ? await eventStore.markRecoveryRequired({

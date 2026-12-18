@@ -10,12 +10,17 @@ import { createD1TaskStore } from './tasks/d1TaskStore.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
+import { interpretInboundMessage } from './interpretation/interpreter.js';
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
+import { createD1BusinessStateStore } from './business/d1BusinessStateStore.js';
+import { createD1BusinessLedgerStateStore } from './business/d1BusinessLedgerStateStore.js';
+import { createD1OrganizationAuthorityStore } from './organizations/d1OrganizationAuthorityStore.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
+import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -23,8 +28,14 @@ import { createLegacyFoodStateStore } from './compatibility/legacyFoodStateStore
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
+import { createUniversalExecutionRuntime } from '../execution/runtime.js';
+import { MRAI_CONSTITUTION_MANIFEST } from './planning/constitutionManifest.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null } = {}) {
+  // Compose the shared encrypted execution service at the Core boundary by default.
+  // Tests and controlled integrations may still inject an explicit service.
+  const universalExecutionRuntime = executionService ? null : createUniversalExecutionRuntime(env);
+  const resolvedExecutionService = executionService || universalExecutionRuntime?.service || null;
   const rawDb = env?.DB;
   if (!rawDb || typeof rawDb.prepare !== 'function' || typeof rawDb.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
@@ -44,10 +55,24 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     ? createOwnershipGuardedD1(rawDb, assertWriteOwnership)
     : rawDb;
 
-  const journeyStore = createD1JourneyStore(db);
-  const taskStore = createD1TaskStore(db);
-  const eventStore = createD1InboundEventStore(db);
+  const coreRecordEncryptionSecret = env?.EXECUTION_DATA_ENCRYPTION_KEY;
+  if (typeof coreRecordEncryptionSecret !== 'string' || coreRecordEncryptionSecret.length < 32) {
+    throw new TypeError('Core 2.0 requires EXECUTION_DATA_ENCRYPTION_KEY for encrypted task and journey persistence');
+  }
+  const journeyStore = createD1JourneyStore(db, { encryptionSecret: coreRecordEncryptionSecret });
+  const taskStore = createD1TaskStore(db, { encryptionSecret: coreRecordEncryptionSecret });
+  const eventStore = inboundEventStore || createD1InboundEventStore(db);
+  if (!eventStore || typeof eventStore.claim !== 'function' ||
+      typeof eventStore.complete !== 'function' ||
+      typeof eventStore.markRecoveryRequired !== 'function' ||
+      typeof eventStore.recordPreparedResult !== 'function' ||
+      typeof eventStore.reclaimRecovery !== 'function') {
+    throw new TypeError('Core 2.0 inboundEventStore must implement the durable inbound-event lifecycle contract');
+  }
   const approvalStore = createD1ApprovalStore(db);
+  const businessStateStore = createD1BusinessStateStore(db, { encryptionSecret: coreRecordEncryptionSecret });
+  const businessLedgerStateStore = createD1BusinessLedgerStateStore(db, { encryptionSecret: coreRecordEncryptionSecret });
+  const organizationAuthorityStore = createD1OrganizationAuthorityStore(db);
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
   // This preserves legacy checkout state without taking over order/payment execution.
@@ -59,14 +84,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
     taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
   });
+  const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
   }
   for (const [contentType, adapter] of Object.entries(modalityAdapters)) {
-    if (!['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE'].includes(contentType) ||
-        !adapter || typeof adapter.handle !== 'function' || typeof adapter.reconcile !== 'function') {
-      throw new TypeError('Core 2.0 modality adapter requires a supported content type plus deterministic handle() and reconcile()');
+    if (!['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE', 'VIDEO', 'STICKER'].includes(contentType) ||
+        !adapter || typeof adapter.interpret !== 'function' || typeof adapter.handle !== 'function' || typeof adapter.reconcile !== 'function') {
+      throw new TypeError('Core 2.0 modality adapter requires a supported content type plus deterministic interpret(), handle() and reconcile()');
     }
   }
   if (!capabilityAdapters || typeof capabilityAdapters !== 'object' || Array.isArray(capabilityAdapters)) {
@@ -76,12 +102,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'employment.candidate': employment,
     'employment.cv': employment,
     'commerce.food': publicFoodDiscovery,
-    'commerce.retail': publicRetailDiscovery
+    'commerce.retail': publicRetailDiscovery,
+    'business.administration': businessBackOffice
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
     'commerce.food': publicFoodDiscovery,
-    'commerce.retail': publicRetailDiscovery
+    'commerce.retail': publicRetailDiscovery,
+    'business.administration': businessBackOffice
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
@@ -120,8 +148,30 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   ));
 
   async function recoverInboundEvent({
-    actorId, provider, eventId, messageHash, previousResult, now = Date.now()
+    actorId, provider, eventId, messageHash, eventClaimToken = null,
+    previousResult, now = Date.now()
   } = {}) {
+    const recoveryIdentity = eventClaimToken
+      ? { provider, eventId, actorId, messageHash, token: eventClaimToken }
+      : null;
+    const markRecoveryPhase = async (phase) => {
+      if (!recoveryIdentity) return { ok: true, skipped: true };
+      if (typeof eventStore?.markPhase !== 'function') {
+        return { ok: false, code: 'RECOVERY_PHASE_STORE_UNAVAILABLE' };
+      }
+      try { return await eventStore.markPhase({ ...recoveryIdentity, phase, now }); }
+      catch (_) { return { ok: false, code: 'RECOVERY_PHASE_WRITE_FAILED' }; }
+    };
+    const dispatchRecoveryTasks = async () => {
+      const phase = await markRecoveryPhase('SESSION_MUTATION');
+      if (!phase.ok) return { ok: false, code: 'RECOVERY_TASK_DISPATCH_PHASE_NOT_RECORDED', retrySafe: true };
+      return dispatchPlannedTasks({
+        actorId, taskStore, taskAdapters, journeyStore,
+        eventStore: recoveryIdentity ? eventStore : null,
+        eventIdentity: recoveryIdentity,
+        now: () => now
+      });
+    };
     if (previousResult == null) {
       const inboundEventKey = provider + ':' + eventId;
       if (typeof taskStore.listByInboundEvent === 'function') {
@@ -136,6 +186,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             if (!interrupted.ok) return { ok: false, code: 'INBOUND_EVENT_INTERRUPTION_RECOVERY_PENDING', retrySafe: true };
             const target = interrupted.journey;
             if (target.status === 'ACTIVE' && target.version === firstTask.interruptedJourneyVersion) {
+              const phase = await markRecoveryPhase('SESSION_MUTATION');
+              if (!phase.ok) return { ok: false, code: 'RECOVERY_INTERRUPTION_PHASE_NOT_RECORDED', retrySafe: true };
               const parked = await interruptJourney(journeyStore, {
                 actorId,
                 journeyId: target.journeyId,
@@ -157,7 +209,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
               activeJourneyId: activeJourney.journeyId
             };
           }
-          const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+          const dispatch = await dispatchRecoveryTasks();
           if (!dispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
             reason: dispatch.code, retrySafe: dispatch.retrySafe === true
@@ -187,10 +239,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         if (answered.status === 'COMPLETED' &&
             answered.data?.candidateProfileSaved !== true &&
             typeof adapter.reconcile === 'function') {
+          const phase = await markRecoveryPhase('SIDE_EFFECT');
+          if (!phase.ok) return { ok: false, code: 'RECOVERY_RECONCILE_PHASE_NOT_RECORDED', retrySafe: true };
           reconciled = await adapter.reconcile({
             actorId, journeyId: answered.journeyId, now
           });
         } else if (typeof adapter.advance === 'function') {
+          const phase = await markRecoveryPhase('SESSION_MUTATION');
+          if (!phase.ok) return { ok: false, code: 'RECOVERY_ANSWER_PHASE_NOT_RECORDED', retrySafe: true };
           reconciled = await adapter.advance({
             actorId,
             journey: answered,
@@ -210,7 +266,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         };
         let followOnDispatch = null;
         if (reconciled.outcome === 'CANDIDATE_PROFILE_SAVED' || answered.status === 'COMPLETED') {
-          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+          followOnDispatch = await dispatchRecoveryTasks();
           if (!followOnDispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
             reason: followOnDispatch.code, retrySafe: true
@@ -231,7 +287,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     }
 
     if (previousResult.code === 'FOLLOW_ON_TASK_DISPATCH_PENDING') {
-      const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+      const dispatch = await dispatchRecoveryTasks();
       if (!dispatch.ok) return {
         ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
         reason: dispatch.code, retrySafe: true
@@ -257,6 +313,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         if (journey.version !== previousResult.expectedJourneyVersion) {
           return { ok: false, code: 'INBOUND_EVENT_JOURNEY_VERSION_CONFLICT' };
         }
+        const phase = await markRecoveryPhase('SESSION_MUTATION');
+        if (!phase.ok) return { ok: false, code: 'RECOVERY_INTERRUPTION_PHASE_NOT_RECORDED', retrySafe: true };
         const parked = await interruptJourney(journeyStore, {
           actorId,
           journeyId: journey.journeyId,
@@ -297,8 +355,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       let advanced;
       if (journey.status === 'COMPLETED' && journey.data?.candidateProfileSaved !== true &&
           typeof adapter.reconcile === 'function') {
+        const phase = await markRecoveryPhase('SIDE_EFFECT');
+        if (!phase.ok) return { ok: false, code: 'RECOVERY_RECONCILE_PHASE_NOT_RECORDED', retrySafe: true };
         advanced = await adapter.reconcile({ actorId, journeyId: journey.journeyId, now });
       } else if (typeof adapter.advance === 'function') {
+        const phase = await markRecoveryPhase('SESSION_MUTATION');
+        if (!phase.ok) return { ok: false, code: 'RECOVERY_ANSWER_PHASE_NOT_RECORDED', retrySafe: true };
         advanced = await adapter.advance({
           actorId,
           journey,
@@ -318,7 +380,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       };
       let followOnDispatch = null;
       if (advanced.outcome === 'CANDIDATE_PROFILE_SAVED') {
-        followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+        followOnDispatch = await dispatchRecoveryTasks();
         if (!followOnDispatch.ok) return {
           ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
           reason: followOnDispatch.code, retrySafe: true
@@ -338,7 +400,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       ok: true, outcome: 'INBOUND_EVENT_TASK_QUEUED', taskId,
       activeJourneyId: activeJourney.journeyId
     };
-    const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+    const dispatch = await dispatchRecoveryTasks();
     if (!dispatch.ok) return {
       ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
       reason: dispatch.code, retrySafe: dispatch.retrySafe === true
@@ -355,11 +417,17 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     taskStore,
     eventStore,
     approvalStore,
+    businessStateStore,
+    businessLedgerStateStore,
+    organizationAuthorityStore,
+    executionService: resolvedExecutionService,
+    executionRegistry: universalExecutionRuntime?.registry || null,
+    googleOAuth: universalExecutionRuntime?.googleOAuth || null,
     prepareAction(input = {}) {
-      return prepareCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
+      return prepareCoreAction({ ...input, executionService: resolvedExecutionService, approvalStore, assertWriteOwnership });
     },
     executeAction(input = {}) {
-      return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
+      return executeCoreAction({ ...input, executionService: resolvedExecutionService, approvalStore, assertWriteOwnership });
     },
     legacyStateReader,
     legacyFoodStateStore,
@@ -370,6 +438,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
     },
     capabilityRegistry,
+    constitutionManifest: MRAI_CONSTITUTION_MANIFEST,
 
     coordinateInbound({
       message,
@@ -378,6 +447,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       provider,
       eventId,
       eventTimestamp,
+      validatedEnvelope = null,
+      legacyJourneyContextPresent = false,
       now
     } = {}) {
       return coordinateInboundMessage({
@@ -388,6 +459,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         provider,
         eventId,
         eventTimestamp,
+        validatedEnvelope,
+        legacyJourneyContextPresent,
         now,
         interpretInbound: interpretInbound || undefined,
         eventStore,
@@ -422,7 +495,16 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         });
       }
       return coordinateTypedInboundEvent({
-        envelope, eventStore, modalityAdapters, now
+        envelope, eventStore, modalityAdapters, env,
+        interpretInbound: interpretInbound || interpretInboundMessage,
+        adapterContext: {
+          env, journeyStore, taskStore, capabilityRegistry,
+          resolveAnswerSchema: (journey) =>
+            resolveApplicationPackAnswerSchema(journey) ||
+            resolveEmploymentOnboardingAnswerSchema(journey) ||
+            resolvePublicClickCollectAnswerSchema(journey)
+        },
+        now
       });
     }
   });

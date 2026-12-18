@@ -469,3 +469,58 @@ test('reports exact semantic fields that differ between valid independent models
   assert.ok(mismatch.details.differingFields.includes('tasks[0].intent'));
   assert.ok(mismatch.details.differingFields.includes('tasks[0].entities(type,value)'));
 });
+
+
+test('selects exactly one matching journey from multiple active candidates and validates its answer schema', async () => {
+  const message = 'Sandton';
+  const candidates = [
+    {
+      journeyId: 'food-journey', questionId: 'suburb', stateVersion: 3,
+      capability: 'commerce.food', question: 'Which suburb?', answerContract: { type: 'free_text' },
+      answerSchema: { validate: (value) => value === 'Sandton' }
+    },
+    {
+      journeyId: 'employment-journey', questionId: 'preferred-location', stateVersion: 8,
+      capability: 'employment.candidate', question: 'Where are you based?', answerContract: { type: 'free_text' },
+      answerSchema: { validate: (value) => value === 'Sandton' }
+    }
+  ];
+  const output = responseFor(message, {
+    tasks: [],
+    journey: {
+      disposition: 'ANSWER',
+      journeyId: 'employment-journey',
+      questionId: 'preferred-location',
+      stateVersion: 8,
+      answer: { value: 'Sandton', evidence: { start: 0, end: message.length, text: message } }
+    }
+  });
+  const env = { AI: { run: async () => output } };
+  const result = await interpretInboundMessage(env, message, { activeJourneys: candidates });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.journey.disposition, 'ANSWER');
+  assert.equal(result.value.journey.journeyId, 'employment-journey');
+});
+
+test('rejects an answer that does not identify exactly one active journey candidate', async () => {
+  const message = 'Yes';
+  const candidates = [
+    { journeyId: 'one', questionId: 'q1', stateVersion: 1, answerSchema: { validate: () => true } },
+    { journeyId: 'two', questionId: 'q2', stateVersion: 2, answerSchema: { validate: () => true } }
+  ];
+  const output = responseFor(message, {
+    tasks: [],
+    journey: {
+      disposition: 'ANSWER',
+      journeyId: 'unknown',
+      questionId: 'q',
+      stateVersion: 99,
+      answer: { value: 'Yes', evidence: { start: 0, end: message.length, text: message } }
+    }
+  });
+  const env = { AI: { run: async () => output } };
+  const result = await interpretInboundMessage(env, message, { activeJourneys: candidates });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.ok(result.attempts.some((attempt) => attempt.reason === 'ACTIVE_JOURNEY_REFERENCE_MISMATCH'));
+});

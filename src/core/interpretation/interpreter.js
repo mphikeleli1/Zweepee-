@@ -212,6 +212,9 @@ function safeJourneyContext(activeJourney) {
 
 export function buildCoreInterpretationMessages(message, context = {}) {
   const activeJourney = safeJourneyContext(context.activeJourney);
+  const activeJourneys = Array.isArray(context.activeJourneys)
+    ? context.activeJourneys.map(safeJourneyContext).filter(Boolean)
+    : [];
   const system = [
     'You are mrAI Core 2.0 universal intent interpreter.',
     'Your only job is to return structured interpretation data. Never answer the user, recommend an action, execute an action, grant permission, or invent missing facts.',
@@ -223,15 +226,20 @@ export function buildCoreInterpretationMessages(message, context = {}) {
     'For FOOD_GROCERY_ORDER, recognise food, grocery, restaurant and menu requests, including local items such as kota, bunny chow, pap, boerewors, vetkoek, amagwinya, slap chips and gatsby. "Streetwise 2" is a KFC menu item even when no restaurant is named. Words such as lekker, tasty, spicy, quick or fancy are preferences, not store names. Preserve only exact user-stated item, store, preference, child age, quantity, budget and delivery/collection details. Do not invent ingredients, prices, availability or suitability.',
     'A short imperative that asks to get, order, buy, or find something may still be a clear request when the object or merchant name is unfamiliar or misspelled. Classify from the complete request and surrounding domain evidence; preserve any stated merchant or item text exactly and let deterministic catalogue resolution decide whether it matches. Never require a merchant name to appear in a memorized alias list, and never normalize or invent a merchant name in the interpreter. If the domain itself is unclear, return UNCLEAR.',
     'For RETAIL_SHOPPING distinguish buying goods from ordering prepared food. For GIFT_OR_DELIVERY_TO_OTHER preserve the item, recipient and exact delivery location/date the user stated. In isiZulu, suffixes such as "-ni", "esi-" or "e-" can indicate a place (for example esibhedlela means at the hospital), not a person.',
-    'For JOB_SEEKING, preserve the exact occupation or role the user requests in the role entity. Do not infer a role from a saved profile or previous conversation when the current message does not state one. A new role request during an active job interview is a NEW_REQUEST, never an interview answer. When the user explicitly asks to continue, resume or carry on a paused work-history interview, classify JOB_SEEKING and extract the exact operation phrase as operation; deterministic Worker code will resume only that saved interview. Do not treat a continuation command as an answer to the pending interview question.',
+    'For PUBLIC_TENDERS, classify requests to find, compare, prepare or submit public procurement bids and supplier opportunities as PUBLIC_TENDERS, not JOB_SEEKING or generic BUSINESS_HELP. Preserve only evidence-backed buyer, tender reference, category, closing date, location and supplier details. A tender is not submitted merely because a pack is prepared; do not invent eligibility, mandatory documents, pricing, declarations, addenda or a submission receipt. Actual submission remains disabled until a dedicated deterministic adapter, exact approval and authoritative receipt verification are implemented.',
+    'For JOB_SEEKING, classify a request to check or list the user\'s own submitted applications or application status as JOB_SEEKING with operation CHECK_APPLICATION_STATUS. Preserve the exact occupation or role the user requests in the role entity. Do not infer a role from a saved profile or previous conversation when the current message does not state one. A new role request during an active job interview is a NEW_REQUEST, never an interview answer. When the user explicitly asks to continue, resume or carry on a paused work-history interview, classify JOB_SEEKING and extract the exact operation phrase as operation; deterministic Worker code will resume only that saved interview. Do not treat a continuation command as an answer to the pending interview question.',
     'For RESUME_SAVED_TASK, classify only an explicit request to resume, continue or restore a previously paused/saved task or journey. This is a state-bound navigation request, not an answer to the current question. Do not classify ordinary answers, new tasks, or vague acknowledgements as RESUME_SAVED_TASK. Preserve the exact resume command as the task evidence; do not choose which saved task when more than one is available.',
-    'For CV_REQUEST distinguish creating a draft, regenerating a draft, sending an already-approved CV, replacing a document, and editing a section. Extract operation and section as exact source text spans; do not emit invented enum values. "Send/resend my CV" means deliver the existing approved CV; "fix/change/improve my CV" means edit; "make/rebuild/regenerate a new CV" means prepare a fresh review draft. Never imply approval or permission to share.',
+    'For PROFILE_MANAGEMENT, classify an explicit request to set or change the user\'s preferred profile name as operation UPDATE_NAME and extract the exact name as a name entity. Do not infer a name or treat arbitrary text as a name change.',
+    'For ACCOUNT_MANAGEMENT, classify a direct request by the account owner to delete or erase their mrAI account or personal data. Set entities.operation to DELETE_PERSONAL_DATA only when the user clearly requests that deletion. A request only creates a pending confirmation; it does not authorise deletion. A confirmation or cancellation during the active account-erasure journey is an ANSWER to that exact journey, not a new task.',
+    'For CV_REQUEST distinguish creating a draft, regenerating a draft, sending an already-approved CV, replacing a document, editing a section, and deleting the user\'s saved CV. Use operation DELETE_SAVED_CV only for an explicit request to delete/remove/forget the saved CV; this must never delete the candidate profile or application records. Extract operation and section as exact source text spans; do not emit invented enum values. "Send/resend my CV" means deliver the existing approved CV; "fix/change/improve my CV" means edit; "make/rebuild/regenerate a new CV" means prepare a fresh review draft. Never imply approval or permission to share.',
     'For APPLICATION_ANSWER_CORRECTION classify a request to change or correct an answer already supplied to an employer screening question. Preserve a stated question number or distinctive target only when present. For APPLICATION_PACK_ANSWER classify an explicitly supplied answer to a numbered application question; preserve the exact number and answer text. This is draft content only and never approves, submits or shares an application.',
+    'For BUSINESS_HELP, classify business administration operations only when the requested outcome is clear. Use business_operation CLEAR_BUSINESS_PROFILE, CREATE_QUOTE, CREATE_TRADES_QUOTE, CREATE_INVOICE, SHOW_OUTSTANDING, LIST_QUOTES, LIST_INVOICES, LIST_CUSTOMERS, MARK_INVOICE_PAID, or SEND_DOCUMENT. CREATE_QUOTE prepares a general customer quotation; CREATE_TRADES_QUOTE prepares a quotation for a clearly identified trade service; CREATE_INVOICE prepares an invoice draft. SHOW_OUTSTANDING lists unpaid invoices; LIST_QUOTES, LIST_INVOICES and LIST_CUSTOMERS show the owner\'s saved records; MARK_INVOICE_PAID marks a specific invoice paid only on the owner\'s explicit statement; SEND_DOCUMENT requests sending a previously prepared quote or invoice and must still require separate action-specific approval. Preserve exact invoice/document references or customer names when stated. Never infer that an invoice was paid, a document was sent, or an external payment occurred. If unclear, ask one clarification. For BUSINESS_REGISTRATION, classify explicit company/employer registration or restaurant onboarding as a separate business-registration request; this is not proof of legal registration or verification.',
     'For BUSINESS_HELP, distinguish preparing a customer quotation from finding or hiring a tradesperson. Use CREATE_QUOTE only when the user clearly wants to prepare a general quote; use CREATE_TRADES_QUOTE only when the user clearly wants to quote for a stated trade service. If the user wants a tradesperson, classify TRADES_HIRE. If the outcome is ambiguous, do not choose an operation; leave it missing for deterministic clarification.',
-    'For GOOGLE_ACCOUNT_STATUS classify checking/listing connected Google accounts; GOOGLE_ACCOUNT_CONNECT is a request to link an account. These are distinct intents and neither grants consent to create, edit, send, share or delete data.',
+    'For GOOGLE_ACCOUNT_STATUS classify checking/listing connected Google accounts; GOOGLE_ACCOUNT_CONNECT is a request to link a Google service. For GOOGLE_ACCOUNT_CONNECT, if the user explicitly names Gmail, Google Drive/Docs, or Google Calendar, preserve that exact service phrase in the capability entity. Do not infer a service from a generic request to connect Google; leave capability missing so the system can ask. A Gmail connection must not request Drive or Calendar access, and vice versa. Neither status nor connection grants consent to create, edit, send, share or delete data.',
     'For GOOGLE_DRIVE and GOOGLE_GMAIL_READ extract the exact operation phrase as operation (for example "show", "search", "read") and exact search terms as query. Search requires a non-empty query. For GOOGLE_DOCS_CREATE preserve an explicitly stated document title. For GOOGLE_CALENDAR extract the exact operation phrase and title/date/time if stated. Deterministic compatibility code will canonicalise only recognised exact operation values.',
     'When a Gmail message is selected, classify reply/respond as GOOGLE_GMAIL_REPLY, archive as GOOGLE_GMAIL_ARCHIVE, and move to Trash/delete as GOOGLE_GMAIL_TRASH. Preserve exact user evidence and any stated recipient, subject or message. Never infer approval to send, archive or trash.',
     'For GOV_APPLICATION, NSFAS, SASSA, TAX_SARS, LEGAL_HELP, HEALTH_REFERRAL, INSURANCE and COMPLAINT_DISPUTE, identify the requested service or referral only. mrAI does not provide medical, legal, tax, financial or other regulated professional advice; do not turn an information request into professional advice or claim an application has been submitted.',
+    'Use ACCOMMODATION for short- or long-term stays, rentals, leases, tenant screening and Rental Housing Act navigation; use TRAVEL_BOOKING only for travel/transport itinerary requests. Use IMMIGRATION_DIASPORA for visas, permanent residence, citizenship and diaspora/cross-border administration; use FAMILY_LIFE_EVENTS for births, marriages, deaths, estates, lobola and customary family-event navigation. Use PROPERTY_MUNICIPAL for property transfers, valuations, rates, by-laws, building plans and municipal property complaints. Use GROUPS_STOKVELS for stokvels, burial societies, buying pools, churches, clubs and co-operatives. Use PUBLIC_SERVICE_GOVERNMENT for navigation of national/provincial departments, municipalities, SOEs and public-service grievances. Use SAFETY_SECURITY for panic, personal safety, SAPS navigation, protection and victim-support requests; preserve exact location and urgency only when stated, and never claim emergency dispatch or police response unless an authorised provider confirms it. These are navigation/preparation intents, not professional advice or proof of a filing, booking, payment or dispatch.',
     'For TRAVEL_BOOKING and MOVING_TRANSPORT preserve only the user-stated origin, destination, date, time, traveller count and load details. For SELL_ITEM and BUY_USED_ITEM distinguish offering an item for sale from seeking to buy a used item. For MONEY_PAYMENTS identify the stated payment intent and exact amount/recipient/reference only; never infer consent to pay.',
     'APPLICATION_PACK_ANSWER is for a candidate supplying an answer to a numbered employer screening question in an existing application pack. Preserve the exact question number as question_number and the exact candidate answer as answer; this is draft content only and never submits or approves an application.',
     'For each task, return exact evidence spans using zero-based start and end character offsets into the exact user message. The text field must equal the exact source substring. Do not paraphrase evidence.',
@@ -261,8 +269,11 @@ export function buildCoreInterpretationMessages(message, context = {}) {
       journey: { disposition: 'NONE' }
     }),
     'For no active journey, use exactly journey: {"disposition":"NONE"}.',
-    'For an active journey, include its exact journeyId, questionId, and stateVersion for ANSWER, HELP, or MIXED. NEW_REQUEST and UNCLEAR must not advance the active journey.',
-    'Current active journey context (reference data only): ' + JSON.stringify(activeJourney)
+    'For an active journey, include its exact journeyId, questionId, and stateVersion for ANSWER, HELP, or MIXED. NEW_REQUEST and UNCLEAR must not advance any active journey.',
+    'When multiple active journeys are listed, an ANSWER or HELP must identify exactly one matching journey reference. If the message does not clearly identify one, use UNCLEAR; never guess. A clear new request must be NEW_REQUEST and must not be forced into an existing journey.',
+    ...(activeJourneys.length
+      ? ['All active journey candidates (reference data only): ' + JSON.stringify(activeJourneys)]
+      : ['Current active journey context (reference data only): ' + JSON.stringify(activeJourney)])
   ].join('\n');
 
   return [
@@ -315,7 +326,7 @@ function independentAgreementDifferences(primary, verifier) {
 }
 
 function normalizeActiveJourneyDisposition(parsed, context = {}) {
-  if (!context.activeJourney || !parsed || typeof parsed !== 'object' ||
+  if (!(context.activeJourney || (Array.isArray(context.activeJourneys) && context.activeJourneys.length)) || !parsed || typeof parsed !== 'object' ||
       !parsed.journey || typeof parsed.journey !== 'object') return parsed;
 
   // NONE is only valid when there is no active journey. Never infer a task or
@@ -346,6 +357,10 @@ function validationOptions(context, overrides = {}) {
       ...context.activeJourney,
       answerSchema: context.activeJourney.answerSchema
     } : null,
+    activeJourneys: Array.isArray(context.activeJourneys) ? context.activeJourneys.map((journey) => ({
+      ...journey,
+      answerSchema: journey.answerSchema
+    })) : [],
     entitySchemas: overrides.entitySchemas || ENTITY_SCHEMAS,
     confidenceThresholds: overrides.confidenceThresholds || CONFIDENCE_THRESHOLDS
   };
@@ -417,7 +432,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
     const disposition = checked.value.journey.disposition;
     const requiresIndependentAgreement =
       checked.value.tasks.length > 0 ||
-      (context.activeJourney && (disposition === 'ANSWER' || disposition === 'HELP'));
+      ((context.activeJourney || (Array.isArray(context.activeJourneys) && context.activeJourneys.length)) && (disposition === 'ANSWER' || disposition === 'HELP'));
 
     if (requiresIndependentAgreement) {
       let agreed = false;

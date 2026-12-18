@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { planValidatedTasks } from '../src/core/planning/planner.js';
+import { ENTITY_SCHEMAS } from '../src/core/interpretation/entitySchemas.js';
 
 function validated(message, tasks) {
   const result = validateInterpretationEnvelope({
@@ -55,6 +56,55 @@ test('planner recognises each Google Workspace operation as a typed Core capabil
     assert.ok(capability, intent);
     assert.equal(capability.capabilityId, 'productivity.work_assistant', intent);
   }
+});
+
+test('public tenders have a distinct canonical capability and fail closed until an adapter exists', () => {
+  const message = 'Find government tenders for plumbing';
+  const envelope = validated(message, [task(message, 'tender-task', 'PUBLIC_TENDERS')]);
+  const capability = DEFAULT_CAPABILITY_REGISTRY.getByIntent('PUBLIC_TENDERS');
+  assert.equal(capability.capabilityId, 'public.procurement');
+  assert.equal(capability.supportedIntents.includes('PUBLIC_TENDERS'), true);
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  const result = planValidatedTasks(envelope, createCapabilityRegistry({
+    'public.procurement': { availability: 'DISABLED', supportedIntents: [] }
+  }));
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'CAPABILITY_UNAVAILABLE');
+  assert.equal(result.intent, 'PUBLIC_TENDERS');
+});
+
+test('public tender entities remain exact evidence-bound fields', () => {
+  const message = 'Find tender TND-2026-001 from City of Joburg';
+  const ref = 'TND-2026-001';
+  const buyer = 'City of Joburg';
+  const refStart = message.indexOf(ref);
+  const buyerStart = message.indexOf(buyer);
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'tender-evidence', language: 'en',
+    tasks: [{
+      taskId: 'tender-task', intent: 'PUBLIC_TENDERS',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [
+        { type: 'tender_reference', value: ref, evidence: { start: refStart, end: refStart + ref.length, text: ref } },
+        { type: 'buyer', value: buyer, evidence: { start: buyerStart, end: buyerStart + buyer.length, text: buyer } }
+      ], missing: [], confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, message, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.value.tasks[0].entities.map(item => item.type), ['tender_reference', 'buyer']);
+});
+
+test('planned Core tasks carry the heavyweight vertical ownership crosswalk', () => {
+  const message = 'Find a public tender and a job';
+  const envelope = validated(message, [
+    task(message, 'tender-task', 'PUBLIC_TENDERS', 0, message.indexOf(' and')),
+    task(message, 'job-task', 'JOB_SEEKING', message.indexOf('job'), message.length)
+  ]);
+  const result = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
+  assert.equal(result.ok, true);
+  assert.ok(result.tasks[0].capabilityVerticalIds.includes('tenders'));
+  assert.ok(result.tasks[1].capabilityVerticalIds.includes('jobs_careers'));
 });
 
 test('planner maps a validated job request to the employment capability without executing it', () => {
