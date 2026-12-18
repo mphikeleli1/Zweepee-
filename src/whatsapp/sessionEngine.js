@@ -5101,6 +5101,13 @@ export class WhatsAppSessionEngine {
     const isPendingBusinessClarificationAnswer =
       !!session.pendingBusinessOperationClarification &&
       activeJourneyAnswer('business-operation-clarification');
+    console.log('[onboarding-gate] business-clarification ownership', JSON.stringify({
+      pendingInSession: !!session.pendingBusinessOperationClarification,
+      pendingInGateSession: !!gateSession.pendingBusinessOperationClarification,
+      activeAnswer: gateInterpretation?.interpretation?.active_journey_response?.is_answer === true,
+      journeyType: String(gateInterpretation?.interpretation?.active_journey_response?.journey_type || ''),
+      bypass: isPendingBusinessClarificationAnswer
+    }));
     if (!userProfile && !isPendingBusinessClarificationAnswer) {
       if (!session.onboardingStep) {
         session.onboardingStep = 'ONBOARDING_START';
