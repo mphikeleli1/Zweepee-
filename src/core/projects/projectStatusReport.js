@@ -93,6 +93,63 @@ export function buildProjectStatusReport({ project, asOf } = {}) {
     return { ok: false, code: 'PROJECT_STATUS_REPORT_AMOUNT_OVERFLOW' };
   }
 
+  const budgetBaselines = Array.isArray(project.budgetBaselines) ? project.budgetBaselines : [];
+  const currentBaselines = budgetBaselines.filter((baseline) => baseline?.status === 'CURRENT');
+  if (currentBaselines.length > 1) {
+    return { ok: false, code: 'PROJECT_STATUS_REPORT_BUDGET_BASELINE_INVALID' };
+  }
+  let budgetBaseline = null;
+  if (currentBaselines.length === 1) {
+    const baseline = currentBaselines[0];
+    if (!validId(baseline.baselineId) || !validId(baseline.approvalRef) ||
+        !Array.isArray(baseline.lines) || baseline.lines.length !== budgetLines.length ||
+        !budgetLines.length || baseline.currency !== (currencies.size ? [...currencies][0] : null)) {
+      return { ok: false, code: 'PROJECT_STATUS_REPORT_BUDGET_BASELINE_INVALID' };
+    }
+    const seenBaselineLines = new Set();
+    const varianceLines = [];
+    for (const entry of baseline.lines) {
+      if (!entry || !validId(entry.budgetLineId) ||
+          !budgetLineIds.has(entry.budgetLineId) ||
+          !validAmount(entry.approvedAmountMinor) ||
+          seenBaselineLines.has(entry.budgetLineId)) {
+        return { ok: false, code: 'PROJECT_STATUS_REPORT_BUDGET_BASELINE_INVALID' };
+      }
+      seenBaselineLines.add(entry.budgetLineId);
+      const actualForLine = sumSafe(costRecords.filter((cost) =>
+        cost.budgetLineId === entry.budgetLineId && cost.kind === 'ACTUAL'
+      ).map((cost) => cost.amountMinor));
+      const committedForLine = sumSafe(costRecords.filter((cost) =>
+        cost.budgetLineId === entry.budgetLineId && cost.kind === 'COMMITMENT'
+      ).map((cost) => cost.amountMinor));
+      if (actualForLine === null || committedForLine === null) {
+        return { ok: false, code: 'PROJECT_STATUS_REPORT_AMOUNT_OVERFLOW' };
+      }
+      varianceLines.push({
+        budgetLineId: entry.budgetLineId,
+        approvedAmountMinor: entry.approvedAmountMinor,
+        actualMinor: actualForLine,
+        committedMinor: committedForLine,
+        actualVarianceMinor: actualForLine - entry.approvedAmountMinor,
+        committedVarianceMinor: committedForLine - entry.approvedAmountMinor
+      });
+    }
+    if (seenBaselineLines.size !== budgetLines.length) {
+      return { ok: false, code: 'PROJECT_STATUS_REPORT_BUDGET_BASELINE_INVALID' };
+    }
+    const approvedMinor = sumSafe(varianceLines.map((line) => line.approvedAmountMinor));
+    if (approvedMinor === null) return { ok: false, code: 'PROJECT_STATUS_REPORT_AMOUNT_OVERFLOW' };
+    const actualVarianceMinor = actualMinor - approvedMinor;
+    const committedVarianceMinor = committedMinor - approvedMinor;
+    budgetBaseline = {
+      baselineId: baseline.baselineId,
+      approvedMinor,
+      actualVarianceMinor,
+      committedVarianceMinor,
+      lines: varianceLines
+    };
+  }
+
   const attention = [];
   if (counts.BLOCKED) attention.push({ code: 'WORK_BLOCKED', count: counts.BLOCKED });
   if (overdue.length) attention.push({ code: 'WORK_OVERDUE', count: overdue.length });
@@ -100,6 +157,8 @@ export function buildProjectStatusReport({ project, asOf } = {}) {
   if (openRisks.length) attention.push({ code: 'OPEN_RISKS', count: openRisks.length });
   if (issuesBySeverity.CRITICAL) attention.push({ code: 'CRITICAL_ISSUES', count: issuesBySeverity.CRITICAL });
   if (issuesBySeverity.HIGH) attention.push({ code: 'HIGH_ISSUES', count: issuesBySeverity.HIGH });
+  if (budgetBaseline?.actualVarianceMinor > 0) attention.push({ code: 'BUDGET_ACTUAL_OVER_APPROVED', amountMinor: budgetBaseline.actualVarianceMinor });
+  if (budgetBaseline?.committedVarianceMinor > 0) attention.push({ code: 'BUDGET_COMMITMENTS_OVER_APPROVED', amountMinor: budgetBaseline.committedVarianceMinor });
 
   let schedule = null;
   const scheduleReady = workItems.length > 0 &&
@@ -140,7 +199,8 @@ export function buildProjectStatusReport({ project, asOf } = {}) {
       plannedMinor,
       committedMinor,
       actualMinor,
-      remainingAgainstActualMinor: plannedMinor - actualMinor
+      remainingAgainstActualMinor: plannedMinor - actualMinor,
+      approvedBaseline: budgetBaseline
     },
     risks: { openCount: openRisks.length, open: openRisks },
     issues: { openCount: openIssues.length, bySeverity: issuesBySeverity },
