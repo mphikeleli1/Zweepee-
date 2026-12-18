@@ -74,13 +74,14 @@ export function createProjectEvidenceIntake({
       });
       if (!created.ok) return created;
 
-      const staged = await quarantineStorage.put({
+      let staged;
+      try { staged = await quarantineStorage.put({
         actorId, workspaceId, projectId, evidenceId, classification, bytes, contentType
-      });
+      }); } catch (_) { staged = { ok:false, code:'QUARANTINE_WRITE_FAILED' }; }
       if (!staged?.ok || !staged.evidence || !/^ev:[A-Za-z0-9_-]{16,128}$/.test(staged.evidence.storageRef || '') || !HASH.test(staged.evidence.sha256 || '') || staged.evidence.byteLength !== bytes.byteLength || staged.evidence.contentType !== contentType) {
-        const rejected = await transition(created.record, { status:'REJECTED', rejectionCode:staged.code || 'QUARANTINE_WRITE_FAILED' });
+        const rejected = await transition(created.record, { status:'REJECTED', rejectionCode:staged?.code || 'QUARANTINE_WRITE_FAILED' });
         if (rejected?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_REJECTION_STATE_UNCERTAIN', retrySafe:false, evidenceId };
-        return { ok:false, code:staged.code || 'PROJECT_EVIDENCE_QUARANTINE_FAILED' };
+        return { ok:false, code:staged?.code || 'PROJECT_EVIDENCE_QUARANTINE_FAILED' };
       }
       const quarantined = await transition(created.record, { status:'QUARANTINED', quarantineRef:staged.evidence.storageRef });
       if (quarantined?.ok !== true || !quarantined.record) return { ok:false, code:'PROJECT_EVIDENCE_QUARANTINE_STATE_UNCERTAIN', retrySafe:false, evidenceId };
@@ -90,10 +91,11 @@ export function createProjectEvidenceIntake({
       if (!scanning.ok) return { ok:false, code:'PROJECT_EVIDENCE_SCAN_STATE_UNCERTAIN', retrySafe:false, evidenceId };
       current = scanning.record;
 
-      const stagedRead = await quarantineStorage.get({
+      let stagedRead;
+      try { stagedRead = await quarantineStorage.get({
         actorId, workspaceId, projectId, evidenceId, classification,
         storageRef:current.quarantineRef, expectedSha256:staged.evidence.sha256
-      });
+      }); } catch (_) { stagedRead = null; }
       if (!stagedRead?.ok || !(stagedRead.bytes instanceof Uint8Array) ||
           stagedRead.contentType !== contentType || stagedRead.byteLength !== bytes.byteLength ||
           stagedRead.sha256 !== staged.evidence.sha256 || await sha256(stagedRead.bytes) !== staged.evidence.sha256) {
@@ -122,11 +124,12 @@ export function createProjectEvidenceIntake({
         return { ok:false, code:'PROJECT_EVIDENCE_REJECTED', evidenceId, stateRecorded:rejected?.ok === true, retrySafe:rejected?.ok !== true };
       }
 
-      const promoted = await finalStorage.put({
+      let promoted;
+      try { promoted = await finalStorage.put({
         actorId, workspaceId, projectId, evidenceId, classification,
         bytes:stagedRead.bytes, contentType:stagedRead.contentType
-      });
-      if (!promoted.ok) {
+      }); } catch (_) { promoted = null; }
+      if (promoted?.ok !== true) {
         const reset = await transition(current, { status:'QUARANTINED' });
         if (reset?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_RECOVERY_STATE_UNCERTAIN', retrySafe:false, evidenceId };
         return { ok:false, code:'PROJECT_EVIDENCE_PROMOTION_FAILED', retrySafe:true, evidenceId };
@@ -136,10 +139,11 @@ export function createProjectEvidenceIntake({
           promoted.evidence.contentType !== stagedRead.contentType) {
         return { ok:false, code:'PROJECT_EVIDENCE_PROMOTION_INTEGRITY_MISMATCH', retrySafe:false, evidenceId };
       }
-      const finalRead = await finalStorage.get({
+      let finalRead;
+      try { finalRead = await finalStorage.get({
         actorId, workspaceId, projectId, evidenceId, classification,
         storageRef:promoted.evidence.storageRef, expectedSha256:promoted.evidence.sha256
-      });
+      }); } catch (_) { finalRead = null; }
       if (!finalRead?.ok || !(finalRead.bytes instanceof Uint8Array) ||
           finalRead.contentType !== stagedRead.contentType || finalRead.sha256 !== stagedRead.sha256 ||
           finalRead.byteLength !== stagedRead.byteLength || await sha256(finalRead.bytes) !== stagedRead.sha256) {
