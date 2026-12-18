@@ -2016,7 +2016,7 @@ test('generic Google connection asks which service before requesting permissions
     }]
   });
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply,/Gmail, Drive\/Docs, or Calendar/i);
+  assert.match(reply,/Gmail, Drive\/Docs, Calendar, or all supported Google Workspace services/i);
   assert.doesNotMatch(reply,/accounts.google.com|authorization code/i);
 });
 
