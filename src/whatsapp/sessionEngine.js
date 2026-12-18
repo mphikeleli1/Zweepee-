@@ -3894,6 +3894,14 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    // The worker has already completed Core interpretation before entering this handler.
+    // Expire stale business clarification only now, after the universal gate, and persist
+    // the cleanup so it cannot compete with a new request such as checkout approval.
+    if (session.pendingBusinessOperationClarification &&
+        !isPendingBusinessOperationClarificationFresh(session.pendingBusinessOperationClarification)) {
+      delete session.pendingBusinessOperationClarification;
+      await this.saveSession(waId, session);
+    }
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
       const durablePending = await this.employmentJourney.getPendingLeverQuestions(waId);
