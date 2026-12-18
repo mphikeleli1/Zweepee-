@@ -1,7 +1,7 @@
 const PREFIX='mem:v1:';
 const PURPOSE='PERSONAL_MEMORY';
 const clean=v=>typeof v==='string'?v.trim():'';
-const enc=b=>btoa(String.fromCharCode(...b)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/g,'');
+const enc=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,'');
 const dec=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 async function cryptoKeys(secret){if(typeof secret!=='string'||secret.length<32)throw new Error('MRAI_MEMORY_KEY_REQUIRED');const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret));return {aes:await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']),hmac:await crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign'])};}
 async function ownerKey(owner,hmac){return enc(new Uint8Array(await crypto.subtle.sign('HMAC',hmac,new TextEncoder().encode(owner))));}
