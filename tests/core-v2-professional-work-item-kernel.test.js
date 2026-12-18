@@ -11,7 +11,7 @@ import {
 
 const base = {
   id: 'WI-1', workspaceId: 'WS-1', projectId: 'P-1',
-  profileId: 'geology_geoscience_practice', workstreamId: 'field_programme',
+  profileId: 'geology_geoscience_practice', workstreamId: 'fieldwork',
   title: 'Prepare field programme', ownerActorId: 'worker-1',
   createdByActorId: 'manager-1', createdAt: '2026-12-18T10:00:00Z'
 };
