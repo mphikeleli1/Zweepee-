@@ -38,7 +38,7 @@ test('Core runtime exposes the legacy food continuity port without enabling chec
   });
   let ownershipChecks = 0;
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     assertWriteOwnership: async () => { ownershipChecks += 1; }
   });
 
@@ -82,7 +82,7 @@ test('Core food continuity reads and writes stop when the WhatsApp sender fence 
     };
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     assertWriteOwnership: async () => { throw new Error('SENDER_FENCE_LOST'); }
   });
   await assert.rejects(runtime.legacyFoodStateStore.read('27821234567'), /SENDER_FENCE_LOST/);
