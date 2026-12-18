@@ -3826,9 +3826,11 @@ export class WhatsAppSessionEngine {
         if (status.success) {
           const execution = status.execution;
           const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
-          const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
+          const confirmationText = execution.status === 'COMPLETED'
+            ? 'The organisation confirmed receipt.'
+            : 'The organisation has not confirmed receipt yet.';
           await this.saveSession(waId, pendingSession);
-          return { text: `Your request has been checked. Reference: *${reference}*.`, execution };
+          return { text: `${confirmationText} Reference: *${reference}*.`, execution };
         }
         return { text: 'I could not retrieve that execution record. Please try again.' };
       }
