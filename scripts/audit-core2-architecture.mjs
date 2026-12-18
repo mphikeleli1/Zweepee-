@@ -88,7 +88,7 @@ export async function collectCore2ArchitectureAudit() {
 
   const workerPostCoreDomainDispatchMarkers = [
     "if (greenMessage?.media?.kind === 'document')",
-    "if (unsupportedMedia && !String(messageText || '').trim())"
+    "if (unsupportedMedia)"
   ].filter(marker => worker.includes(marker));
   const coreFailureGateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
   const documentDispatchIndex = worker.indexOf("if (greenMessage?.media?.kind === 'document')");
