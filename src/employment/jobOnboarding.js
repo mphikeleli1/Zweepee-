@@ -608,7 +608,7 @@ const WORK_HISTORY_BANKS = {
   ],
   legal: [
     ['legalPracticeArea','Which area of law did your work mainly support?'],
-    ['legalJurisdiction','Which country's or region's laws did you work under?'],
+    ['legalJurisdiction','Which country’s or region’s laws did you work under?'],
     ['legalClientTypes','Who were the clients or users you supported?'],
     ['legalMatterTypes','What types of matters, transactions, cases or files did you handle?'],
     ['legalMatterVolumes','Approximately how many matters or files did you handle in a typical month?'],
