@@ -2836,7 +2836,7 @@ export class WhatsAppSessionEngine {
     if (googleDriveTask && ['LIST', 'SEARCH'].includes(googleDriveOperation)) {
       const session = await this.getSession(waId);
       const oauth = this.universalExecution?.googleOAuth;
-      if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
+      if (!oauth) return { text: 'I can’t access Google Drive yet. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
@@ -2850,9 +2850,9 @@ export class WhatsAppSessionEngine {
         const lines = result.files.map((file, index) =>
           `${index + 1}. *${file.name}*\n   File type: ${file.mimeType}\n   Last changed: ${file.modifiedTime || 'Not available'}`
         );
-        return { text: `📁 *Google Drive — ${accounts[0].email}*\n${lines.join('\n\n')}\n\nReply with a number to retrieve file details and, where supported, a text preview. Nothing will be edited or deleted.` };
+        return { text: `📁 *Google Drive — ${accounts[0].email}*\n${lines.join('\n\n')}\n\nReply with a number to see more details and, where supported, a text preview. Nothing will be edited or deleted.` };
       } catch (_) {
-        return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, we can upgrade permissions without deleting the existing connection.' };
+        return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, I can ask Google for the extra access needed without disconnecting your account.' };
       }
     }
     if (googleDriveTask && googleDriveOperation === 'READ') {
@@ -2904,7 +2904,7 @@ export class WhatsAppSessionEngine {
     if (googleDocsCreateTask) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
-      if (!oauth || !service) return { text: 'Google Docs is not configured. Nothing has been created.' };
+      if (!oauth || !service) return { text: 'I can’t create Google Docs yet. Nothing has been created. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
@@ -2973,7 +2973,7 @@ export class WhatsAppSessionEngine {
           };
           delete intakeSession.driveFolderDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `📁 *Google Drive folder preview — not created*\\n\\nFolder: ${name}\\nLocation: My Drive (root)\\nAccount: ${draft.accountEmail}\\n\\nReply YES to create this folder, or NO to cancel.` };
+          return { text: `📁 *Google Drive folder preview — not created*\\n\\nFolder: ${name}\\nLocation: main Drive folder\\nAccount: ${draft.accountEmail}\\n\\nReply YES to create this folder, or NO to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare that folder. Nothing has been created.' };
         }
@@ -3133,7 +3133,7 @@ export class WhatsAppSessionEngine {
     if (googleDriveTask && googleDriveOperation === 'CREATE_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
-      if (!oauth || !service) return { text: 'Google Drive is not configured. Connect your Google account first; nothing has been created.' };
+      if (!oauth || !service) return { text: 'I can’t access Google Drive yet. Nothing has been created. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to create a Drive file.' };
@@ -3145,19 +3145,19 @@ export class WhatsAppSessionEngine {
     if (googleDriveTask && googleDriveOperation === 'EDIT_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
-      if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
+      if (!oauth || !service) return { text: 'I can’t access Google Drive yet. Nothing has been changed.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in.' };
       intakeSession.driveManagementDraft = { step: 'query', mode: 'edit', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
-      return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace the complete contents only after your approval.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
+      return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace everything in the file, but only after you approve.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
     if (googleDriveTask && googleDriveOperation === 'RENAME_FILE') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
-      if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
+      if (!oauth || !service) return { text: 'I can’t access Google Drive yet. Nothing has been changed.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in.' };
@@ -3168,7 +3168,7 @@ export class WhatsAppSessionEngine {
 
     if (googleDriveTask && googleDriveOperation === 'BROWSE_FOLDER') {
       const oauth = this.universalExecution?.googleOAuth;
-      if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
+      if (!oauth) return { text: 'I can’t access Google Drive yet. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
@@ -3180,19 +3180,19 @@ export class WhatsAppSessionEngine {
     if (googleDriveTask && googleDriveOperation === 'CREATE_FOLDER') {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
-      if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been created.' };
+      if (!oauth || !service) return { text: 'I can’t access Google Drive yet. Nothing has been created.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
       intakeSession.driveFolderDraft = { step: 'name', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
-      return { text: `What should the new folder be called? It will be created in My Drive (root) under ${accounts[0].email}. Reply CANCEL to stop.` };
+      return { text: `What should the new folder be called? It will be created in main Drive folder under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
     if (googleDriveTask && ['SHARE_FILE', 'MOVE_FILE', 'DELETE_FILE'].includes(googleDriveOperation)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
-      if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
+      if (!oauth || !service) return { text: 'I can’t access Google Drive yet. Nothing has been changed.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
@@ -3312,7 +3312,7 @@ export class WhatsAppSessionEngine {
     const isDriveSearch = !!googleDriveTask && ['LIST', 'SEARCH'].includes(googleDriveOperation);
     if (isDriveSearch) {
       const oauth = this.universalExecution?.googleOAuth;
-      if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
+      if (!oauth) return { text: 'I can’t access Google Drive yet. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
@@ -3326,15 +3326,15 @@ export class WhatsAppSessionEngine {
         const lines = result.files.map((file,index) =>
           `${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`
         );
-        return { text: `📁 *Google Drive — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a number to retrieve file details and, where supported, a text preview. Nothing will be edited or deleted.` };
+        return { text: `📁 *Google Drive — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a number to see more details and, where supported, a text preview. Nothing will be edited or deleted.` };
       } catch (_) {
-        return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, we can upgrade permissions without deleting the existing connection.' };
+        return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, I can ask Google for the extra access needed without disconnecting your account.' };
       }
     }
 
     if (googleCalendarTask && googleCalendarTask.entities?.operation === 'LIST') {
       const oauth = this.universalExecution?.googleOAuth;
-      if (!oauth) return { text: 'Google Calendar is not configured. Connect your Google account first.' };
+      if (!oauth) return { text: 'I can’t access Google Calendar yet. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your calendar.' };
@@ -3352,7 +3352,7 @@ export class WhatsAppSessionEngine {
 
     if (googleGmailReadTask && ['LIST', 'SEARCH'].includes(googleGmailReadTask.entities?.operation)) {
       const oauth = this.universalExecution?.googleOAuth;
-      if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
+      if (!oauth || !this.universalExecution?.service) return { text: 'I can’t access Gmail yet. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
@@ -3857,7 +3857,7 @@ export class WhatsAppSessionEngine {
               pendingSession.pendingAgentExecution.portalUrl = portalUrl;
               await this.saveSession(waId, pendingSession);
               return {
-                text: `Your submission pack is ready and approved. No verified submission connection yet. Nothing has been submitted or lodged. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
+                text: `Your submission pack is ready and approved. mrAI cannot submit this application directly yet. Nothing has been submitted or lodged. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI’ll first record the reference you give me. I’ll only mark it as confirmed when the authority confirms it.`,
                 execution: { ...result, handoff }
               };
             }
@@ -4805,7 +4805,7 @@ export class WhatsAppSessionEngine {
           return { text: `✅ *Application submitted.*\n\n${result.title} at ${result.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || result.applicationRef}*.\n\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
         }
         if (dispatch?.submissionUncertain > 0) {
-          return { text: `⚠️ Your approval for *${result.applicationRef}* was recorded, but the recruitment system's response was inconclusive. I have stopped automatic retries to avoid a duplicate application. Please check with the employer before trying again.` };
+          return { text: `⚠️ Your approval for *${result.applicationRef}* was recorded, but the employer's response was unclear. I have stopped automatic retries to avoid a duplicate application. Please check with the employer before trying again.` };
         }
         if (dispatch?.lastApplicationStatus === 'LEVER_REQUIRED_ANSWERS_MISSING' && dispatch?.missingQuestions?.length) {
           const sensitiveQuestion = dispatch.missingQuestions.find((item) =>
@@ -4823,14 +4823,14 @@ export class WhatsAppSessionEngine {
           };
           const durablePending = await this.employmentJourney.savePendingLeverQuestions(waId, session.pendingLeverQuestions);
           if (!durablePending.success) {
-            return { text: `Approval is recorded for *${result.applicationRef}*, but I could not safely save the employer's required questions. Nothing has been submitted. Please send RESUME APPLICATION shortly to recover.` };
+            return { text: `Approval is recorded for *${result.applicationRef}*, but I could not safely save the questions the employer needs answered. Nothing has been submitted. Please send RESUME APPLICATION shortly to recover.` };
           }
           await this.saveSession(waId, session);
           const choices = first.options?.length ? '\nOptions: ' + first.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
           return { text: `✅ Approval recorded for *${result.applicationRef}*. Before submitting, the employer requires: *${first.label}*.${choices}\n\nReply with your answer. I will ask only for required fields. Reply CANCEL to pause.` };
         }
         if (dispatch?.lastApplicationStatus === 'LEVER_REQUIRED_ANSWERS_MISSING') {
-          return { text: `Approval recorded for *${result.applicationRef}*, but the employer's form requires: ${(dispatch.missingFields || []).join(', ')}. I could not safely collect those fields here. Nothing has been submitted.` };
+          return { text: `Approval recorded for *${result.applicationRef}*, but the employer asks for: ${(dispatch.missingFields || []).join(', ')}. I could not safely collect that information here. Nothing has been submitted.` };
         }
         if (dispatch?.lastApplicationStatus === 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL') {
           return { text: `✅ Your approval is recorded. This employer requires demographic/EEO information, which I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}.\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker. Nothing has been submitted by mrAI.` };
