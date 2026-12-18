@@ -6,7 +6,7 @@ Status: implemented as provider-neutral domain commands and tests on the Core 2.
 
 `EVIDENCE_REGISTER` records an opaque storage reference, SHA-256 digest, title, evidence kind, classification and optional linked work item. The command stores metadata in the encrypted project aggregate.
 
-The command does not upload, download, share, scan, sign, certify or independently verify a file. The digest is supplied by the trusted caller and must be computed against the actual stored bytes by a future storage adapter. Public URLs are rejected as storage references. Project responses now redact CONFIDENTIAL and RESTRICTED evidence metadata unless the caller has the separate `project.evidence.read.confidential` or `project.evidence.read.restricted` grant. Internal event fingerprints are never returned in read responses.
+The command does not upload, download, share, scan, sign, certify or independently verify a file. The digest is supplied by the trusted caller and must be computed against the actual stored bytes by a future storage adapter. Public URLs are rejected as storage references. Project responses now redact CONFIDENTIAL and RESTRICTED evidence metadata unless the caller has the separate `project.evidence.read.confidential` or `project.evidence.read.restricted` grant. Internal event fingerprints are never returned in read responses. The general `project.read` grant does not expose risk/issue registers, governance decisions/change requests, resource allocations, budgets/costs or procurement records. Those require their own `project.risk.read`, `project.governance.read`, `project.resource.read`, `project.finance.read` and `project.procurement.read` grants respectively.
 
 ## Procurement lifecycle foundation
 
