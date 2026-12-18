@@ -22,9 +22,9 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
     name: 'Education',
     capabilityIds: ['education.applications', 'services.sa_administration'],
     featureIds: ['education.profile_and_application_domain', 'services.nsfas'],
-    sourceModules: ['src/education/domain.js', 'src/education/d1EducationStore.js', 'src/lib/nsfasRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js'],
+    sourceModules: ['src/education/domain.js', 'src/education/d1EducationStore.js', 'src/lib/nsfasRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/employment/sourceRegistry.js', 'src/whatsapp/round2Handlers.js', 'docs/education-journey-scope.md'],
     scope: ['schools', 'TVET', 'universities', 'NSFAS', 'matric rewrites', 'AI marking', 'placement'],
-    gaps: ['The current Core feature inventory proves learner/guardian profiles, application lifecycle and NSFAS guidance; matric rewrite, AI marking and school/TVET placement need source-level parity confirmation before being declared migrated.']
+    gaps: ['The repository contains a detailed education journey scope, a school/tertiary source registry whose admissions and placement feeds are PLANNED, legacy Grade 1 placement and school-fee scenarios, and an NSFAS guided flow. Matric rewrite and AI marking are not evidenced as implemented workflows; preserve the planning/source declarations but do not present them as live.']
   },
   {
     id: 'immigration_diaspora',
@@ -40,9 +40,9 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
     name: 'Family & Life Events',
     capabilityIds: ['services.sa_administration', 'services.legal_navigation'],
     featureIds: ['services.home_affairs', 'services.legal_directory'],
-    sourceModules: ['src/lib/homeAffairsRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js'],
-    scope: ['births', 'marriages', 'deaths', 'deceased estates', 'lobola and customary marriage navigation'],
-    gaps: ['The existing rulebook has birth, death, marriage, estate and customary-marriage record journeys; lobola-specific preparation and any legal determinations must remain expert-routed.']
+    sourceModules: ['src/lib/homeAffairsRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/whatsapp/round2Handlers.js'],
+    scope: ['births', 'marriages', 'deaths', 'deceased estates', 'lobola and customary marriage navigation', 'funeral and burial-society coordination'],
+    gaps: ['The existing rulebook has birth, death, marriage, estate and customary-marriage record journeys; legacy funeral/burial-society coordination is also present. Lobola-specific preparation and any legal determinations must remain expert-routed.']
   },
   {
     id: 'home_affairs',
@@ -76,9 +76,9 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
     name: 'Jobs & Careers',
     capabilityIds: ['employment.candidate', 'employment.cv'],
     featureIds: ['employment.cv_profile', 'employment.cv_documents', 'employment.job_matching', 'employment.application_lodging'],
-    sourceModules: ['src/employment/jobOnboarding.js', 'src/employment/journeyEngine.js', 'src/employment/jobAggregator.js', 'src/employment/vacancyFeeds.js', 'src/employment/professionalCareer.js', 'src/employment/readinessPack.js'],
+    sourceModules: ['src/employment/jobOnboarding.js', 'src/employment/journeyEngine.js', 'src/employment/jobAggregator.js', 'src/employment/vacancyFeeds.js', 'src/employment/professionalCareer.js', 'src/employment/readinessPack.js', 'src/employment/sourceRegistry.js', 'src/whatsapp/round2Handlers.js'],
     scope: ['Twelve Sector Pathways', 'learnerships', 'SETAs', 'job matching', 'CVs', 'UIF navigation'],
-    gaps: ['The candidate-facing CV and job-matching scope is preserved; confirm the full twelve-sector pathway and UIF service parity separately. Employer recruitment remains excluded from Phase 1.']
+    gaps: ['Candidate CV and job-matching modules and the wider source network are preserved. The source registry marks many school-leaver, SETA and career feeds PLANNED; the legacy UIF reference found is employer PAYE/UIF/SDL reconciliation, not a verified individual UIF-benefit journey. Employer recruitment remains excluded from Phase 1.']
   },
   {
     id: 'business_enterprise',
@@ -140,9 +140,9 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
     name: 'Groups & Stokvels',
     capabilityIds: ['payments'],
     featureIds: ['payments.stokvel'],
-    sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/lib/bizLedger.js'],
+    sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/lib/bizLedger.js', 'src/whatsapp/round2Handlers.js'],
     scope: ['stokvels', 'burial societies', 'buying pools', 'churches', 'clubs', 'co-operatives'],
-    gaps: ['Stokvel preparation is catalogued; pooled funds, member permissions, contribution ledgers and payouts need dedicated owner-scoped controls and regulated-provider review.']
+    gaps: ['Stokvel and legacy burial-society/funeral coordination scenarios are present; pooled funds, member permissions, contribution ledgers and payouts need dedicated owner-scoped controls and regulated-provider review. Buying pools, churches, clubs and co-operatives need individual source and workflow parity checks.']
   },
   {
     id: 'insurance',
@@ -167,9 +167,9 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
     name: 'Safety & Security',
     capabilityIds: ['trust.disputes', 'services.legal_navigation', 'services.health_navigation'],
     featureIds: ['trust.security_privacy', 'services.legal_directory', 'services.health_registers'],
-    sourceModules: ['src/trust/antiAbuse.js', 'src/trust/scamPrevention.js', 'src/trust/disputes.js', 'src/lib/professionalAdvicePolicy.js', 'src/lib/heavyweightGuides.js'],
-    scope: ['panic dispatch', 'SAPS navigation', 'protection', 'victim support'],
-    gaps: ['Existing trust/security and referral modules do not prove a live emergency dispatch or SAPS integration. Emergency response, location sharing and victim-support workflows need dedicated safety design, human escalation and verified partners.']
+    sourceModules: ['src/trust/antiAbuse.js', 'src/trust/scamPrevention.js', 'src/trust/disputes.js', 'src/lib/professionalAdvicePolicy.js', 'src/lib/heavyweightGuides.js', 'src/whatsapp/round2Handlers.js'],
+    scope: ['panic dispatch', 'SAPS navigation', 'protection', 'victim support', 'emergency tow and incident coordination'],
+    gaps: ['Legacy scenarios include emergency tow/SAPS accident-call references and protection-order preparation, but do not prove a live panic dispatch, emergency response or SAPS integration. Emergency location sharing, victim-support workflows and verified human escalation need dedicated safety design and authorised partners.']
   }
 ]);
 
