@@ -9,7 +9,7 @@ const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 const SLUG = /^[a-z][a-z0-9_:-]{1,95}$/;
 const PROJECT_STATUSES = new Set(['PROPOSED','ACTIVE','PAUSED','CLOSING','COMPLETED','CANCELLED']);
 const WORK_TYPES = new Set(['PHASE','WORK_PACKAGE','TASK','DELIVERABLE','MILESTONE']);
-const WORK_STATUSES = new Set(['NOT_STARTED','IN_PROGRESS','BLOCKED','DONE','CANCELLED']);
+const WORK_STATUSES = new Set(['NOT_STARTED','IN_PROGRESS','BLOCKED','IN_REVIEW','DONE','CANCELLED']);
 const RISK_LEVELS = new Set([1,2,3,4,5]);
 const ISSUE_SEVERITIES = new Set(['LOW','MEDIUM','HIGH','CRITICAL']);
 const ASSUMPTION_STATUSES = new Set(['OPEN','VALIDATED','INVALIDATED','SUPERSEDED']);
@@ -141,6 +141,8 @@ export async function applyProjectCommand({ project, command, context, now = Dat
   const permissionByType = {
     WORK_ITEM_CREATE: 'project.work.create',
     WORK_ITEM_STATUS_SET: 'project.work.update',
+    WORK_ITEM_REVIEW_REQUEST: 'project.work.review.request',
+    WORK_ITEM_REVIEW_DECIDE: 'project.work.review.decide',
     DEPENDENCY_ADD: 'project.work.update',
     RISK_CREATE: 'project.risk.create',
     ASSUMPTION_RECORD: 'project.assumption.record',
@@ -181,6 +183,9 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     if (!item || !validId(item.workItemId) || !WORK_TYPES.has(item.type) ||
         !validText(item.title, 240) || !Array.isArray(item.dependsOn || []) ||
         (item.ownerActorId != null && !validId(item.ownerActorId)) ||
+        (item.workstreamId != null && !SLUG.test(item.workstreamId)) ||
+        (item.description != null && (typeof item.description !== 'string' || item.description.length > 2000)) ||
+        (item.priority != null && !['LOW','NORMAL','HIGH','URGENT'].includes(item.priority)) ||
         (item.dueAt != null && (!Number.isSafeInteger(item.dueAt) || item.dueAt < 0))) {
       return fail('PROJECT_WORK_ITEM_INVALID');
     }
@@ -191,9 +196,11 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     }
     const next = [...project.workItems, {
       workItemId: item.workItemId, type: item.type, title: item.title.trim(),
-      status: 'NOT_STARTED', ownerActorId: item.ownerActorId || null,
+      description: (item.description || '').trim(), workstreamId: item.workstreamId || null,
+      priority: item.priority || 'NORMAL', status: 'NOT_STARTED', ownerActorId: item.ownerActorId || null,
+      createdByActorId: context.actorId, createdAt: now,
       dueAt: item.dueAt ?? null, dependsOn, acceptanceCriteria: Array.isArray(item.acceptanceCriteria) ? item.acceptanceCriteria : [],
-      evidenceRefs: []
+      requiresReview: item.requiresReview === true, review: null, evidenceRefs: []
     }];
     if (hasDependencyCycle(next)) return fail('PROJECT_DEPENDENCY_CYCLE');
     changes.workItems = next;
@@ -207,6 +214,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       return fail('PROJECT_DEPENDENCIES_NOT_COMPLETE');
     }
     if (command.status === 'DONE') {
+      if (item.requiresReview === true && item.review?.status !== 'APPROVED') return fail('PROJECT_WORK_REVIEW_REQUIRED');
       const evidenceRefs = Array.isArray(command.evidenceRefs) ? [...new Set(command.evidenceRefs)] : [];
       if (evidenceRefs.some((id) => !validId(id))) return fail('PROJECT_DELIVERABLE_EVIDENCE_INVALID');
       if (item.type === 'DELIVERABLE' && evidenceRefs.length === 0) return fail('PROJECT_DELIVERABLE_EVIDENCE_REQUIRED');
@@ -219,6 +227,30 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       changes.workItems = project.workItems.map((candidate) => candidate.workItemId === item.workItemId
         ? { ...candidate, status: command.status } : candidate);
     }
+  } else if (command.type === 'WORK_ITEM_REVIEW_REQUEST') {
+    if (!validId(command.workItemId) || !validId(command.reviewerActorId)) return fail('PROJECT_WORK_REVIEW_INVALID');
+    const item = project.workItems.find((candidate) => candidate.workItemId === command.workItemId);
+    if (!item) return fail('PROJECT_WORK_ITEM_NOT_FOUND');
+    if (item.status !== 'IN_PROGRESS' || !item.evidenceRefs?.length || item.review?.status === 'PENDING' ||
+        item.ownerActorId === command.reviewerActorId || item.createdByActorId === command.reviewerActorId) {
+      return fail('PROJECT_WORK_REVIEW_REQUEST_INVALID');
+    }
+    changes.workItems = project.workItems.map((candidate) => candidate.workItemId === item.workItemId
+      ? { ...candidate, status: 'IN_REVIEW', review: {
+          status: 'PENDING', reviewerActorId: command.reviewerActorId,
+          requestedByActorId: context.actorId, requestedAt: now, decisionAt: null, decisionNote: null
+        } } : candidate);
+  } else if (command.type === 'WORK_ITEM_REVIEW_DECIDE') {
+    if (!validId(command.workItemId) || !['APPROVED','CHANGES_REQUIRED'].includes(command.decision) ||
+        !validText(command.note, 1000)) return fail('PROJECT_WORK_REVIEW_DECISION_INVALID');
+    const item = project.workItems.find((candidate) => candidate.workItemId === command.workItemId);
+    if (!item) return fail('PROJECT_WORK_ITEM_NOT_FOUND');
+    if (item.status !== 'IN_REVIEW' || item.review?.status !== 'PENDING' ||
+        item.review.reviewerActorId !== context.actorId) return fail('PROJECT_WORK_REVIEW_DECISION_UNAUTHORIZED');
+    changes.workItems = project.workItems.map((candidate) => candidate.workItemId === item.workItemId
+      ? { ...candidate, status: command.decision === 'CHANGES_REQUIRED' ? 'IN_PROGRESS' : 'IN_REVIEW',
+          review: { ...candidate.review, status: command.decision, decisionAt: now, decisionNote: command.note.trim() } }
+      : candidate);
   } else if (command.type === 'DEPENDENCY_ADD') {
     const { predecessorId, successorId } = command;
     if (!validId(predecessorId) || !validId(successorId) || predecessorId === successorId) return fail('PROJECT_DEPENDENCY_INVALID');
