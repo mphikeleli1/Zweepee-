@@ -2739,7 +2739,7 @@ export class WhatsAppSessionEngine {
         delete earlyDriveSession.driveBrowseDraft;
         await this.saveSession(waId, earlyDriveSession);
         if (!result.files?.length) return { text: `The folder *${folder.name}* is empty, or you do not have access to any files in it.` };
-        return { text: `📁 *Files in ${folder.name}*\\nAccount: ${draft.accountEmail}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`).join('\\n\\n')}\\n\\nReply with a number to open a file. Opening a file will not change it.` };
+        return { text: `📁 *Files in ${folder.name}*\\nAccount: ${draft.accountEmail}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\\n   Updated: ${file.modifiedTime || 'Not available'}`).join('\\n\\n')}\\n\\nReply with a number to open a file. Opening a file will not change it.` };
       } catch (_) {
         delete earlyDriveSession.driveBrowseDraft;
         await this.saveSession(waId, earlyDriveSession);
@@ -2779,7 +2779,7 @@ export class WhatsAppSessionEngine {
               userId: waId, email: draft.accountEmail, fileId: selected.id
             });
             if (!file.content || !String(file.mimeType || '').startsWith('text/')) {
-              return { text: `I can only replace content safely in readable text files at the moment. *${selected.name}* is ${file.mimeType || 'not a supported text type'}. Nothing was changed.` };
+              return { text: `I can only replace content safely in readable text files at the moment. *${selected.name}* is not a text file I can safely edit. Nothing was changed.` };
             }
             draft.file = { ...selected, mimeType: file.mimeType, content: file.content };
             draft.step = 'replacement';
@@ -2812,7 +2812,7 @@ export class WhatsAppSessionEngine {
             };
             delete earlyDriveSession.driveManagementDraft;
             await this.saveSession(waId, earlyDriveSession);
-            return { text: `🗑️ *Google Drive deletion preview — not performed*\\n\\nFile: ${selected.name}\\nAccount: ${draft.accountEmail}\\nThis moves the file to Google Drive Trash; it is not permanent deletion. Reply YES to confirm or NO to cancel.` };
+            return { text: `🗑️ *Google Drive deletion preview — not deleted yet*\\n\\nFile: ${selected.name}\\nAccount: ${draft.accountEmail}\\nThis moves the file to Google Drive Trash; it is not permanent deletion. Reply YES to confirm or NO to cancel.` };
           } catch (_) {
             return { text: 'I could not prepare the Trash action. The file has not been changed.' };
           }
@@ -2828,7 +2828,7 @@ export class WhatsAppSessionEngine {
         const detail = file.content
           ? `\n\nContent preview:\n${String(file.content).slice(0, 5000)}`
           : (file.contentNote ? `\n\n${file.contentNote}` : '');
-        return { text: `📄 *${file.name}*\nType: ${file.mimeType}\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\nOpen: ${file.webViewLink}` : ''}${detail}\n\nRead-only: the file was not changed.` };
+        return { text: `📄 *${file.name}*\nType: ${file.mimeType}\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\nOpen: ${file.webViewLink}` : ''}${detail}\n\nI haven’t changed the file.` };
       } catch (_) {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
@@ -3267,7 +3267,7 @@ export class WhatsAppSessionEngine {
         return { text: 'Replying to *' + selectedMessage.from + '* about *' + selectedMessage.subject + '*. Send the reply text. I will show you the exact message before sending.' };
       }
       if (!this.universalExecution?.service) {
-        return { text: 'Gmail changes are not configured. Nothing has been archived or deleted.' };
+        return { text: 'I can’t archive or delete Gmail messages yet. Nothing has been changed.' };
       }
       const action = gmailActionTask.intent === 'GOOGLE_GMAIL_TRASH' ? 'gmail.trash' : 'gmail.archive';
       try {
@@ -3303,7 +3303,7 @@ export class WhatsAppSessionEngine {
         const detail = file.content
           ? `\\n\\nContent preview:\\n${String(file.content).slice(0,5000)}`
           : (file.contentNote ? `\\n\\n${file.contentNote}` : '');
-        return { text: `📄 *${file.name}*\\nType: ${file.mimeType}\\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\\nOpen: ${file.webViewLink}` : ''}${detail}\\n\\nRead-only: the file was not changed.` };
+        return { text: `📄 *${file.name}*\\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\\nOpen: ${file.webViewLink}` : ''}${detail}\\n\\nI haven’t changed the file.` };
       } catch (_) {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
@@ -3324,7 +3324,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId,intakeSession);
         if (!result.files?.length) return { text: query ? `No Drive files matched "${query}".` : 'Your Google Drive has no files to show.' };
         const lines = result.files.map((file,index) =>
-          `${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`
+          `${index+1}. *${file.name}*\\n   Updated: ${file.modifiedTime || 'Not available'}`
         );
         return { text: `📁 *Google Drive — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a number to see more details and, where supported, a text preview. Nothing will be edited or deleted.` };
       } catch (_) {
@@ -3368,7 +3368,7 @@ export class WhatsAppSessionEngine {
         );
         return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
       } catch (_) {
-        return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says access is missing, we will upgrade permissions without deleting the existing account connection.' };
+        return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says I need more access, I’ll ask you before changing anything.' };
       }
     }
 
@@ -3878,7 +3878,7 @@ export class WhatsAppSessionEngine {
           pending.userReportedReference = report.providerReference;
           await this.saveSession(waId, pendingSession);
           return {
-            text: `I have recorded reference *${report.providerReference}* against your ${pending.destinationId} journey. It is currently *user-reported, not authority-verified*. Send the official acknowledgement/receipt through the supported document channel when available, or check the authority portal for an updated status. I will not mark it lodged as confirmed until evidence verifies it.`,
+            text: `I’ve saved the reference *${report.providerReference}* you gave me. The authority has not confirmed it yet. Send me the official receipt if you receive one, or check the authority’s website for an update. I’ll only mark it as confirmed when the authority confirms it.`,
             execution: report
           };
         }
@@ -3968,9 +3968,9 @@ export class WhatsAppSessionEngine {
         await this.employmentJourney.clearPendingLeverQuestions(waId, pending.applicationId);
         const journey = await this.employmentJourney.getCandidateJourney(waId);
         const submitted = (journey.applications || []).find((item) => item.application_ref === pending.applicationRef);
-        return { text: `✅ *Application submitted.*\n\n${pending.title} at ${pending.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || pending.applicationRef}*.\n\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
+        return { text: `✅ *Application submitted.*\n\n${pending.title} at ${pending.companyName} was received by the employer’s system. Reference: *${submitted?.provider_reference || pending.applicationRef}*.\n\nI can help you check for updates. This confirms receipt by the recruitment system, not a job offer.` };
       }
-      if (dispatch?.submissionUncertain > 0) return { text: '⚠️ The recruitment system response was inconclusive. I stopped automatic retries to prevent a duplicate application. Please check with the employer before trying again.' };
+      if (dispatch?.submissionUncertain > 0) return { text: '⚠️ The employer hasn’t confirmed whether your application went through. I stopped automatic retries so it isn’t sent twice. Please check with the employer before trying again.' };
       if (dispatch?.missingQuestions?.length) {
         session.pendingLeverQuestions = { ...pending, questions: dispatch.missingQuestions, index: 0 };
         await this.employmentJourney.savePendingLeverQuestions(waId, session.pendingLeverQuestions);
@@ -3979,7 +3979,7 @@ export class WhatsAppSessionEngine {
         const choices = first.options?.length ? '\nOptions: ' + first.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
         return { text: `The employer has another required field: *${first.label}*.${choices}\n\nReply with your answer. Nothing has been submitted yet. Reply CANCEL to pause.` };
       }
-      return { text: 'Your answers were saved, but the recruitment system did not confirm submission. Nothing is marked as submitted.' };
+      return { text: 'Your answers were saved, but the employer hasn’t confirmed that your application was sent. Nothing is marked as submitted.' };
     }
 
 
@@ -4276,7 +4276,7 @@ export class WhatsAppSessionEngine {
           const candidate = pending.candidates?.[Number(choice[1]) - 1];
           const adapter = this.commerce.publicClickCollect.get(pending.brandId);
           const selectedUrl = candidate?.url;
-          if (!adapter || !selectedUrl) return { text: 'That store-page choice is no longer available. Your saved request has been kept; please choose another listed result.' };
+          if (!adapter || !selectedUrl) return { text: 'That shop page is no longer available. Your request is still saved. Please choose another option.' };
           const savedOperation = (session.blockedOperations || []).find(item => item.id === pending.operationId);
           if (savedOperation) {
             savedOperation.stage = 'CATALOG';
@@ -4376,7 +4376,7 @@ export class WhatsAppSessionEngine {
           operation.reason = branch.code || 'DISCOVERY_UNAVAILABLE';
           await this.saveSession(waId, session);
           if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
-            return { text: 'I have your ' + brand.name + ' request and your area, but mrAI’s live menu connection for this store is not configured yet. I will not pretend to place the order. You can continue through the store’s official customer ordering page: ' + brand.orderUrl + '\\n\\nYour original request is saved. Send *Retry* after the connection is configured. Any order you place there is made directly with ' + brand.name + ', not through mrAI.' };
+            return { text: 'I have your ' + brand.name + ' request and your area, but I can’t check this shop’s current menu yet, so I won’t pretend to place the order. You can continue through the store’s official customer ordering page: ' + brand.orderUrl + '\\n\\nYour original request is saved. Send *Retry* when I can check this shop’s menu. Any order you place there is made directly with ' + brand.name + ', not through mrAI.' };
           }
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
             ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
@@ -4482,7 +4482,7 @@ export class WhatsAppSessionEngine {
           return { text: 'The delivery quote has expired. Please place the order again so I can get a fresh courier quote.' };
         }
         if (readiness.code === 'PAYOUT_ACCOUNTS_MISSING') {
-          return { text: 'Payment is not enabled yet: the restaurant and courier Paystack payout accounts must both be configured. No payment link has been created.' };
+          return { text: 'I can’t take payment for this order yet. The restaurant and delivery company still need to set up their payment accounts. No payment link has been created.' };
         }
         const marginCents = readiness.expectedPlatformShareCents;
         const paymentReference = `mrai-food-${order.order_id}`;
@@ -4802,7 +4802,7 @@ export class WhatsAppSessionEngine {
         if (dispatch?.applicationsSubmitted > 0) {
           const journey = await this.employmentJourney.getCandidateJourney(waId);
           const submitted = (journey.applications || []).find((item) => item.application_ref === result.applicationRef);
-          return { text: `✅ *Application submitted.*\n\n${result.title} at ${result.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || result.applicationRef}*.\n\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
+          return { text: `✅ *Application submitted.*\n\n${result.title} at ${result.companyName} was received by the employer’s system. Reference: *${submitted?.provider_reference || result.applicationRef}*.\n\nI can help you check for updates. This confirms receipt by the recruitment system, not a job offer.` };
         }
         if (dispatch?.submissionUncertain > 0) {
           return { text: `⚠️ Your approval for *${result.applicationRef}* was recorded, but the employer's response was unclear. I have stopped automatic retries to avoid a duplicate application. Please check with the employer before trying again.` };
