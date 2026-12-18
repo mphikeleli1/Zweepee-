@@ -9,7 +9,7 @@ import { applyProjectCommand } from './projectDomain.js';
 import { createD1ProjectStore } from './d1ProjectStore.js';
 import { createD1OrganizationAuthorityStore } from '../organizations/d1OrganizationAuthorityStore.js';
 import { createD1ApprovalStore } from '../policy/d1ApprovalStore.js';
-import { consumeProjectApproval } from './projectApprovalLedger.js';
+import { issueProjectApproval, consumeProjectApproval } from './projectApprovalLedger.js';
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 
@@ -85,6 +85,64 @@ export function createD1ProjectApplicationService({
   }
 
   return Object.freeze({
+    /**
+     * Create a pending, version-bound approval after the exact command preview
+     * has been shown. This does not approve or execute the command.
+     */
+    async issueApproval({ actorId, projectId, action, approvalRef, command, expiresAt } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') ||
+          typeof action !== 'string' || typeof approvalRef !== 'string' ||
+          !command || typeof command !== 'object' || Array.isArray(command)) {
+        return { ok: false, code: 'PROJECT_APPROVAL_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      const allowedActions = {
+        'project.schedule.baseline': 'SCHEDULE_BASELINE_SET',
+        'project.procurement.award': 'PROCUREMENT_AWARD_PROPOSE'
+      };
+      if (allowedActions[action] !== command.type || command.expectedVersion !== project.version) {
+        return { ok: false, code: 'PROJECT_APPROVAL_BINDING_INVALID' };
+      }
+      const permission = await authority.authorize({
+        actorId,
+        organizationId: resolved.organizationId,
+        businessId: resolved.businessId ?? null,
+        permissionKey: action,
+        now: timestamp
+      });
+      if (permission.ok !== true || permission.allowed !== true) {
+        return { ok: false, code: 'PROJECT_ACTION_NOT_AUTHORIZED' };
+      }
+      const issued = await issueProjectApproval(projectApprovalStore, {
+        actorId,
+        workspaceId: project.workspaceId,
+        projectId: project.projectId,
+        action,
+        approvalRef,
+        command,
+        expectedProjectVersion: project.version,
+        expiresAt
+      }, timestamp);
+      if (!issued.ok) return issued;
+      return {
+        ok: true,
+        approval: {
+          approvalId: issued.approval.approvalId,
+          action: issued.approval.actionId,
+          stateVersion: issued.approval.stateVersion,
+          expiresAt: issued.approval.expiresAt,
+          status: issued.approval.status
+        }
+      };
+    },
+
     async applyCommand({ actorId, projectId, command } = {}) {
       if (!ID.test(actorId || '') || !ID.test(projectId || '') ||
           !command || typeof command !== 'object' || Array.isArray(command)) {
@@ -165,9 +223,8 @@ export function createD1ProjectApplicationService({
             return membership.ok === true && membership.active === true;
           },
           verifyApproval: async (binding) => {
-              // The verifier is injected by trusted server composition. It must
-              // consume an actor-, project-, action-, payload- and version-bound
-              // single-use approval from the authoritative approval ledger.
+              // Consume an actor-, project-, action-, payload- and version-bound
+              // single-use approval. A custom verifier is a trusted composition override.
               if (binding.actorId !== actorId ||
                   binding.workspaceId !== project.workspaceId ||
                   binding.projectId !== project.projectId ||
