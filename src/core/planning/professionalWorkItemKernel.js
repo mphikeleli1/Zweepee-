@@ -15,7 +15,7 @@ export const PROFESSIONAL_WORK_ITEM_STATES = Object.freeze([
 const TRANSITIONS = Object.freeze({
   DRAFT: Object.freeze(['READY', 'CANCELLED']),
   READY: Object.freeze(['IN_PROGRESS', 'BLOCKED', 'CANCELLED']),
-  IN_PROGRESS: Object.freeze(['BLOCKED', 'IN_REVIEW', 'CANCELLED']),
+  IN_PROGRESS: Object.freeze(['BLOCKED', 'CANCELLED']),
   BLOCKED: Object.freeze(['READY', 'IN_PROGRESS', 'CANCELLED']),
   IN_REVIEW: Object.freeze(['IN_PROGRESS', 'ACCEPTED', 'BLOCKED']),
   ACCEPTED: Object.freeze([]),
