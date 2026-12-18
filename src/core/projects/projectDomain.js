@@ -12,6 +12,7 @@ const WORK_TYPES = new Set(['PHASE','WORK_PACKAGE','TASK','DELIVERABLE','MILESTO
 const WORK_STATUSES = new Set(['NOT_STARTED','IN_PROGRESS','BLOCKED','DONE','CANCELLED']);
 const RISK_LEVELS = new Set([1,2,3,4,5]);
 const ISSUE_SEVERITIES = new Set(['LOW','MEDIUM','HIGH','CRITICAL']);
+const ASSUMPTION_STATUSES = new Set(['OPEN','VALIDATED','INVALIDATED','SUPERSEDED']);
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const validId = (value) => typeof value === 'string' && ID.test(value);
@@ -77,6 +78,7 @@ export function createProjectRecord({
     updatedAt: now,
     workItems: [],
     risks: [],
+    assumptions: [],
     issues: [],
     decisions: [],
     changeRequests: [],
@@ -121,6 +123,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
   project = {
     ...project,
     evidenceRecords: Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [],
+    assumptions: Array.isArray(project.assumptions) ? project.assumptions : [],
     procurementRequests: Array.isArray(project.procurementRequests) ? project.procurementRequests : [],
     procurementBids: Array.isArray(project.procurementBids) ? project.procurementBids : [],
     procurementAwards: Array.isArray(project.procurementAwards) ? project.procurementAwards : []
@@ -140,6 +143,8 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     WORK_ITEM_STATUS_SET: 'project.work.update',
     DEPENDENCY_ADD: 'project.work.update',
     RISK_CREATE: 'project.risk.create',
+    ASSUMPTION_RECORD: 'project.assumption.record',
+    ASSUMPTION_STATUS_SET: 'project.assumption.update',
     ISSUE_CREATE: 'project.issue.create',
     DECISION_RECORD: 'project.decision.record',
     CHANGE_PROPOSE: 'project.change.propose',
@@ -223,6 +228,54 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       ? { ...item, dependsOn: [...new Set([...item.dependsOn, predecessorId])] } : item);
     if (hasDependencyCycle(next)) return fail('PROJECT_DEPENDENCY_CYCLE');
     changes.workItems = next;
+  } else if (command.type === 'ASSUMPTION_RECORD') {
+    const assumption = command.assumption;
+    if (!assumption || !validId(assumption.assumptionId) ||
+        !validText(assumption.statement, 2000) ||
+        (assumption.rationale != null && (typeof assumption.rationale !== 'string' || assumption.rationale.length > 2000)) ||
+        (assumption.validationPlan != null && (typeof assumption.validationPlan !== 'string' || assumption.validationPlan.length > 2000)) ||
+        (assumption.ownerActorId != null && !validId(assumption.ownerActorId)) ||
+        (assumption.reviewAt != null && (!Number.isSafeInteger(assumption.reviewAt) || assumption.reviewAt < 0))) {
+      return fail('PROJECT_ASSUMPTION_INVALID');
+    }
+    if (project.assumptions.some((item) => item.assumptionId === assumption.assumptionId)) {
+      return fail('PROJECT_ASSUMPTION_EXISTS');
+    }
+    changes.assumptions = [...project.assumptions, {
+      assumptionId: assumption.assumptionId,
+      statement: assumption.statement.trim(),
+      rationale: assumption.rationale?.trim() || null,
+      validationPlan: assumption.validationPlan?.trim() || null,
+      ownerActorId: assumption.ownerActorId || null,
+      reviewAt: assumption.reviewAt ?? null,
+      status: 'OPEN',
+      recordedByActorId: context.actorId,
+      recordedAt: now,
+      resolutionNote: null,
+      resolvedByActorId: null,
+      resolvedAt: null
+    }];
+  } else if (command.type === 'ASSUMPTION_STATUS_SET') {
+    const { assumptionId, status, resolutionNote, supersededByAssumptionId } = command;
+    if (!validId(assumptionId) || !ASSUMPTION_STATUSES.has(status) || status === 'OPEN') {
+      return fail('PROJECT_ASSUMPTION_STATUS_INVALID');
+    }
+    const current = project.assumptions.find((item) => item.assumptionId === assumptionId);
+    if (!current) return fail('PROJECT_ASSUMPTION_NOT_FOUND');
+    if (current.status !== 'OPEN') return fail('PROJECT_ASSUMPTION_ALREADY_RESOLVED');
+    if (status === 'SUPERSEDED') {
+      if (!validId(supersededByAssumptionId) || supersededByAssumptionId === assumptionId ||
+          !project.assumptions.some((item) => item.assumptionId === supersededByAssumptionId)) {
+        return fail('PROJECT_ASSUMPTION_SUPERSESSION_TARGET_INVALID');
+      }
+    } else if (!validText(resolutionNote, 2000)) {
+      return fail('PROJECT_ASSUMPTION_RESOLUTION_NOTE_REQUIRED');
+    }
+    changes.assumptions = project.assumptions.map((item) => item.assumptionId === assumptionId
+      ? { ...item, status, resolutionNote: resolutionNote?.trim() || null,
+          supersededByAssumptionId: supersededByAssumptionId || null,
+          resolvedByActorId: context.actorId, resolvedAt: now }
+      : item);
   } else if (command.type === 'RISK_CREATE') {
     const risk = command.risk;
     if (!risk || !validId(risk.riskId) || !validText(risk.title, 240) ||
