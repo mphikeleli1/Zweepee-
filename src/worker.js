@@ -4593,7 +4593,7 @@ const worker = {
             method: 'POST', headers, body: JSON.stringify(replayBody)
           }), env, ctx);
         },
-        notify: async ({ provider, messageId, sender, text, senderLock }) => {
+        notify: async ({ provider, messageId, sender, text, senderLock, token }) => {
           if (senderLock?.lost) throw new Error('SENDER_LOCK_LOST_BEFORE_NOTICE');
           const fingerprint = JSON.stringify({ recipient: sender, text });
           const actionKey = 'inbound-recovery-notice-v1';
