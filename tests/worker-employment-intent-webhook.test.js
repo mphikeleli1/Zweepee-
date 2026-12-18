@@ -378,7 +378,7 @@ test('Google connection confirmation reports every selected service and any miss
     grantedCapabilities: ['gmail', 'calendar', 'drive']
   });
   assert.match(allGranted, /Gmail, Google Calendar, Google Drive and Docs are connected/);
-  assert.match(allGranted, /Only these services were requested/);
+  assert.match(allGranted, /I can use only the services you chose/);
 
   const partialGrant = buildGoogleConnectionResultMessage({
     email: 'owner@example.com',
