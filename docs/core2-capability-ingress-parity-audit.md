@@ -461,3 +461,9 @@ The same evidence rule applies platform-wide to every destination and service fa
 - The Core runtime intentionally has **no tender adapter**. The new capability is therefore `DISABLED` in the runtime and planning fails closed. The existing legacy eTenders guide remains preparation-only behind the current Core interpretation bridge; it is not a Core task-runtime migration or a connected eTenders integration.
 - The canonical schema now contains **40 intents mapped to 24 capability domains**. The default runtime has five registered capability domains (employment candidate, employment CV, food discovery, retail discovery and read-only business back office); the remaining 19 domains, including public procurement, stay disabled until their deterministic adapters exist and pass parity tests.
 - This addition does not change the platform-wide rule: one Core ingress and task owner for every service, with capability-specific deterministic adapters and no independent natural-language gates.
+
+### Tender destination crosswalk correction (18 December 2026)
+
+- The canonical `TENDERS` destination now maps to both `public.tenders` (the dedicated `PUBLIC_TENDERS` / `public.procurement` capability) and `business.tenders` (the preserved legacy heavyweight guidance). This keeps procurement first-class without losing the existing business-facing guide.
+- A focused regression test asserts both mappings and verifies `PUBLIC_TENDERS` resolves only to `public.tenders`. The broader catalogue tests continue to require every canonical destination to map to existing feature entries, every Core intent to have a feature entry, and every legacy source file to be represented.
+- This is inventory/routing completeness, not tender execution readiness: `public.procurement` remains disabled until a deterministic adapter and full source-verification, approval, receipt and recovery parity are implemented.
