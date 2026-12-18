@@ -17,7 +17,7 @@ const value = (task, type, max = 160) => {
 const questionFor = (field, candidates = []) => {
   if (field === 'candidate') return {
     questionId: 'merchant-channel-choice',
-    text: 'I found possible ordering pages. Which one should I verify? Reply with the number:\\n' +
+    text: 'I found possible places to order from. Which one should I check? Reply with the number:\\n' +
       candidates.map((item) => item.id + '. ' + item.title).join('\\n'),
     answerContract: { type: 'choice', values: candidates.map((item) => item.id) }
   };

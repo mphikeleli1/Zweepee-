@@ -292,14 +292,14 @@ export class WhatsAppSessionEngine {
     const operations = Array.isArray(session.blockedOperations) ? session.blockedOperations : [];
     const operation = operations.find(item => item?.id === operationId);
     if (!operation) {
-      return { text: 'I could not find that saved operation in a retryable state. Your other saved work has been left untouched.' };
+      return { text: 'I couldn't find that saved request to try again. Your other saved work is untouched.' };
     }
     if (operation.status === 'UNCERTAIN') {
-      return { text: 'The outcome of that operation is uncertain. I will not replay it because it could duplicate an external action. It must be reconciled with the service before any further attempt.' };
+      return { text: 'I can't tell whether that action went through. I won't try again because it might do the same thing twice. We need to check with the service first.' };
     }
     const now = Date.now();
     if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > now) {
-      return { text: 'That request is already being retried. I will not start a duplicate attempt.' };
+      return { text: 'I'm already trying that request again. I won't start a second attempt.' };
     }
     if (operation.status !== 'BLOCKED' &&
         !(operation.status === 'CLAIMED' && Number(operation.leaseUntil) <= now)) {
@@ -311,12 +311,12 @@ export class WhatsAppSessionEngine {
       delete operation.claimToken;
       operation.requiresConfirmation = true;
       await this.saveSession(waId, session);
-      return { text: 'That saved ' + (operation.label || 'request') + ' is older than 30 minutes. I have kept its details. Do you still want me to retry this exact request?' };
+      return { text: 'That saved ' + (operation.label || 'request') + ' is more than 30 minutes old. I've kept the details. Would you like me to try this exact request again?' };
     }
     if (operation.stage === 'SELECT_BRANCH') {
       const candidates = Array.isArray(operation.candidates) ? operation.candidates : [];
       if (!candidates.length) {
-        return { text: 'Your saved ' + (operation.label || 'restaurant request') + ' needs branch details restored before I can continue. The request is safe and no order has been placed. Send Retry again shortly.' };
+        return { text: 'I need to find the store details again before I can continue with your ' + (operation.label || 'restaurant request') + '. Your request is safe and no order has been placed. Please try again shortly.' };
       }
       // The operation record is the durable recovery source. Rebuild the
       // transient selector pointer if a partial/older checkpoint lost it;
@@ -336,7 +336,7 @@ export class WhatsAppSessionEngine {
         };
         await this.saveSession(waId, session);
       }
-      return { text: 'Your ' + operation.label + ' request is waiting for branch selection. Reply with the number of the branch you want:\n\n' +
+      return { text: 'Your ' + operation.label + ' request is waiting for you to choose a store. Reply with the number of the store you want:\n\n' +
         candidates.map((item, index) => (index + 1) + '. ' + (item.title || operation.brandName + ' ordering page') + '\n' + item.url).join('\n\n') };
     }
     const claimToken = globalThis.crypto?.randomUUID?.() ||
@@ -345,7 +345,7 @@ export class WhatsAppSessionEngine {
     if (!claim.success) {
       if (claim.status === 'RATE_LIMITED') {
         const seconds = Math.max(1, Math.ceil(Number(claim.retryAfterMs || 0) / 1000));
-        return { text: 'I just checked that request. Please wait ' + seconds + ' seconds before retrying so I do not start unnecessary browser sessions.' };
+        return { text: 'I just checked that request. Please wait ' + seconds + ' seconds before trying again.' };
       }
       if (claim.status === 'BUSY' || claim.status === 'CLAIM_CONFLICT') {
         return { text: 'That request is already being retried. I will not start a duplicate attempt.' };
@@ -356,9 +356,9 @@ export class WhatsAppSessionEngine {
         delete operation.claimToken;
         operation.requiresConfirmation = true;
         await this.saveSession(waId, session);
-        return { text: 'That saved request has expired. I kept its details. Do you still want me to retry this exact request?' };
+        return { text: 'That saved request has expired. I've kept its details. Would you like me to try the same request again?' };
       }
-      return { text: 'I could not safely claim that saved request for retry. Nothing has been repeated. Please try again shortly.' };
+      return { text: 'I couldn't safely start another attempt. Nothing has been repeated. Please try again shortly.' };
     }
     Object.assign(operation, claim.operation);
     await this.saveSession(waId, session);
@@ -368,7 +368,7 @@ export class WhatsAppSessionEngine {
         operation.reason = 'NO_DETERMINISTIC_HANDLER';
         operation.leaseUntil = null;
         await this.saveSession(waId, session);
-        return { text: 'I have kept that request, but its service handler is not available to retry yet. Nothing has been actioned.' };
+        return { text: 'I've kept your request, but mrAI can't try it again yet. Nothing has been changed.' };
       }
       const adapter = this.commerce.publicClickCollect.get(operation.brandId);
       if (!adapter) {
@@ -376,7 +376,7 @@ export class WhatsAppSessionEngine {
         operation.reason = 'ADAPTER_UNAVAILABLE';
         operation.leaseUntil = null;
         await this.saveSession(waId, session);
-        return { text: 'The ' + operation.brandName + ' connection is still unavailable. I have kept your request; nothing has been ordered.' };
+        return { text: 'I still can't reach ' + operation.brandName + '. I've kept your request and nothing has been ordered.' };
       }
       if (operation.stage === 'DISCOVER') {
         const branch = await adapter.discover({ area: operation.area });
@@ -392,14 +392,14 @@ export class WhatsAppSessionEngine {
               candidates: operation.candidates, createdAt: operation.createdAt
             };
             await this.saveSession(waId, session);
-            return { text: 'I found public ' + operation.brandName + ' ordering-page candidates near ' + operation.area + '. Reply with the number for the correct branch:\n\n' +
+            return { text: 'I found possible ' + operation.brandName + ' order pages near ' + operation.area + '. Reply with the number for the right store:\n\n' +
               operation.candidates.map((item, index) => (index + 1) + '. ' + (item.title || operation.brandName + ' ordering page') + '\n' + item.url).join('\n\n') };
           }
           operation.status = 'BLOCKED';
           operation.reason = branch.code || 'DISCOVERY_UNAVAILABLE';
           operation.leaseUntil = null;
           await this.saveSession(waId, session);
-          return { text: 'I retried your ' + operation.label + ', but the branch connection is still unavailable. I have kept the request. Nothing has been ordered.' };
+          return { text: 'I tried your ' + operation.label + ' again, but I still can't reach that store's order page. I've kept your request. Nothing has been ordered.' };
         }
         operation.stage = 'CATALOG';
         operation.channelUrl = branch.channelUrl;
@@ -411,7 +411,7 @@ export class WhatsAppSessionEngine {
           waId, operation.id, operation.claimToken, Date.now()
         );
         if (!renewed.success) {
-          return { text: 'I could not retain exclusive control of that retry. I have not started another catalogue read; please try again shortly.' };
+          return { text: 'I couldn't safely keep this attempt separate from others, so I haven't checked the menu again. Please try again shortly.' };
         }
         Object.assign(operation, renewed.operation);
         await this.saveSession(waId, session);
@@ -426,14 +426,14 @@ export class WhatsAppSessionEngine {
           operation.reason = 'CATALOGUE_UNAVAILABLE';
           operation.leaseUntil = null;
           await this.saveSession(waId, session);
-          return { text: 'I retried your ' + operation.label + ', but could not verify a live priced menu yet. Your request and selected branch are saved. Nothing has been ordered.' };
+          return { text: 'I tried your ' + operation.label + ' again, but I couldn't confirm the current menu and prices. Your request and chosen store are saved. Nothing has been ordered.' };
         }
         operation.status = 'DONE';
         operation.completedAt = Date.now();
         operation.leaseUntil = null;
         delete session.pendingPublicBranchSelection;
         await this.saveSession(waId, session);
-        return { text: '🍽️ *' + operation.brandName + ' — ' + (operation.branchName || operation.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' +
+        return { text: '🍽️ *' + operation.brandName + ' — ' + (operation.branchName || operation.area) + '*\nMenu and prices checked: ' + new Date().toISOString() + '\n\n' +
           items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') +
           '\n\nTell me what you want. I will show you the basket and ask for approval before any order.' };
       }
@@ -441,14 +441,14 @@ export class WhatsAppSessionEngine {
       operation.reason = 'UNKNOWN_RECOVERY_STAGE';
       operation.leaseUntil = null;
       await this.saveSession(waId, session);
-      return { text: 'I kept your request, but its saved step needs attention before I can safely continue.' };
+      return { text: 'I've kept your request, but I need to check one thing before I can continue safely.' };
     } catch (error) {
       operation.status = 'BLOCKED';
       operation.reason = 'READ_ONLY_RETRY_FAILED';
       operation.leaseUntil = null;
       await this.saveSession(waId, session);
       console.warn('[blocked-operation-recovery] read retry failed:', error?.message || 'unknown');
-      return { text: 'The retry did not complete. I have kept your request and will not claim anything was ordered.' };
+      return { text: 'I couldn't finish trying again. I've kept your request and nothing has been ordered.' };
     }
   }
 
@@ -551,12 +551,12 @@ export class WhatsAppSessionEngine {
       if (currentStep) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `Welcome back. Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation is restored.\n\n${currentStep.question}\n\nYour previous answers are saved and unchanged. Reply *CANCEL* to pause this task.`
+          text: `Welcome back. I've saved your progress with ${activeJourney.destinationLabel || activeJourney.destinationId}.\n\n${currentStep.question}\n\nYour previous answers are saved and unchanged. Reply *CANCEL* to pause this task.`
         };
       }
     }
     if (activeJourney?.destinationId && (!hasMatchingClassification || !cachedJourneyIntent)) {
-      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I could not reliably interpret that message. Your saved preparation is unchanged. Please try again shortly.' };
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I couldn't understand that message. Your saved answers are unchanged. Please try again shortly.' };
     }
     if (activeJourney?.destinationId) {
       if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
@@ -570,7 +570,7 @@ export class WhatsAppSessionEngine {
           plan.status = 'AWAITING_TASK_SELECTION';
         }
         session.heavyweightJourney = null;
-        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
+        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I've paused this task. You can continue it later from your task list. Nothing was sent or changed on the official website or service.' };
       }
       if (cachedJourneyIntent?.active_journey_response?.is_help_request === true) {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
@@ -586,7 +586,7 @@ export class WhatsAppSessionEngine {
       if (classifiedNewTasks.length && activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
+          text: `You're working on task ${activeJourney.orchestrationTaskId}. To keep your progress safe, reply *CANCEL* to pause it. Then choose another task from *my tasks*. I won't switch to something else until you pause this task.`
         };
       }
       if (classifiedNewTasks.length) {
@@ -605,7 +605,7 @@ export class WhatsAppSessionEngine {
         const steps = guide?.steps || [];
         if (guide && steps.length) {
           if (/\b(?:otp|one[- ]time password|password|bank account|account number|13[- ]digit id|identity number)\b/i.test(incoming) || /\b\d{13}\b/.test(incoming)) {
-            return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please do not send ID numbers, OTPs, passwords, bank details or account numbers here. Send a general description only; I have not stored that message.' };
+            return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please don't send ID numbers, one-time codes, passwords or bank details here. Describe what you need without sharing private numbers. I haven't saved that message.' };
           }
           if (!incoming || incoming.length > 600) {
             return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please send a short answer (up to 600 characters), without private numbers or login details.' };
@@ -618,7 +618,7 @@ export class WhatsAppSessionEngine {
             const next = steps[activeJourney.stepIndex];
             return {
               type: 'HEAVYWEIGHT_GUIDE',
-              text: `Thanks, I've kept that answer in this preparation session.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, OTPs or bank details.`
+              text: `Thanks, I've saved that answer for this task.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, OTPs or bank details.`
             };
           }
           const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${activeJourney.answers[step.key] || 'Not provided'}`).join('\n');
@@ -638,7 +638,7 @@ export class WhatsAppSessionEngine {
           session.heavyweightJourney = null;
           return {
             type: 'HEAVYWEIGHT_GUIDE',
-            text: `*Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation summary*\n\n${summary}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is a preparation summary only. No application, payment, booking or submission has been made. Verify current requirements on the official channel.`
+            text: `*Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is a preparation summary only. I haven't sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
           };
         }
       }
@@ -691,8 +691,8 @@ export class WhatsAppSessionEngine {
             track: 'Track only a genuine reference or status supplied by the official provider'
           },
           fetcherOutputOrGap: `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.`,
-          finalRenderText: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live yet. No external action has been taken. No application or payment has been sent from this chat.`,
-          text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live. Nothing will be submitted or paid from this chat.`,
+          finalRenderText: `I can help you prepare for *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nmrAI isn't connected to the organisation yet. Nothing has been sent or paid.`,
+          text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nmrAI isn't connected to the organisation yet. Nothing will be sent or paid.`,
           matchesDeclaredShape: true,
           defaultCartFallback: 'N'
         };
@@ -2617,7 +2617,7 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && accountErasureTask) {
       gateSession.pendingAccountErasure = true;
       await this.saveSession(waId, gateSession);
-      return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside our control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
+      return { text: '⚠️ *Account deletion request*\n\nThis will delete your mrAI profile, saved tasks, CVs, job profile and application records, business details, saved quotes and invoices, and the saved connection to Google. mrAI will also ask Google to disconnect it.\n\nSome order and payment records may be kept without your personal details where the law or payment checks require it. Some company records may remain, but your personal contact details will be removed. If you own a restaurant page on mrAI, it will be paused and your contact details removed. Files in your Google Drive will stay there. This won't delete your WhatsApp chat history or records held by employers, banks or payment companies.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
     if (!buttonPayload && gateSession.pendingAccountErasure &&
         gateInterpretation?.ok &&
@@ -2630,14 +2630,14 @@ export class WhatsAppSessionEngine {
             waId,
             googleOAuth: this.universalExecution?.googleOAuth || null
           });
-          if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
+          if (!result.success) return { text: 'I couldn't safely access the records needed to delete your account. Nothing has been deleted yet. Please try again later.' };
           const googleNote = result.googleRevocationUnconfirmed
-            ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
+            ? '\n\n⚠️ Google didn't confirm that all access was removed. To be safe, open your Google Account, go to Security, then Connected apps, and remove mrAI there too.'
             : '';
-          return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and third-party employer/payment-provider records are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
+          return { text: '🗑️ *Your mrAI personal information has been deleted.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Some order and payment records were kept without your personal details where required. Google Drive files, WhatsApp chat history and records held by employers, banks or payment companies are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
         } catch (error) {
           console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
-          return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
+          return { text: '⚠️ Your account wasn't fully deleted. I won't tell you it was when it wasn't. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
         }
       }
       if (/^CANCEL[.! ]*$/i.test(gateText)) {
@@ -2730,7 +2730,7 @@ export class WhatsAppSessionEngine {
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
-      if (!folder) return { text: 'That folder number is not in the latest folder results. Search Drive folders again.' };
+      if (!folder) return { text: 'That folder number isn't in the list I just showed you. Please search for the folder again.' };
       try {
         const result = await this.universalExecution.googleOAuth.listDriveFiles({
           userId: waId, email: draft.accountEmail, folderId: folder.id, maxResults: 10
@@ -2738,8 +2738,8 @@ export class WhatsAppSessionEngine {
         earlyDriveSession.driveFileResults = { email: draft.accountEmail, files: result.files || [] };
         delete earlyDriveSession.driveBrowseDraft;
         await this.saveSession(waId, earlyDriveSession);
-        if (!result.files?.length) return { text: `The folder *${folder.name}* is empty, or contains no files visible to this account.` };
-        return { text: `📁 *Files in ${folder.name}*\\nAccount: ${draft.accountEmail}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`).join('\\n\\n')}\\n\\nReply with a number to open a file. Reading is read-only.` };
+        if (!result.files?.length) return { text: `The folder *${folder.name}* is empty, or you don't have access to any files in it.` };
+        return { text: `📁 *Files in ${folder.name}*\\nAccount: ${draft.accountEmail}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`).join('\\n\\n')}\\n\\nReply with a number to open a file. Opening a file won't change it.` };
       } catch (_) {
         delete earlyDriveSession.driveBrowseDraft;
         await this.saveSession(waId, earlyDriveSession);
@@ -2748,7 +2748,7 @@ export class WhatsAppSessionEngine {
     }
     if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
-      if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
+      if (!selected) return { text: 'That file number isn't in the list I just showed you. Please search Drive again.' };
       if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
         const draft = earlyDriveSession.driveManagementDraft;
         const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
@@ -2848,7 +2848,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         if (!result.files?.length) return { text: query ? `No Drive files matched "${query}".` : 'Your Google Drive has no files to show.' };
         const lines = result.files.map((file, index) =>
-          `${index + 1}. *${file.name}*\n   ${file.mimeType}\n   Modified: ${file.modifiedTime || 'Not available'}`
+          `${index + 1}. *${file.name}*\n   File type: ${file.mimeType}\n   Last changed: ${file.modifiedTime || 'Not available'}`
         );
         return { text: `📁 *Google Drive — ${accounts[0].email}*\n${lines.join('\n\n')}\n\nReply with a number to retrieve file details and, where supported, a text preview. Nothing will be edited or deleted.` };
       } catch (_) {

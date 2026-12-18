@@ -12,7 +12,7 @@ export class WhatsAppUIBuilder {
 
     return {
       type: 'FLIGHT_OPTIONS_SCREEN',
-      text: `✈️ *Flight Offer Found*\n` +
+      text: `✈️ *Flight option found*\n` +
         `───────────────\n\n` +
         `Found *${flight.airline}* ${flight.route} at *${flight.departureTime}*\n` +
         `💵 *Flight Price:* ${flightRands}\n\n` +
@@ -36,7 +36,7 @@ export class WhatsAppUIBuilder {
 
     return {
       type: 'FLIGHT_CONCIERGE_PAYMENT_SCREEN',
-      text: `Tap to pay ${totalRands} Flight & Concierge: ${paymentUrl}\n\n` +
+      text: `Pay R${totalRands} for the flight and booking help: ${paymentUrl}\n\n` +
         `📋 *Price Breakdown (Combined into One Single Total):*\n` +
         `• Airline Ticket: ${flightRands}\n` +
         `• Concierge Booking & Check-in Fee: ${feeRands}\n` +
@@ -61,7 +61,7 @@ export class WhatsAppUIBuilder {
   renderFlightHoldExpiredScreen() {
     return {
       type: 'FLIGHT_HOLD_EXPIRED_SCREEN',
-      text: `Payment not received. Your seat hold has expired. Tap here to try again or choose the free option.`,
+      text: `We haven't received your payment, so the seat is no longer being held. Try again or choose the free option.`,
       buttons: [
         { type: 'reply', reply: { id: 'search_flights_retry', title: '🔄 Search Flights Again' } }
       ]
@@ -75,7 +75,7 @@ export class WhatsAppUIBuilder {
     const feeRands = centsToRandsFormatted(feeCents);
     return {
       type: 'FLIGHT_BOOKING_FAILED_REFUNDED_SCREEN',
-      text: `Booking failed due to airline system error. Your ${feeRands} concierge fee has been refunded. Tap here to try another flight.`,
+      text: `The airline couldn't complete the booking. Your R${feeRands} booking-help fee has been refunded. Try another flight.`,
       buttons: [
         { type: 'reply', reply: { id: 'search_flights_retry', title: '✈️ Try Another Flight' } }
       ]
@@ -88,7 +88,7 @@ export class WhatsAppUIBuilder {
   renderProactiveClarificationScreen({ query, productCategory = 'Product' }) {
     return {
       type: 'PROACTIVE_CLARIFICATION_SCREEN',
-      text: `🔍 *myAI™ Intelligent Sourcing Clarification*\n` +
+      text: `🔍 *A quick question about what you're looking for*\n` +
         `───────────────\n\n` +
         `Looking for *${query}*!\n\n` +
         `To source your exact item with 0% store price markup, please specify:\n` +
@@ -145,7 +145,7 @@ export class WhatsAppUIBuilder {
       : '';
     return {
       type: 'JOBS_MATCH_SCREEN',
-      text: `💼 *Vacancy matches found*\n` +
+      text: `💼 *Jobs that may suit you*\n` +
         `────────────────────\n\n` +
         `🎯 *Your target role:* ${jobTitle || 'As discussed'}\n` +
         `📍 *Location:* ${location || 'Your preferred area'}\n` +
@@ -303,7 +303,7 @@ export class WhatsAppUIBuilder {
   renderLocationPinCaptured({ lat, lng, addressName }) {
     return {
       type: 'LOCATION_PIN_SCREEN',
-      text: `📍 *GPS Location Pin Saved*\n` +
+      text: `📍 *Your location has been saved*\n` +
         `───────────────\n\n` +
         `Latitude: *${lat.toFixed(4)}*\n` +
         `Longitude: *${lng.toFixed(4)}*\n` +
@@ -396,7 +396,7 @@ export class WhatsAppUIBuilder {
       type: 'CART_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: 'proceed_delivery', title: '🚚 Get delivery quote' } }
+        { type: 'reply', reply: { id: 'proceed_delivery', title: '🚚 See delivery price' } }
       ]
     };
   }
@@ -421,7 +421,7 @@ export class WhatsAppUIBuilder {
       type: 'DELIVERY_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: 'confirm_transport', title: '✅ Accept Delivery' } }
+        { type: 'reply', reply: { id: 'confirm_transport', title: '✅ Accept delivery' } }
       ]
     };
   }
@@ -447,7 +447,7 @@ export class WhatsAppUIBuilder {
       type: 'CONFIRM_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title: '👍 APPROVE & PAY' } },
+        { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title: '👍 Approve and pay' } },
         { type: 'reply', reply: { id: `tap_cancel_${transactionId}`, title: '❌ CANCEL' } }
       ]
     };
@@ -504,7 +504,7 @@ export class WhatsAppUIBuilder {
   renderDisputeOptionsScreen({ disputeId, vertical, issueTitle }) {
     return {
       type: 'DISPUTE_OPTIONS_SCREEN',
-      text: `🤝 *Dispute Support*\n` +
+      text: `🤝 *Help with a problem*\n` +
         `───────────────\n\n` +
         `🆔 *Ref:* ${disputeId}\n` +
         `🏷️ *Category:* ${vertical}\n` +
@@ -524,7 +524,7 @@ export class WhatsAppUIBuilder {
   renderDisputeResolutionScreen({ disputeId, resolutionMessage }) {
     return {
       type: 'DISPUTE_RESOLUTION_SCREEN',
-      text: `🌸 *Dispute Resolved*\n` +
+      text: `🌸 *Problem resolved*\n` +
         `───────────────\n\n` +
         `🆔 *Ref:* ${disputeId}\n\n` +
         `${resolutionMessage}\n\n` +
