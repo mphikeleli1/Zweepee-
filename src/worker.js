@@ -236,11 +236,14 @@ export async function completeWhatsAppInboundEvent(db, provider, messageId, toke
 
 export async function markWhatsAppInboundEventPhase(db, provider, messageId, token, phase) {
   if (!token || !['SAFE_PREPARATION', 'SESSION_MUTATION', 'SIDE_EFFECT'].includes(phase)) return;
-  await db.prepare(`UPDATE whatsapp_inbound_events
+  const updated = await db.prepare(`UPDATE whatsapp_inbound_events
     SET processing_phase=CASE WHEN processing_phase='SIDE_EFFECT' THEN 'SIDE_EFFECT' ELSE ? END,
         updated_at=?
     WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
     .bind(phase, Date.now(), provider, messageId, token).run();
+  if (Number(updated?.meta?.changes || 0) !== 1) {
+    throw new Error('WHATSAPP_INBOUND_PHASE_NOT_RECORDED');
+  }
 }
 
 export async function failWhatsAppInboundEvent(db, provider, messageId, token, retryable, error) {
