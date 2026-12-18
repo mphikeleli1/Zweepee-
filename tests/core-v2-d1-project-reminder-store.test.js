@@ -16,11 +16,11 @@ function fakeDb() {
             async run() {
               statements.push({ sql, values });
               if (/INSERT INTO core_v2_project_reminder_preferences/.test(sql)) {
-                const [projectId, workspaceId, actorId, enabled, channel, timeZone,
+                const [projectId, workspaceId, actorId, enabled, receiveEscalations, channel, timeZone,
                   leadTimes, consentedAt, revokedAt, updatedAt] = values;
                 preferences.set(projectId + '|' + actorId, {
                   project_id: projectId, workspace_id: workspaceId, actor_id: actorId,
-                  enabled, channel, time_zone: timeZone, lead_times_json: leadTimes,
+                  enabled, receive_escalations: receiveEscalations, channel, time_zone: timeZone, lead_times_json: leadTimes,
                   consented_at: consentedAt, revoked_at: revokedAt, updated_at: updatedAt
                 });
                 return { meta: { changes: 1 } };
@@ -140,7 +140,7 @@ test('reminder preference storage requires valid consent and persists only scope
   const store = createD1ProjectReminderStore(db);
   const result = await store.setPreference({
     projectId: 'project-1', workspaceId: 'workspace-1', actorId: 'actor-1',
-    enabled: true, channel: 'WHATSAPP', timeZone: 'Africa/Johannesburg',
+    enabled: true, receiveEscalations: true, channel: 'WHATSAPP', timeZone: 'Africa/Johannesburg',
     leadTimesMs: [1000, 0], consentedAt: 100, now: 100
   });
   assert.equal(result.ok, true);
@@ -149,6 +149,7 @@ test('reminder preference storage requires valid consent and persists only scope
   assert.equal(saved.actorId, 'actor-1');
   assert.deepEqual(saved.leadTimesMs, [1000, 0]);
   assert.equal(saved.consentedAt, 100);
+  assert.equal(saved.receiveEscalations, true);
 });
 
 test('reminder reconciliation is idempotent and cancels stale pending entries', async () => {
