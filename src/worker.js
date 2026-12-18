@@ -2014,13 +2014,22 @@ const worker = {
               ? googleAccountTask.entities.find(entity => entity?.type === 'capability')?.value
               : googleAccountTask.entities?.capability;
             const capabilityText = String(capabilityEntity || '').toLowerCase();
-            const capability = capabilityText.includes('gmail') ? 'gmail'
-              : capabilityText.includes('calendar') ? 'calendar'
-              : capabilityText.includes('drive') || capabilityText.includes('doc') ? 'drive'
-              : null;
+            const requestedCapabilities = [];
+            const requestsAllWorkspace = /\\b(all|everything|workspace|all services)\\b/.test(capabilityText);
+            if (requestsAllWorkspace) {
+              requestedCapabilities.push('workspace');
+            } else {
+              if (capabilityText.includes('gmail') || capabilityText.includes('mail')) requestedCapabilities.push('gmail');
+              if (capabilityText.includes('calendar')) requestedCapabilities.push('calendar');
+              if (capabilityText.includes('drive')) requestedCapabilities.push('drive');
+              if (capabilityText.includes('docs') || capabilityText.includes('document')) requestedCapabilities.push('docs');
+            }
+            const capability = requestedCapabilities.length === 0 ? null
+              : requestedCapabilities.length === 1 ? requestedCapabilities[0]
+              : [...new Set(requestedCapabilities)];
             if (!capability) {
               await transportAdapter.sendMessage(sender, {
-                text: 'Which Google service should mrAI connect? Gmail, Drive/Docs, or Calendar. Each connection asks Google only for that service’s permissions. You can say, for example, “Connect Gmail”.'
+                text: 'Which Google services would you like to connect: Gmail, Drive/Docs, Calendar, or all supported Google Workspace services? You can choose more than one, and add services later. mrAI will request only the permissions for your choices.'
               });
             } else if (!oauth) {
               await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
