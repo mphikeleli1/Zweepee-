@@ -507,7 +507,7 @@ export async function interpretMessage(env, userText, context = null) {
                 } catch (challengeError) {
                   errors.push(`${verifierModel} answer challenge: ${String(challengeError?.message || challengeError).slice(0, 80)}`);
                   interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
-                  interpretation.clarifying_question = 'I can't tell whether that answers my last question. Please explain; your saved progress is unchanged.';
+                  interpretation.clarifying_question = 'I can’t tell whether that answers my last question. Please explain; your saved progress is unchanged.';
                 }
               }
               interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'answer-challenged' };
