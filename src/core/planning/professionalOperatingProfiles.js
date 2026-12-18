@@ -297,7 +297,7 @@ export const PROFESSIONAL_OPERATING_PROFILES = Object.freeze([
       dataClasses: [['learner_identity', 'RESTRICTED_PERSONAL', 'ASSIGNED_INSTRUCTOR_AND_ADMIN'], ['guardian_information', 'RESTRICTED_PERSONAL', 'AUTHORISED_GUARDIAN_WORKFLOW'], ['vehicle_and_safety_records', 'CONFIDENTIAL_OPERATIONAL', 'SCHOOL_MANAGEMENT_AND_INSTRUCTORS']],
       integrations: ['calendar', 'document_storage', 'email', 'accounting'],
       boundaries: ['mrAI manages school administration; it does not certify driving competence, guarantee a licence outcome or replace instructor judgement.', 'Only authorised instructors assess learner readiness and provide driving instruction.', 'Learner and guardian data, vehicle safety records and test arrangements require appropriate access controls and verified official booking channels.']
-    }
+    },
     {
       id: "geology_geoscience_practice", profession: "Geologist / Geoscientist", domain: "earth_sciences",
       practiceModels: ["INDEPENDENT_GEOLOGIST","EXPLORATION_TEAM","ENVIRONMENTAL_CONSULTANCY","MINING_OR_ENERGY_OPERATOR"],
