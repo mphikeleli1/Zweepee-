@@ -2,15 +2,15 @@
  * Canonical preservation manifest for mrAI's Constitution and 18 Rule Books.
  * This is inventory metadata, NOT an executable adapter registry.
  */
-export const MRAI_CONSTITUTION_PILLARS = Object.freeze([
+export const MRAI_BRAND_IDENTITY = Object.freeze({\n  name: 'mrAI™',\n  tagline: 'Ask • Get It • Done',\n  descriptor: 'Your Personal AI Assistant on WhatsApp',\n  primaryCustomerChannel: 'whatsapp',\n  ordinaryUseRequiresSeparateApp: false\n});\n\nexport const MRAI_CONSTITUTION_PILLARS = Object.freeze([
   { id: 'compiler', name: 'The Compiler', contract: 'COMPLAINT/REQUEST -> TRIGGER -> MEMORY -> TOOLS -> UNTIL' },
   { id: 'constitution_invariants', name: 'The Constitution & The Invariants', rules: ['NO_ADVICE', 'NO_MONEY_HELD', 'NO_IMPERSONATION', 'NO_CONSENT_BYPASS', 'REGULATED_ACTS_ROUTE_TO_LICENSED_PROFESSIONALS'] },
   { id: 'rule_books', name: 'The Rule Books' },
   { id: 'consciousness', name: 'The Consciousness Layer' },
   { id: 'sentinel', name: 'The Sentinel', checks: ['TRIFECTA_BREACHES', 'EGRESS_ALLOWLIST', 'BLAST_RADIUS_CAPS'] },
   { id: 'financial_identity', name: 'The Financial Identity Layer' },
-  { id: 'share_extension', name: 'The Share Extension', targetPlatforms: ['iOS', 'Android'] },
-  { id: 'whatsapp_native', name: 'The WhatsApp-Native Interface' },
+  { id: 'share_extension', name: 'Optional Share Extension', targetPlatforms: ['iOS', 'Android'], role: 'OPTIONAL_SUPPORTING_ENTRY_POINT' },
+  { id: 'whatsapp_native', name: 'The Primary WhatsApp Customer Home' },
   { id: 'one_tap_approval', name: 'The One-Tap Approval Gate' }
 ].map(Object.freeze));
 
@@ -70,7 +70,7 @@ export const MRAI_HEAVYWEIGHT_ANCHOR_IDS = Object.freeze([
 ]);
 
 export const MRAI_CORE_MIGRATION_INVARIANTS = Object.freeze([
-  'CORE_IS_THE_SINGLE_NATURAL_LANGUAGE_INGRESS_AND_FOLLOW_UP_GATE',
+  'WHATSAPP_IS_THE_PRIMARY_CUSTOMER_HOME',\n  'ORDINARY_CUSTOMER_USE_DOES_NOT_REQUIRE_A_SEPARATE_MRAI_APP',\n  'EXTERNAL_HANDOFFS_RETURN_THE_CUSTOMER_TO_WHATSAPP_WHEN_POSSIBLE',\n  'BROAD_PORTFOLIO_REMAINS_IN_SCOPE_WHEN_LAWFUL_AND_VIABLE',\n  'CORE_IS_THE_SINGLE_NATURAL_LANGUAGE_INGRESS_AND_FOLLOW_UP_GATE',
   'AI_INTERPRETS_AND_PLANS_ONLY',
   'DETERMINISTIC_VALIDATED_CODE_EXECUTES',
   'NO_SERVICE_OR_RULE_BOOK_IS_DROPPED_DURING_MIGRATION',
