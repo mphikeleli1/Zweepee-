@@ -135,7 +135,7 @@ test('public tenders use their distinct Core intent and the existing preparation
   cacheTask(engine, request, 'PUBLIC_TENDERS');
   const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.ok(result);
-  assert.match(result.finalRenderText, /etenders\\.gov\\.za/i);
+  assert.match(result.finalRenderText, /etenders\.gov\.za/i);
   assert.match(result.finalRenderText, /No external action has been taken/i);
 });
 
