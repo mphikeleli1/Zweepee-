@@ -101,7 +101,7 @@ test('multi-request summaries translate internal service states into plain langu
 
 test('public-service guides explain common short forms instead of assuming prior knowledge', () => {
   assert.match(HEAVYWEIGHT_GUIDES.SASSA.steps[0].question, /Social Relief of Distress \(SRD\)/);
-  assert.match(HEAVYWEIGHT_GUIDES.TENDERS.steps[2].question, /government's supplier list/);
+  assert.match(HEAVYWEIGHT_GUIDES.TENDERS.steps[2].question, /government supplier list/);
   assert.match(HEAVYWEIGHT_GUIDES.HEALTH.steps[0].question, /essential medical treatment/);
   assert.match(HEAVYWEIGHT_GUIDES.BUSINESS_REGULATORY.steps[0].question, /Construction Industry Development Board \(CIDB\)/);
 });
@@ -114,8 +114,8 @@ test('professional questions explain specialist short forms when first introduce
   assert.match(architect, /South African Council for the Architectural Profession \(SACAP\)/);
 
   const factory = getWorkHistoryQuestions({ data: { targetRole: 'factory manager' } }).map(item => item.prompt).join(' ');
-  assert.match(factory, /enterprise resource planning \(ERP\)/);
-  assert.match(factory, /manufacturing execution systems \(MES\)/);
+  assert.match(factory, /personal protective equipment \(PPE\)/);
+  assert.match(factory, /machine-isolation rules/);
 });
 
 test('payment messages use everyday language and do not claim identity verification', () => {
