@@ -190,7 +190,7 @@ export const PROFESSIONAL_OPERATING_PROFILES = Object.freeze([
         ['lesson_delivery', 'Lessons and attendance', ['lesson_plan', 'timetable_event', 'attendance_record', 'learning_resource'], ['prepare_lesson', 'schedule_session', 'record_attendance']],
         ['progress_reporting', 'Progress and family communication', ['progress_observation', 'assessment_record', 'guardian_update'], ['record_observation', 'prepare_progress_update', 'request_tutor_review']]
       ],
-      dataClasses: [['learner_identity', 'RESTRICTED_CHILD_PERSONAL', 'ASSIGNED_EDUCATOR_ONLY'], ['learning_records', 'CONFIDENTIAL_EDUCATION', 'LEARNER_TEAM_BY_ROLE'], ['guardian_records', 'RESTRICTED_PERSONAL', 'AUTHORised_GUARDIAN_WORKFLOW']],
+      dataClasses: [['learner_identity', 'RESTRICTED_CHILD_PERSONAL', 'ASSIGNED_EDUCATOR_ONLY'], ['learning_records', 'CONFIDENTIAL_EDUCATION', 'LEARNER_TEAM_BY_ROLE'], ['guardian_records', 'RESTRICTED_PERSONAL', 'AUTHORISED_GUARDIAN_WORKFLOW']],
       integrations: ['calendar', 'document_storage', 'email', 'accounting'],
       boundaries: ['mrAI supports learning administration; it does not replace teacher judgement, diagnose learning conditions or guarantee educational outcomes.', 'Child data and guardian communications require appropriate consent, safeguarding controls and restricted access.', 'Educators approve learner assessments, progress conclusions and communications about sensitive concerns.']
     },
