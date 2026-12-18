@@ -426,6 +426,159 @@ const packs = [
     capabilities: ['project.work','project.resources','project.evidence','business.records'], tools: ['sage_accounting'],
     boundaries: ['No legal, medical or bereavement counselling advice.','Only authorised officials issue official certificates and make statutory determinations.','Treat family and deceased-person records as highly sensitive and restrict access accordingly.']
   }
+,
+  {
+    id: 'industrial_organisational_psychology', profileId: 'industrial_psychology_practice', name: 'Industrial and organisational psychology practice',
+    focus: ['organisational_client_intake','job_analysis_and_role_profiles','assessment_administration_tracking','talent_and_development_projects','organisational_diagnostics_admin','feedback_and_report_review','consent_and_confidentiality','supervision_and_quality'],
+    workflow: [['engagement_setup','Register client mandate, objectives, scope, stakeholders and consent requirements.'],['role_and_work_analysis','Coordinate job-analysis evidence, role profiles and stakeholder review.'],['assessment_operations','Track authorised instruments, bookings, administration status and secure materials.'],['development_projects','Coordinate coaching, leadership and organisational development deliverables.'],['report_review','Prepare administrative report packs and route all interpretation to qualified practitioner.'],['closure','Track feedback, approvals, retention and follow-up commitments.']],
+    artifacts: [['role_profile','Role purpose, responsibilities, source evidence, reviewer and version.'],['assessment_admin_record','Authorised instrument reference, practitioner, consent, session and completion status.'],['engagement_deliverable','Client outcome, owner, due date, evidence and practitioner approval.']],
+    capabilities: ['project.work','project.evidence','project.decisions','business.records'], tools: ['sage_accounting','microsoft_365'],
+    boundaries: ['No psychometric interpretation, diagnosis, suitability recommendation or professional opinion.','Only qualified practitioners select, administer, score, interpret and sign off assessments and reports.']
+  },
+  {
+    id: 'construction_delivery', profileId: 'construction_project_practice', name: 'Construction project delivery and site controls',
+    focus: ['contract_and_scope_register','work_packages_and_programme','site_diaries_and_progress','subcontractor_coordination','materials_and_procurement','inspection_and_test_plans','nonconformance_and_snagging','payment_and_change_records'],
+    workflow: [['mobilisation','Coordinate site establishment, permits, roles, logistics and approved baseline.'],['programme_control','Track work packages, dependencies, lookaheads, constraints and progress evidence.'],['site_reporting','Capture daily diaries, labour, plant, weather, instructions and photos.'],['quality_control','Track inspections, hold points, defects, NCRs and approved closure.'],['commercial_control','Track variations, claims, procurement commitments and certified payment status.'],['handover','Coordinate completion evidence, manuals, training, defects and acceptance.']],
+    artifacts: [['site_diary','Date, location, work performed, crew, plant, weather, instructions and evidence.'],['inspection_request','Work package, inspection point, criteria reference, requested time and authorised outcome.'],['variation_record','Instruction, scope impact, time/cost assessment owner and approval state.']],
+    capabilities: ['project.work','project.dependencies','project.resources','project.procurement','project.change_control','project.evidence'], tools: ['autodesk_construction_cloud','autocad'],
+    boundaries: ['No engineering design, safety certification, quality certification or statutory professional sign-off.','Only authorised construction and built-environment professionals approve technical work, inspections and payment certification.']
+  },
+  {
+    id: 'rental_property_management', profileId: 'rental_property_operations', name: 'Rental property and portfolio management',
+    focus: ['property_and_unit_register','tenant_enquiry_and_viewings','application_and_lease_admin','rent_schedule_and_reconciliation','maintenance_and_supplier_jobs','inspection_and_condition_reports','owner_statements','renewal_and_exit_checklists'],
+    workflow: [['portfolio_setup','Register properties, units, owners, mandates and responsible managers.'],['leasing','Coordinate enquiries, viewings, application status and lease document workflow.'],['rent_operations','Track rent schedules, invoices, claimed payments and verified settlement evidence.'],['maintenance','Log faults, triage administratively, assign approved suppliers and capture completion evidence.'],['inspections','Schedule inspections and retain condition reports and photos.'],['renewal_and_exit','Coordinate renewal dates, notices supplied by authorised parties, handover and deposit reconciliation evidence.']],
+    artifacts: [['property_unit','Property, unit, owner, occupancy state and access restrictions.'],['maintenance_job','Issue, location, urgency supplied by reporter, supplier, approval and completion evidence.'],['rent_ledger_item','Period, amount, invoice reference, claimed status and verified payment evidence.']],
+    capabilities: ['project.work','project.resources','project.evidence','business.records','business.reporting'], tools: ['sage_accounting','xero'],
+    boundaries: ['No legal, tax, investment or financial advice and no legal determination of tenant rights.','Payment is not marked settled without trusted evidence; access to tenant data is purpose-limited.']
+  },
+  {
+    id: 'legal_matter_operations', profileId: 'law_practice', name: 'Legal practice and matter administration',
+    focus: ['matter_intake_and_conflicts','client_mandate_and_scope','court_deadline_register','matter_workplan','document_version_and_privilege','filing_and_service_receipts','billing_and_trust_admin','matter_closure_and_retention'],
+    workflow: [['intake','Capture prospective matter metadata and route conflict checks to authorised lawyer.'],['mandate','Track signed engagement scope, responsible practitioner and client instructions.'],['matter_plan','Coordinate tasks, deadlines, hearings, documents and responsible team.'],['filing_admin','Prepare filing packs and track official receipt/acceptance evidence.'],['review_and_billing','Route all legal content for lawyer review and coordinate approved billing records.'],['closure','Track final deliverables, client handover, outstanding funds and retention.']],
+    artifacts: [['matter_record','Matter ID, client, scope, responsible lawyer, status and access class.'],['deadline_record','Source document, date, event type, responsible lawyer and verification.'],['filing_receipt','Court/authority, filing reference, timestamp and authoritative receipt.']],
+    capabilities: ['project.work','project.dependencies','project.evidence','business.records'], tools: ['microsoft_365'],
+    boundaries: ['No legal advice, legal interpretation, strategy, representation or filing approval.','Only authorised legal practitioners approve advice, pleadings, settlements and filings; privilege must be preserved.']
+  },
+  {
+    id: 'chartered_accountancy', profileId: 'chartered_accountancy_practice', name: 'Chartered accountancy and assurance practice',
+    focus: ['engagement_acceptance','independence_and_conflict_checks','audit_planning_admin','evidence_request_and_tracking','working_paper_review','financial_statement_versioning','tax_obligation_tracking','partner_signoff_and_quality'],
+    workflow: [['engagement','Track acceptance, scope, independence declarations and engagement leadership.'],['planning','Coordinate audit/tax/accounting work programmes and materiality decisions supplied by practitioners.'],['evidence','Issue requests, register source documents, track completeness and provenance.'],['review','Coordinate working-paper review notes and resolution evidence.'],['reporting','Prepare draft report packs and route conclusions to responsible CA/RA.'],['signoff','Record authorised sign-off, filing receipt and retention evidence.']],
+    artifacts: [['engagement_record','Client, period, scope, team, independence and approval status.'],['audit_evidence_item','Assertion/area, source, received date, preparer and reviewer status.'],['review_note','Working paper, finding, owner, response and closure approval.']],
+    capabilities: ['project.work','project.evidence','project.decisions','business.records'], tools: ['sage_accounting','xero','quickbooks'],
+    boundaries: ['No audit opinion, tax position, accounting treatment or assurance conclusion.','Only appropriately authorised practitioners approve technical conclusions, statutory filings and signed reports.']
+  },
+  {
+    id: 'audit_assurance', profileId: 'audit_assurance_practice', name: 'Audit and assurance engagement delivery',
+    focus: ['engagement_scope_and_independence','risk_assessment_workpaper_tracking','sampling_and_evidence_register','control_test_schedule','exceptions_and_findings','review_notes','report_draft_and_approval','quality_and_retention'],
+    workflow: [['engagement_setup','Register scope, criteria, period, team and independence approvals.'],['planning','Track risk assessment inputs, audit programme and approved sampling plan.'],['fieldwork','Coordinate requests, evidence, walkthroughs and test execution records.'],['exceptions','Register factual exceptions and route evaluation to engagement leaders.'],['review','Track reviewer notes, responses and evidence of resolution.'],['reporting','Prepare draft outputs and record authorised report release.']],
+    artifacts: [['test_record','Control/assertion, procedure, sample reference, evidence and reviewer.'],['finding_record','Criteria source, observed fact, evidence, owner response and disposition.'],['report_release','Report version, engagement partner approval and recipient.']],
+    capabilities: ['project.work','project.evidence','project.decisions'], tools: ['sage_accounting','xero'],
+    boundaries: ['No audit opinion, assurance conclusion or independence determination.','Engagement leaders and authorised practitioners retain responsibility for procedures, findings and reports.']
+  },
+  {
+    id: 'medical_practice_operations', profileId: 'medical_practice_administration', name: 'Medical practice administration and operations',
+    focus: ['practice_and_provider_roster','patient_registration_and_consent','appointment_and_room_capacity','referral_and_authorisation_tracking','claims_and_remittance_admin','equipment_and_stock_records','complaint_and_followup_tracking','clinical_access_governance'],
+    workflow: [['practice_setup','Register providers, services, rooms, hours and administrative roles.'],['patient_admin','Coordinate registration, consent status and patient contact preferences.'],['appointments','Manage bookings, capacity, reminders and attendance.'],['referrals','Track incoming/outgoing referral documents and clinician review status.'],['claims','Prepare administrative claim packs and reconcile remittance evidence.'],['governance','Track complaints, equipment checks and restricted record access.']],
+    artifacts: [['provider_roster','Provider, role, availability, service and credential verification reference.'],['referral_tracking','Referrer, destination, date, receipt and clinician owner.'],['claim_record','Payer, service reference, submission status and remittance evidence.']],
+    capabilities: ['project.work','project.resources','project.evidence','business.records'], tools: ['sage_accounting','microsoft_365'],
+    boundaries: ['No diagnosis, triage, treatment, prescribing or medical advice.','Clinical decisions and clinical records remain under authorised healthcare professionals.']
+  },
+  {
+    id: 'estate_agency_sales', profileId: 'estate_agency_operations', name: 'Estate agency sales and lettings operations',
+    focus: ['mandate_and_compliance_register','property_listing_and_media','lead_and_buyer_requirements','viewing_and_feedback','offer_and_condition_tracking','transfer_milestone_tracking','commission_pipeline','aftercare_and_renewals'],
+    workflow: [['mandates','Track mandate, seller authority, compliance checklist and listing owner.'],['listing','Coordinate media, descriptions, approvals and listing publication status.'],['leads','Match declared buyer/tenant requirements to listings and route enquiries.'],['viewings','Schedule viewings, capture feedback and manage follow-up.'],['transactions','Track offers, conditions, transfer milestones and conveyancer updates.'],['commission','Prepare commission records and reconcile against transaction evidence.']],
+    artifacts: [['mandate_record','Property, client authority, term, scope and compliance status.'],['viewing_record','Property, prospect, agent, date, feedback and next action.'],['transaction_milestone','Offer/condition/transfer event, responsible party and source evidence.']],
+    capabilities: ['project.work','project.evidence','business.records','business.reporting'], tools: ['salesforce','sage_accounting'],
+    boundaries: ['No legal, valuation, credit or investment advice.','Offers, mandates, disclosures and transaction decisions require authorised human approval.']
+  },
+  {
+    id: 'trade_contractor_operations', profileId: 'trades_service_business', name: 'Trade contractor job and service operations',
+    focus: ['service_catalogue_and_coverage','job_intake_and_site_assessment','quote_and_customer_approval','crew_and_calendar_dispatch','materials_and_supplier_tracking','job_card_and_quality_check','certificate_and_handover_tracking','warranty_and_rework'],
+    workflow: [['job_intake','Capture customer request, site, service type and urgency as reported.'],['site_assessment','Schedule site visit and collect photos/measurements for tradesperson review.'],['quote','Prepare quote draft and require customer approval before work commitment.'],['dispatch','Assign qualified crew, approved materials and schedule.'],['delivery','Track job card, progress, inspection and completion evidence.'],['handover','Route certificates and compliance sign-off to authorised tradesperson.']],
+    artifacts: [['job_card','Job ID, scope, site, crew, materials, status and evidence.'],['quote_version','Line items, assumptions, exclusions, expiry and customer approval.'],['completion_pack','Work completed, tests/evidence, certificate reference and handover.']],
+    capabilities: ['project.work','project.resources','project.procurement','project.evidence','business.records'], tools: ['sage_accounting'],
+    boundaries: ['No electrical, gas, plumbing, structural or other regulated technical advice or certification.','Only appropriately qualified tradespeople approve technical work, testing and certificates.']
+  },
+  {
+    id: 'education_tutoring', profileId: 'tutoring_education_practice', name: 'Tutoring and education provider operations',
+    focus: ['learner_and_guardian_admin','subject_and_level_catalogue','diagnostic_and_learning_goals_admin','lesson_and_tutor_scheduling','attendance_and_progress_records','learning_material_versioning','assessment_and_feedback_admin','fees_and_renewals'],
+    workflow: [['learner_intake','Register learner, guardian authority, grade/subject and learning goals.'],['learning_plan','Coordinate tutor-approved goals, sessions and resources.'],['delivery','Schedule lessons, capture attendance and assign follow-up work.'],['progress','Track learner work and tutor-entered progress observations.'],['feedback','Prepare progress summaries for tutor review and guardian release.']],
+    artifacts: [['learner_profile','Learner reference, guardian authority, subjects and access restrictions.'],['lesson_record','Tutor, topic, resources, attendance and next actions.'],['progress_observation','Tutor-entered observation, date, evidence and review status.']],
+    capabilities: ['project.work','project.resources','business.records'], tools: ['microsoft_365'],
+    boundaries: ['No psychological diagnosis, high-stakes assessment or unsupported claims about learner ability.','Educators retain responsibility for teaching, assessment and safeguarding decisions.']
+  },
+  {
+    id: 'recruitment_agency_operations', profileId: 'recruitment_agency_operations', name: 'Recruitment agency candidate and vacancy operations',
+    focus: ['client_vacancy_intake','candidate_consent_and_profile','skills_and_evidence_register','shortlist_workflow','interview_and_feedback','placement_milestones','client_communication_controls','retention_and_deletion'],
+    workflow: [['vacancy_intake','Capture employer-provided role requirements, terms and selection criteria.'],['candidate_intake','Collect candidate-declared profile and consent for specific sharing.'],['matching','Prepare evidence-linked shortlist suggestions for recruiter review.'],['interviews','Coordinate interview schedules and record authorised feedback.'],['placement','Track offer and onboarding milestones without representing employment as final until confirmed.'],['retention','Apply consent, access, retention and deletion workflows.']],
+    artifacts: [['vacancy_record','Role, requirements source, employer contact and status.'],['candidate_share_record','Candidate, recipient, exact fields, consent scope and timestamp.'],['interview_feedback','Interviewer, criteria, feedback source and review status.']],
+    capabilities: ['project.work','project.evidence','business.records'], tools: ['salesforce','microsoft_365'],
+    boundaries: ['No discriminatory ranking or automated hiring decision.','Candidate data is shared only with specific consent and lawful authority; employers make hiring decisions.']
+  },
+  {
+    id: 'beauty_wellness_operations', profileId: 'beauty_wellness_business', name: 'Beauty, salon and wellness practice operations',
+    focus: ['service_menu_and_duration','practitioner_roster_and_capacity','booking_and_reminder','client_preferences_and_consent','stock_and_product_batch_tracking','treatment_room_readiness','membership_and_package_admin','rebooking_and_feedback'],
+    workflow: [['service_setup','Register services, durations, practitioners, rooms and booking constraints.'],['client_booking','Coordinate availability, bookings, deposits and reminders.'],['service_readiness','Track room, equipment and product stock readiness.'],['client_followup','Record consented preferences, feedback and rebooking requests.'],['business_admin','Track package balances, invoices and verified payment evidence.']],
+    artifacts: [['service_record','Service, duration, resource needs and approved description.'],['booking_record','Client, service, practitioner, room, date and confirmation source.'],['product_batch','Product, supplier, batch, expiry and stock status.']],
+    capabilities: ['project.work','project.resources','business.records','business.reporting'], tools: ['sage_accounting'],
+    boundaries: ['No medical, dermatological or therapeutic advice and no claims beyond approved service scope.','Client health-related disclosures require restricted access and appropriate professional handling.']
+  },
+  {
+    id: 'automotive_workshop', profileId: 'automotive_service_operations', name: 'Automotive workshop and service-centre operations',
+    focus: ['vehicle_and_customer_intake','job_card_and_diagnosis_routing','parts_and_supplier_tracking','technician_bay_scheduling','repair_authorisation','quality_control_and_road_test_records','warranty_and_comeback','invoice_and_handover'],
+    workflow: [['vehicle_intake','Capture vehicle identifiers, customer concern and condition evidence.'],['job_planning','Open job card, allocate bay/technician and track parts availability.'],['authorisation','Present estimate and obtain customer approval before chargeable work.'],['repair_tracking','Record work status and route technical diagnosis to technician.'],['quality_check','Track approved inspections, road-test records and unresolved defects.'],['handover','Prepare invoice, warranty documents and customer acknowledgement.']],
+    artifacts: [['vehicle_job','Vehicle reference, odometer as recorded, customer concern and job status.'],['repair_authorisation','Estimate version, scope, customer approval and timestamp.'],['parts_record','Part, supplier, batch/serial, order and receipt evidence.']],
+    capabilities: ['project.work','project.resources','project.procurement','project.evidence','business.records'], tools: ['sage_accounting'],
+    boundaries: ['No remote diagnosis, roadworthiness certification or safety-critical repair instruction.','Qualified technicians approve diagnosis, repair quality and roadworthiness outcomes.']
+  },
+  {
+    id: 'cleaning_facility_operations', profileId: 'cleaning_facility_operations', name: 'Cleaning and facilities management operations',
+    focus: ['site_and_service_scope','cleaning_schedule_and_rosters','task_and_area_checklists','consumable_and_equipment_stock','inspection_and_quality_scores','incident_and_corrective_actions','client_sla_reporting','contract_renewal'],
+    workflow: [['site_setup','Register sites, service scope, zones, access rules and client contacts.'],['rosters','Coordinate shifts, teams, leave and cover.'],['service_execution','Track area checklists, completion evidence and exceptions.'],['quality','Schedule inspections and corrective actions.'],['supplies','Track consumables, equipment, maintenance and replenishment.'],['client_reporting','Prepare SLA and service reports from verified checks.']],
+    artifacts: [['site_zone','Site, zone, service frequency, access and responsible team.'],['cleaning_check','Checklist version, area, operator, timestamp and evidence.'],['quality_finding','Inspection criteria, observed issue, owner and closure evidence.']],
+    capabilities: ['project.work','project.resources','project.evidence','business.reporting'], tools: ['microsoft_365','sage_accounting'],
+    boundaries: ['No hazardous-material handling or occupational-safety advice.','Specialist chemical use, regulated waste and safety procedures require approved organisational policies and trained personnel.']
+  },
+  {
+    id: 'brokerage_operations', profileId: 'brokerage_practice', name: 'Brokerage and intermediary practice operations',
+    focus: ['client_and_mandate_intake','provider_product_register','needs_factfind_admin','quote_and_comparison_tracking','disclosure_and_consent','application_and_policy_status','renewal_and_claims_tracking','commission_reconciliation'],
+    workflow: [['client_intake','Capture client mandate, consent and administrative fact-find status.'],['provider_market','Register provider products and source/version of product information.'],['comparison_pack','Prepare factual comparison documents from verified provider data for adviser review.'],['application_tracking','Track submission and authoritative provider status.'],['renewals_and_claims','Coordinate renewal reminders and claims document routing.'],['commission','Reconcile provider statements and commission evidence.']],
+    artifacts: [['mandate_record','Client, scope, provider access and consent.'],['product_source_record','Provider, product version, date, source and limitations.'],['application_status','Provider reference, submission receipt, current status and last verification.']],
+    capabilities: ['project.work','project.evidence','business.records','business.reporting'], tools: ['salesforce','sage_accounting'],
+    boundaries: ['No insurance, credit, investment or financial advice and no product recommendation.','Only appropriately authorised intermediaries provide regulated advice and approve disclosures or submissions.']
+  },
+  {
+    id: 'driving_school_operations', profileId: 'driving_school_operations', name: 'Driving school and instructor operations',
+    focus: ['learner_and_guardian_admin','instructor_and_vehicle_roster','lesson_booking_and_attendance','curriculum_progress_tracking','vehicle_maintenance_and_licence_expiry','test_booking_status','lesson_payment_admin','learner_feedback'],
+    workflow: [['learner_intake','Register learner, contact authority and declared licence stage.'],['instructor_allocation','Coordinate instructor, vehicle, location and availability.'],['lesson_delivery','Track lessons, attendance and instructor-entered progress.'],['readiness_admin','Track document checklists and learner-requested test booking status.'],['fleet','Monitor vehicle maintenance and document expiry.']],
+    artifacts: [['lesson_record','Learner, instructor, vehicle, duration, attendance and instructor notes.'],['vehicle_readiness','Vehicle, inspection evidence, maintenance status and expiry.'],['test_booking','Authority/provider, learner, date, reference and confirmation source.']],
+    capabilities: ['project.work','project.resources','project.evidence','business.records'], tools: ['microsoft_365'],
+    boundaries: ['No guarantee of test outcomes or official licence status.','Only authorised instructors assess driving competence; official licensing decisions belong to the relevant authority.']
+  },
+  {
+    id: 'town_planning', profileId: 'town_planning_practice', name: 'Town and urban planning project coordination',
+    focus: ['spatial_policy_and_site_register','land_use_application_tracker','zoning_and_scheme_reference','specialist_study_coordination','public_participation_register','authority_comment_and_condition_tracking','appeal_and_decision_status','implementation_monitoring'],
+    workflow: [['site_and_policy','Register site, spatial context, policy sources and project scope.'],['application','Track application documents, submission completeness and authority reference.'],['specialist_inputs','Coordinate transport, environmental, heritage and infrastructure studies.'],['participation','Track notices, submissions, objections and response records.'],['decision_tracking','Record authority decisions, conditions, dates and appeal status from source documents.'],['implementation','Track conditions and milestones without interpreting legal effect.']],
+    artifacts: [['planning_application','Site, applicant, application type, authority reference and status source.'],['public_submission','Submitter, date, issue, response owner and evidence.'],['approval_condition','Exact source reference, condition owner, due date and completion evidence.']],
+    capabilities: ['project.work','project.dependencies','project.evidence','project.reports'], tools: ['arcgis','qgis'],
+    boundaries: ['No land-use rights opinion, statutory interpretation or planning approval.','Registered planners and competent authorities make planning judgements and statutory decisions.']
+  },
+  {
+    id: 'social_work_case_coordination', profileId: 'social_work_ngopractice', name: 'Social work and NGO casework coordination',
+    focus: ['referral_and_consent_intake','case_assignment_and_supervision','service_plan_milestones','beneficiary_support_and_referrals','safeguarding_escalation_tracking','grant_and_funder_deliverables','outcome_and_impact_records','confidential_case_retention'],
+    workflow: [['referral_intake','Record referral source, consent status, urgency as reported and case owner.'],['case_assignment','Assign authorised caseworker and supervisor with confidentiality controls.'],['service_coordination','Track agreed service actions, referrals and appointments.'],['safeguarding','Route safeguarding concerns through approved professional and statutory escalation paths.'],['programme_reporting','Aggregate de-identified programme outputs and funder deliverables.'],['case_closure','Record closure decision by authorised social worker and retention controls.']],
+    artifacts: [['case_record','Restricted case ID, authorised handler, consent scope and status.'],['referral_record','Provider, service, referral date, consent and receipt.'],['programme_outcome','Defined indicator, collection method, period and de-identification status.']],
+    capabilities: ['project.work','project.resources','project.evidence','project.reports'], tools: ['microsoft_365'],
+    boundaries: ['No counselling, risk assessment, child-protection determination or social-work advice.','Sensitive case records require strict role/case access; qualified social workers own professional and safeguarding decisions.']
+  },
+  {
+    id: 'school_operations', profileId: 'school_operations', name: 'School and education institution operations',
+    focus: ['academic_calendar_and_terms','staff_and_class_timetables','learner_enrolment_admin','curriculum_and_assessment_schedule','parent_communication_controls','attendance_and_support_referrals','facilities_and_resource_register','school_governance_reporting'],
+    workflow: [['term_setup','Coordinate term dates, calendar, timetable and approved school priorities.'],['learner_admin','Track enrolment documents, class allocation and authorised contacts.'],['teaching_operations','Coordinate curriculum plans, assessment dates and resource requirements.'],['attendance','Track attendance records and route support concerns to authorised staff.'],['parent_communications','Prepare approved notices and maintain recipient/privacy controls.'],['governance','Coordinate policy review, meetings, actions and school reporting.']],
+    artifacts: [['term_plan','Term, dates, timetable version, owner and approval.'],['assessment_schedule','Subject, grade, date, assessment owner and approved version.'],['learner_admin_record','Learner reference, guardian authority, class and access class.']],
+    capabilities: ['project.work','project.resources','project.evidence','project.reports'], tools: ['microsoft_365'],
+    boundaries: ['No learner diagnosis, disciplinary determination or high-stakes academic decision.','Learner records require strict privacy controls; educators and school leadership retain professional decisions.']
+  }
 ].map((pack) => freeze(pack)));
 
 const PACK_BY_ID = new Map(packs.map((pack) => [pack.id, pack]));
