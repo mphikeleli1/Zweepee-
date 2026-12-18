@@ -10,6 +10,7 @@ const REF = /^ev:[A-Za-z0-9_-]{16,128}$/;
 const STATES = new Set(['INITIATED','QUARANTINED','SCANNING','AVAILABLE','REJECTED','DELETE_PENDING','DELETED']);
 const CLASSIFICATIONS = new Set(['INTERNAL','CONFIDENTIAL','RESTRICTED']);
 const TRANSITION_FIELDS = new Set(['status','quarantineRef','storageRef','sha256','contentType','byteLength','scanProvider','scanResult','rejectionCode']);
+const EVIDENCE_KINDS = new Set(['DOCUMENT','IMAGE','CERTIFICATE','INSPECTION','PHOTO','REPORT','RECEIPT','OTHER']);
 const TRANSITIONS = Object.freeze({
   INITIATED: new Set(['QUARANTINED','REJECTED','DELETE_PENDING']),
   QUARANTINED: new Set(['SCANNING','REJECTED','DELETE_PENDING']),
@@ -28,7 +29,9 @@ function rowToRecord(row) {
     version: row.version, quarantineRef: row.quarantine_ref, storageRef: row.storage_ref,
     sha256: row.sha256, contentType: row.content_type, byteLength: row.byte_length,
     scanProvider: row.scan_provider, scanResult: row.scan_result,
-    rejectionCode: row.rejection_code, createdAt: row.created_at, updatedAt: row.updated_at
+    rejectionCode: row.rejection_code, registrationStatus:row.registration_status || 'NOT_REQUIRED',
+    registrationTitle:row.registration_title || null, registrationKind:row.registration_kind || null,
+    registrationWorkItemId:row.registration_work_item_id || null, createdAt: row.created_at, updatedAt: row.updated_at
   };
 }
 function validTransition(next) {
@@ -47,15 +50,17 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
     async create(record) {
       if (!validIdentity(record) || !CLASSIFICATIONS.has(record.classification) ||
           record.status !== 'INITIATED' || record.version !== 1 ||
+          !['NOT_REQUIRED','PENDING'].includes(record.registrationStatus || 'NOT_REQUIRED') ||
+          ((record.registrationStatus === 'PENDING') && (!validIdentity({evidenceId:record.evidenceId,projectId:record.projectId,workspaceId:record.workspaceId,ownerActorId:record.ownerActorId}) || typeof record.registrationTitle !== 'string' || !record.registrationTitle.trim() || record.registrationTitle.trim().length > 240 || !EVIDENCE_KINDS.has(record.registrationKind) || (record.registrationWorkItemId != null && !ID.test(record.registrationWorkItemId))) ) ||
           !Number.isSafeInteger(record.createdAt) || record.createdAt < 0 || record.updatedAt !== record.createdAt) {
         return { ok: false, code: 'PROJECT_EVIDENCE_RECORD_INVALID' };
       }
       try {
         const insert = db.prepare(
-          `INSERT INTO ${TABLE} (evidence_id, project_id, workspace_id, owner_actor_id, classification, status, version, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'INITIATED', 1, ?, ?)`
+          `INSERT INTO ${TABLE} (evidence_id, project_id, workspace_id, owner_actor_id, classification, status, version, registration_status, registration_title, registration_kind, registration_work_item_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'INITIATED', 1, ?, ?, ?, ?, ?, ?)`
         ).bind(record.evidenceId, record.projectId, record.workspaceId, record.ownerActorId,
-          record.classification, record.createdAt, record.updatedAt);
+          record.classification, record.registrationStatus || 'NOT_REQUIRED', record.registrationTitle || null, record.registrationKind || null, record.registrationWorkItemId || null, record.createdAt, record.updatedAt);
         if (auditStore) {
           if (typeof auditStore.prepareAppend !== 'function' || typeof db.batch !== 'function')
             return { ok:false, code:'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE', retrySafe:false };
@@ -93,6 +98,30 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
       } catch (_) {
         return { ok:false, code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE', retrySafe:true };
       }
+    },
+    async listPendingRegistrations({ limit = 50 } = {}) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return { ok:false, code:'PROJECT_EVIDENCE_QUERY_INVALID' };
+      try {
+        const result = await db.prepare(
+          `SELECT * FROM ${TABLE} WHERE status = 'AVAILABLE' AND registration_status = 'PENDING'
+           ORDER BY updated_at ASC, evidence_id ASC LIMIT ?`
+        ).bind(limit).all();
+        return { ok:true, records:(result?.results || []).map(rowToRecord) };
+      } catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE', retrySafe:true }; }
+    },
+    async markRegistered({ evidenceId, projectId, workspaceId } = {}) {
+      if (![evidenceId,projectId,workspaceId].every(v => ID.test(v || ''))) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID' };
+      try {
+        const result = await db.prepare(
+          `UPDATE ${TABLE} SET registration_status = 'REGISTERED'
+           WHERE evidence_id = ? AND project_id = ? AND workspace_id = ?
+             AND status = 'AVAILABLE' AND registration_status = 'PENDING'`
+        ).bind(evidenceId,projectId,workspaceId).run();
+        if (Number(result?.meta?.changes || 0) === 1) return { ok:true, status:'REGISTERED' };
+        const current = await this.get({ evidenceId,projectId,workspaceId });
+        if (current?.status === 'AVAILABLE' && current.registrationStatus === 'REGISTERED') return { ok:true, duplicate:true, status:'REGISTERED' };
+        return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_STATE_CONFLICT' };
+      } catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_LEDGER_UNAVAILABLE', retrySafe:true }; }
     },
     async transition({ evidenceId, projectId, workspaceId, expectedVersion, next, now, actorId } = {}) {
       if (![evidenceId, projectId, workspaceId].every(v => ID.test(v || '')) ||
