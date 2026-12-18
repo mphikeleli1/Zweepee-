@@ -127,3 +127,27 @@ test('Core business back office selects the operation from the persisted actor-o
   assert.match(result.view.text, /No invoices yet/);
   assert.doesNotMatch(result.view.text, /No business profile is saved yet/);
 });
+
+
+test('Core back office rejects a caller snapshot that relabels a persisted non-back-office task', async () => {
+  const { adapter, task } = fixture('show invoices');
+  task.capabilityId = 'employment.cv';
+  const forgedSnapshot = {
+    ...structuredClone(task),
+    capabilityId: 'business.administration',
+    intent: 'BUSINESS_HELP'
+  };
+  const result = await adapter.start({ actorId: 'owner-1', task: forgedSnapshot });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INVALID_BUSINESS_BACK_OFFICE_TASK');
+  assert.equal(task.status, 'PLANNED');
+});
+
+test('Core back office refuses to replay a prepared task owned by another adapter', async () => {
+  const { adapter, task } = fixture('show invoices');
+  task.status = 'PREPARED';
+  task.preparedActionRef = { kind: 'EMPLOYMENT_APPLICATION_PACK', readOnly: false };
+  const result = await adapter.start({ actorId: 'owner-1', task });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'BUSINESS_BACK_OFFICE_VIEW_RECONCILIATION_UNAVAILABLE');
+});
