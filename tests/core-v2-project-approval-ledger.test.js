@@ -66,7 +66,7 @@ test('project approval cannot be replayed by another actor, project, action or v
     { actorId: 'wa:other', expectedCode: 'APPROVAL_NOT_FOUND' },
     { projectId: 'project-b', expectedCode: 'APPROVAL_BINDING_MISMATCH' },
     { action: 'project.procurement.award', command: { commandId: 'award-command', expectedVersion: 7, type: 'PROCUREMENT_AWARD_PROPOSE', award: { awardId: 'award-a', requestId: 'request-a', bidId: 'bid-a', approvalRef: 'approval-a' } }, expectedCode: 'APPROVAL_BINDING_MISMATCH' },
-    { expectedProjectVersion: 8, expectedCode: 'APPROVAL_BINDING_MISMATCH' }
+    { expectedProjectVersion: 8, command: { commandId: 'baseline-command', expectedVersion: 8, type: 'SCHEDULE_BASELINE_SET', baseline: { baselineId: 'baseline-a', approvalRef: 'approval-a', milestones: [{ workItemId: 'milestone-a', plannedStartAt: 200, plannedFinishAt: 400 }] } }, expectedCode: 'APPROVAL_BINDING_MISMATCH' }
   ]) {
     const store = memoryStore();
     const input = approvalInput();
