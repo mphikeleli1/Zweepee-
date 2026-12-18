@@ -528,7 +528,17 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     if (!project.evidenceRecords.some((item) => item.evidenceId === command.evidenceId)) {
       return fail('PROJECT_EVIDENCE_NOT_FOUND');
     }
+    const referencingItems = project.workItems.filter((item) => (item.evidenceRefs || []).includes(command.evidenceId));
+    if (referencingItems.some((item) => ['DONE', 'CANCELLED'].includes(item.status) ||
+        ['PENDING', 'APPROVED'].includes(item.review?.status))) {
+      return fail('PROJECT_EVIDENCE_IN_USE');
+    }
     changes.evidenceRecords = project.evidenceRecords.filter((item) => item.evidenceId !== command.evidenceId);
+    if (referencingItems.length) {
+      changes.workItems = project.workItems.map((item) => (item.evidenceRefs || []).includes(command.evidenceId)
+        ? { ...item, evidenceRefs: item.evidenceRefs.filter((id) => id !== command.evidenceId) }
+        : item);
+    }
   } else if (command.type === 'EVIDENCE_REGISTER') {
     const evidence = command.evidence;
     if (!evidence || !validId(evidence.evidenceId) ||
