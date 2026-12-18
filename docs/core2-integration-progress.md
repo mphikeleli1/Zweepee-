@@ -294,16 +294,16 @@ The next implementation should build and test this compatibility boundary in iso
 
 ## Preclaimed WhatsApp event-store boundary (18 December 2026)
 
-Added `src/core/transport/preclaimedWhatsAppInboundEventStore.js` as a fail-closed adapter seam for the future Worker-to-Core handoff.
+Added `src/core/transport/preclaimedWhatsAppInboundEventStore.js` as a fail-closed adapter seam for the future Worker-to-Core handoff. The Core message hash is bound during `claim()` because the Worker obtains its transport claim before transcription and Core normalization.
 
 The facade:
-- accepts only a fixed provider, event ID, actor ID, SHA-256 message hash and Worker-issued claim token;
+- accepts a fixed provider, event ID, actor ID and Worker-issued claim token, then binds the SHA-256 Core message hash to that existing claim;
 - verifies the exact identity and current durable claim ownership before Core lifecycle writes;
 - returns the existing Worker token from `claim()` and performs no second insert or lease acquisition;
 - delegates prepared-result, completion and recovery-required writes to explicit durable callbacks;
 - refuses to mint or reclaim a Worker token. Recovery must first be performed by the Worker transport ledger, after which a new facade can be constructed with the new token.
 
-The ownership callback is required to verify the persisted provider, event, actor, message hash, token and PROCESSING state. It must not merely trust the in-memory identity. The facade is not yet wired into `src/worker.js`; the durable callbacks and safe Core preparation/result persistence still need implementation against the existing event/action ledger. No production routing was changed.
+The ownership callback is required to verify the persisted provider, event, actor, message hash, token and PROCESSING state. It must not merely trust the in-memory identity. The facade is not yet wired into `src/worker.js`; no production routing was changed.
 
 Regression tests cover successful preclaim verification without a second claim, provider/event/actor/hash conflicts, lifecycle callback delegation, lost ownership, Worker-owned recovery and missing callback rejection.
 
@@ -311,3 +311,23 @@ Validation on latest code commit `d3df6795e1c72301555ae62ef72b88cfc08c8bd6`:
 - Tests workflow #6210 passed.
 - Cloudflare Worker dry-run #956 passed.
 - PR #296 remains draft and unmerged; production remains untouched.
+
+
+## Worker-owned Core event persistence (18 December 2026)
+
+Added migration `0065_whatsapp_core_inbound_binding.sql` and `src/whatsapp/coreInboundEventCallbacks.js`.
+
+- The existing Worker event insert now records the sender as `actor_id`. Older rows remain nullable and cannot be adopted by Core without a verified actor.
+- The adapter binds Core's normalized message hash to the existing event row only when provider, event ID, actor, PROCESSING state and Worker processing token all match. Rebinding to a different hash is rejected.
+- Prepared Core results and final Core results are encrypted with the existing inbound payload encryption key before persistence. Plaintext fallback is not permitted.
+- Completion checks the existing `whatsapp_inbound_actions` ledger and refuses to mark the inbound event complete while an outbound action remains PROCESSING or UNCERTAIN.
+- Core recovery is conservatively mapped to legacy `UNCERTAIN`, not automatically retryable. The Worker does not yet persist Core phase markers around every state mutation, so automatic replay cannot be proven safe.
+- The Worker still owns acquisition and renewal of every provider-event claim. Core never mints a second token or independently reclaims an event.
+
+Regression coverage includes actor persistence, late Core hash binding, encrypted prepared/final results, action-ledger completion fencing, uncertain recovery and identity/token mismatch rejection.
+
+Validation on commit `1ebc1b33de1c0be2c48d6fba4454ad1ae19a2938`:
+- Tests workflow #6221 passed.
+- Worker dry-run #967 passed.
+- The SQL migration history validator passed.
+- PR #296 remains draft and unmerged; production routing remains unchanged.
