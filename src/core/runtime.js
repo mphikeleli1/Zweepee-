@@ -152,12 +152,16 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       try { return await eventStore.markPhase({ ...recoveryIdentity, phase, now }); }
       catch (_) { return { ok: false, code: 'RECOVERY_PHASE_WRITE_FAILED' }; }
     };
-    const dispatchRecoveryTasks = () => dispatchPlannedTasks({
-      actorId, taskStore, taskAdapters, journeyStore,
-      eventStore: recoveryIdentity ? eventStore : null,
-      eventIdentity: recoveryIdentity,
-      now: () => now
-    });
+    const dispatchRecoveryTasks = async () => {
+      const phase = await markRecoveryPhase('SESSION_MUTATION');
+      if (!phase.ok) return { ok: false, code: 'RECOVERY_TASK_DISPATCH_PHASE_NOT_RECORDED', retrySafe: true };
+      return dispatchPlannedTasks({
+        actorId, taskStore, taskAdapters, journeyStore,
+        eventStore: recoveryIdentity ? eventStore : null,
+        eventIdentity: recoveryIdentity,
+        now: () => now
+      });
+    };
     if (previousResult == null) {
       const inboundEventKey = provider + ':' + eventId;
       if (typeof taskStore.listByInboundEvent === 'function') {
@@ -271,7 +275,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     }
 
     if (previousResult.code === 'FOLLOW_ON_TASK_DISPATCH_PENDING') {
-      const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+      const dispatch = await dispatchRecoveryTasks();
       if (!dispatch.ok) return {
         ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
         reason: dispatch.code, retrySafe: true
@@ -297,6 +301,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         if (journey.version !== previousResult.expectedJourneyVersion) {
           return { ok: false, code: 'INBOUND_EVENT_JOURNEY_VERSION_CONFLICT' };
         }
+        const phase = await markRecoveryPhase('SESSION_MUTATION');
+        if (!phase.ok) return { ok: false, code: 'RECOVERY_INTERRUPTION_PHASE_NOT_RECORDED', retrySafe: true };
         const parked = await interruptJourney(journeyStore, {
           actorId,
           journeyId: journey.journeyId,
@@ -362,7 +368,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       };
       let followOnDispatch = null;
       if (advanced.outcome === 'CANDIDATE_PROFILE_SAVED') {
-        followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+        followOnDispatch = await dispatchRecoveryTasks();
         if (!followOnDispatch.ok) return {
           ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
           reason: followOnDispatch.code, retrySafe: true
