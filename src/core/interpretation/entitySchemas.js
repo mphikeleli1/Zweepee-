@@ -39,6 +39,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   COMPLAINT_DISPUTE: ['destination', 'matter', 'reference', 'date'],
   APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference', 'vacancy_reference'],
   APPLICATION_PACK_ANSWER: ['question_number', 'answer'],
+  PUBLIC_TENDERS: ['operation', 'buyer', 'tender_reference', 'category', 'closing_date', 'location', 'supplier_name', 'business_size', 'csd_status'],
   SMALL_TALK_GREETING: [],
   OTHER: []
 });
@@ -79,6 +80,7 @@ export const CONFIDENCE_THRESHOLDS = Object.freeze({
   COMPLAINT_DISPUTE: 0.82,
   APPLICATION_ANSWER_CORRECTION: 0.85,
   APPLICATION_PACK_ANSWER: 0.85,
+  PUBLIC_TENDERS: 0.85,
   SMALL_TALK_GREETING: 0.65,
   OTHER: 0.65
 });
