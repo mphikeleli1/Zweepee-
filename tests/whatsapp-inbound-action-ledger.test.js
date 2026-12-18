@@ -9,16 +9,22 @@ import {
 
 function fakeDb() {
   const rows = new Map();
+  const inboundEvents = new Map([['GREEN_API:m1', { status: 'PROCESSING' }]]);
   return {
     rows,
+    inboundEvents,
+    setInboundEventStatus(provider, messageId, status) {
+      inboundEvents.set([provider, messageId].join(':'), { status });
+    },
     prepare(sql) {
       return { bind(...args) {
         return {
           async run() {
             if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
-              const [provider,messageId,actionKey,actionType,requestHash,token,createdAt,updatedAt] = args;
+              const [provider,messageId,actionKey,actionType,requestHash,token,createdAt,updatedAt,eventProvider,eventId] = args;
               const key = [provider,messageId,actionKey].join(':');
-              if (rows.has(key)) return { meta: { changes: 0 } };
+              const parent = inboundEvents.get([eventProvider,eventId].join(':'));
+              if (!parent || parent.status !== 'PROCESSING' || rows.has(key)) return { meta: { changes: 0 } };
               rows.set(key,{provider,messageId,actionKey,action_type:actionType,request_hash:requestHash,status:'PROCESSING',token,created_at:createdAt,updated_at:updatedAt});
               return { meta: { changes: 1 } };
             }
@@ -109,4 +115,14 @@ test('whole inbound event replay is allowed only with zero recorded side effects
   assert.equal(isInboundEventReplaySafe(-1), false);
   assert.equal(isInboundEventReplaySafe(undefined), false);
   assert.equal(isInboundEventReplaySafe(NaN), false);
+});
+
+test('new outbound actions cannot be claimed after the parent inbound event completes', async () => {
+  const db = fakeDb();
+  db.setInboundEventStatus('GREEN_API', 'm1', 'COMPLETED');
+  await assert.rejects(
+    () => claimWhatsAppInboundAction(db, 'GREEN_API', 'm1', 'send-after-complete', 'WHATSAPP_SEND', 'late send'),
+    /WHATSAPP_INBOUND_EVENT_NOT_PROCESSING/
+  );
+  assert.equal(db.rows.size, 0);
 });
