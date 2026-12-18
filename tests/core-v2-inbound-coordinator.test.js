@@ -235,7 +235,7 @@ test('reuses the exact Core-validated envelope without a second interpretation',
   assert.equal(result.outcome, 'TASKS_CREATED');
   assert.equal(modelCalls, modelCallsAfterBridgeValidation);
   assert.equal(result.tasks[0].intent, 'JOB_SEEKING');
-  assert.equal(result.tasks[0].entities.role, 'drone specialist pilot');
+  assert.equal(result.tasks[0].entities[0].value, 'drone specialist pilot');
   assert.equal(events.records.get(base.provider + ':' + base.eventId).status, 'COMPLETED');
 });
 
