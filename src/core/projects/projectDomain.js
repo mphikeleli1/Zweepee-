@@ -232,9 +232,14 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     const item = project.workItems.find((candidate) => candidate.workItemId === command.workItemId);
     if (!item) return fail('PROJECT_WORK_ITEM_NOT_FOUND');
     if (item.status !== 'IN_PROGRESS' || !item.evidenceRefs?.length || item.review?.status === 'PENDING' ||
-        item.ownerActorId === command.reviewerActorId || item.createdByActorId === command.reviewerActorId) {
+        item.ownerActorId === command.reviewerActorId || item.createdByActorId === command.reviewerActorId ||
+        context.actorId === command.reviewerActorId || typeof context.isActorInWorkspace !== 'function') {
       return fail('PROJECT_WORK_REVIEW_REQUEST_INVALID');
     }
+    let reviewerIsMember = false;
+    try { reviewerIsMember = await context.isActorInWorkspace({ actorId: command.reviewerActorId, workspaceId: project.workspaceId }) === true; }
+    catch (_) { return fail('PROJECT_WORK_REVIEW_AUTHORITY_UNAVAILABLE', { retrySafe: true }); }
+    if (!reviewerIsMember) return fail('PROJECT_WORK_REVIEWER_NOT_IN_WORKSPACE');
     changes.workItems = project.workItems.map((candidate) => candidate.workItemId === item.workItemId
       ? { ...candidate, status: 'IN_REVIEW', review: {
           status: 'PENDING', reviewerActorId: command.reviewerActorId,
