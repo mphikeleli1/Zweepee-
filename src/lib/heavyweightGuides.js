@@ -62,7 +62,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.cipc.co.za/',
     prompt: 'Is this company registration, yearly company returns, who owns or controls the company, director changes, company status or closing a company or restoring one that was closed? Tell me the type of company and what you need to do. Do not send director ID numbers, customer codes, passwords or payment details.',
     checklist: ['Company type and requested CIPC task', 'Whether the company is active, being closed or already closed (if known)', 'Relevant tax period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
-    nextStep: 'Use the Companies and Intellectual Property Commission's official online services for current filings. mrAI must not say a filing has been submitted until the Commission confirms it.'
+    nextStep: 'Use the Companies and Intellectual Property Commission’s official online services for current filings. mrAI must not say a filing has been submitted until the Commission confirms it.'
   },
   TENDERS: {
     steps: [
