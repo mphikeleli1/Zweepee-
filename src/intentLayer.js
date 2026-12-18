@@ -294,6 +294,21 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || concurrentJourneyClarification || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
 }
 
+function matchActiveJourneyChoiceAnswer(userText, context = null) {
+  const journeys = Array.isArray(context?.activeJourneys)
+    ? context.activeJourneys
+    : (context?.activeJourney ? [context.activeJourney] : []);
+  const matches = [];
+  for (const journey of journeys) {
+    const contract = journey?.answerContract;
+    if (contract?.type !== 'choice' || !Array.isArray(contract.values)) continue;
+    const answerValue = matchExplicitChoiceAnswer(userText, contract.values, contract.aliases || {});
+    if (answerValue !== null) matches.push({ journey, answerValue });
+  }
+  // Never choose arbitrarily when the same answer could belong to multiple journeys.
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function matchExplicitChoiceAnswer(userText, allowedValues = [], aliases = {}) {
   const text = String(userText || '').trim().toLowerCase()
     .replace(/[’']/g, "'").replace(/[.!?,;]+$/g, '').replace(/\s+/g, ' ');
@@ -353,25 +368,32 @@ export async function interpretMessage(env, userText, context = null) {
       };
     }
   }
+  const matchedJourneyChoice = matchActiveJourneyChoiceAnswer(userText, context);
+  if (matchedJourneyChoice) {
+    const journeyType = String(matchedJourneyChoice.journey?.type || '');
+    return {
+      ok: true,
+      interpretation: {
+        language: 'unknown',
+        tasks: [],
+        droppedUnsupported: [],
+        active_journey_response: {
+          is_answer: true,
+          evidence: String(userText).trim(),
+          answer_value: String(matchedJourneyChoice.answerValue).toLowerCase(),
+          ...(journeyType ? { journey_type: journeyType } : {})
+        },
+        clarifying_question: null
+      },
+      ms: 0,
+      model: 'deterministic-choice'
+    };
+  }
+  // Keep journey context so the model can distinguish a help request from
+  // a new task. Only one unique exact choice across all active journeys advances.
   const choiceContract = context?.activeJourney?.answerContract;
   if (choiceContract?.type === 'choice') {
-    const answerValue = matchExplicitChoiceAnswer(userText, choiceContract.values || [], choiceContract.aliases || {});
-    if (answerValue !== null) {
-      return {
-        ok: true,
-        interpretation: {
-          language: 'unknown',
-          tasks: [],
-          droppedUnsupported: [],
-          active_journey_response: { is_answer: true, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase(), ...(['business-operation-clarification', 'blocked-operation-expiry-confirmation', 'public-restaurant-branch-selection'].includes(context?.activeJourney?.type) ? { journey_type: context.activeJourney.type } : {}) },
-          clarifying_question: null
-        },
-        ms: 0,
-        model: 'deterministic-choice'
-      };
-    }
-    // Keep journey context so the model can distinguish a help request from
-    // a new task. Only an exact allowed choice can advance deterministically.
+    // No unique match was found above, so do not force a choice from a multi-journey context.
   }
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   const started = Date.now();
