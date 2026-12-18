@@ -13,7 +13,7 @@ function decode(value) {
 
 async function deriveKey(secret) {
   if (typeof secret !== 'string' || secret.length < 32) return null;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mrAI:core-record:v1:' + secret));
   return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
