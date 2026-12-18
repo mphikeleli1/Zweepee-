@@ -111,3 +111,19 @@ test('A2A accepts a valid bounded discovery task without treating it as an untyp
   assert.equal(received.maxBudgetCents, 25000);
   assert.equal(received.userLocation, 'Sandton');
 });
+
+
+test('A2A deal proposal is explicitly preview-only and never claims persistence or execution', async () => {
+  const interop = new ExternalAgentInteropAdapter({ match: () => [] });
+  const result = await interop.handleExternalAgentQuery({
+    senderAgentId: 'agent-1',
+    action: 'PROPOSE_DEAL',
+    query: 'Offer a delivery contract'
+  });
+  assert.equal(result.status, 'PROPOSAL_PREVIEW_ONLY');
+  assert.equal(result.proposalRecorded, false);
+  assert.equal(result.transactionCreated, false);
+  assert.equal(result.requiresHumanApprovalGate, true);
+  assert.match(result.approvalNotice, /only a preview/i);
+  assert.match(result.approvalNotice, /identity-bound/i);
+});
