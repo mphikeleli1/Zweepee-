@@ -52,8 +52,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     ? createOwnershipGuardedD1(rawDb, assertWriteOwnership)
     : rawDb;
 
-  const journeyStore = createD1JourneyStore(db);
-  const taskStore = createD1TaskStore(db);
+  const coreRecordEncryptionSecret = env?.EXECUTION_DATA_ENCRYPTION_KEY;
+  if (typeof coreRecordEncryptionSecret !== 'string' || coreRecordEncryptionSecret.length < 32) {
+    throw new TypeError('Core 2.0 requires EXECUTION_DATA_ENCRYPTION_KEY for encrypted task and journey persistence');
+  }
+  const journeyStore = createD1JourneyStore(db, { encryptionSecret: coreRecordEncryptionSecret });
+  const taskStore = createD1TaskStore(db, { encryptionSecret: coreRecordEncryptionSecret });
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
   if (!eventStore || typeof eventStore.claim !== 'function' ||
       typeof eventStore.complete !== 'function' ||
