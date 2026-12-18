@@ -37,6 +37,20 @@ test('project work queue derives overdue, due-soon, dependency and unassigned wo
   assert.equal(project.workItems[0].status, 'IN_PROGRESS');
 });
 
+test('project work queue treats special actor identifiers as ordinary workload keys', () => {
+  const project = {
+    ...base(),
+    workItems: [{
+      workItemId: 'special-owner-task', title: 'Assigned work', type: 'TASK',
+      status: 'IN_PROGRESS', ownerActorId: '__proto__', dueAt: null, dependsOn: []
+    }]
+  };
+  const queue = buildProjectWorkQueue(project, { now: 100 });
+  assert.equal(queue.ok, true);
+  assert.equal(Object.hasOwn(queue.ownerWorkload, '__proto__'), true);
+  assert.equal(queue.ownerWorkload['__proto__'], 1);
+});
+
 test('project work queue rejects invalid clock and malformed input', () => {
   assert.equal(buildProjectWorkQueue(base(), { now: -1 }).code, 'PROJECT_WORK_QUEUE_INPUT_INVALID');
   assert.equal(buildProjectWorkQueue(null, { now: 1 }).code, 'PROJECT_WORK_QUEUE_INPUT_INVALID');
