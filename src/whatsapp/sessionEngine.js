@@ -3398,7 +3398,7 @@ export class WhatsAppSessionEngine {
           return { text: 'The service still cannot confirm whether the original action happened. I have not repeated it. Please check directly with the organisation before trying again.' };
         } catch (_) {
           await this.saveSession(waId, intakeSession);
-          return { text: 'I could not reconcile the original action. It remains pending and will not be repeated automatically.' };
+          return { text: 'I couldn’t check what happened to the original request. It is still waiting, and I won’t repeat it automatically.' };
         }
       }
       if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
@@ -3828,7 +3828,7 @@ export class WhatsAppSessionEngine {
           const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
           const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
           await this.saveSession(waId, pendingSession);
-          return { text: `Your ${execution.destination} journey is *${execution.status}*. Reference: *${reference}*. Verification: *${verified}*.`, execution };
+          return { text: `Your ${execution.destination} request is *${execution.status}*. Reference: *${reference}*. Confirmed: *${verified}*.`, execution };
         }
         return { text: 'I could not retrieve that execution record. Please try again.' };
       }
@@ -3866,7 +3866,7 @@ export class WhatsAppSessionEngine {
           return { text: 'I have your instruction, but I can’t send this to the organisation yet. Nothing has been sent or filed.', execution: result };
         }
         await this.saveSession(waId, pendingSession);
-        return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
+        return { text: `I couldn’t confirm that your application was sent. Nothing is marked as sent. Please check with the organisation.`, execution: result };
       }
       const reportMatch = text.match(/^\s*(?:i\s+)?submitted\s*:\s*(.+)$/i);
       if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportMatch) {
@@ -3883,7 +3883,7 @@ export class WhatsAppSessionEngine {
           };
         }
         await this.saveSession(waId, pendingSession);
-        return { text: `I could not record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
+        return { text: `I couldn’t save that reference. Please check it and try again.`, execution: report };
       }
     }
 
@@ -4023,7 +4023,7 @@ export class WhatsAppSessionEngine {
       task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
       delete session.pendingDestinationClarification;
       await this.saveSession(waId, session);
-      return { text: `Thanks. I have assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you are ready.` };
+      return { text: `I’ve saved *${choice.label}* to your list. Nothing has been started. Reply *${task.id}* when you’re ready.` };
     }
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
@@ -4371,7 +4371,7 @@ export class WhatsAppSessionEngine {
             };
             await this.saveSession(waId, session);
             const choices = candidates.map((item, index) => (index + 1) + '. ' + (item.title || brand.name + ' ordering page') + '\\n' + item.url).join('\\n\\n');
-            return { text: 'I found these public ' + brand.name + ' ordering-page candidates near ' + restaurantRequest.area + '. Reply with the number for the correct branch. I will verify its collection service and live menu before showing products.\\n\\n' + choices };
+            return { text: 'I found these ' + brand.name + ' ordering pages near ' + restaurantRequest.area + '. Reply with the number for the right shop. I’ll check that it offers collection and has a current menu before showing items.\\n\\n' + choices };
           }
           operation.reason = branch.code || 'DISCOVERY_UNAVAILABLE';
           await this.saveSession(waId, session);
@@ -4381,7 +4381,7 @@ export class WhatsAppSessionEngine {
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
             ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
             : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
-          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered. Your request is saved; send *Retry* when the connection is available.' };
+          return { text: reason + ' I won’t make up availability, menu items or prices, and nothing has been ordered. Your request is saved. Send *Retry* when I can check the menu.' };
         }
         operation.stage = 'CATALOG';
         operation.channelUrl = branch.channelUrl;
@@ -4449,7 +4449,7 @@ export class WhatsAppSessionEngine {
         const order = await menuService.getCustomerOrder(statusMatch[1], waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
         const status = getCustomerFoodOrderStatus(order, Date.now());
-        return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${status.message}${status.courierEtaMinutes ? `\nCourier ETA: ${status.courierEtaMinutes} minutes.` : ''}${status.courierTrackingUrl ? `\nTrack delivery: ${status.courierTrackingUrl}` : ''}` };
+        return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${status.message}${status.courierEtaMinutes ? `\nEstimated arrival: ${status.courierEtaMinutes} minutes.` : ''}${status.courierTrackingUrl ? `\nTrack delivery: ${status.courierTrackingUrl}` : ''}` };
       }
 
       const paymentMatch = menuText.match(/^pay order\s+([A-Za-z0-9_-]{6,100})\s+([^\s@]+@[^\s@]+\.[^\s@]+)[.! ]*$/i);
@@ -4461,7 +4461,7 @@ export class WhatsAppSessionEngine {
         const courierSubaccount = this.env?.COURIER_PAYSTACK_SUBACCOUNT;
         const readiness = assessFoodPaymentReadiness(order, { now: Date.now(), courierSubaccount });
         if (readiness.code === 'ALREADY_PAID') {
-          return { text: `✅ Paystack has already confirmed payment for order *${orderId}*. Do not pay again. Ask me for the order status to see the courier or support update.` };
+          return { text: `✅ Your payment for order *${orderId}* is already confirmed. Do not pay again. Ask me for an update on your order.` };
         }
         if (readiness.code === 'EXPIRED_EXISTING_PAYMENT') {
           return { text: `⚠️ The delivery quote for order *${orderId}* has expired. Do not use the old Paystack link. The link may still be active because mrAI cannot cancel a checkout already created at Paystack. If you already paid, do not pay again; wait for Paystack confirmation and contact support.` };
@@ -4473,7 +4473,7 @@ export class WhatsAppSessionEngine {
           return { text: `💳 *Your payment link is ready*\n\nOrder: *${orderId}*\nTotal: *R${(Number(order.customer_total_cents) / 100).toFixed(2)}*\nCourier quote valid until: *${new Date(Number(order.quote_expires_at)).toLocaleString('en-ZA')}*\n\nPay securely using this existing Paystack link:\n${readiness.authorizationUrl}\n\nDo not create another payment. Do not pay after the courier quote expiry. Your order is not paid until Paystack confirms it.` };
         }
         if (readiness.code === 'INITIALIZATION_UNCERTAIN') {
-          return { text: 'Payment setup is already in progress or needs reconciliation. I will not create another payment session and risk duplicate payment attempts. Please contact support with order ' + orderId + '.' };
+          return { text: 'Payment is already being arranged, or I still need to check what happened. I won’t create another payment request and risk charging you twice. Please contact support with order ' + orderId + '.' };
         }
         if (readiness.code === 'ORDER_NOT_READY') {
           return { text: 'This order is not ready for payment. Ask me for the order status if needed.' };
@@ -4505,7 +4505,7 @@ export class WhatsAppSessionEngine {
             }
             return { text: 'Your existing payment link is ready. Use that link; I will not create another one.' };
           }
-          return { text: 'Payment setup has already been claimed or needs reconciliation. I will not start a second payment session.' };
+          return { text: 'Payment is already being arranged, or I still need to check what happened. I won’t start another payment request.' };
         }
         try {
           const payment = await this.paystack.initializeFoodSplitPayment({
@@ -4522,7 +4522,7 @@ export class WhatsAppSessionEngine {
           });
           if (Number(payment.amountCents) !== Number(order.customer_total_cents)) {
             await menuService.markPaymentInitializationUncertain(orderId, 'PAYSTACK_AMOUNT_MISMATCH');
-            return { text: 'Paystack returned an amount that does not match the approved order. The payment session is locked for reconciliation. Do not pay it.' };
+            return { text: 'The payment service showed an amount that does not match the order you approved. I’ve stopped payment for safety. Do not pay it.' };
           }
           const saved = await menuService.savePaymentInitialization({
             orderId, customerPhone: waId, email, reference: payment.reference,
@@ -4788,8 +4788,8 @@ export class WhatsAppSessionEngine {
     const reportedAppliedMatch = !buttonPayload && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
     if (reportedAppliedMatch) {
       const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
-      if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I have recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I will keep tracking it.` };
-      return { text: result.status === 'DECLARED_GAP' ? 'I cannot update your application tracker because the employment database is unavailable.' : 'I could not match that application reference to your account.' };
+      if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I have recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer hasn’t confirmed it received your application yet. I’ll keep it marked as reported, not confirmed.` };
+      return { text: result.status === 'DECLARED_GAP' ? 'I can’t update your application list right now. Please try again later.' : 'I could not match that application reference to your account.' };
     }
 
     // Each application requires its own explicit WhatsApp approval.
@@ -4835,10 +4835,10 @@ export class WhatsAppSessionEngine {
         if (dispatch?.lastApplicationStatus === 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL') {
           return { text: `✅ Your approval is recorded. This employer requires demographic/EEO information, which I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}.\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker. Nothing has been submitted by mrAI.` };
         }
-        return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this employer application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker.\n\n` : 'The employer has not authorised a live mrAI submission connection for this vacancy yet.\n\n'}No submission has been confirmed.` };
+        return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this employer application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker.\n\n` : 'The employer hasn’t enabled applications through mrAI for this job yet.\n\n'}No submission has been confirmed.` };
       }
-      if (result.status === 'VACANCY_STALE') return { text: 'That vacancy is no longer current or verified, so I have blocked the application.' };
-      return { text: result.status === 'DECLARED_GAP' ? 'Application approval is temporarily unavailable because the employment database is not connected.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
+      if (result.status === 'VACANCY_STALE') return { text: 'That job listing is no longer current or I can’t confirm it, so I haven’t sent an application.' };
+      return { text: result.status === 'DECLARED_GAP' ? 'I can’t prepare this application right now. Please try again later.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
     }
     if (declineMatch) {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
@@ -5661,7 +5661,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'connect_job_agent') {
-        return { text: 'I can help prepare a recruitment request, but no verified candidate match has been selected. No candidate has been contacted, unlocked or contracted. A real candidate must match and explicitly consent before any introduction.' };
+        return { text: 'mrAI cannot help employers recruit or contact jobseekers yet. No one has been contacted.' };
       }
 
       if (buttonPayload === 'connect_prop_agent') {
@@ -5882,7 +5882,7 @@ export class WhatsAppSessionEngine {
           item?.storeId !== storeId || item.priceStatus !== 'OWNER_CONFIRMED' ||
           !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0 ||
           item.pickupAddress !== cart[0].pickupAddress)) {
-          return { text: 'Your basket is empty or contains unverified/mixed-restaurant items. Nothing has been ordered or paid. Please rebuild it.' };
+          return { text: 'Your basket is empty or includes items from more than one restaurant that I can’t order together. Nothing has been ordered or paid. Please start again.' };
         }
         if (!session.activeAddress && !userProfile.address) {
           session.step = 'AWAITING_NEW_ADDRESS';
@@ -6139,7 +6139,7 @@ export class WhatsAppSessionEngine {
         if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
         taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
         await this.saveSession(waId, session);
-        return { text: `Noted. *Task ${item.id}* is marked complete based on your confirmation. I have not independently verified the outcome.\n\n${formatOrchestrationStatus(taskPlan)}` };
+        return { text: `Noted. I’ve marked *${item.summary}* as complete because you told me it was done. I haven’t checked the result myself.\n\n${formatOrchestrationStatus(taskPlan)}` };
       }
       const nextCommand = /^(?:next task|start next task)[.! ]*$/i.test(text);
       const selectedId = nextCommand
@@ -6155,7 +6155,7 @@ export class WhatsAppSessionEngine {
           session.pendingDestinationClarification = { taskId: item.id, candidates };
           await this.saveSession(waId, session);
           const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-          return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
+          return { text: `Before I start, I need to know which service you mean. Your request could go to more than one place:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
         }
         const restartSelected = /^restart\s+task\s+\d{1,2}[.! ]*$/i.test(text);
         if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
@@ -6163,7 +6163,7 @@ export class WhatsAppSessionEngine {
           const answers = item.preparedAnswers || {};
           const summary = guide?.steps?.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${answers[step.key] || 'Not provided'}`).join('\n') || item.preparedSummary || 'Your preparation answers are saved.';
           return {
-            text: `*Task ${item.id}: ${item.summary} — preparation saved*\n\n${summary}\n\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\n\nReply *RESTART TASK ${item.id}* if you want to redo the questions, or *my tasks* to return to your list.`
+            text: `*${item.summary} — your details are saved*\n\n${summary}\n\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\n\nReply *RESTART* if you want to answer the questions again, or *my tasks* to see your list.`
           };
         }
         if (restartSelected && item.status === 'PREPARATION_READY') {
@@ -6185,7 +6185,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
         return result && typeof result.text === 'string'
-          ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
+          ? { ...result, text: `🎼 *${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
           : result;
       }
     }
@@ -6230,7 +6230,7 @@ export class WhatsAppSessionEngine {
           }
           const plan = buildOrchestrationPlan(ai.interpretation);
           if (plan) {
-            if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
+            if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved requests. Reply with a number or say *my tasks* to continue one. Use *add request: ...* to add more work without losing this list.' };
             session.pendingOrchestration = { ...plan, createdAt: Date.now() };
             await this.saveSession(waId, session);
             return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
