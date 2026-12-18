@@ -6,7 +6,7 @@
 export function isCoreAuthorizedCvDocumentIntake(result) {
   if (result?.ok !== true || !Array.isArray(result?.interpretation?.tasks)) return false;
   return result.interpretation.tasks.some(task =>
-    ['CV_REQUEST', 'JOB_SEEKING'].includes(task?.intent) &&
+    task?.intent === 'CV_REQUEST' &&
     Number.isFinite(task?.confidence) && task.confidence >= 0.6
   );
 }
