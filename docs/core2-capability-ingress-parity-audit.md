@@ -488,3 +488,33 @@ These intents are included in the model's structured-output allowlist, determini
 **Scope boundary:** only e-hailing ride booking and driver dispatch remain parked. Vehicle/driver/operator licensing, vehicle registration, fines, scholar transport, courier and goods transport continue in scope. The crosswalk and tests do not claim live provider access or full task-runtime migration: capabilities without a registered deterministic adapter remain disabled at runtime. Next migration work must connect these contracts to durable task adapters and the production Core ingress while preserving existing state and recovery semantics.
 
 Regression coverage now checks every vertical's declared intents exist in `CORE_INTENTS`, route only to one of its declared Core capability IDs, have entity/confidence contracts, and resolve to one of that vertical's preserved feature entries. The same test continues to assert exactly 18 verticals and e-hailing as the sole parked workflow.
+
+
+## Constitution and 18 Rule Book preservation manifest (18 December 2026)
+
+The canonical preservation inventory now lives in `src/core/planning/constitutionManifest.js`. It records the nine numbered Constitution pillars, the separately retained Gallery Watch lock layer, all 18 named product Rule Books, the exact 14 Professional Work OS professions, all 18 heavyweight anchor IDs, current Rule Book registry evidence and the non-negotiable Core migration invariants. Regression coverage lives in `tests/core-v2-constitution-manifest.test.js`.
+
+### Preservation rules
+
+- The 18 product Rule Books and the 18 heavyweight anchor verticals are separate inventories. They overlap but are not interchangeable; neither count is used to infer the other.
+- Professional Work OS is exactly: Lawyer, CA, Doctor, Estate Agent, Trades, Tutor, Recruiter, Architect, Beauty, Auto, Cleaning, Broker, IT, Driving School. This list must not be expanded, substituted or collapsed during migration.
+- Gallery Watch remains the unnumbered lock / anti-impersonation layer, as explicitly requested; it is not silently promoted back into the numbered pillars or redefined as a complete implementation.
+- The 18 Rule Books retain their supplied scopes. E-Hailing remains parked only for ride booking and driver dispatch; its presence in the manifest does not park any other transport service.
+- The Rule Book evidence is deliberately honest: `src/lib/heavyweightGuides.js` contains 18 guidance entries; `src/lib/ruleBookRegistry.js` currently registers five executable deterministic flows (`NSFAS`, `QUOTE`, `TRADES`, `HOME_AFFAIRS`, `ACCOMMODATION`); legacy scenario handlers declare 19 Rule Book labels. These are three different evidence classes, not 42 executable flows.
+- A manifest entry is not a runtime adapter, provider integration, approval, production deployment or claim of task completion. Runtime availability must continue to be derived from actual deterministic adapter registration and exact supported-intent allowlists.
+
+### Constitution-to-Core implementation boundary
+
+The manifest records the target contract; it does not pretend the entire target is already implemented. The current known gaps remain:
+- Core 2.0 is not yet instantiated as the production Worker's sole orchestration runtime; legacy session and Rule Book paths still require containment and parity migration.
+- The Compiler Card exists in legacy routing, but full Core-owned task lifecycle and follow-through are not yet proven for every request.
+- Constitution invariants are not yet demonstrated as one authoritative enforcement contract across every execution path.
+- Sentinel source exists, but universal action-time enforcement of trifecta checks, egress allowlists and blast-radius caps is not yet proven.
+- Consciousness components exist, but complete user-scoped non-portability, continuity and full-request deletion lifecycle is not yet proven.
+- Financial Identity has legacy declarations; verified evidence ingestion, consent, provenance and credit-record integrations are not established.
+- Native iOS/Android Share Extension implementation has not been located in the current source audit.
+- One-Tap approval infrastructure exists, but universal action-specific enforcement and crash-safe recovery remain open.
+- Gallery Watch requires a defined contract and implementation audit; no complete implementation is claimed.
+- Tool Connections and Stub must be treated as separate connection/adapter contracts, with least-privilege scopes and per-action approval. A connection is not blanket authority to write.
+
+The migration sequence remains: preserve and inventory each source journey; bind every natural-language request and follow-up to Core; compile a typed task; apply Constitution and Sentinel checks; prepare an immutable action-specific preview; obtain the matching one-tap approval; execute only deterministic validated code; reconcile provider outcomes; then update user-scoped memory. No legacy source, Rule Book or state may be removed until parity, continuity, authorization, idempotency and recovery are independently tested.
