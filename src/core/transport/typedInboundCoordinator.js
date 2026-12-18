@@ -93,8 +93,19 @@ export async function coordinateTypedInboundEvent({
       : await eventStore.complete({ provider, eventId, actorId, messageHash, token: claimed.token, result: recovered || fail('INBOUND_MODALITY_RECONCILIATION_FAILED'), now: now() });
     return saved?.ok ? { ...recovered, recovered: true } : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
   }
+  if (claimed.claimed !== true || typeof claimed.token !== 'string') {
+    return fail('INBOUND_EVENT_CLAIM_INVALID');
+  }
+  const defer = async (code) => {
+    const result = fail(code, { retrySafe: true });
+    const saved = await eventStore.markRecoveryRequired({
+      provider, eventId, actorId, messageHash, token: claimed.token, result, now: now()
+    });
+    return saved?.ok ? result : fail('INBOUND_EVENT_RESULT_PERSISTENCE_PENDING', { retrySafe: true });
+  };
+
   if (typeof interpretInbound !== 'function' || !env?.AI || typeof env.AI.run !== 'function') {
-    return fail('CORE_INTERPRETER_UNAVAILABLE', { retrySafe: true });
+    return await defer('CORE_INTERPRETER_UNAVAILABLE');
   }
 
   // A modality adapter may transcribe audio, extract document/image text or
@@ -107,10 +118,10 @@ export async function coordinateTypedInboundEvent({
       provider: envelope.provider, eventId: envelope.eventId, now: now()
     });
   } catch (_) {
-    return fail('INBOUND_MODALITY_INTERPRETATION_PREPARATION_FAILED', { retrySafe: true });
+    return await defer('INBOUND_MODALITY_INTERPRETATION_PREPARATION_FAILED');
   }
   if (!prepared?.ok || typeof prepared.message !== 'string' || !prepared.message.trim()) {
-    return fail(prepared?.code || 'INBOUND_MODALITY_INTERPRETATION_INPUT_INVALID', { retrySafe: true });
+    return await defer(prepared?.code || 'INBOUND_MODALITY_INTERPRETATION_INPUT_INVALID');
   }
 
   // Resolve the exact active Core journey before interpretation so a button,
@@ -124,23 +135,23 @@ export async function coordinateTypedInboundEvent({
     try {
       journeys = await journeyStore.listByActor(envelope.actorId);
     } catch (_) {
-      return fail('JOURNEY_PERSISTENCE_FAILED', { retrySafe: true });
+      return await defer('JOURNEY_PERSISTENCE_FAILED');
     }
     const active = journeys.filter((journey) => journey.status === 'ACTIVE');
-    if (active.length > 1) return fail('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
+    if (active.length > 1) return await defer('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
     if (active.length === 1) {
       const journey = active[0];
       const resolveAnswerSchema = adapterContext.resolveAnswerSchema;
-      if (typeof resolveAnswerSchema !== 'function') return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
+      if (typeof resolveAnswerSchema !== 'function') return await defer('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
       let answerSchema;
       try { answerSchema = resolveAnswerSchema(journey); }
-      catch (_) { return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE'); }
+      catch (_) { return await defer('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE'); }
       if (!answerSchema || typeof answerSchema.validate !== 'function') {
         return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
       }
       if (!journey.currentQuestion?.questionId || !journey.currentQuestion?.text ||
           !journey.currentQuestion?.answerContract) {
-        return fail('ACTIVE_JOURNEY_QUESTION_INVALID');
+        return await defer('ACTIVE_JOURNEY_QUESTION_INVALID');
       }
       interpretationContext.activeJourney = {
         journeyId: journey.journeyId,
@@ -160,15 +171,11 @@ export async function coordinateTypedInboundEvent({
   try {
     interpretation = await interpretInbound(env, prepared.message, interpretationContext);
   } catch (_) {
-    return fail('CORE_INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
+    return await defer('CORE_INTERPRETATION_FAILED_CLOSED');
   }
   if (!interpretation?.ok || !interpretation.value) {
-    return fail(interpretation?.code || 'CORE_INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
+    return await defer(interpretation?.code || 'CORE_INTERPRETATION_FAILED_CLOSED');
   }
-  if (claimed.claimed !== true || typeof claimed.token !== 'string') {
-    return fail('INBOUND_EVENT_CLAIM_INVALID');
-  }
-
   let result;
   try {
     result = await adapter.handle({
