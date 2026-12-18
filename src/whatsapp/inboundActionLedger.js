@@ -16,16 +16,23 @@ export async function claimWhatsAppInboundAction(db, provider, messageId, action
   const requestHash = await sha256Hex(requestFingerprint);
   const now = Date.now();
   const token = crypto.randomUUID();
+  // The parent event must still be PROCESSING at the exact moment the action
+  // claim is inserted. This closes the race with inbound-event completion.
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_actions
     (provider,message_id,action_key,action_type,request_hash,status,processing_token,created_at,updated_at)
-    VALUES (?,?,?,?,?,'PROCESSING',?,?,?)`)
-    .bind(source,eventId,key,String(actionType || 'UNKNOWN').slice(0,80),requestHash,token,now,now).run();
+    SELECT ?,?,?,?,?, 'PROCESSING',?,?,?
+    WHERE EXISTS (
+      SELECT 1 FROM whatsapp_inbound_events
+      WHERE provider=? AND message_id=? AND status='PROCESSING'
+    )`)
+    .bind(source,eventId,key,String(actionType || 'UNKNOWN').slice(0,80),requestHash,token,now,now,source,eventId).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, token, requestHash };
 
   const row = await db.prepare(`SELECT action_type,request_hash,status,provider_reference,error_code,updated_at
     FROM whatsapp_inbound_actions WHERE provider=? AND message_id=? AND action_key=? LIMIT 1`)
     .bind(source,eventId,key).first();
-  if (!row || row.request_hash !== requestHash || row.action_type !== String(actionType || 'UNKNOWN').slice(0,80)) {
+  if (!row) throw new Error('WHATSAPP_INBOUND_EVENT_NOT_PROCESSING');
+  if (row.request_hash !== requestHash || row.action_type !== String(actionType || 'UNKNOWN').slice(0,80)) {
     throw new Error('WHATSAPP_ACTION_IDENTITY_CONFLICT');
   }
   if (row.status === 'COMPLETED') return { claimed: false, completed: true, providerReference: row.provider_reference || null };
