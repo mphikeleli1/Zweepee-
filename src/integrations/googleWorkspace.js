@@ -318,7 +318,10 @@ export class GoogleWorkspaceOAuth {
       const grantedScopes = parseGrantedScopes(
         typeof tokens.scope === 'string' && tokens.scope.trim()
           ? tokens.scope
-          : savedState.requested_scopes
+          : [...new Set([
+              ...(Array.isArray(oldTokens.granted_scopes) ? oldTokens.granted_scopes : []),
+              ...parseGrantedScopes(savedState.requested_scopes)
+            ])].join(' ')
       );
       if (!grantedScopes.includes('openid') || !grantedScopes.includes('email')) {
         throw new Error('GOOGLE_IDENTITY_SCOPE_NOT_GRANTED');
