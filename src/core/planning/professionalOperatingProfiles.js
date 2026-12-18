@@ -15,6 +15,7 @@ const freezeProfile = (profile) => Object.freeze({
     ...item,
     records: Object.freeze([...item.records]),
     actions: Object.freeze([...item.actions]),
+    requiresReview: item.requiresReview === true,
     dependsOn: Object.freeze([...(item.dependsOn || [])])
   }))),
   dataClasses: Object.freeze(profile.dataClasses.map((item) => Object.freeze({ ...item }))),
@@ -43,7 +44,7 @@ export const PROFESSIONAL_OPERATING_PROFILES = Object.freeze([
       { id: 'appointments', name: 'Appointments and capacity', records: ['appointment', 'availability', 'attendance'], actions: ['check_availability', 'prepare_booking', 'send_reminder'] },
       { id: 'assessment_operations', name: 'Assessment operations', records: ['assessment_request', 'assessment_session', 'instrument_authorisation', 'completion_status'], actions: ['schedule_assessment', 'track_completion', 'request_human_review'] },
       { id: 'corporate_engagements', name: 'Corporate client engagements', records: ['client_organisation', 'engagement', 'deliverable', 'milestone'], actions: ['open_engagement', 'assign_work', 'track_deliverables', 'prepare_status_report'] },
-      { id: 'reports_and_documents', name: 'Reports and documents', records: ['document', 'document_version', 'review_record', 'release_approval'], actions: ['prepare_document', 'request_professional_review', 'record_release_approval'] },
+      { id: 'reports_and_documents', name: 'Reports and documents', requiresReview: true, records: ['document', 'document_version', 'review_record', 'release_approval'], actions: ['prepare_document', 'request_professional_review', 'record_release_approval'] },
       { id: 'practice_finance', name: 'Practice administration and billing', records: ['quote', 'invoice', 'payment_claim', 'reconciliation_record'], actions: ['prepare_quote', 'prepare_invoice', 'track_payment', 'reconcile_evidence'] },
       { id: 'team_operations', name: 'Team and supervision coordination', records: ['team_member', 'delegation', 'supervision_session', 'handover'], actions: ['assign_administration', 'request_supervision', 'record_handover'] }
     ],
@@ -657,6 +658,7 @@ export function buildProfessionalOperatingBlueprint({ profileId, practiceModel, 
       name: workstream.name,
       records: [...workstream.records],
       actions: [...workstream.actions],
+      requiresReview: workstream.requiresReview === true,
       dependsOn: [...(workstream.dependsOn || [])]
     })),
     optionalIntegrations: profile.integrations.map((integration) => ({
