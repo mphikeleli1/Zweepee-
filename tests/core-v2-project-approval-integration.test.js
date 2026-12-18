@@ -64,12 +64,12 @@ const command = {
   }
 };
 
-test('project baseline remains fail-closed when no trusted approval verifier is injected', async () => {
+test('project baseline remains fail-closed when no matching ledger approval exists', async () => {
   const { service, updates } = await setup(undefined);
   const result = await service.applyCommand({
     actorId: 'owner-1', projectId: 'project-approval-1', command
   });
-  assert.equal(result.code, 'PROJECT_APPROVAL_VERIFICATION_REQUIRED');
+  assert.equal(result.code, 'PROJECT_APPROVAL_NOT_VALID');
   assert.equal(updates.length, 0);
 });
 
