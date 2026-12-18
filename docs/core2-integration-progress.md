@@ -353,3 +353,12 @@ Phase-fencing validation on commit `23ed0e68473af69f00a00c2f7e6ae7de5c5fb0c9`:
 - Worker dry-run #974 passed.
 - Earlier test runs #6225–#6227 exposed missing test-fixture callbacks; these were corrected before the passing #6228 run.
 - The phase-aware coordinator remains a Core-side seam. The live Worker still routes inbound messages through its existing session engine; no production Core runtime handoff has been activated.
+
+
+## Recovery phase propagation hardening (18 December 2026)
+
+A follow-up review found that recovery callbacks did not receive the active Worker claim token. Recovery-time task dispatch and journey reconciliation could therefore run without updating the Worker-owned phase record.
+
+The coordinator now passes the exact token from the active claim or Worker-owned recovery reclaim into the recovery callback. The Core runtime requires the preclaimed event-store phase callback whenever that token is present, records SESSION_MUTATION before replaying journey advancement, records SIDE_EFFECT before reconciliation, and passes the same event identity into follow-on task dispatch. A missing or failed phase callback stops recovery before the corresponding operation.
+
+This is a safety hardening of the isolated Core runtime. It does not enable Worker production routing.
