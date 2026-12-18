@@ -6,7 +6,7 @@ Status: implemented as provider-neutral domain commands and tests on the Core 2.
 
 `EVIDENCE_REGISTER` records an opaque storage reference, SHA-256 digest, title, evidence kind, classification and optional linked work item. The command stores metadata in the encrypted project aggregate.
 
-The command does not upload, download, share, scan, sign, certify or independently verify a file. The digest is supplied by the trusted caller and must be computed against the actual stored bytes by a future storage adapter. Storage access must separately enforce project membership, classification and retention rules. Public URLs are rejected as storage references.
+The command does not upload, download, share, scan, sign, certify or independently verify a file. The digest is supplied by the trusted caller and must be computed against the actual stored bytes by a future storage adapter. Public URLs are rejected as storage references. Project responses now redact CONFIDENTIAL and RESTRICTED evidence metadata unless the caller has the separate `project.evidence.read.confidential` or `project.evidence.read.restricted` grant. Internal event fingerprints are never returned in read responses.
 
 ## Procurement lifecycle foundation
 
@@ -14,11 +14,11 @@ The command does not upload, download, share, scan, sign, certify or independent
 - `PROCUREMENT_BID_RECORD` records a supplier reference, amount, currency and mandatory registered evidence reference.
 - `PROCUREMENT_AWARD_PROPOSE` creates a proposal only after the application supplies a valid action-specific approval verifier for `project.procurement.award`.
 
-No command contacts suppliers, issues an RFQ, evaluates statutory tender compliance, signs a contract, creates a purchase order, commits funds, pays a supplier or confirms delivery. Those require separately authorised adapters, verified identities, policy checks, one-time approvals and reconciliation.
+No command contacts suppliers, issues an RFQ, evaluates statutory tender compliance, signs a contract, creates a purchase order, commits funds, pays a supplier or confirms delivery. Those require separately authorised adapters, verified identities, policy checks, one-time approvals and reconciliation. The project application service now accepts an optional verifier injected only by trusted server composition; it passes actor, workspace, organisation, project, action, approval reference and expected project version to that verifier. A missing or rejecting verifier fails closed. The Worker/runtime is not yet wired to consume the Core approval ledger for these project commands, so schedule baselines and award proposals remain unavailable through the application service until that composition is completed.
 
 ## Authority and compatibility
 
-Each command maps to a distinct project permission. Existing project records receive empty defaults for the newly introduced collections, so older encrypted aggregates remain readable. The D1 application service does not yet supply the approval verifier or provision these new operational grants; award proposals and unauthorised writes therefore fail closed until those controls are integrated.
+Each command maps to a distinct project permission. Existing project records receive empty defaults for the newly introduced collections, so older encrypted aggregates remain readable. The D1 application service supports a trusted approval-verifier injection point but the Worker/runtime does not yet connect it to the single-use Core approval ledger. The organisation store also does not automatically provision the new project/evidence/procurement grants; operational access therefore requires explicit grants and remains fail-closed by default.
 
 ## Next engineering gates
 
