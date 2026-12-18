@@ -209,6 +209,21 @@ export function createD1OrganizationAuthorityStore(db) {
         : { ok: false, code: 'AUTHORITY_REVOKE_CONFLICT' };
     },
 
+    async isActiveMember({ actorId, organizationId } = {}) {
+      if (!validId(actorId) || !validId(organizationId)) {
+        return { ok: false, active: false, code: 'INVALID_MEMBERSHIP_LOOKUP' };
+      }
+      const membership = await db.prepare(`
+        SELECT m.membership_id
+        FROM core_v2_memberships m
+        JOIN core_v2_organizations o ON o.organization_id = m.organization_id
+        WHERE m.organization_id = ? AND m.actor_id = ?
+          AND m.status = 'ACTIVE' AND o.status = 'ACTIVE'
+        LIMIT 1
+      `).bind(organizationId, actorId).first();
+      return { ok: true, active: Boolean(membership), code: membership ? 'ACTIVE_MEMBER' : 'NOT_ACTIVE_MEMBER' };
+    },
+
     async authorize({ actorId, organizationId, businessId = null, permissionKey, now,
       amountMinor = null, currency = null } = {}) {
       if (!validId(actorId) || !validId(organizationId) ||
