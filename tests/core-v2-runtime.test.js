@@ -96,6 +96,7 @@ test('Core 2.0 exposes built-in merchant discovery as preparation-only and disab
   assert.equal(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_DRIVE').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_GMAIL_REPLY').availability, 'DISABLED');
+  assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').availability, 'PREPARATION_ONLY');
 });
 
@@ -224,10 +225,10 @@ test('Core 2.0 default runtime exposes only its five implemented capability adap
     .map((item) => item.capabilityId)
     .sort();
 
-  assert.equal(defaultDomains.length, 23);
-  assert.equal(runtimeDomains.length, 23);
+  assert.equal(defaultDomains.length, 24);
+  assert.equal(runtimeDomains.length, 24);
   assert.deepEqual(registered, expectedRegistered);
-  assert.equal(disabled.length, 18);
+  assert.equal(disabled.length, 19);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
