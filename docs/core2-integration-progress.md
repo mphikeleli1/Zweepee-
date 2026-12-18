@@ -326,8 +326,9 @@ Added migration `0065_whatsapp_core_inbound_binding.sql` and `src/whatsapp/coreI
 
 Regression coverage includes actor persistence, late Core hash binding, encrypted prepared/final results, action-ledger completion fencing, uncertain recovery and identity/token mismatch rejection.
 
-Validation on commit `1ebc1b33de1c0be2c48d6fba4454ad1ae19a2938`:
-- Tests workflow #6221 passed.
-- Worker dry-run #967 passed.
+Validation on commit `579b555aa9c53f918e2bfaa66934f0e83ac65319`:
+- Tests workflow #6223 passed.
+- Worker dry-run #969 passed.
+- The complete SQL migration-history check passed.
 - The SQL migration history validator passed.
 - PR #296 remains draft and unmerged; production routing remains unchanged.
