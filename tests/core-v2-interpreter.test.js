@@ -567,6 +567,7 @@ test('universal interpreter enforces mrAI plain-language rules', () => {
   assert.match(system, /plain, natural and easy to understand/);
   assert.match(system, /Never use technical jargon/);
   assert.match(system, /Ask only one clear question at a time/);
-  assert.match(system, /every user-facing message generated anywhere in mrAI/);
-  assert.match(system, /must never be shown to users/);
+  assert.match(system, /Every message a person sees or hears must use plain, everyday language/);
+  assert.match(system, /whole platform, every profession, service, feature and channel/);
+  assert.match(system, /Never show internal intent names/);
 });
