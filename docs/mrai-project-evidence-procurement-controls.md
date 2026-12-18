@@ -117,3 +117,10 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 
 
 - Deletion now converts storage-adapter exceptions, D1 read failures, D1 transition exceptions and aggregate-unlink failures into explicit retryable/uncertain results. It does not let an exception masquerade as successful deletion or clear ledger metadata prematurely. Regression tests cover storage and ledger outages.
+
+
+### Evidence audit read access
+
+- The D1 application service now exposes scoped evidence lifecycle history. It requires both `project.read` and organisation-level `audit.read`, validates the actor/project/evidence scope and bounds the query to 500 events.
+- The API returns lifecycle metadata only; it does not expose storage references or evidence contents. The owner receives `audit.read` by default in the existing organisation authority model. Delegated audit access requires an explicit grant.
+- This is a service-layer read boundary, not yet a WhatsApp/user-facing audit experience or a production Worker route.
