@@ -59,7 +59,8 @@ test('reports budget totals without mixing commitments and actual spending', () 
     plannedMinor: 10_000,
     committedMinor: 3_000,
     actualMinor: 2_500,
-    remainingAgainstActualMinor: 7_500
+    remainingAgainstActualMinor: 7_500,
+    approvedBaseline: null
   });
 });
 
