@@ -4188,7 +4188,9 @@ export class WhatsAppSessionEngine {
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
-        return { text: 'Invoice preparation is not connected to this guided business flow yet. Your request has been cleared safely; nothing has been created or sent. Tell me what you need for the invoice and I can clarify the next available step.' };
+        session.orchestrationDispatch = { taskId: pendingBusinessChoice.taskId, intent: 'BUSINESS_HELP', evidence: pendingBusinessChoice.evidence, entities: { business_operation: 'CREATE_INVOICE' }, dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE' };
+        await this.saveSession(waId, session);
+        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
       }
       if (choice === 'other') {
         return { text: 'No problem. What would you like to prepare or do for your business?' };
@@ -5113,8 +5115,8 @@ export class WhatsAppSessionEngine {
     const isGreeting = looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
-    const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
+    const coreBusinessOperation = singleFrontDoorTask?.intent === 'BUSINESS_HELP' ? singleFrontDoorTask.entities?.business_operation : null;
+    const readOnlyLedgerCmd = !buttonPayload && ['SHOW_OUTSTANDING', 'LIST_QUOTES', 'LIST_INVOICES', 'LIST_CUSTOMERS'].includes(coreBusinessOperation);
     // Resume a paused flow ("continue")
     if (session.parkedFlow && !buttonPayload && activeJourneyAnswer('parked-rulebook-flow') && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
@@ -5254,7 +5256,7 @@ export class WhatsAppSessionEngine {
           }, Date.now(), this.db)
         };
       }
-      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+      const sp = coreBusinessOperation === 'SEND_DOCUMENT' ? parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) : null;
       if (sp) {
         const ledger = await loadLedger(this.kvUsers, waId);
         const doc = ledger.docs.find((x) => x.no === sp.no);
@@ -5267,9 +5269,11 @@ export class WhatsAppSessionEngine {
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
     if (!buttonPayload && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
-      const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
-      const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
+      const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const wantsOwed = coreBusinessOperation === 'SHOW_OUTSTANDING';
+      const wantsPaid = coreBusinessOperation === 'MARK_INVOICE_PAID';
+      const wantsList = coreBusinessOperation === 'LIST_QUOTES' ? 'QUOTE' : coreBusinessOperation === 'LIST_INVOICES' ? 'INVOICE' : null;
+      const wantsCust = coreBusinessOperation === 'LIST_CUSTOMERS';
       if (wantsOwed || wantsPaid || wantsList || wantsCust) {
         const ledger = await loadLedger(this.kvUsers, waId);
         const openNote = session.flow ? '\n\n_(Your quote is still open. Answer where we left off, or say *cancel* to drop it.)_' : '';
