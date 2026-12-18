@@ -4,8 +4,9 @@ import { claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppIn
 
 function statefulD1() {
   const rows = new Map();
-  return {
+  const db = {
     rows,
+    unresolvedActions: 0,
     prepare(sql) {
       return { bind(...args) {
         return {
@@ -32,6 +33,7 @@ function statefulD1() {
               return { success: true, meta: { changes: 1 } };
             }
             if (sql.includes("SET status='COMPLETED'")) {
+              if (sql.includes('NOT EXISTS') && db.unresolvedActions > 0) return { success: true, meta: { changes: 0 } };
               const [completedAt, updatedAt, provider, messageId, token] = args;
               const row = rows.get(provider + ':' + messageId);
               if (!row || row.status !== 'PROCESSING' || row.processing_token !== token) return { success: true, meta: { changes: 0 } };
@@ -57,6 +59,7 @@ function statefulD1() {
       }};
     }
   };
+  return db;
 }
 
 test('D1 duplicate insert is atomic and a duplicate in-flight event is not reclaimed', async () => {
@@ -91,4 +94,13 @@ test('D1 uncertain outcomes are not automatically retried', async () => {
   const duplicate = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-uncertain');
   assert.equal(duplicate.claimed, false);
   assert.equal(duplicate.record.status, 'UNCERTAIN');
+});
+
+
+test('D1 inbound completion is blocked atomically while outbound actions remain unresolved', async () => {
+  const db = statefulD1();
+  const claim = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-with-action');
+  db.unresolvedActions = 1;
+  await completeWhatsAppInboundEvent(db, 'GREEN_API', 'event-with-action', claim.token);
+  assert.equal(db.rows.get('GREEN_API:event-with-action').status, 'PROCESSING');
 });
