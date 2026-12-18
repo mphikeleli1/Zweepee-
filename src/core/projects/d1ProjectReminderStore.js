@@ -11,6 +11,7 @@ function decodePreference(row) {
     projectId: row.project_id,
     actorId: row.actor_id,
     enabled: row.enabled === 1,
+    receiveEscalations: row.receive_escalations === 1,
     channel: row.channel,
     timeZone: row.time_zone,
     leadTimesMs,
@@ -27,14 +28,14 @@ export function createD1ProjectReminderStore(db) {
 
   return Object.freeze({
     async setPreference({
-      projectId, workspaceId, actorId, enabled, channel = 'WHATSAPP',
+      projectId, workspaceId, actorId, enabled, receiveEscalations = false, channel = 'WHATSAPP',
       timeZone = 'Africa/Johannesburg', leadTimesMs = [24 * 60 * 60 * 1000, 0],
       consentedAt = null, revokedAt = null, now
     } = {}) {
       if (![projectId, workspaceId, actorId].every((value) => ID.test(value || '')) ||
           !validTime(now)) return { ok: false, code: 'PROJECT_REMINDER_PREFERENCE_SCOPE_INVALID' };
       const preference = {
-        projectId, actorId, enabled, channel, timeZone, leadTimesMs,
+        projectId, actorId, enabled, receiveEscalations, channel, timeZone, leadTimesMs,
         consentedAt: enabled ? consentedAt : (consentedAt ?? null)
       };
       const valid = validateProjectReminderPreference(preference);
@@ -44,17 +45,17 @@ export function createD1ProjectReminderStore(db) {
       }
       try {
         const result = await db.prepare(`INSERT INTO core_v2_project_reminder_preferences
-          (project_id, workspace_id, actor_id, enabled, channel, time_zone, lead_times_json,
+          (project_id, workspace_id, actor_id, enabled, receive_escalations, channel, time_zone, lead_times_json,
            consented_at, revoked_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(project_id, actor_id) DO UPDATE SET
             workspace_id=excluded.workspace_id, enabled=excluded.enabled,
-            channel=excluded.channel, time_zone=excluded.time_zone,
+            receive_escalations=excluded.receive_escalations, channel=excluded.channel, time_zone=excluded.time_zone,
             lead_times_json=excluded.lead_times_json,
             consented_at=excluded.consented_at, revoked_at=excluded.revoked_at,
             updated_at=excluded.updated_at`)
-          .bind(projectId, workspaceId, actorId, enabled ? 1 : 0, channel, timeZone,
-            JSON.stringify(leadTimesMs), consentedAt, revokedAt, now).run();
+          .bind(projectId, workspaceId, actorId, enabled ? 1 : 0, receiveEscalations ? 1 : 0,
+            channel, timeZone, JSON.stringify(leadTimesMs), consentedAt, revokedAt, now).run();
         return Number(result?.meta?.changes || 0) === 1
           ? { ok: true, projectId, actorId, enabled }
           : { ok: false, code: 'PROJECT_REMINDER_PREFERENCE_NOT_SAVED' };
@@ -65,7 +66,7 @@ export function createD1ProjectReminderStore(db) {
 
     async listEnabledPreferences(projectId) {
       if (!ID.test(projectId || '')) return [];
-      const result = await db.prepare(`SELECT project_id, actor_id, enabled, channel,
+      const result = await db.prepare(`SELECT project_id, actor_id, enabled, receive_escalations, channel,
         time_zone, lead_times_json, consented_at, revoked_at
         FROM core_v2_project_reminder_preferences
         WHERE project_id = ? AND enabled = 1
@@ -81,7 +82,7 @@ export function createD1ProjectReminderStore(db) {
             plan.workspaceId !== workspaceId || typeof plan.dedupeKey !== 'string' ||
             plan.dedupeKey.length > 1024 || !ID.test(plan.workItemId || '') ||
             !ID.test(plan.recipientActorId || '') || !validTime(plan.dueAt) ||
-            !validTime(plan.scheduledAt) || !['LEAD_TIME', 'AT_DUE'].includes(plan.reminderKind))) {
+            !validTime(plan.scheduledAt) || !['LEAD_TIME', 'AT_DUE', 'ESCALATION'].includes(plan.reminderKind))) {
         return { ok: false, code: 'PROJECT_REMINDER_RECONCILIATION_INVALID' };
       }
       try {
