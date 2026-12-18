@@ -4,6 +4,7 @@ import { createD1TaskStore } from '../src/core/tasks/d1TaskStore.js';
 import { encryptCoreRecord } from '../src/core/persistence/encryptedRecord.js';
 
 const KEY = 'test-only-core-record-encryption-key-123456';
+const context = (r) => ({ table: 'core_v2_tasks', actorId: r.actorId, recordId: r.taskId, version: r.version, status: r.status });
 
 const task = {
   schemaVersion: 1, taskId: 't-1', actorId: 'wa:1', interpretationId: 'i-1',
@@ -51,7 +52,7 @@ test('D1 task store refuses to claim atomic persistence if any batch insert did 
 });
 
 test('D1 task store decodes only actor-owned matching task records', async () => {
-  const encryptedTask = await encryptCoreRecord(task, KEY);
+  const encryptedTask = await encryptCoreRecord(task, KEY, context(task));
   const row = {
     task_id: 't-1', actor_id: 'wa:1', interpretation_id: 'i-1',
     inbound_event_id: null, inbound_message_hash: null, interrupted_journey_id: null,
@@ -102,7 +103,7 @@ test('D1 task replay remains idempotent after the task has advanced', async () =
     version: 3,
     pendingQuestion: { questionId: 'q-2', text: 'Where?', answerContract: { type: 'free_text' } }
   };
-  const encrypted = await encryptCoreRecord(advanced, KEY);
+  const encrypted = await encryptCoreRecord(advanced, KEY, context(advanced));
   const db = fakeDb({ row: { record_json: encrypted } });
   assert.equal(await createD1TaskStore(db, { encryptionSecret: KEY }).createBatch([{
     ...task, inboundEventId: 'event-1', inboundMessageHash: 'message-hash-1'
@@ -116,7 +117,7 @@ test('D1 task replay rejects the same event ID when inbound message content chan
     inboundEventId: 'event-1',
     inboundMessageHash: 'original-message-hash'
   };
-  const encrypted = await encryptCoreRecord(existing, KEY);
+  const encrypted = await encryptCoreRecord(existing, KEY, context(existing));
   const db = fakeDb({ row: { record_json: encrypted } });
   assert.equal(await createD1TaskStore(db, { encryptionSecret: KEY }).createBatch([{
     ...task,
@@ -151,7 +152,7 @@ test('D1 task store can recover every actor-owned task from one provider-scoped 
     journeyDisposition: 'NEW_REQUEST'
   };
   let sql = '';
-  const encryptedRecord = await encryptCoreRecord(record, KEY);
+  const encryptedRecord = await encryptCoreRecord(record, KEY, context(record));
   const db = {
     async batch(statements) { return statements.map(() => ({ meta: { changes: 1 } })); },
     prepare(value) {
