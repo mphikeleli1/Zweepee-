@@ -12,6 +12,7 @@ function fakeDb() {
       return {
         bind(...values) {
           return {
+            sql, values,
             async run() {
               statements.push({ sql, values });
               if (/INSERT INTO core_v2_project_reminder_preferences/.test(sql)) {
@@ -37,7 +38,7 @@ function fakeDb() {
                 return { meta: { changes } };
               }
               if (/UPDATE core_v2_project_reminder_outbox/.test(sql) &&
-                  /SET state='UNCERTAIN'/.test(sql)) {
+                  /SET state='UNCERTAIN'/.test(sql) && /lease_until <=/.test(sql)) {
                 const [updatedAt, now] = values;
                 let changes = 0;
                 for (const row of reminders.values()) {
