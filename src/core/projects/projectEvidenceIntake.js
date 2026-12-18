@@ -17,7 +17,7 @@ function detectContentType(bytes) {
   if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0,4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8,12)) === 'WEBP') return 'image/webp';
   try {
     const value = new TextDecoder('utf-8', { fatal:true }).decode(bytes);
-    if (/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]/.test(value)) return null;
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)) return null;
     return value.includes(',') ? 'text/csv' : 'text/plain';
   } catch (_) { return null; }
 }
