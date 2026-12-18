@@ -4,6 +4,7 @@ import { createCoreV2Runtime } from '../src/core/runtime.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
+import { createBusinessBackOfficeReadAdapter } from '../src/core/adapters/businessBackOfficeReadAdapter.js';
 
 test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
@@ -358,4 +359,58 @@ test('Core runtime forwards the exact validated envelope without a second interp
   assert.equal(blockedLegacyHandoff.ok, false);
   assert.equal(blockedLegacyHandoff.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
   assert.equal(interpreterCalls, 0);
+});
+
+
+test('Core back-office read adapter refuses invoice creation, paid marking, document sending and profile changes without side effects', async () => {
+  const actorId = '27820001111';
+  const writeAttempts = [];
+  const operationValues = [
+    'CREATE_INVOICE',
+    'MARK_INVOICE_PAID',
+    'SEND_DOCUMENT',
+    'CLEAR_BUSINESS_PROFILE'
+  ];
+  const taskStore = {
+    async get(owner, taskId) {
+      assert.equal(owner, actorId);
+      return {
+        schemaVersion: 1,
+        taskId,
+        actorId,
+        capabilityId: 'business.administration',
+        intent: 'BUSINESS_HELP',
+        status: 'PLANNED',
+        version: 1,
+        entities: [{ type: 'operation', value: taskId }]
+      };
+    }
+  };
+  const adapter = createBusinessBackOfficeReadAdapter({
+    taskStore,
+    env: {
+      USERS_KV: {
+        async get() { return null; },
+        async put(key) { writeAttempts.push(['put', key]); },
+        async delete(key) { writeAttempts.push(['delete', key]); }
+      }
+    }
+  });
+
+  assert.deepEqual(adapter.supportedIntents, ['BUSINESS_HELP']);
+  for (const operation of operationValues) {
+    const result = await adapter.start({
+      actorId,
+      task: {
+        taskId: operation,
+        actorId,
+        capabilityId: 'business.administration',
+        intent: 'BUSINESS_HELP'
+      }
+    });
+    assert.equal(result.ok, false, operation);
+    assert.equal(result.code, 'BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED', operation);
+  }
+  assert.deepEqual(writeAttempts, [],
+    'unmigrated back-office writes must not alter the legacy ledger or business profile');
 });
