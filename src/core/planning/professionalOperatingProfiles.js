@@ -9,6 +9,7 @@
 
 const freezeProfile = (profile) => Object.freeze({
   ...profile,
+  practiceModels: Object.freeze([...profile.practiceModels]),
   setupAreas: Object.freeze([...profile.setupAreas]),
   workstreams: Object.freeze(profile.workstreams.map((item) => Object.freeze({
     ...item,
