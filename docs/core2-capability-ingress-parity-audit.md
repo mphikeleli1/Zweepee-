@@ -431,6 +431,15 @@ This crosswalk is generated from the canonical intent registry and the feature c
     - Regression tests: `tests/privacy-account-erasure.test.js`, `tests/api-rate-limit.test.js`, `tests/browser-run-ssrf-containment.test.js`
 
 
+### `public.procurement`
+- Intents: `PUBLIC_TENDERS`
+- Built-in runtime adapter: No — capability remains `DISABLED`.
+- `public.tenders` — Public tender discovery, supplier readiness and bid submission preparation (PHASE_1_OR_LATER)
+  - Legacy modules: `src/commerce/saApiStack.js`, `src/lib/destinationRegistry.js`, `src/lib/heavyweightGuides.js`
+  - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`, `tests/all.test.js`
+- Existing eTenders provider declaration is fail-closed when no verified adapter is configured. The heavyweight guide provides preparation only; it does not query live tender notices, confirm eligibility, submit a bid or produce a submission receipt.
+
+
 ## Platform-wide destination coverage: tenders and adjacent services (18 December 2026)
 
 The destination catalogue is not the capability runtime. A destination being listed, searchable or present in a legacy heavyweight test does not prove that Core can prepare, submit, monitor or complete that service. In particular, the existing destination registry tests include `TENDERS`, and the heavyweight truth tests recognise government tender discovery via `etenders.gov.za`; this is evidence of legacy destination awareness only, not a migrated tender capability.
