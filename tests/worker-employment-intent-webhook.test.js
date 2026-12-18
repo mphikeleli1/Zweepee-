@@ -3064,3 +3064,24 @@ test('Core interpretation failure never lets an active legacy journey consume a 
   assert.match(String(reply || ''), /could not reliably understand/i);
   assert.match(String(reply || ''), /have not started or changed anything/i);
 });
+
+
+test('unavailable universal intent gate fails closed before any legacy journey can advance', async () => {
+  const original = originalState();
+  const result = await sendWhatsAppMessage({
+    text: 'Get khc',
+    initialState: original,
+    useCoreInterpreter: true,
+    aiResults: [null]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.result.handled, 'intent-gate-unavailable');
+  assert.equal(result.result.status, 'SAFE_FAILURE');
+  assert.deepEqual(result.savedState, original);
+  assert.equal(result.outbound.filter(item => item.url.includes('/sendMessage/')).length, 1);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body?.message || '';
+  assert.match(reply, /could not understand that request reliably/i);
+  assert.match(reply, /nothing has been started or changed/i);
+  assert.equal(result.aiCalls, 1);
+});
