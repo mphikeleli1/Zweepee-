@@ -362,3 +362,12 @@ A follow-up review found that recovery callbacks did not receive the active Work
 The coordinator now passes the exact token from the active claim or Worker-owned recovery reclaim into the recovery callback. The Core runtime requires the preclaimed event-store phase callback whenever that token is present, records SESSION_MUTATION before replaying journey advancement, records SIDE_EFFECT before reconciliation, and passes the same event identity into follow-on task dispatch. A missing or failed phase callback stops recovery before the corresponding operation.
 
 This is a safety hardening of the isolated Core runtime. It does not enable Worker production routing.
+
+
+Recovery hardening follow-up:
+- The active Worker claim token is now passed into Core recovery callbacks for both first-time stale-claim recovery and Worker-owned recovery reclaim.
+- Recovery-time journey advancement is fenced as SESSION_MUTATION; reconciliation is conservatively fenced as SIDE_EFFECT.
+- Recovery-time task dispatch is fenced as SESSION_MUTATION and receives the same preclaimed event-store identity, so each adapter start is fenced as SIDE_EFFECT.
+- Journey parking during recovery is fenced before the write.
+- Missing phase callbacks stop token-bound recovery rather than silently skipping the phase update.
+- A source review confirms the only direct `dispatchPlannedTasks` call inside recovery is now behind the shared phase-aware helper.
