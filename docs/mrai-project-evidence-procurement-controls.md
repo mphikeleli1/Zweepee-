@@ -58,3 +58,13 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - Every transition uses an expected-version compare-and-swap. Cross-project/workspace lookups are scoped, and the ledger does not expose public URLs or accept a caller-supplied storage key for reads.
 - This is lifecycle persistence and state validation only. It does not yet perform quarantine uploads, call a malware scanner, promote objects between R2 buckets, register an AVAILABLE record into the encrypted project aggregate, enforce retention schedules, or delete R2 objects. Those steps need a trusted orchestrator with retry/reconciliation and audit logging before any user-facing upload flow is enabled.
 - The lifecycle ledger is covered by focused tests; CI for the latest branch head is pending.
+
+
+## Quarantine and scan orchestration foundation
+
+- Added `createProjectEvidenceIntake`: a trusted server-side orchestrator that creates a D1 lifecycle record, writes encrypted bytes to a separately configured quarantine storage adapter, transitions through QUARANTINED and SCANNING, reads the staged bytes back with integrity verification, and invokes an injected malware scanner.
+- Only a scanner response explicitly marked clean, with a non-empty provider identity, permits encrypted promotion into the final private evidence bucket and transition to AVAILABLE. Malicious, unavailable, ambiguous or failed scans never become available.
+- The orchestrator compares the promoted object's digest, length and detected content type with the quarantined object before final registration. Lifecycle transitions remain version-checked.
+- The D1 ledger now rejects unexpected transition fields so callers cannot alter owner, workspace, project or classification metadata through a state transition.
+- This is an integration-ready foundation, not a live upload service: no quarantine/final R2 bindings, malware-scanning provider, WhatsApp attachment handler, project aggregate registration, audit event pipeline, retention worker or orphan-object reconciler has been configured. A failure after final-object promotion but before D1 AVAILABLE persistence is explicitly reported as uncertain and requires reconciliation; it is not silently retried or declared successful.
+- The scanner adapter must be selected and configured by trusted server composition. No scanner vendor or successful malware scanning is claimed at this stage.
