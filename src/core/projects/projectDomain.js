@@ -169,26 +169,6 @@ export async function applyProjectCommand({ project, command, context, now = Dat
   }
   if (!authorized) return fail('PROJECT_ACTION_NOT_AUTHORIZED', { permission });
 
-  if (command.type === 'SCHEDULE_BASELINE_SET') {
-    if (typeof context.verifyApproval !== 'function') {
-      return fail('PROJECT_APPROVAL_VERIFICATION_REQUIRED');
-    }
-    let approved = false;
-    try {
-      approved = await context.verifyApproval({
-        actorId: context.actorId,
-        workspaceId: project.workspaceId,
-        projectId: project.projectId,
-        action: 'project.schedule.baseline',
-        approvalRef: command.baseline?.approvalRef,
-        command
-      }) === true;
-    } catch (_) {
-      return fail('PROJECT_APPROVAL_VERIFICATION_UNAVAILABLE', { retrySafe: true });
-    }
-    if (!approved) return fail('PROJECT_APPROVAL_NOT_VALID');
-  }
-
   const changes = {};
   if (command.type === 'WORK_ITEM_CREATE') {
     const item = command.workItem;
@@ -341,6 +321,24 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       if (!workItem || workItem.type !== 'MILESTONE') return fail('PROJECT_SCHEDULE_MILESTONE_NOT_FOUND');
       seen.add(milestone.workItemId);
     }
+    // Validate the complete baseline before consuming its one-time approval.
+    if (typeof context.verifyApproval !== 'function') {
+      return fail('PROJECT_APPROVAL_VERIFICATION_REQUIRED');
+    }
+    let approved = false;
+    try {
+      approved = await context.verifyApproval({
+        actorId: context.actorId,
+        workspaceId: project.workspaceId,
+        projectId: project.projectId,
+        action: 'project.schedule.baseline',
+        approvalRef: baseline.approvalRef,
+        command
+      }) === true;
+    } catch (_) {
+      return fail('PROJECT_APPROVAL_VERIFICATION_UNAVAILABLE', { retrySafe: true });
+    }
+    if (!approved) return fail('PROJECT_APPROVAL_NOT_VALID');
     changes.scheduleBaselines = [...project.scheduleBaselines, {
       baselineId: baseline.baselineId, approvalRef: baseline.approvalRef,
       milestones: baseline.milestones.map((item) => ({ ...item })),
