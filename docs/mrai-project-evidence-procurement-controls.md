@@ -101,13 +101,11 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 
 - Storage adapters expose identity-scoped deletion. Before deleting an R2 object they verify its evidence, project, workspace, classification and original uploader metadata; an absent object is treated as an idempotent success.
 - Evidence may enter `DELETE_PENDING` from any nonterminal intake state. The deletion coordinator requires the explicit `project.evidence.delete` permission and records the lifecycle transition through the audited D1 ledger.
-- Both quarantine and final objects are deleted. If either deletion fails, the record remains `DELETE_PENDING`; retry safely rechecks both objects. Only after both are confirmed absent does the ledger transition to `DELETED` and clear storage references and content metadata.
+- Both quarantine and final objects are deleted. If either deletion fails, the record remains `DELETE_PENDING`; retry safely rechecks both objects. After storage deletion, a required aggregate-unlink callback removes the project reference under the normal `project.evidence.delete` authority check. If unlink fails, the ledger remains `DELETE_PENDING`; retry repeats the idempotent object deletion and safely retries unlink. Only after aggregate unlink succeeds does the ledger transition to `DELETED` and clear storage references and content metadata.
 - A bounded ledger query and recovery method process at most 200 pending deletions per call. The scheduled Worker must supply a trusted system actor whose authority callback grants only the required deletion permission.
-- This is a recovery primitive, not yet a scheduled production cleanup job. It is not wired to a Worker cron or user-facing delete request. A dedicated `EVIDENCE_UNREGISTER` project command and D1 service method now remove aggregate references under `project.evidence.delete`, and require the ledger to show `DELETED`; however, the deletion coordinator does not yet invoke that method as one recoverable end-to-end workflow.
+- The coordinator now requires a recoverable aggregate-unlink callback and will not mark an item `DELETED` until the project reference is removed. The D1 application service exposes `finalizePendingEvidenceDeletion`, which only acts while the ledger is `DELETE_PENDING`, applies the dedicated `EVIDENCE_UNREGISTER` command under normal project authority, and treats an already-absent reference as an idempotent success. The server composition must pass this method as the coordinator callback.
 - Retention periods, legal holds, immutable audit retention, and verified backup/purge policies still require explicit policy decisions. No automatic retention policy is assumed.
 
-
-- The project aggregate now supports `EVIDENCE_UNREGISTER` under the dedicated `project.evidence.delete` permission. The D1 application service exposes `unregisterDeletedEvidence`, which refuses to unlink anything unless the lifecycle ledger confirms `DELETED`. This keeps normal project views from retaining a stale storage reference after an authorized cleanup.
 
 
 ### Evidence lifecycle actor attribution and transition failures
