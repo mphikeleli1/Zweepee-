@@ -13,15 +13,14 @@ import { createProjectEvidenceDeletion } from './projectEvidenceDeletion.js';
 
 export function createProjectEvidenceRuntime({
   db, encryptionSecret, quarantineBucket, evidenceBucket, scanner,
-  authorizeUpload, authorizeDelete, applicationService, systemActorId, now = () => Date.now()
+  applicationService, systemActorId, now = () => Date.now()
 } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('A durable D1 database is required');
   if (typeof encryptionSecret !== 'string' || encryptionSecret.length < 32) throw new TypeError('A dedicated evidence encryption secret is required');
   if (!quarantineBucket || typeof quarantineBucket.put !== 'function' || typeof quarantineBucket.get !== 'function' || typeof quarantineBucket.delete !== 'function') throw new TypeError('A private quarantine R2 bucket with delete support is required');
   if (!evidenceBucket || typeof evidenceBucket.put !== 'function' || typeof evidenceBucket.get !== 'function' || typeof evidenceBucket.delete !== 'function') throw new TypeError('A private evidence R2 bucket with delete support is required');
   if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
-  if (typeof authorizeUpload !== 'function' || typeof authorizeDelete !== 'function') throw new TypeError('Trusted upload and deletion authorization callbacks are required');
-  if (!applicationService || typeof applicationService.finalizePendingEvidenceDeletion !== 'function' || typeof applicationService.readEvidenceAudit !== 'function') throw new TypeError('The trusted project application service is required');
+  if (!applicationService || typeof applicationService.authorizeEvidenceAction !== 'function' || typeof applicationService.finalizePendingEvidenceDeletion !== 'function' || typeof applicationService.readEvidenceAudit !== 'function') throw new TypeError('The trusted project application service is required');
   if (typeof now !== 'function') throw new TypeError('A trusted clock is required');
 
   const auditStore = createD1ProjectEvidenceAuditStore(db);
@@ -29,10 +28,13 @@ export function createProjectEvidenceRuntime({
   const quarantineStorage = createProjectEvidenceStorage({ bucket:quarantineBucket, encryptionSecret });
   const finalStorage = createProjectEvidenceStorage({ bucket:evidenceBucket, encryptionSecret });
   const intake = createProjectEvidenceIntake({
-    ledger, quarantineStorage, finalStorage, scanner, authorize:authorizeUpload, systemActorId, now
+    ledger, quarantineStorage, finalStorage, scanner,
+    authorize:({ actorId, workspaceId, projectId, permission }) => applicationService.authorizeEvidenceAction({ actorId, workspaceId, projectId, permission }),
+    systemActorId, now
   });
   const deletion = createProjectEvidenceDeletion({
-    ledger, quarantineStorage, finalStorage, authorize:authorizeDelete,
+    ledger, quarantineStorage, finalStorage,
+    authorize:({ actorId, workspaceId, projectId, permission }) => applicationService.authorizeEvidenceAction({ actorId, workspaceId, projectId, permission }),
     finalizeDeletion:({ actorId, projectId, evidenceId }) => applicationService.finalizePendingEvidenceDeletion({ actorId, projectId, evidenceId }),
     now
   });
