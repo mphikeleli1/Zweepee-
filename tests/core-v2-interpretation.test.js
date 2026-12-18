@@ -281,6 +281,9 @@ test('personal memory requires a grounded self-reference and a supported non-sen
   }, memoryMessage, { entitySchemas: ENTITY_SCHEMAS });
   assert.equal(accepted.ok, true);
   assert.equal(accepted.value.tasks[0].intent, 'PERSONAL_MEMORY');
+  const memoryCapability = DEFAULT_CAPABILITY_REGISTRY.getByIntent('PERSONAL_MEMORY');
+  assert.equal(memoryCapability.capabilityId, 'memory.personal_vault');
+  assert.equal(memoryCapability.requiresApproval, false);
 
   const thirdPartyMessage = 'He moved into a new apartment';
   const thirdPartySpan = value => {
