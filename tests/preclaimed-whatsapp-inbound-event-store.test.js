@@ -18,7 +18,6 @@ function callbacks(overrides = {}) {
     complete: async (input) => { calls.push(['complete', input]); return { ok: true }; },
     markRecoveryRequired: async (input) => { calls.push(['recovery', input]); return { ok: true }; },
     recordPreparedResult: async (input) => { calls.push(['prepared', input]); return { ok: true }; },
-    reclaimRecovery: async (input) => { calls.push(['reclaim', input]); return { ok: true, claimed: true, token: identity.token }; },
     ...overrides
   };
 }
@@ -58,6 +57,15 @@ test('preclaimed WhatsApp store fails closed if the Worker no longer owns the to
   assert.equal(result.code, 'INBOUND_EVENT_PRECLAIM_NOT_OWNED');
 });
 
+test('preclaimed WhatsApp store refuses to reclaim; the Worker must acquire a fresh token', async () => {
+  const cb = callbacks();
+  const store = createPreclaimedWhatsAppInboundEventStore({ identity, ...cb });
+  assert.deepEqual(await store.reclaimRecovery({ ...identity }), {
+    ok: false, code: 'WHATSAPP_WORKER_RECLAIM_REQUIRED'
+  });
+  assert.deepEqual(cb.calls, []);
+});
+
 test('preclaimed WhatsApp store requires every durable lifecycle callback', () => {
   assert.throws(() => createPreclaimedWhatsAppInboundEventStore({
     identity,
@@ -65,5 +73,5 @@ test('preclaimed WhatsApp store requires every durable lifecycle callback', () =
     complete: async () => ({ ok: true }),
     markRecoveryRequired: async () => ({ ok: true }),
     recordPreparedResult: async () => ({ ok: true })
-  }), /reclaimRecovery/);
+  }), /recordPreparedResult/);
 });
