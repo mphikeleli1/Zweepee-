@@ -49,7 +49,7 @@ import { extractTradesQuotePrefill } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
-import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
+import { loadBizProfile, saveBizProfile, clearBizProfile } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
@@ -5287,7 +5287,7 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && coreBusinessOperation === 'CLEAR_BUSINESS_PROFILE' && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && coreBusinessOperation === 'CLEAR_BUSINESS_PROFILE') {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
