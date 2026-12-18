@@ -14,8 +14,11 @@ const IMMUTABLE_TASK_FIELDS = Object.freeze([
   'requiresApproval', 'featureIds', 'evidence', 'entities', 'missing'
 ]);
 
-async function sameTaskIdentity(existingJson, incoming, encryptionSecret) {
-  const existing = await decryptCoreRecord(existingJson, encryptionSecret, recordContext(incoming));
+async function sameTaskIdentity(row, incoming, encryptionSecret) {
+  const existing = await decryptCoreRecord(row.record_json, encryptionSecret, {
+    table: TABLE, actorId: row.actor_id || incoming.actorId,
+    recordId: row.task_id || incoming.taskId, version: row.version, status: row.status
+  });
   if (!existing) return false;
   return IMMUTABLE_TASK_FIELDS.every((field) => {
     const left = field === 'inboundMessageHash' ? (existing[field] || null) : existing[field];
@@ -50,12 +53,12 @@ export function createD1TaskStore(db, { encryptionSecret } = {}) {
     async createBatch(records) {
       if (!Array.isArray(records) || records.length === 0) return false;
       const existing = await Promise.all(records.map((record) => db.prepare(
-        `SELECT record_json FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
+        `SELECT actor_id, task_id, status, version, record_json FROM ${TABLE} WHERE actor_id = ? AND task_id = ? LIMIT 1`
       ).bind(record.actorId, record.taskId).first()));
       const found = existing.filter(Boolean).length;
       if (found === records.length) {
         return (await Promise.all(existing.map((row, index) =>
-          sameTaskIdentity(row.record_json, records[index], encryptionSecret)))).every(Boolean);
+          sameTaskIdentity(row, records[index], encryptionSecret)))).every(Boolean);
       }
       if (found !== 0) return false;
       const encryptedRecords = await Promise.all(records.map((record) =>
