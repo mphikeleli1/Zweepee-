@@ -345,4 +345,17 @@ test('Core runtime forwards the exact validated envelope without a second interp
   assert.equal(result.outcome, 'NO_TASKS');
   assert.equal(interpreterCalls, 0);
   assert.equal(completed, 1);
+
+  const blockedLegacyHandoff = await runtime.coordinateInbound({
+    message: 'hello',
+    actorId: '+27820000000',
+    provider: 'GREEN_API',
+    eventId: 'provider-event-2',
+    eventTimestamp: 1800000000001,
+    validatedEnvelope: validated.value,
+    legacyJourneyContextPresent: true
+  });
+  assert.equal(blockedLegacyHandoff.ok, false);
+  assert.equal(blockedLegacyHandoff.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+  assert.equal(interpreterCalls, 0);
 });
