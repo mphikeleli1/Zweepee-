@@ -504,3 +504,22 @@ The coordinator now returns an explicit `handoffToWorker: true` result for `CAPA
 The harness asserts that the exact bridge envelope is reused, no second interpretation occurs, no Core task is prepared, and neither completion nor recovery/quarantine is invoked for the unsupported capability.
 
 This is a Core hand-back contract and regression test, not yet a live Worker handoff. `src/worker.js` still does not instantiate the Core runtime or consume this result. The next integration step must wire the explicit hand-back into the real Worker request path while preserving the same claim, sender lock, complete legacy-journey inventory and tracked transport. No production routing or deployment has changed.
+
+
+## Real Worker-to-Core handoff harness (18 December 2026)
+
+The integration harness now enters through the actual `handleWebhookRequest()` path rather than constructing a Worker claim in isolation. A deliberately test-only dependency seam composes:
+
+- the Worker-created provider event claim and its exact processing token;
+- the Worker's real same-isolate `interpretWhatsAppWithCore` validated envelope;
+- the preclaimed event-store facade and the production D1 callback implementation;
+- the Core runtime with the Worker's live sender-lock assertion;
+- the unsupported-capability hand-back, followed by the existing Worker NSFAS Rule Book and Worker-owned final acknowledgement.
+
+The NSFAS regression verifies one original inbound event, one Core hash binding, no second interpretation, no Core task preparation, no Core completion or quarantine, and final completion by the established Worker route after it handles the request.
+
+Validation on commit `bdebf2755d568f325b7b1385ce6271823da1ff0c`:
+- Tests workflow #50273555352: passed, including full SQL migration-history validation.
+- Cloudflare Worker dry-run #50273555430: passed.
+
+The test-only dependency is absent from the production `fetch()` call. This proves the hand-back contract can be composed safely under test; it does not switch production requests to Core. Active legacy journeys, supported-intent execution, full adapter parity, and production routing remain separate gates. PR #296 remains draft and unmerged; production remains unchanged.
