@@ -22,7 +22,7 @@ function makeKv(initial = {}) {
   };
 }
 
-function makeSenderNamespace() {
+function makeSenderNamespace({ vaultReady = true } = {}) {
   const instances = new Map();
   return {
     idFromName(name) { return name; },
@@ -39,8 +39,10 @@ function makeSenderNamespace() {
           tail = next.catch(() => {});
           return next;
         }}};
-        values.set('vault_security', { pinSalt: '00', pinHash: 'test-fixture-hash', failedAttempts: 0, lockedUntil: 0 });
-        values.set('vault_settings', { enabled: true, categories: {} });
+        if (vaultReady) {
+          values.set('vault_security', { pinSalt: '00', pinHash: 'test-fixture-hash', failedAttempts: 0, lockedUntil: 0 });
+          values.set('vault_settings', { enabled: true, categories: {} });
+        }
         instances.set(id, new UserPassportDO(state, {}));
       }
       const instance = instances.get(id);
@@ -373,6 +375,24 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   }
 }
 
+test('new WhatsApp users must set and confirm a vault PIN before any AI or service journey starts', async () => {
+  const senderNamespace = makeSenderNamespace({ vaultReady: false });
+  const first = await sendWhatsAppMessage({ text: 'Hello', initialState: {}, senderNamespace });
+  assert.equal(first.aiCalls, 0);
+  assert.equal(first.result.handled, 'personal-vault-pin-setup');
+  assert.match(String(first.outbound.at(-1)?.body?.message || ''), /6-digit PIN/i);
+
+  const created = await sendWhatsAppMessage({ text: '482719', initialState: {}, senderNamespace });
+  assert.equal(created.aiCalls, 0);
+  assert.match(String(created.outbound.at(-1)?.body?.message || ''), /confirm/i);
+
+  const confirmed = await sendWhatsAppMessage({ text: '482719', initialState: {}, senderNamespace });
+  assert.equal(confirmed.aiCalls, 0);
+  assert.match(String(confirmed.outbound.at(-1)?.body?.message || ''), /personal vault is ready/i);
+
+  const next = await sendWhatsAppMessage({ text: 'Find me a job', initialState: {}, senderNamespace });
+  assert.ok(next.aiCalls > 0, 'ordinary requests resume after PIN setup');
+});
 test('Google connection confirmation reports every selected service and any missing grants', () => {
   const allGranted = buildGoogleConnectionResultMessage({
     email: 'owner@example.com',
