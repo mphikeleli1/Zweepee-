@@ -2828,7 +2828,7 @@ export class WhatsAppSessionEngine {
         const detail = file.content
           ? `\n\nContent preview:\n${String(file.content).slice(0, 5000)}`
           : (file.contentNote ? `\n\n${file.contentNote}` : '');
-        return { text: `📄 *${file.name}*\nType: ${file.mimeType}\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\nOpen: ${file.webViewLink}` : ''}${detail}\n\nI haven’t changed the file.` };
+        return { text: `📄 *${file.name}*\nUpdated: ${file.modifiedTime || 'Not available'} ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\nOpen: ${file.webViewLink}` : ''}${detail}\n\nI haven’t changed the file.` };
       } catch (_) {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
