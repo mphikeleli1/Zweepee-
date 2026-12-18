@@ -94,7 +94,7 @@ test('Core 2.0 rejects modality adapters that cannot prepare interpretation inpu
   assert.throws(() => createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
     modalityAdapters: { IMAGE: adapter }
-  }), /deterministic interpret\\(\\), handle\\(\\) and reconcile\\(\\)/);
+  }), /deterministic interpret\(\), handle\(\) and reconcile\(\)/);
 });
 
 test('Core 2.0 exposes built-in merchant discovery as preparation-only and disables unconnected domains', () => {
