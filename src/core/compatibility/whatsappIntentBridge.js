@@ -110,7 +110,13 @@ function legacyEntities(entities = [], intent = '') {
   for (const entity of entities) {
     if (!entity || typeof entity.type !== 'string' || typeof entity.value !== 'string') continue;
     const key = ENTITY_ALIASES[entity.type] || entity.type;
-    result[key] = canonicalOperation(intent, entity.type, entity.value).slice(0, 120);
+    if (intent === 'PERSONAL_MEMORY' && key === 'subject') {
+      const subject = String(entity.value || '').trim().toLowerCase();
+      result.subject = ['i', "i'm", "i’m", "i've", "i’ve", 'me', 'my', 'mine', 'myself', 'we', 'us', 'our', 'ours', 'ourselves'].includes(subject)
+        ? 'SELF' : 'OTHER';
+    } else {
+      result[key] = canonicalOperation(intent, entity.type, entity.value).slice(0, 120);
+    }
   }
   if (intent === 'BUSINESS_HELP' && typeof result.operation === 'string') {
     const value = result.operation.trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
