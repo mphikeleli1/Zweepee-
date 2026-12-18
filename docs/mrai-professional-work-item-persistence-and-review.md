@@ -36,3 +36,13 @@ The D1 project application service exposes the queue through `readWorkQueue`. It
 ## Delivery calendar projection
 
 The application service exposes `readScheduleCalendar` under the same server-resolved `project.read` authority check as the work queue. It projects open work-item due dates into timezone-aware local date keys while preserving the original absolute timestamp. Date windows support bounded views; overdue and unscheduled open work are counted explicitly. Completed and cancelled work is not shown as upcoming delivery. These are work deadlines, not meetings, invitations or external calendar events. No reminder, notification or external calendar write is performed.
+
+## Consent-scoped reminders and durable outbox
+
+Project reminders now have a separate actor-scoped preference record and a durable D1 outbox. Enabling reminders requires the actor's explicit consent and the dedicated `project.reminder.manage` permission. The preference stores only the project/actor scope, WhatsApp channel selection, timezone, bounded lead-time offsets and consent/revocation timestamps; it does not store phone numbers or message bodies. Disabling reminders revokes the active preference and cancels pending reminders for that actor and project.
+
+The pure planner creates reminders only for open work assigned to the consenting actor. It skips closed, unassigned, past-due and already-missed lead-time entries. Stable deduplication keys include the project, work item, recipient, due timestamp and lead time, so a changed deadline produces a new plan while duplicate reconciliation does not create duplicate rows. Stale pending entries are cancelled during reconciliation.
+
+The outbox has explicit PENDING, CLAIMED, SENT, UNCERTAIN, FAILED and CANCELLED states. A due reminder is claimed atomically with a lease. An expired lease becomes UNCERTAIN rather than being automatically retried, because the previous delivery may have succeeded even if its receipt was lost. Only a claimed row can be marked sent or uncertain. System queue methods require the configured server-side system actor.
+
+**Delivery boundary:** this implements consent, planning, durable idempotency, claiming and outcome recording. It does not yet connect a WhatsApp sender, schedule a Worker cron trigger, or send any notification. No user is messaged by this code. Before production delivery, the sender must revalidate current consent, assignment, task status and due date immediately before sending; uncertain outcomes require reconciliation rather than blind retry.
