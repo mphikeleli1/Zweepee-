@@ -220,11 +220,11 @@ export function getWhatsAppDuplicateInboundResponse(lock) {
 }
 
 export async function completeWhatsAppInboundEvent(db, provider, messageId, token) {
-  if (!token) return;
+  if (!db?.prepare || !token) return { ok: false, code: 'INBOUND_EVENT_COMPLETION_IDENTITY_REQUIRED' };
   // Completion and the absence of unresolved outbound actions are checked in
   // one SQLite statement. Action claims independently require this event to
   // remain PROCESSING, so whichever write wins closes the other race.
-  await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
+  const updated = await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
     processing_token=NULL, completed_at=?, updated_at=?
     WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?
       AND NOT EXISTS (
@@ -232,6 +232,19 @@ export async function completeWhatsAppInboundEvent(db, provider, messageId, toke
         WHERE provider=? AND message_id=? AND status IN ('PROCESSING','UNCERTAIN')
       )`)
     .bind(Date.now(), Date.now(), provider, messageId, token, provider, messageId).run();
+  if (Number(updated?.meta?.changes || 0) === 1) return { ok: true };
+  const row = await db.prepare(`SELECT status, processing_token FROM whatsapp_inbound_events
+    WHERE provider=? AND message_id=? LIMIT 1`).bind(provider, messageId).first();
+  if (row?.status === 'COMPLETED' && row.processing_token == null) {
+    return { ok: true, alreadyCompleted: true };
+  }
+  const actions = await db.prepare(`SELECT COUNT(*) AS total FROM whatsapp_inbound_actions
+    WHERE provider=? AND message_id=? AND status IN ('PROCESSING','UNCERTAIN')`)
+    .bind(provider, messageId).first();
+  if (Number(actions?.total || 0) > 0) {
+    return { ok: false, code: 'INBOUND_ACTION_RECONCILIATION_REQUIRED' };
+  }
+  return { ok: false, code: 'INBOUND_EVENT_COMPLETION_NOT_RECORDED' };
 }
 
 export async function markWhatsAppInboundEventPhase(db, provider, messageId, token, phase) {
@@ -1075,7 +1088,20 @@ const worker = {
           let inboundMessageIdForOutcome = null;
           const inboundResponse = async (...args) => {
             if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
-              await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
+              const completion = await completeWhatsAppInboundEvent(
+                env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token
+              );
+              if (!completion?.ok) {
+                console.error('[whatsapp-inbound] refusing successful acknowledgement without durable completion:', completion?.code || 'UNKNOWN');
+                return new Response(JSON.stringify({
+                  success: false,
+                  retry: true,
+                  error: completion?.code || 'INBOUND_EVENT_COMPLETION_NOT_RECORDED'
+                }), {
+                  status: 503,
+                  headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
+                });
+              }
             }
             return new Response(...args);
           };
