@@ -51,19 +51,29 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
         return { ok: false, code: 'PROJECT_EVIDENCE_RECORD_INVALID' };
       }
       try {
-        const result = await db.prepare(
+        const insert = db.prepare(
           `INSERT INTO ${TABLE} (evidence_id, project_id, workspace_id, owner_actor_id, classification, status, version, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, 'INITIATED', 1, ?, ?)`
         ).bind(record.evidenceId, record.projectId, record.workspaceId, record.ownerActorId,
-          record.classification, record.createdAt, record.updatedAt).run();
-        if (Number(result?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_CREATE_FAILED' };
-        if (auditStore) {
-          const audited = await auditStore.append({
-            evidenceId:record.evidenceId, projectId:record.projectId, workspaceId:record.workspaceId,
-            actorId:record.ownerActorId, fromStatus:null, toStatus:'INITIATED',
-            version:1, occurredAt:record.createdAt
-          });
-          if (audited?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNCERTAIN', retrySafe:false };
+          record.classification, record.createdAt, record.updatedAt);
+        if (auditStore?.prepareAppend) {
+          if (typeof db.batch !== 'function') return { ok:false, code:'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE', retrySafe:false };
+          const audit = auditStore.prepareAppend({ evidenceId:record.evidenceId, projectId:record.projectId,
+            workspaceId:record.workspaceId, actorId:record.ownerActorId, fromStatus:null, toStatus:'INITIATED',
+            version:1, occurredAt:record.createdAt });
+          if (!audit) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_INVALID' };
+          const results = await db.batch([insert,audit]);
+          if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1)
+            return { ok:false, code:'PROJECT_EVIDENCE_CREATE_FAILED' };
+        } else {
+          const result = await insert.run();
+          if (Number(result?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_CREATE_FAILED' };
+          if (auditStore) {
+            const audited = await auditStore.append({ evidenceId:record.evidenceId, projectId:record.projectId,
+              workspaceId:record.workspaceId, actorId:record.ownerActorId, fromStatus:null, toStatus:'INITIATED',
+              version:1, occurredAt:record.createdAt });
+            if (audited?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNCERTAIN', retrySafe:false };
+          }
         }
         return { ok:true, record:{...record} };
       } catch (_) { return { ok: false, code: 'PROJECT_EVIDENCE_CREATE_FAILED' }; }
@@ -102,22 +112,32 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
       if (!TRANSITIONS[current.status]?.has(next.status)) return { ok: false, code: 'PROJECT_EVIDENCE_TRANSITION_NOT_ALLOWED' };
       const updated = { ...current, ...next, version: current.version + 1, updatedAt: now };
       if (!validTransition(updated)) return { ok: false, code: 'PROJECT_EVIDENCE_TRANSITION_INVALID' };
-      const result = await db.prepare(
+      const update = db.prepare(
         `UPDATE ${TABLE} SET status = ?, version = ?, quarantine_ref = ?, storage_ref = ?, sha256 = ?,
          content_type = ?, byte_length = ?, scan_provider = ?, scan_result = ?, rejection_code = ?, updated_at = ?
          WHERE evidence_id = ? AND project_id = ? AND workspace_id = ? AND version = ? AND status = ?`
       ).bind(updated.status, updated.version, updated.quarantineRef ?? null, updated.storageRef ?? null,
         updated.sha256 ?? null, updated.contentType ?? null, updated.byteLength ?? null,
         updated.scanProvider ?? null, updated.scanResult ?? null, updated.rejectionCode ?? null, now,
-        evidenceId, projectId, workspaceId, expectedVersion, current.status).run();
-      if (Number(result?.meta?.changes || 0) !== 1) return { ok: false, code: 'PROJECT_EVIDENCE_VERSION_CONFLICT' };
-      if (auditStore) {
-        const audited = await auditStore.append({
-          evidenceId, projectId, workspaceId, actorId:ID.test(actorId || '') ? actorId : current.ownerActorId,
-          fromStatus:current.status, toStatus:updated.status, version:updated.version,
-          reasonCode:updated.rejectionCode || null, occurredAt:now
-        });
-        if (audited?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNCERTAIN', retrySafe:false, record:updated };
+        evidenceId, projectId, workspaceId, expectedVersion, current.status);
+      if (auditStore?.prepareAppend) {
+        if (typeof db.batch !== 'function') return { ok:false, code:'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE', retrySafe:false };
+        const audit = auditStore.prepareAppend({ evidenceId, projectId, workspaceId,
+          actorId:ID.test(actorId || '') ? actorId : current.ownerActorId, fromStatus:current.status,
+          toStatus:updated.status, version:updated.version, reasonCode:updated.rejectionCode || null, occurredAt:now });
+        if (!audit) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_INVALID' };
+        const results = await db.batch([update,audit]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_VERSION_CONFLICT' };
+        if (Number(results?.[1]?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_TRANSACTION_FAILED', retrySafe:false };
+      } else {
+        const result = await update.run();
+        if (Number(result?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_VERSION_CONFLICT' };
+        if (auditStore) {
+          const audited = await auditStore.append({ evidenceId, projectId, workspaceId,
+            actorId:ID.test(actorId || '') ? actorId : current.ownerActorId, fromStatus:current.status,
+            toStatus:updated.status, version:updated.version, reasonCode:updated.rejectionCode || null, occurredAt:now });
+          if (audited?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNCERTAIN', retrySafe:false, record:updated };
+        }
       }
       return { ok: true, record: updated };
     }
