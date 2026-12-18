@@ -243,3 +243,29 @@ test('allied health specialisations have distinct workflows, records and explici
     assert.equal(result.externalActionsPerformed, false, packId);
   }
 });
+
+test('manufacturing specialisations cover distinct industrial sectors with traceable artefacts and safety boundaries', () => {
+  const cases = [
+    ['semiconductor_manufacturing','wafer_lot_genealogy'],
+    ['automotive_manufacturing','vehicle_build_record'],
+    ['aerospace_manufacturing','aerospace_configuration_record'],
+    ['steel_metallurgy_manufacturing','heat_record'],
+    ['plastics_polymer_manufacturing','polymer_material_lot'],
+    ['textile_apparel_manufacturing','garment_style_record'],
+    ['additive_manufacturing_operations','build_job_record'],
+    ['chemical_process_manufacturing','process_batch_genealogy']
+  ];
+  for (const [specialisationId, artifactId] of cases) {
+    const result = buildAdaptiveProfessionalBlueprint({
+      profileId: 'manufacturing_operations',
+      specialisationId,
+      experienceLevel: 'PRACTITIONER',
+      complexity: 'COMPLEX',
+      context: { objectives: ['Traceable and controlled production operations'], phase: 'EXECUTION' }
+    });
+    assert.equal(result.ok, true, specialisationId);
+    assert.ok(result.specialistArtifacts.some((artifact) => artifact.id === artifactId), specialisationId);
+    assert.ok(result.professionalBoundaries.length >= 3, specialisationId);
+    assert.equal(result.externalActionsPerformed, false, specialisationId);
+  }
+});
