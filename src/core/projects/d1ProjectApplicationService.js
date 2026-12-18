@@ -135,6 +135,14 @@ export function createD1ProjectApplicationService({
       if (!record || record.status !== 'AVAILABLE' || !record.storageRef || !record.sha256) {
         return { ok:false, code:'PROJECT_EVIDENCE_NOT_AVAILABLE' };
       }
+      const existing = (project.evidenceRecords || []).find(item => item.evidenceId === evidenceId);
+      if (existing) {
+        const same = existing.storageRef === record.storageRef && existing.sha256 === record.sha256 &&
+          existing.classification === record.classification && existing.title === title.trim() &&
+          existing.kind === kind && (existing.workItemId || null) === (workItemId || null);
+        return same ? { ok:true, duplicate:true, evidenceId, projectVersion:project.version } :
+          { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_CONFLICT' };
+      }
       return service.applyCommand({ actorId, projectId, command:{
         commandId, type:'EVIDENCE_REGISTER', expectedVersion:project.version,
         evidence:{ evidenceId, title:title.trim(), kind, storageRef:record.storageRef,
