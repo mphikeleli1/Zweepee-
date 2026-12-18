@@ -358,3 +358,49 @@ Keep the user's doorway universal and the execution behind it modular:
 The capability register must be extensible. Adding a new category should not require changing the universal front door or teaching customers a new command. New providers and specialist workflows can be added behind stable contracts, tests and explicit permission boundaries.
 
 The standard is not "mrAI has a chatbot for everything." The standard is "the user can ask mrAI for anything, and mrAI reliably takes them as far as it genuinely can."
+
+
+## One person across employment, business, teams and organisations
+
+mrAI serves the person across every role they hold. A user may be an employee, independent professional, business owner, director, manager, team member, association member, volunteer or part of a large organisation. These are not separate customer identities or separate assistants. They are different roles and workspaces connected to the same user-controlled profile.
+
+### The same assistant, the right workspace
+
+- **Personal workspace:** the user's own life, family administration, goals, documents and personal services.
+- **Employment workspace:** the user's own work tasks, meetings, documents, learning, deadlines and career development, subject to employer rules and confidentiality.
+- **Professional workspace:** discipline-specific work for an employed or independent professional, with appropriate review and professional boundaries.
+- **Business workspace:** a business or practice the user owns or is authorised to operate, including customers, suppliers, finances administration, projects, staff and daily operations.
+- **Team workspace:** shared tasks, projects, meetings, handovers, responsibilities, schedules, documents and team reporting.
+- **Organisation workspace:** authorised work for a company, institution, non-profit, association, club, public body or other organisation, with roles, departments, locations, policies, records, workflows and governance controls.
+
+A person may belong to several workspaces at once and move between them naturally in WhatsApp. For example: "Prepare my work report", "Now check my personal calendar", and "What needs attention in our company?" must be understood as different scopes without losing context or mixing records.
+
+### Membership, authority and privacy
+
+- A person is not automatically authorised to access or act for an employer, team, business or organisation merely because they mention it or work there.
+- Workspace membership and permissions must be explicitly granted and verifiable. Use role-based access with least privilege, scoped to the specific organisation, team, records and actions.
+- Keep personal information separate from employer and organisation records. Do not expose private chats, personal files or another workspace's records to an employer, manager, colleague or administrator.
+- Keep employer, client, patient, student, member, employee and supplier records separated by organisation, purpose and access rights.
+- Respect employment agreements, workplace policies, client confidentiality, data-protection law and intellectual-property rights. Do not encourage users to upload or connect information they are not permitted to share.
+- Require an authorised organisation administrator to create or configure organisation-wide settings, invite members, assign roles, connect shared accounts or approve organisation-level actions.
+- Record who requested, approved and performed each consequential action, on whose behalf, against which workspace and record, and with what result.
+- A user's personal approval cannot substitute for an organisation's required approval; an organisation approval cannot silently authorise use of the person's private account or data.
+- Support join, leave, role change, suspension and offboarding. Revoke access promptly when membership or authority ends, while preserving records the organisation is lawfully required to retain.
+
+### One platform for an individual and the organisation
+
+The product must support both individual adoption and organisation-authorised use. An employee should be able to use mrAI for permitted personal work without their employer owning their personal assistant. An organisation should be able to provide shared mrAI capabilities to its authorised people without gaining unrestricted access to their private lives. A business owner should be able to invite a team and delegate work without sharing every account, document or decision.
+
+The core architecture is therefore one user identity connected to multiple independently permissioned workspaces, with clear ownership, audit history and safe hand-offs between them. WhatsApp remains the front door; the user should not need to understand the internal workspace structure to ask for help.
+
+### Acceptance tests
+
+- The same user can switch between personal, employee, professional, business, team and organisation tasks in one WhatsApp conversation.
+- A new request is assigned to the correct workspace; an ambiguous scope triggers one concise clarification rather than guessing.
+- A user cannot read or change organisation records without an active, sufficient grant.
+- An employer or organisation administrator cannot see the user's private workspace or personal conversations by default.
+- Team members see only records and actions their current role permits.
+- Organisation-wide actions require the correct authorised approver and exact action approval.
+- Removing a member or changing their role immediately changes their access as defined by policy.
+- Every consequential action records the actor, workspace, authority, approval and verified outcome.
+- Confidential records never leak across users, organisations, clients or workspaces.
