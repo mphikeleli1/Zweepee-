@@ -39,13 +39,6 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
     return {ok:true,evidenceId:record.evidenceId,status:'DELETED',version:deleted.record.version};
   }
   return Object.freeze({
-    async request({actorId,projectId,evidenceId,expectedVersion}={}) {
-      if(![actorId,projectId,evidenceId].every(v=>ID.test(v||''))||!Number.isSafeInteger(expectedVersion)||expectedVersion<1)
-        return {ok:false,code:'PROJECT_EVIDENCE_DELETE_INPUT_INVALID'};
-      const record=await ledger.get({evidenceId,projectId,workspaceId:(await ledger.get({evidenceId,projectId,workspaceId:'__invalid__'}))?.workspaceId});
-      // Resolve by the caller's authoritative project scope; callers must provide workspaceId below.
-      return {ok:false,code:'PROJECT_EVIDENCE_DELETE_WORKSPACE_REQUIRED'};
-    },
     async requestScoped({actorId,workspaceId,projectId,evidenceId,expectedVersion}={}) {
       if(![actorId,workspaceId,projectId,evidenceId].every(v=>ID.test(v||''))||!Number.isSafeInteger(expectedVersion)||expectedVersion<1)
         return {ok:false,code:'PROJECT_EVIDENCE_DELETE_INPUT_INVALID'};
