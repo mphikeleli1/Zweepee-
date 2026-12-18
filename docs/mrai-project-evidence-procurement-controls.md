@@ -38,3 +38,11 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - The application must present the exact command preview and obtain the user's explicit action-specific confirmation before applying the command. Applying it atomically consumes the matching pending approval; replay, changed payload, different actor/project/action or stale version is rejected.
 - Approval consumption and project persistence are separate D1 operations. If project compare-and-swap fails after consumption, the result is explicitly non-retryable and requires reconciliation; mrAI must not silently issue a replacement approval or retry the side effect.
 - This closes the project application-service verifier gap, but does not make procurement execution live. Supplier communications, RFQs, contract/PO creation, fund commitment, payment and delivery confirmation remain outside the implemented workflow.
+
+## Private evidence object storage adapter
+
+- Added a provider-neutral project evidence adapter for a private Cloudflare R2-compatible bucket. It encrypts uploaded bytes with AES-GCM using a key derived separately from the Core record-encryption key domain, and authenticates actor, workspace, project, evidence ID and classification as additional authenticated data.
+- Uploads are limited to 20 MiB and an explicit MIME allowlist. Object IDs are generated server-side; writes are create-only to prevent accidental overwrite. No public URL is issued.
+- Retrieval requires the caller to supply the expected SHA-256 digest and exact identity/classification from authorized project metadata. Metadata mismatch, decryption failure or digest mismatch fails closed.
+- The adapter is tested with a bucket mock but is **not yet wired to the Worker, upload intake, project application service, or a configured R2 binding**. The caller must authorize the requested evidence classification before invoking retrieval. Evidence metadata registration remains a separate project command; a storage write alone does not mark a deliverable complete.
+- Operational rollout still requires a private R2 bucket binding, secret provisioning/rotation, authorization-enforced application endpoints, upload scanning/quarantine policy, retention/deletion rules, audit events and end-to-end tests. Until then, do not claim project file uploads or downloads are live.
