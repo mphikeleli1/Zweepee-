@@ -116,6 +116,15 @@ export async function applyProjectCommand({ project, command, context, now = Dat
       !Number.isSafeInteger(command.expectedVersion) || !Number.isSafeInteger(now) || now < 0) {
     return fail('PROJECT_COMMAND_CONTEXT_INVALID');
   }
+  // Additive fields default safely for encrypted project records created before
+  // the evidence/procurement extension was introduced.
+  project = {
+    ...project,
+    evidenceRecords: Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [],
+    procurementRequests: Array.isArray(project.procurementRequests) ? project.procurementRequests : [],
+    procurementBids: Array.isArray(project.procurementBids) ? project.procurementBids : [],
+    procurementAwards: Array.isArray(project.procurementAwards) ? project.procurementAwards : []
+  };
   const previous = project.events.find((event) => event.commandId === command.commandId);
   if (previous) {
     if (previous.actorId === context.actorId && previous.fingerprint === JSON.stringify(command)) {
