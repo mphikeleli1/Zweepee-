@@ -7,7 +7,7 @@ const CUSTOMER_STATUS_MESSAGES = Object.freeze({
   PENDING_RESTAURANT: 'Waiting for the restaurant to accept your order.',
   ACCEPTED_BY_RESTAURANT: 'The restaurant accepted your order. Please pay to continue.',
   PAYMENT_PENDING: 'Waiting for the payment service to confirm your payment.',
-  PAID: 'Your payment is confirmed. I'm arranging delivery.',
+  PAID: 'Your payment is confirmed. I’m arranging delivery.',
   COURIER_BOOKED: 'A courier is booked. Your order is being prepared.',
   PICKED_UP: 'The courier has collected your order.',
   IN_TRANSIT: 'Your order is on its way.',
