@@ -28,3 +28,7 @@ The project service still requires authenticated actor identity, active membersh
 ## Read-only operational work queue
 
 The project work-queue projection derives open work, overdue items, upcoming deadlines, dependency blockers, unassigned tasks and per-owner open workload from an authorised project aggregate. It is deterministic, time-injected for repeatable tests, and read-only. It does not send reminders, create calendar events, reassign work or make professional decisions. Those require separate authenticated, permissioned runtime workflows.
+
+## Authorised project queue access
+
+The D1 project application service exposes the queue through `readWorkQueue`. It resolves the project from encrypted storage, resolves the actor's workspace authority server-side, and requires the explicit `project.read` grant before returning the projection. The clock is server-supplied. The response is a narrow project summary plus work-queue projection; it does not return the aggregate, evidence records, storage references, financial data, governance records or internal event fingerprints. An absent or denied grant fails closed. This remains a read path only: it cannot update tasks, notify team members or schedule external events.
