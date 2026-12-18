@@ -11,6 +11,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'accommodation',
     name: 'Accommodation',
+    intentIds: ['TRAVEL_BOOKING', 'ACCOMMODATION', 'COMPLAINT_DISPUTE', 'BUSINESS_HELP'],
     capabilityIds: ['travel.booking', 'trust.disputes', 'business.administration'],
     featureIds: ['travel.accommodation', 'housing.residential_accommodation', 'housing.rental_disputes', 'property.rental_management'],
     sourceModules: ['src/lib/accommodationRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/commerce/tripManagement.js'],
@@ -20,6 +21,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'education',
     name: 'Education',
+    intentIds: ['EDUCATION_APPLICATION', 'NSFAS'],
     capabilityIds: ['education.applications', 'services.sa_administration'],
     featureIds: ['education.profile_and_application_domain', 'services.nsfas'],
     sourceModules: ['src/education/domain.js', 'src/education/d1EducationStore.js', 'src/lib/nsfasRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/employment/sourceRegistry.js', 'src/whatsapp/round2Handlers.js', 'docs/education-journey-scope.md'],
@@ -29,6 +31,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'immigration_diaspora',
     name: 'Immigration & Diaspora',
+    intentIds: ['IMMIGRATION_DIASPORA'],
     capabilityIds: ['services.sa_administration', 'payments'],
     featureIds: ['services.home_affairs', 'payments.remittance'],
     sourceModules: ['src/lib/homeAffairsRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/commerce/saApiStack.js'],
@@ -38,6 +41,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'family_life_events',
     name: 'Family & Life Events',
+    intentIds: ['FAMILY_LIFE_EVENTS', 'GOV_APPLICATION', 'LEGAL_HELP'],
     capabilityIds: ['services.sa_administration', 'services.legal_navigation'],
     featureIds: ['services.home_affairs', 'services.legal_directory'],
     sourceModules: ['src/lib/homeAffairsRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/whatsapp/round2Handlers.js'],
@@ -47,6 +51,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'home_affairs',
     name: 'Home Affairs',
+    intentIds: ['GOV_APPLICATION'],
     capabilityIds: ['services.sa_administration'],
     featureIds: ['services.home_affairs', 'business.sa_submission'],
     sourceModules: ['src/lib/homeAffairsRuleBook.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/commerce/saSubmissionChannels.js'],
@@ -56,6 +61,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'sassa',
     name: 'SASSA',
+    intentIds: ['SASSA'],
     capabilityIds: ['services.sa_administration'],
     featureIds: ['services.sassa', 'services.sa_navigation'],
     sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/whatsapp/round2Handlers.js'],
@@ -65,6 +71,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'health',
     name: 'Health',
+    intentIds: ['HEALTH_REFERRAL', 'INSURANCE'],
     capabilityIds: ['services.health_navigation', 'services.insurance_navigation'],
     featureIds: ['services.health_registers', 'services.financial_referrals'],
     sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/lib/professionalAdvicePolicy.js'],
@@ -74,6 +81,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'jobs_careers',
     name: 'Jobs & Careers',
+    intentIds: ['JOB_SEEKING', 'CV_REQUEST'],
     capabilityIds: ['employment.candidate', 'employment.cv'],
     featureIds: ['employment.cv_profile', 'employment.cv_documents', 'employment.job_matching', 'employment.application_lodging'],
     sourceModules: ['src/employment/jobOnboarding.js', 'src/employment/journeyEngine.js', 'src/employment/jobAggregator.js', 'src/employment/vacancyFeeds.js', 'src/employment/professionalCareer.js', 'src/employment/readinessPack.js', 'src/employment/sourceRegistry.js', 'src/whatsapp/round2Handlers.js'],
@@ -83,6 +91,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'business_enterprise',
     name: 'Business & Enterprise',
+    intentIds: ['BUSINESS_HELP', 'BUSINESS_REGISTRATION'],
     capabilityIds: ['business.administration', 'business.registration'],
     featureIds: ['business.profiles_ledger', 'business.quote_preparation', 'business.invoice_preparation', 'business.cipc_compliance', 'business.regulatory', 'business.agriculture'],
     sourceModules: ['src/agents/businessAgent.js', 'src/lib/bizProfile.js', 'src/lib/bizLedger.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/commerce/saSubmissionChannels.js'],
@@ -92,6 +101,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'tenders',
     name: 'Tenders',
+    intentIds: ['PUBLIC_TENDERS', 'BUSINESS_HELP'],
     capabilityIds: ['public.procurement', 'business.administration'],
     featureIds: ['public.tenders', 'business.tenders'],
     sourceModules: ['src/commerce/saApiStack.js', 'src/lib/destinationRegistry.js', 'src/lib/heavyweightGuides.js', 'src/commerce/saSubmissionChannels.js'],
@@ -101,6 +111,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'legal',
     name: 'Legal',
+    intentIds: ['LEGAL_HELP', 'COMPLAINT_DISPUTE'],
     capabilityIds: ['services.legal_navigation', 'trust.disputes'],
     featureIds: ['services.legal_directory', 'services.ccma', 'housing.rental_disputes'],
     sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/accommodationRuleBook.js', 'src/lib/destinationRegistry.js', 'src/lib/professionalAdvicePolicy.js'],
@@ -110,6 +121,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'property_municipal',
     name: 'Property & Municipal',
+    intentIds: ['PROPERTY_MUNICIPAL', 'COMPLAINT_DISPUTE', 'BUSINESS_HELP'],
     capabilityIds: ['services.sa_administration', 'trust.disputes', 'business.administration'],
     featureIds: ['services.municipal', 'property.rental_management', 'housing.rental_disputes'],
     sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/commerce/saApiStack.js', 'src/lib/accommodationRuleBook.js'],
@@ -119,6 +131,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'transport_non_e_hailing',
     name: 'Transport & E-Hailing (non-e-hailing scope proceeds)',
+    intentIds: ['MOVING_TRANSPORT', 'GOV_APPLICATION'],
     capabilityIds: ['transport.ground', 'services.sa_administration'],
     featureIds: ['transport.ground', 'transport.courier', 'services.vehicle_licensing'],
     sourceModules: ['src/transport/aggregator.js', 'src/transport/multistop.js', 'src/commerce/tripManagement.js', 'src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/commerce/saApiStack.js'],
@@ -129,6 +142,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'finance_tax',
     name: 'Finance & Tax',
+    intentIds: ['TAX_SARS', 'MONEY_PAYMENTS', 'INSURANCE'],
     capabilityIds: ['services.sa_administration', 'payments', 'services.insurance_navigation'],
     featureIds: ['services.sars', 'payments.rails', 'payments.remittance', 'services.financial_referrals'],
     sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/commerce/saApiStack.js', 'src/payments/paystack.js', 'src/payments/payfast.js', 'src/payments/payshap.js'],
@@ -138,6 +152,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'groups_stokvels',
     name: 'Groups & Stokvels',
+    intentIds: ['GROUPS_STOKVELS', 'MONEY_PAYMENTS'],
     capabilityIds: ['payments'],
     featureIds: ['payments.stokvel'],
     sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/lib/bizLedger.js', 'src/whatsapp/round2Handlers.js'],
@@ -147,6 +162,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'insurance',
     name: 'Insurance',
+    intentIds: ['INSURANCE'],
     capabilityIds: ['services.insurance_navigation'],
     featureIds: ['services.financial_referrals'],
     sourceModules: ['src/lib/heavyweightGuides.js', 'src/lib/destinationRegistry.js', 'src/lib/professionalAdvicePolicy.js'],
@@ -156,6 +172,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'public_service_government',
     name: 'Public Service & Government',
+    intentIds: ['PUBLIC_SERVICE_GOVERNMENT', 'GOV_APPLICATION', 'COMPLAINT_DISPUTE'],
     capabilityIds: ['services.sa_administration', 'trust.disputes'],
     featureIds: ['services.sa_navigation', 'business.sa_submission', 'services.municipal'],
     sourceModules: ['src/whatsapp/ruleBookRender.js', 'src/whatsapp/regressionHandlers.js', 'src/whatsapp/round2Handlers.js', 'src/commerce/saApiStack.js', 'src/commerce/saSubmissionChannels.js', 'src/lib/destinationRegistry.js'],
@@ -165,6 +182,7 @@ export const HEAVYWEIGHT_VERTICALS = Object.freeze([
   {
     id: 'safety_security',
     name: 'Safety & Security',
+    intentIds: ['SAFETY_SECURITY', 'COMPLAINT_DISPUTE', 'LEGAL_HELP', 'HEALTH_REFERRAL'],
     capabilityIds: ['trust.disputes', 'services.legal_navigation', 'services.health_navigation'],
     featureIds: ['trust.security_privacy', 'services.legal_directory', 'services.health_registers'],
     sourceModules: ['src/trust/antiAbuse.js', 'src/trust/scamPrevention.js', 'src/trust/disputes.js', 'src/lib/professionalAdvicePolicy.js', 'src/lib/heavyweightGuides.js', 'src/whatsapp/round2Handlers.js'],
