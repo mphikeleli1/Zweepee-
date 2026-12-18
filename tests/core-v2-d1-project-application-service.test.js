@@ -70,3 +70,79 @@ test('project application service does not expose or mutate a project that canno
   assert.deepEqual(result, { ok: false, code: 'PROJECT_NOT_FOUND' });
   assert.equal(resolverCalls, 0);
 });
+
+
+import { createProjectRecord } from '../src/core/projects/projectDomain.js';
+import { encryptCoreRecord } from '../src/core/persistence/encryptedRecord.js';
+
+test('project application service fails closed when organisation authority is not granted', async () => {
+  const project = createProjectRecord({
+    projectId: 'project-1',
+    workspaceId: 'workspace-1',
+    ownerActorId: 'owner-1',
+    profileId: 'construction_project_practice',
+    name: 'Build a clinic',
+    objective: 'Coordinate the clinic construction',
+    now: 100
+  }).project;
+  const encrypted = await encryptCoreRecord(project, KEY, {
+    table: 'core_v2_projects',
+    actorId: project.ownerActorId,
+    recordId: project.projectId,
+    version: project.version,
+    status: project.status
+  });
+  const row = {
+    project_id: project.projectId,
+    workspace_id: project.workspaceId,
+    owner_actor_id: project.ownerActorId,
+    status: project.status,
+    version: project.version,
+    record_json: encrypted,
+    created_at: project.createdAt,
+    updated_at: project.updatedAt
+  };
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async first() {
+              calls.push({ sql, values });
+              return sql.includes('FROM core_v2_projects') ? row : null;
+            },
+            async all() {
+              calls.push({ sql, values });
+              return { results: [] };
+            },
+            async run() {
+              calls.push({ sql, values });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  const service = createD1ProjectApplicationService({
+    db,
+    encryptionSecret: KEY,
+    resolveWorkspaceAuthorityContext: async ({ actorId, workspaceId }) => ({
+      actorId,
+      workspaceId,
+      organizationId: 'org-1',
+      businessId: null
+    }),
+    now: () => 200
+  });
+  const result = await service.applyCommand({
+    actorId: 'member-2',
+    projectId: 'project-1',
+    command: { commandId: 'activate-1', expectedVersion: 1, type: 'PROJECT_ACTIVATE' }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PROJECT_ACTION_NOT_AUTHORIZED');
+  assert.equal(calls.some(call => /UPDATE core_v2_projects/.test(call.sql)), false);
+});
