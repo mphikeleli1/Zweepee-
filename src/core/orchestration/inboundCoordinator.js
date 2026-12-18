@@ -531,7 +531,7 @@ export async function coordinateInboundMessage(input = {}) {
     const recoveryPayload = claimed.previousResult?.recoveryPayload ?? claimed.previousResult;
     try {
       recovered = await input.recoverInboundEvent({
-        actorId, provider, eventId, messageHash,
+        actorId, provider, eventId, messageHash, eventClaimToken: claimed.token,
         previousResult: recoveryPayload,
         now: now()
       });
@@ -588,7 +588,7 @@ export async function coordinateInboundMessage(input = {}) {
         try {
           const recoveryPayload = reclaimed.previousResult?.recoveryPayload ?? reclaimed.previousResult;
           recovered = await input.recoverInboundEvent({
-            actorId, provider, eventId, messageHash,
+            actorId, provider, eventId, messageHash, eventClaimToken: reclaimed.token,
             previousResult: recoveryPayload,
             now: now()
           });
