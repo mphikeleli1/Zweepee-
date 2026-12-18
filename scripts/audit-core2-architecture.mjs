@@ -88,7 +88,7 @@ export async function collectCore2ArchitectureAudit() {
 
   const workerPostCoreDomainDispatchMarkers = [
     "if (greenMessage?.media?.kind === 'document')",
-    "if (greenMessage?.unsupportedMedia && !String(messageText || '').trim())"
+    "if (unsupportedMedia && !String(messageText || '').trim())"
   ].filter(marker => worker.includes(marker));
   const coreFailureGateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
   const documentDispatchIndex = worker.indexOf("if (greenMessage?.media?.kind === 'document')");
@@ -100,7 +100,8 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes('if (coreInterpretationInput.length > 0)') &&
       worker.includes('classifyMessage(env, coreInterpretationInput') &&
       worker.includes('media: greenMessage?.media') &&
-      worker.includes('greenMessage?.unsupportedMedia') &&
+      worker.includes('unsupportedMedia') &&
+      worker.includes('getMetaUnsupportedMediaType(metaMessage)') &&
       !worker.includes('if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection'),
     workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && coreInterpretationInput.length > 0)'),
     workerDoesNotPersistSessionOrCandidateStateBeforeCore:
@@ -119,7 +120,7 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes('isCoreAuthorizedCvDocumentIntake(frontDoorInterpretation)') &&
       !worker.includes("sessionEngine.handleIncomingMessage(sender, 'hello')"),
     workerUnsupportedMediaFallbackAfterCoreGate:
-      worker.indexOf("if (greenMessage?.unsupportedMedia && !String(messageText || '').trim())") > coreFailureGateIndex,
+      worker.indexOf("if (unsupportedMedia && !String(messageText || '').trim())") > coreFailureGateIndex,
     workerSuppliesAccountErasureJourneyContext: worker.includes("type: 'account-erasure-confirmation'") &&
       worker.includes("values: ['CONFIRM DELETE MY ACCOUNT', 'CANCEL']"),
     sessionAccountErasureRequiresCoreIntent:
