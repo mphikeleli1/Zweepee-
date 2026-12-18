@@ -225,6 +225,89 @@ test('authorised project member can read the operational queue without evidence 
   assert.equal(JSON.stringify(calendar).includes('secret-r2-reference'), false);
 });
 
+test('project reminders require explicit consent and the dedicated manage permission', async () => {
+  const project = createProjectRecord({
+    projectId: 'project-reminders', workspaceId: 'workspace-1', ownerActorId: 'owner-1',
+    profileId: 'construction_project_practice', name: 'Clinic project',
+    objective: 'Coordinate delivery', now: 100
+  }).project;
+  const encrypted = await encryptCoreRecord(project, KEY, {
+    table: 'core_v2_projects', actorId: project.ownerActorId,
+    recordId: project.projectId, version: project.version, status: project.status
+  });
+  const row = {
+    project_id: project.projectId, workspace_id: project.workspaceId,
+    owner_actor_id: project.ownerActorId, status: project.status,
+    version: project.version, record_json: encrypted,
+    created_at: project.createdAt, updated_at: project.updatedAt
+  };
+  let canManage = false;
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async first() { return sql.includes('FROM core_v2_projects') ? row : null; },
+            async all() {
+              return { results: sql.includes('FROM core_v2_authority_grants') && canManage
+                ? [{ max_amount_minor: null, currency: null }] : []; 
+            },
+            async run() {
+              writes.push({ sql, values });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  const service = createD1ProjectApplicationService({
+    db, encryptionSecret: KEY,
+    resolveWorkspaceAuthorityContext: async ({ actorId, workspaceId }) => ({
+      actorId, workspaceId, organizationId: 'org-1', businessId: null
+    }),
+    now: () => 200
+  });
+  const noConsent = await service.configureWorkReminders({
+    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: false
+  });
+  assert.equal(noConsent.code, 'PROJECT_REMINDER_CONSENT_REQUIRED');
+  const denied = await service.configureWorkReminders({
+    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true
+  });
+  assert.equal(denied.code, 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED');
+  canManage = true;
+  const enabled = await service.configureWorkReminders({
+    actorId: 'owner-1', projectId: 'project-reminders', enabled: true, consent: true,
+    timeZone: 'Africa/Johannesburg', leadTimesMs: [3600000, 0]
+  });
+  assert.equal(enabled.ok, true);
+  assert.equal(enabled.enabled, true);
+  assert.equal(writes.some((write) => /INSERT INTO core_v2_project_reminder_preferences/.test(write.sql)), true);
+});
+
+test('project reminder scheduler methods reject non-system actors', async () => {
+  let reads = 0;
+  const service = createD1ProjectApplicationService({
+    db: { prepare() { return { bind() { return {
+      async first() { reads += 1; return null; },
+      async all() { return { results: [] }; },
+      async run() { return { meta: { changes: 0 }; }
+    }; } }; }, batch() { return Promise.resolve([]); } },
+    encryptionSecret: KEY,
+    resolveWorkspaceAuthorityContext: async () => null,
+    systemActorId: 'system-actor',
+    now: () => 100
+  });
+  const result = await service.reconcileProjectReminders({
+    actorId: 'attacker', projectId: 'project-1'
+  });
+  assert.equal(result.code, 'PROJECT_REMINDER_SYSTEM_AUTHORITY_REQUIRED');
+  assert.equal(reads, 0);
+});
+
 test('project work queue read rejects invalid identity before reading storage', async () => {
   let reads = 0;
   const db = {
