@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1ProjectEvidenceLedger } from '../src/core/projects/d1ProjectEvidenceLedger.js';
+import { createD1ProjectEvidenceAuditStore } from '../src/core/projects/d1ProjectEvidenceAudit.js';
 
 function dbMock() {
   const rows = new Map();
@@ -71,4 +72,43 @@ test('does not report a successful ledger write when its audit append is uncerta
   const ledger=createD1ProjectEvidenceLedger(dbMock(),{auditStore:{async append(){return {ok:false};}}});
   const result=await ledger.create(base);
   assert.equal(result.code,'PROJECT_EVIDENCE_AUDIT_UNCERTAIN');
+});
+
+test('D1 evidence state and its audit event commit atomically',async()=>{
+  const db=dbMock();
+  const events=new Map();
+  let failAudit=false;
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=(sql)=>{
+    if(sql.includes('INSERT INTO core_v2_project_evidence_events')){
+      let args=[];
+      return {bind(...values){args=values;return this;},async run(){
+        if(failAudit)throw Error('simulated audit insert failure');
+        const [eventId,evidenceId,projectId,workspaceId,actorId,fromStatus,toStatus,version,reasonCode,occurredAt]=args;
+        if(events.has(eventId))throw Error('duplicate event');
+        events.set(eventId,{event_id:eventId,evidence_id:evidenceId,project_id:projectId,workspace_id:workspaceId,actor_id:actorId,from_status:fromStatus,to_status:toStatus,evidence_version:version,reason_code:reasonCode,occurred_at:occurredAt});
+        return {meta:{changes:1}};
+      }};
+    }
+    return originalPrepare(sql);
+  };
+  db.batch=async(statements)=>{
+    const rowSnapshot=new Map([...db.rows].map(([key,value])=>[key,structuredClone(value)]));
+    const eventSnapshot=new Map([...events].map(([key,value])=>[key,structuredClone(value)]));
+    try{const results=[];for(const statement of statements)results.push(await statement.run());return results;}
+    catch(error){db.rows.clear();for(const [key,value] of rowSnapshot)db.rows.set(key,value);events.clear();for(const [key,value] of eventSnapshot)events.set(key,value);throw error;}
+  };
+  const ledger=createD1ProjectEvidenceLedger(db,{auditStore:createD1ProjectEvidenceAuditStore(db)});
+  failAudit=true;
+  await assert.rejects(()=>ledger.create(base));
+  assert.equal(db.rows.size,0);
+  assert.equal(events.size,0);
+  failAudit=false;
+  assert.equal((await ledger.create(base)).ok,true);
+  assert.equal(events.size,1);
+  failAudit=true;
+  await assert.rejects(()=>ledger.transition({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1',expectedVersion:1,now:101,actorId:'actor-1',next:{status:'QUARANTINED',quarantineRef:ref}}));
+  assert.equal(db.rows.get('ev-1').status,'INITIATED');
+  assert.equal(db.rows.get('ev-1').version,1);
+  assert.equal(events.size,1);
 });
