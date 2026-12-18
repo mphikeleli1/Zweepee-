@@ -68,6 +68,7 @@ test('D1 duplicate insert is atomic and a duplicate in-flight event is not recla
   assert.equal([first, second].filter(x => x.claimed).length, 1);
   assert.equal([first, second].filter(x => x.duplicate).length, 1);
   assert.equal(db.rows.get('GREEN_API:event-1').status, 'PROCESSING');
+  assert.equal(db.rows.get('GREEN_API:event-1').actor_id, '27820000000');
 });
 
 test('D1 retryable event can be reclaimed once and completed; completed duplicates stay completed', async () => {
