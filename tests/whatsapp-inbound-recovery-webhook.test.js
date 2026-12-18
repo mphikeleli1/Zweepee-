@@ -32,6 +32,8 @@ function makeSenderNamespace({ failFirstAcquire = false } = {}) {
           tail = next.catch(() => {});
           return next;
         }}};
+        values.set('vault_security', { pinSalt: '00', pinHash: 'test-fixture-hash', failedAttempts: 0, lockedUntil: 0 });
+        values.set('vault_settings', { enabled: true, categories: {} });
         instances.set(id, new UserPassportDO(state, {}));
       }
       const instance = instances.get(id);
