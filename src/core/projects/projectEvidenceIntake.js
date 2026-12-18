@@ -28,7 +28,7 @@ async function sha256(bytes) {
 }
 
 export function createProjectEvidenceIntake({
-  ledger, quarantineStorage, finalStorage, scanner, authorize, systemActorId, now = () => Date.now(), idFactory = () => crypto.randomUUID()
+  ledger, quarantineStorage, finalStorage, scanner, authorize, registerEvidence = null, systemActorId, now = () => Date.now(), idFactory = () => crypto.randomUUID()
 } = {}) {
   if (!ledger || typeof ledger.create !== 'function' || typeof ledger.transition !== 'function' || typeof ledger.get !== 'function') {
     throw new TypeError('A durable evidence ledger is required');
@@ -39,6 +39,7 @@ export function createProjectEvidenceIntake({
   }
   if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
   if (typeof authorize !== 'function') throw new TypeError('A trusted evidence-upload authorization callback is required');
+  if (registerEvidence != null && typeof registerEvidence !== 'function') throw new TypeError('Evidence registration must be a trusted callback');
   if (!ID.test(systemActorId || '')) throw new TypeError('A trusted system actor ID is required for automated lifecycle transitions');
   if (typeof now !== 'function' || typeof idFactory !== 'function') throw new TypeError('Trusted clock and ID factory are required');
 
@@ -62,9 +63,9 @@ export function createProjectEvidenceIntake({
   }
 
   return Object.freeze({
-    async ingest({ actorId, workspaceId, projectId, classification='INTERNAL', bytes, contentType } = {}) {
+    async ingest({ actorId, workspaceId, projectId, classification='INTERNAL', bytes, contentType, title='Project evidence', kind=null, workItemId=null } = {}) {
       if (![actorId,workspaceId,projectId].every(v => ID.test(v || '')) ||
-          !CLASSIFICATIONS.has(classification) || !TYPES.has(contentType) ||
+          !CLASSIFICATIONS.has(classification) || !TYPES.has(contentType) || typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 240 || (workItemId != null && !ID.test(workItemId)) ||
           !(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 20*1024*1024 ||
           detectContentType(bytes, contentType) !== contentType) {
         return { ok:false, code:'PROJECT_EVIDENCE_UPLOAD_INVALID' };
@@ -174,13 +175,19 @@ export function createProjectEvidenceIntake({
       if (!available.ok) {
         return { ok:false, code:'PROJECT_EVIDENCE_PERSISTENCE_UNCERTAIN', retrySafe:false, evidenceId };
       }
-      return {
-        ok:true, evidence:{
-          evidenceId, projectId, classification, status:'AVAILABLE', version:available.record.version,
-          sha256:available.record.sha256, contentType:available.record.contentType,
-          byteLength:available.record.byteLength
-        }
+      const evidence = {
+        evidenceId, projectId, classification, status:'AVAILABLE', version:available.record.version,
+        sha256:available.record.sha256, contentType:available.record.contentType,
+        byteLength:available.record.byteLength
       };
+      if (registerEvidence) {
+        const inferredKind = kind || (contentType.startsWith('image/') ? 'PHOTO' : contentType === 'application/pdf' ? 'DOCUMENT' : 'REPORT');
+        let registered;
+        try { registered = await registerEvidence({ actorId, projectId, evidenceId, commandId:'evidence-register-' + evidenceId, title:title.trim(), kind:inferredKind, workItemId }); }
+        catch (_) { registered = { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_UNCERTAIN' }; }
+        if (registered?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_REGISTRATION_PENDING', retrySafe:true, evidence, registrationCode:registered?.code || 'PROJECT_EVIDENCE_REGISTRATION_UNCERTAIN' };
+      }
+      return { ok:true, evidence };
     }
   });
 }
