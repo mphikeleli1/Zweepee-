@@ -5,9 +5,9 @@
 const QUESTIONS = {
   AWAITING_INTENT: 'What kind of work are you looking for? You can describe a job, trade, industry or qualification in your own words.',
   AWAITING_CV: 'Before we build or update anything, do you already have a CV? Please answer yes or no.',
-  AWAITING_CV_UPLOAD: 'Please send your current CV as a PDF or Word document. I'll keep the original and use it to help prepare your job profile. If you don't want to send it, reply SKIP.',
+  AWAITING_CV_UPLOAD: 'Please send your current CV as a PDF or Word document. I will keep the original and use it to help prepare your job profile. If you do not want to send it, reply SKIP.',
   AWAITING_CV_CONFIRMATION: 'I have received your document. Does it contain your CV? Reply CV to confirm, or OTHER if it is another document.',
-  AWAITING_CV_PROFILE_CONFIRMATION: 'I found some details in your CV. Would you like me to add them to your private job profile? Reply YES or NO. If you say NO, I'll keep only the original CV.',
+  AWAITING_CV_PROFILE_CONFIRMATION: 'I found some details in your CV. Would you like me to add them to your private job profile? Reply YES or NO. If you say NO, I will keep only the original CV.',
   DRIVER_LICENSE_CODE: 'What driving licence code do you hold? For example Code 8, Code 10 or Code 14. If you do not have one, say skip.',
   DRIVER_PDP: 'If you drive people for work, do you have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
   GRAD_QUALIFICATION: 'What qualification or course should appear on your CV? Include its exact name, institution and dates if known. Options: completed / currently studying / started but did not complete / no qualification / skip. Example: BCom degree, University of Johannesburg, currently studying. You can also answer in your own words.',
@@ -30,7 +30,7 @@ const QUESTIONS = {
   WORK_MODE: 'What work setting would you consider: on-site, hybrid, remote, shift-based, rotational/rostered, or any? You can choose more than one or explain in your own words.',
   EMPLOYER_SCOPE: 'Which employer types would you consider: national or provincial government, municipality, public entity or state-owned company, private company, non-governmental organisation (NGO) or non-profit organisation (NPO), international employer, or any? You can choose more than one or reply in your own words.',
   WORK_ADJUSTMENTS: 'Would any practical workplace, interview or access arrangements help you take part in recruitment or do the job? You do not need to disclose a diagnosis or medical details. Describe only the adjustment you need, or reply NO or SKIP.',
-  PROFESSIONAL_CREDENTIALS: 'Do you have any work-related registrations, trade tests, licences or certificates? For example, a teacher registration, engineering registration, health-profession registration, security licence, driving permit or trade test. List what applies, or reply NONE or SKIP. I'll record what you tell me; I won't claim that I've checked it.',
+  PROFESSIONAL_CREDENTIALS: 'Do you have any work-related registrations, trade tests, licences or certificates? For example, a teacher registration, engineering registration, health-profession registration, security licence, driving permit or trade test. List what applies, or reply NONE or SKIP. I will record what you tell me; I will not claim that I have checked it.',
   EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.',
   ACADEMIC_RESEARCH_PROFILE: 'Academic CV (1 of 11): What was the main subject of your research or doctorate? If you have one, give its title, university, department, supervisor and year completed. You can reply SKIP.',
   ACADEMIC_RESEARCH_EXPERIENCE: 'Academic CV (2 of 11): What research jobs, university research roles, fellowships or research projects have you worked on? Include where you worked, your role and dates. You can also mention methods, equipment, software or information sets you used. Reply SKIP if none.',
@@ -1964,7 +1964,7 @@ export function getJobSeekerAnswerContract(step) {
 
 const SKIP = /^(skip|none|not applicable|n\/a|prefer not to say|prefer not to disclose)$/i;
 const YES = /^(yes|y|yeah|yep|i do|i have)$/i;
-const NO = /^(no|n|nope|i don't|i do not|i have not)$/i;
+const NO = /^(no|n|nope|i do not|i do not|i have not)$/i;
 
 /**
  * CV-first onboarding is for genuinely new candidates. A durable candidate
@@ -2104,7 +2104,7 @@ export class JobSeekerOnboardingEngine {
         return { completed: true, profileUpdateCompleted: true, candidateProfile: { ...state.data }, text: 'Your work-history details have been saved to your job profile. I have kept your responsibilities and approval limits exactly as you described them.' };
       };
       if (/^done$/i.test(input)) return finish();
-      if (/^(give me options|options|help me answer|i don't know how to answer|i do not know how to answer|not sure how to answer)$/i.test(input)) {
+      if (/^(give me options|options|help me answer|i do not know how to answer|i do not know how to answer|not sure how to answer)$/i.test(input)) {
         const current = interview.questions[interview.index];
         if (!current) return finish();
         interview.communicationStyle = 'GUIDED';

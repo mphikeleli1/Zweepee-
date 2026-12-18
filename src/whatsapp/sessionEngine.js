@@ -292,18 +292,18 @@ export class WhatsAppSessionEngine {
     const operations = Array.isArray(session.blockedOperations) ? session.blockedOperations : [];
     const operation = operations.find(item => item?.id === operationId);
     if (!operation) {
-      return { text: 'I couldn't find that saved request to try again. Your other saved work is untouched.' };
+      return { text: 'I could not find that saved request to try again. Your other saved work is untouched.' };
     }
     if (operation.status === 'UNCERTAIN') {
-      return { text: 'I can't tell whether that action worked. I won't try again because it might happen twice. We need to check with the service first.' };
+      return { text: 'I cannot tell whether that action worked. I will not try again because it might happen twice. We need to check with the service first.' };
     }
     const now = Date.now();
     if (operation.status === 'CLAIMED' && Number(operation.leaseUntil) > now) {
-      return { text: 'I'm already trying that request again. I won't start a second attempt.' };
+      return { text: 'I'm already trying that request again. I will not start a second attempt.' };
     }
     if (operation.status !== 'BLOCKED' &&
         !(operation.status === 'CLAIMED' && Number(operation.leaseUntil) <= now)) {
-      return { text: 'I couldn't safely try that request again. Your other saved work has been left untouched.' };
+      return { text: 'I could not safely try that request again. Your other saved work has been left untouched.' };
     }
     if (Number(operation.expiresAt || 0) <= now) {
       operation.status = 'BLOCKED';
@@ -311,7 +311,7 @@ export class WhatsAppSessionEngine {
       delete operation.claimToken;
       operation.requiresConfirmation = true;
       await this.saveSession(waId, session);
-      return { text: 'That saved ' + (operation.label || 'request') + ' is more than 30 minutes old. I've kept the details. Would you like me to try this exact request again?' };
+      return { text: 'That saved ' + (operation.label || 'request') + ' is more than 30 minutes old. I have kept the details. Would you like me to try this exact request again?' };
     }
     if (operation.stage === 'SELECT_BRANCH') {
       const candidates = Array.isArray(operation.candidates) ? operation.candidates : [];
@@ -356,9 +356,9 @@ export class WhatsAppSessionEngine {
         delete operation.claimToken;
         operation.requiresConfirmation = true;
         await this.saveSession(waId, session);
-        return { text: 'That saved request has expired. I've kept its details. Would you like me to try the same request again?' };
+        return { text: 'That saved request has expired. I have kept its details. Would you like me to try the same request again?' };
       }
-      return { text: 'I couldn't safely start another attempt. Nothing has been repeated. Please try again shortly.' };
+      return { text: 'I could not safely start another attempt. Nothing has been repeated. Please try again shortly.' };
     }
     Object.assign(operation, claim.operation);
     await this.saveSession(waId, session);
@@ -368,7 +368,7 @@ export class WhatsAppSessionEngine {
         operation.reason = 'NO_DETERMINISTIC_HANDLER';
         operation.leaseUntil = null;
         await this.saveSession(waId, session);
-        return { text: 'I've kept your request, but mrAI can't try it again yet. Nothing has been changed.' };
+        return { text: 'I have kept your request, but mrAI cannot try it again yet. Nothing has been changed.' };
       }
       const adapter = this.commerce.publicClickCollect.get(operation.brandId);
       if (!adapter) {
@@ -376,7 +376,7 @@ export class WhatsAppSessionEngine {
         operation.reason = 'ADAPTER_UNAVAILABLE';
         operation.leaseUntil = null;
         await this.saveSession(waId, session);
-        return { text: 'I still can't reach ' + operation.brandName + '. I've kept your request and nothing has been ordered.' };
+        return { text: 'I still cannot reach ' + operation.brandName + '. I have kept your request and nothing has been ordered.' };
       }
       if (operation.stage === 'DISCOVER') {
         const branch = await adapter.discover({ area: operation.area });
@@ -399,7 +399,7 @@ export class WhatsAppSessionEngine {
           operation.reason = branch.code || 'DISCOVERY_UNAVAILABLE';
           operation.leaseUntil = null;
           await this.saveSession(waId, session);
-          return { text: 'I tried your ' + operation.label + ' again, but I still can't reach that store's order page. I've kept your request. Nothing has been ordered.' };
+          return { text: 'I tried your ' + operation.label + ' again, but I still cannot reach that store order page. I have kept your request. Nothing has been ordered.' };
         }
         operation.stage = 'CATALOG';
         operation.channelUrl = branch.channelUrl;
@@ -411,7 +411,7 @@ export class WhatsAppSessionEngine {
           waId, operation.id, operation.claimToken, Date.now()
         );
         if (!renewed.success) {
-          return { text: 'I couldn't make sure this was the only request being handled, so I haven't checked the menu again. Please try again shortly.' };
+          return { text: 'I could not make sure this was the only request being handled, so I have not checked the menu again. Please try again shortly.' };
         }
         Object.assign(operation, renewed.operation);
         await this.saveSession(waId, session);
@@ -426,7 +426,7 @@ export class WhatsAppSessionEngine {
           operation.reason = 'CATALOGUE_UNAVAILABLE';
           operation.leaseUntil = null;
           await this.saveSession(waId, session);
-          return { text: 'I tried your ' + operation.label + ' again, but I couldn't confirm the current menu and prices. Your request and chosen store are saved. Nothing has been ordered.' };
+          return { text: 'I tried your ' + operation.label + ' again, but I could not confirm the current menu and prices. Your request and chosen store are saved. Nothing has been ordered.' };
         }
         operation.status = 'DONE';
         operation.completedAt = Date.now();
@@ -441,14 +441,14 @@ export class WhatsAppSessionEngine {
       operation.reason = 'UNKNOWN_RECOVERY_STAGE';
       operation.leaseUntil = null;
       await this.saveSession(waId, session);
-      return { text: 'I've kept your request, but I need to check one thing before I can continue safely.' };
+      return { text: 'I have kept your request, but I need to check one thing before I can continue safely.' };
     } catch (error) {
       operation.status = 'BLOCKED';
       operation.reason = 'READ_ONLY_RETRY_FAILED';
       operation.leaseUntil = null;
       await this.saveSession(waId, session);
       console.warn('[blocked-operation-recovery] read retry failed:', error?.message || 'unknown');
-      return { text: 'I couldn't finish trying again. I've kept your request and nothing has been ordered.' };
+      return { text: 'I could not finish trying again. I have kept your request and nothing has been ordered.' };
     }
   }
 
@@ -513,7 +513,7 @@ export class WhatsAppSessionEngine {
       typeof result.completedAt === 'string' && Number.isFinite(Date.parse(result.completedAt)) &&
       typeof result.evidenceUrl === 'string' && /^https:\/\//i.test(result.evidenceUrl);
     if (!isLegacyScenario || hasVerifiedReceipt) return result;
-    const truthfulMessage = 'I can help prepare the information, but I can't connect to the organisation's service yet. This is only preparation. No order, payment, transfer, booking, ride, delivery, application or filing has been completed. I won't say something is complete until the organisation confirms it.';
+    const truthfulMessage = 'I can help prepare the information, but I cannot connect to the service from the organisation yet. This is only preparation. No order, payment, transfer, booking, ride, delivery, application or filing has been completed. I will not say something is complete until the organisation confirms it.';
     return {
       ...result,
       status: 'PREPARATION_ONLY',
@@ -551,12 +551,12 @@ export class WhatsAppSessionEngine {
       if (currentStep) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `Welcome back. I've saved your progress with ${activeJourney.destinationLabel || 'your earlier request' }.\n\n${currentStep.question}\n\nYour earlier answers are still saved. Reply *CANCEL* to pause this request.`
+          text: `Welcome back. I have saved your progress with ${activeJourney.destinationLabel || 'your earlier request' }.\n\n${currentStep.question}\n\nYour earlier answers are still saved. Reply *CANCEL* to pause this request.`
         };
       }
     }
     if (activeJourney?.destinationId && (!hasMatchingClassification || !cachedJourneyIntent)) {
-      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I couldn't understand that. Your saved answers are unchanged. Please say it another way.' };
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I could not understand that. Your saved answers are unchanged. Please say it another way.' };
     }
     if (activeJourney?.destinationId) {
       if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
@@ -570,7 +570,7 @@ export class WhatsAppSessionEngine {
           plan.status = 'AWAITING_TASK_SELECTION';
         }
         session.heavyweightJourney = null;
-        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I've paused this request. You can continue it later. Nothing was sent or changed on the official website or service.' };
+        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have paused this request. You can continue it later. Nothing was sent or changed on the official website or service.' };
       }
       if (cachedJourneyIntent?.active_journey_response?.is_help_request === true) {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
@@ -586,7 +586,7 @@ export class WhatsAppSessionEngine {
       if (classifiedNewTasks.length && activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `You're in the middle of a saved request. To keep your progress safe, reply *CANCEL* to pause it. Then tell me what you'd like to do next. I won't switch until you've paused this request.`
+          text: `You're in the middle of a saved request. To keep your progress safe, reply *CANCEL* to pause it. Then tell me what you'd like to do next. I will not switch until you have paused this request.`
         };
       }
       if (classifiedNewTasks.length) {
@@ -605,7 +605,7 @@ export class WhatsAppSessionEngine {
         const steps = guide?.steps || [];
         if (guide && steps.length) {
           if (/\b(?:otp|one[- ]time password|password|bank account|account number|13[- ]digit id|identity number)\b/i.test(incoming) || /\b\d{13}\b/.test(incoming)) {
-            return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please don't send ID numbers, one-time codes, passwords or bank details here. Describe what you need without sharing private numbers. I haven't saved that message.' };
+            return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please do not send ID numbers, one-time codes, passwords or bank details here. Describe what you need without sharing private numbers. I have not saved that message.' };
           }
           if (!incoming || incoming.length > 600) {
             return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please send a short answer (up to 600 characters), without private numbers or login details.' };
@@ -618,7 +618,7 @@ export class WhatsAppSessionEngine {
             const next = steps[activeJourney.stepIndex];
             return {
               type: 'HEAVYWEIGHT_GUIDE',
-              text: `Thanks, I've saved that answer for this request.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, one-time codes or bank details.`
+              text: `Thanks, I have saved that answer for this request.\n\n${next.question}\n\nReply *CANCEL* to stop. Please do not send ID numbers, passwords, one-time codes or bank details.`
             };
           }
           const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${activeJourney.answers[step.key] || 'Not provided'}`).join('\n');
@@ -638,7 +638,7 @@ export class WhatsAppSessionEngine {
           session.heavyweightJourney = null;
           return {
             type: 'HEAVYWEIGHT_GUIDE',
-            text: `*Your ${activeJourney.destinationLabel || 'request'} summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is only a summary to help you get ready. I haven't sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
+            text: `*Your ${activeJourney.destinationLabel || 'request'} summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is only a summary to help you get ready. I have not sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
           };
         }
       }
@@ -691,8 +691,8 @@ export class WhatsAppSessionEngine {
             track: 'Track only a genuine reference or status supplied by the official service'
           },
           fetcherOutputOrGap: `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.`,
-          finalRenderText: `I can help you prepare for *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nmrAI isn't connected to the organisation yet. Nothing has been sent or paid.`,
-          text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nmrAI isn't connected to the organisation yet. Nothing will be sent or paid.`,
+          finalRenderText: `I can help you prepare for *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nmrAI is not connected to the organisation yet. Nothing has been sent or paid.`,
+          text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nmrAI is not connected to the organisation yet. Nothing will be sent or paid.`,
           matchesDeclaredShape: true,
           defaultCartFallback: 'N'
         };
@@ -710,7 +710,7 @@ export class WhatsAppSessionEngine {
             ? 'For a housing dispute: which province and municipality is the property in, what happened, when did it happen, and what outcome do you want? Keep copies of the lease, messages, payment proof and dated photos. Please do not send bank or ID numbers.'
             : 'Are you looking for a place to stay, or do you need help with a rental/landlord dispute? If you need a place, tell me the area, dates, number of guests and your budget. I cannot check live availability yet.')
           : destination.id === 'ACCOMMODATION_BOOKING'
-            ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. I can't check current room availability or book a room from here yet, so I won't invent prices or say a room is reserved.'
+            ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. I cannot check current room availability or book a room from here yet, so I will not invent prices or say a room is reserved.'
             : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official service.');
       return {
         ruleBooksLoaded: [destination.id],
@@ -725,7 +725,7 @@ export class WhatsAppSessionEngine {
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging any application or document with the official authority',
         fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nI haven't connected to the organisation's online service yet. I can't access your account or submit, pay, book or confirm anything from this chat. Nothing has been sent or paid.`,
+        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nI have not connected to the organisation's online service yet. I cannot access your account or submit, pay, book or confirm anything from this chat. Nothing has been sent or paid.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -767,8 +767,8 @@ export class WhatsAppSessionEngine {
           `Let's find you permanent Code 14 driver work in Ekurhuleni!\n\n` +
           `Step 1: When does your professional driving permit (PrDP) expire?\n` +
           `Step 2: Upload or state your driving experience.\n` +
-          `Step 3: Prepare a CV from your details. I can't fill in or submit the government job application form (Z83) yet.\n` +
-          `Step 4: I haven't found a current Code 14 driving job that I can confirm yet. I'll show you only real job listings from trusted job sites.\n\n` +
+          `Step 3: Prepare a CV from your details. I cannot fill in or submit the government job application form (Z83) yet.\n` +
+          `Step 4: I have not found a current Code 14 driving job that I can confirm yet. I will show you only real job listings from trusted job sites.\n\n` +
           `🆓 *Job-seeker service:* Free (R0.00).`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
@@ -2617,7 +2617,7 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && accountErasureTask) {
       gateSession.pendingAccountErasure = true;
       await this.saveSession(waId, gateSession);
-      return { text: '⚠️ *Account deletion request*\n\nThis will delete your mrAI profile, saved tasks, CVs, job profile and application records, business details, saved quotes and invoices, and the saved connection to Google. mrAI will also ask Google to disconnect it.\n\nSome order and payment records may be kept without your personal details where the law or payment checks require it. Some company records may remain, but your personal contact details will be removed. If you own a restaurant page on mrAI, it will be paused and your contact details removed. Files in your Google Drive will stay there. This won't delete your WhatsApp chat history or records held by employers, banks or payment companies.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
+      return { text: '⚠️ *Account deletion request*\n\nThis will delete your mrAI profile, saved tasks, CVs, job profile and application records, business details, saved quotes and invoices, and the saved connection to Google. mrAI will also ask Google to disconnect it.\n\nSome order and payment records may be kept without your personal details where the law or payment checks require it. Some company records may remain, but your personal contact details will be removed. If you own a restaurant page on mrAI, it will be paused and your contact details removed. Files in your Google Drive will stay there. This will not delete your WhatsApp chat history or records held by employers, banks or payment companies.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
     if (!buttonPayload && gateSession.pendingAccountErasure &&
         gateInterpretation?.ok &&
@@ -2630,14 +2630,14 @@ export class WhatsAppSessionEngine {
             waId,
             googleOAuth: this.universalExecution?.googleOAuth || null
           });
-          if (!result.success) return { text: 'I couldn't safely access the records needed to delete your account. Nothing has been deleted yet. Please try again later.' };
+          if (!result.success) return { text: 'I could not safely access the records needed to delete your account. Nothing has been deleted yet. Please try again later.' };
           const googleNote = result.googleRevocationUnconfirmed
             ? '\n\n⚠️ Google didn't confirm that all access was removed. To be safe, open your Google Account, go to Security, then Connected apps, and remove mrAI there too.'
             : '';
           return { text: '🗑️ *Your mrAI personal information has been deleted.*\n\nYour profile, saved tasks, job records, CV files, business details and saved Google connection were deleted. Some order and payment records were kept without your personal details where required. Google Drive files, WhatsApp chat history and records held by employers, banks or payment companies are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
         } catch (error) {
           console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
-          return { text: '⚠️ Your account wasn't fully deleted. I won't tell you it was when it wasn't. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
+          return { text: '⚠️ Your account was not fully deleted. I will not tell you it was when it was not. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
         }
       }
       if (/^CANCEL[.! ]*$/i.test(gateText)) {
@@ -2730,7 +2730,7 @@ export class WhatsAppSessionEngine {
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
-      if (!folder) return { text: 'That folder number isn't in the list I just showed you. Please search for the folder again.' };
+      if (!folder) return { text: 'That folder number is not in the list I just showed you. Please search for the folder again.' };
       try {
         const result = await this.universalExecution.googleOAuth.listDriveFiles({
           userId: waId, email: draft.accountEmail, folderId: folder.id, maxResults: 10
@@ -2738,8 +2738,8 @@ export class WhatsAppSessionEngine {
         earlyDriveSession.driveFileResults = { email: draft.accountEmail, files: result.files || [] };
         delete earlyDriveSession.driveBrowseDraft;
         await this.saveSession(waId, earlyDriveSession);
-        if (!result.files?.length) return { text: `The folder *${folder.name}* is empty, or you don't have access to any files in it.` };
-        return { text: `📁 *Files in ${folder.name}*\\nAccount: ${draft.accountEmail}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`).join('\\n\\n')}\\n\\nReply with a number to open a file. Opening a file won't change it.` };
+        if (!result.files?.length) return { text: `The folder *${folder.name}* is empty, or you do not have access to any files in it.` };
+        return { text: `📁 *Files in ${folder.name}*\\nAccount: ${draft.accountEmail}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`).join('\\n\\n')}\\n\\nReply with a number to open a file. Opening a file will not change it.` };
       } catch (_) {
         delete earlyDriveSession.driveBrowseDraft;
         await this.saveSession(waId, earlyDriveSession);
@@ -2748,7 +2748,7 @@ export class WhatsAppSessionEngine {
     }
     if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
-      if (!selected) return { text: 'That file number isn't in the list I just showed you. Please search Drive again.' };
+      if (!selected) return { text: 'That file number is not in the list I just showed you. Please search Drive again.' };
       if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
         const draft = earlyDriveSession.driveManagementDraft;
         const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
@@ -3878,12 +3878,12 @@ export class WhatsAppSessionEngine {
           pending.userReportedReference = report.providerReference;
           await this.saveSession(waId, pendingSession);
           return {
-            text: `I've recorded reference *${report.providerReference}* against your ${pending.destinationId} journey. It is currently *user-reported, not authority-verified*. Send the official acknowledgement/receipt through the supported document channel when available, or check the authority portal for an updated status. I will not mark it lodged as confirmed until evidence verifies it.`,
+            text: `I have recorded reference *${report.providerReference}* against your ${pending.destinationId} journey. It is currently *user-reported, not authority-verified*. Send the official acknowledgement/receipt through the supported document channel when available, or check the authority portal for an updated status. I will not mark it lodged as confirmed until evidence verifies it.`,
             execution: report
           };
         }
         await this.saveSession(waId, pendingSession);
-        return { text: `I couldn't record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
+        return { text: `I could not record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
       }
     }
 
@@ -4023,7 +4023,7 @@ export class WhatsAppSessionEngine {
       task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
       delete session.pendingDestinationClarification;
       await this.saveSession(waId, session);
-      return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
+      return { text: `Thanks. I have assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you are ready.` };
     }
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
@@ -4779,7 +4779,7 @@ export class WhatsAppSessionEngine {
       }
       // Do not invent menu items or silently lose the customer's budget.
       return {
-        text: `I couldn't find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\n\nYou can try another food choice, like chicken, pizza or kota. Your budget is still saved.`
+        text: `I could not find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\n\nYou can try another food choice, like chicken, pizza or kota. Your budget is still saved.`
       };
     }
 
@@ -4788,7 +4788,7 @@ export class WhatsAppSessionEngine {
     const reportedAppliedMatch = !buttonPayload && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
     if (reportedAppliedMatch) {
       const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
-      if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I've recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I'll keep tracking it.` };
+      if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I have recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I will keep tracking it.` };
       return { text: result.status === 'DECLARED_GAP' ? 'I cannot update your application tracker because the employment database is unavailable.' : 'I could not match that application reference to your account.' };
     }
 
@@ -4835,7 +4835,7 @@ export class WhatsAppSessionEngine {
         if (dispatch?.lastApplicationStatus === 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL') {
           return { text: `✅ Your approval is recorded. This employer requires demographic/EEO information, which I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}.\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker. Nothing has been submitted by mrAI.` };
         }
-        return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this employer application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\n\n` : 'The employer has not authorised a live mrAI submission connection for this vacancy yet.\n\n'}No submission has been confirmed.` };
+        return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this employer application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker.\n\n` : 'The employer has not authorised a live mrAI submission connection for this vacancy yet.\n\n'}No submission has been confirmed.` };
       }
       if (result.status === 'VACANCY_STALE') return { text: 'That vacancy is no longer current or verified, so I have blocked the application.' };
       return { text: result.status === 'DECLARED_GAP' ? 'Application approval is temporarily unavailable because the employment database is not connected.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
@@ -5200,7 +5200,7 @@ export class WhatsAppSessionEngine {
       if (fexit || isGreeting || !frb) {
         session.flow = null;
         await this.saveSession(waId, session);
-        if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
+        if (fexit) return { text: `No problem, I have stopped that. Tell me whenever you want to carry on. 👍` };
       } else {
         const flowCtx = session.flow.ctx || {};
         const fres = stepFlow(frb, session.flow, text);
@@ -5415,7 +5415,7 @@ export class WhatsAppSessionEngine {
         session.jobOnboardingActive = false;
         await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
         await this.saveSession(waId, session);
-        if (exitWords) return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
+        if (exitWords) return { text: `No problem, I have stopped the job profile. Tell me whenever you want to carry on. 👍` };
       } else {
         const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, isGreeting ? 'RESUME' : text);
         if (jres.completed) {
@@ -5452,7 +5452,7 @@ export class WhatsAppSessionEngine {
           );
           session.offer = { command: 'make my cv', at: Date.now() }; await this.saveSession(waId, session);
           return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\n\n` +
-            `I'll build your CV and look for credible, current vacancies. You will approve every individual application before your CV is shared or anything is submitted. Nothing is sent automatically.\n\n` +
+            `I will build your CV and look for credible, current vacancies. You will approve every individual application before your CV is shared or anything is submitted. Nothing is sent automatically.\n\n` +
             `${approvalList.length ? '*Your first matching opportunities*\n\n' + approvalList.join('\n\n') : 'I do not yet have verified matching vacancies in the connected registry. I will not invent job listings.'}\n\n` +
             `Want me to build your CV now? Just say *make my CV*.` };
         }
@@ -5496,7 +5496,7 @@ export class WhatsAppSessionEngine {
       const newName = cleanName(nameChange[2]);
       if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
         await this.onboardingEngine.saveUserProfile(waId, { name: newName });
-        return { text: `Done. I'll call you *${newName}* from now on. 😊` };
+        return { text: `Done. I will call you *${newName}* from now on. 😊` };
       }
     }
     if (isGreeting) {
@@ -6443,13 +6443,13 @@ export class WhatsAppSessionEngine {
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
     if (intentMode === INTENT_MODES.EMPLOYMENT_PACK || orchestrationDispatch?.dispatch === 'CV_BUILDER') {
       if (/z83|government job|apply for/i.test(text)) {
-        return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I won't pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
+        return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I will not pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
       }
       if (!hasJobProfile(userProfile)) {
         session.jobOnboardingActive = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
         await this.saveSession(waId, session);
-        return { text: `📄 I'll build your CV only from what you tell me, so I need a few answers first.\n\nWhat kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*.` };
+        return { text: `📄 I will build your CV only from what you tell me, so I need a few answers first.\n\nWhat kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*.` };
       }
       const needsExtras = !(userProfile.cvExtras && userProfile.cvExtras.experienceAndSkills);
       session.cvAwaiting = needsExtras;
@@ -6546,7 +6546,7 @@ export class WhatsAppSessionEngine {
       ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER'].includes(task.intent)
     );
     let items = commerceTaskAuthorized ? await this.commerce.searchCatalog(maskedText) : [];
-    // Several asks in one message ("nandos and kfc pls"): answer what we have, say what we don't.
+    // Several asks in one message ("nandos and kfc pls"): answer what we have, say what we do not.
     if (commerceTaskAuthorized && items.length === 0) {
       const parts = String(maskedText).split(/\band\b|&|,|\+|\bplus\b|;/i)
         .map((p) => p.replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim())
@@ -6565,7 +6565,7 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           const storeNames = [...new Set(uniq.map((i) => String(i.storeName || '').replace(/\s*\(via onecart\)/i, '').trim()).filter(Boolean))];
           const screen = this.uiBuilder.renderProductScreen({ storeName: storeNames.join(' & ') || 'Store', items: uniq });
-          const note = missing.length ? `ℹ️ I don't have ${missing.map((m) => `"${m}"`).join(' or ')} yet, so here is what I can do:\n\n` : '';
+          const note = missing.length ? `ℹ️ I do not have ${missing.map((m) => `"${m}"`).join(' or ')} yet, so here is what I can do:\n\n` : '';
           return { ...screen, text: note + (screen.text || '') };
         }
       }
@@ -6588,7 +6588,7 @@ export class WhatsAppSessionEngine {
 
       const quotes = await this.transport.getQuotes({ pickupLocation: explicitItem.pickupAddress, dropoffLocation: session.activeAddress || userProfile.address, distanceKm: 5, items: [explicitItem] });
       if (!quotes.cheapestQuote?.isLive) {
-        return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
+        return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I will not show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
       }
       const pricing = calculateFoodDeliveryPrice({
         foodSubtotalCents: explicitItem.priceCents,
@@ -6677,6 +6677,6 @@ export class WhatsAppSessionEngine {
       } catch (_) { /* fall through to the normal message */ }
     }
     if (/^\s*(yes|y|no|n|confirm|approve)\s*[.!]?\s*$/i.test(String(text))) return { text: `There is nothing waiting for your answer right now. 👍 What can I help you with, ${userProfile.name}?` };
-    return { text: `I hear you, but I haven't yet matched that request to a verified mrAI service. I won't guess, send you to the wrong service, or pretend anything has been done. Please tell me a little more about what outcome you want, and I'll identify the right available pathway.` };
+    return { text: `I hear you, but I have not yet matched that request to a verified mrAI service. I will not guess, send you to the wrong service, or pretend anything has been done. Please tell me a little more about what outcome you want, and I will identify the right available pathway.` };
   }
 }

@@ -13,7 +13,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'outcome', question: 'What outcome are you asking for: deposit refund, repairs, reversal of an increase, stopping an eviction or another resolution?' }
     ],
     officialUrl: 'https://www.gov.za/',
-    prompt: 'I can help prepare a information for a rental complaint. Tell me the province and municipality, whether you are the tenant or landlord, the issue and the outcome you want. Keep ID and bank details out of this chat.',
+    prompt: 'I can help organise the information for a rental complaint. Tell me the province and municipality, whether you are the tenant or landlord, the issue and the outcome you want. Keep ID and bank details out of this chat.',
     checklist: ['Province and municipality where the property is located', 'Your role and the lease or rental arrangement', 'A dated timeline of events and notices', 'Lease, messages, payment proof, inspection reports and dated photos, with private numbers removed', 'The specific resolution you are requesting'],
     nextStep: 'The Rental Housing Tribunal process is provincial. Use the official government portal to locate the relevant provincial housing department and verify its current complaint form, evidence requirements and submission route before filing.'
   },
@@ -42,13 +42,13 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   },
   SARS: {
     steps: [
-      { key: 'taxType', question: 'Is this personal income tax, company tax, value-added tax (VAT), employees' tax (PAYE), tax compliance or customs?' },
+      { key: 'taxType', question: 'Is this personal income tax, company tax, value-added tax (VAT), pay-as-you-earn (PAYE) tax, tax compliance or customs?' },
       { key: 'period', question: 'Which tax year or period are you dealing with?' },
       { key: 'issue', question: 'What do you need to do, or what message or notice did the South African Revenue Service (SARS) give you? Leave out tax references and personal numbers.' },
       { key: 'deadline', question: 'Is there a deadline on the notice? If yes, tell me the date only.' }
     ],
     officialUrl: 'https://www.sars.gov.za/',
-    prompt: 'Is this personal tax, company tax, value-added tax (VAT) or employees' tax (PAYE), tax compliance, access to the SARS online tax service or customs/imports? Tell me the tax period or transaction type and what notice/error you received. Never share your password, one-time code, tax reference or banking details here.',
+    prompt: 'Is this personal tax, company tax, value-added tax (VAT) or pay-as-you-earn (PAYE) tax, tax compliance, access to the SARS online tax service or customs/imports? Tell me the tax period or transaction type and what notice/error you received. Never share your password, one-time code, tax reference or banking details here.',
     checklist: ['Tax type and relevant tax year/period', 'Plain-language description of the issue and any deadline', 'A copy of the SARS notice with personal details covered', 'Whether you can sign in to SARS's online tax service'],
     nextStep: 'Use SARS's online tax service or official website for actions on your tax account and for submissions.'
   },
@@ -68,12 +68,12 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     steps: [
       { key: 'category', question: 'What goods or services does your business supply?' },
       { key: 'province', question: 'Which province can you deliver or provide services in?' },
-      { key: 'business', question: 'Is your business registered on the government's supplier list, called the Central Supplier Database (CSD)? Reply yes, no or not sure.' },
+      { key: 'business', question: 'Is your business registered on the government supplier list, called the Central Supplier Database (CSD)? Reply yes, no or not sure.' },
       { key: 'tenderRef', question: 'Do you have a tender reference already, or are you looking for suitable opportunities? Do not send passwords or banking details.' }
     ],
     officialUrl: 'https://www.etenders.gov.za/',
     prompt: 'Are you looking for tenders, checking whether you qualify, preparing a bid or registering as a supplier? Tell me your province, what your business sells or does and business size and what it does. Do not send tax passwords, bank details or director ID numbers.',
-    checklist: ['Goods/services category and delivery province', 'Business registration and whether the business is on the government's supplier list (yes/no only)', 'What your business can supply, work it has done and any certificates', 'Tender reference and closing date, if you already have one'],
+    checklist: ['Goods/services category and delivery province', 'Business registration and whether the business is on the government supplier list (yes/no only)', 'What your business can supply, work it has done and any certificates', 'Tender reference and closing date, if you already have one'],
     nextStep: 'Use the National Treasury's eTenders website to check the current notice, closing date, documents and any changes before preparing a bid.'
   }
   ,
@@ -200,14 +200,14 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     steps: [
       { key: 'service', question: 'Is this about insurance, funeral cover, credit, a loan, a financial adviser, a policy complaint or verifying a financial services company?' },
       { key: 'company', question: 'What is the company or product name? Share its public name only.' },
-      { key: 'registration', question: 'Do you have the company's registration number with the Financial Sector Conduct Authority (FSCA), if known? Share only the public registration number, never account or policy numbers.' },
+      { key: 'registration', question: 'Do you have the company registration number with the Financial Sector Conduct Authority (FSCA), if known? Share only the public registration number, never account or policy numbers.' },
       { key: 'issue', question: 'What do you need: check that the company has permission to offer the service, understand its information document, prepare a complaint or find the right independent office that handles complaints?' },
       { key: 'history', question: 'Have you already contacted the company or received a written response? Summarise it without personal or financial identifiers.' },
       { key: 'outcome', question: 'What would you like prepared next: a checklist, questions for the company or a complaint evidence pack?' }
     ],
     officialUrl: 'https://www.fsca.co.za/',
     prompt: 'I can help you verify a South African financial services company and organise questions or a complaint. I do not recommend loans, insurance or investments. Share only public company details; never send account numbers, policy numbers, ID numbers, passwords or banking details.',
-    checklist: ['Company and product names', 'Public company registration details, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and company's response', 'Questions or complaint outcome you want to raise'],
+    checklist: ['Company and product names', 'Public company registration details, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and company response', 'Questions or complaint outcome you want to raise'],
     nextStep: 'Check the company and the financial services it is allowed to offer on the Financial Sector Conduct Authority (FSCA) website. The right independent office that handles complaints depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
   }
 
@@ -238,7 +238,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.southafrica.net/',
     prompt: 'I can organise your accommodation needs and help compare real options when I can check a live booking website. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time codes in chat.',
     checklist: ['Destination and preferred area', 'Check-in and check-out dates', 'Number of guests and room requirements', 'Total budget including taxes and fees', 'Cancellation/refund terms, exact address and recent independent reviews to verify before paying'],
-    nextStep: 'I can't check current room availability or book a room from here yet. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the company’s official platform before paying. No room has been reserved and no payment has been made.'
+    nextStep: 'I cannot check current room availability or book a room from here yet. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the company’s official platform before paying. No room has been reserved and no payment has been made.'
   },
   SUBSCRIPTIONS: {
     steps: [
@@ -251,8 +251,8 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     ],
     officialUrl: 'https://www.gov.za/',
     prompt: 'I can prepare a clear cancellation request and checklist for your company. Tell me the company, service, contract type and reason. Do not send account numbers, ID numbers, passwords, one-time codes or banking details.',
-    checklist: ['Company and exact service name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and company's response', 'Request for written cancellation confirmation and final-bill breakdown'],
-    nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the request through the company's official cancellation page or customer service, and keep its reply. Check any final bill and ask the company to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
+    checklist: ['Company and exact service name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and company response', 'Request for written cancellation confirmation and final-bill breakdown'],
+    nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the request through the company official cancellation page or customer service, and keep its reply. Check any final bill and ask the company to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
   }
 
 });

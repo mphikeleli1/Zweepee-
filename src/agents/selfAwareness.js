@@ -53,7 +53,7 @@ export class AgentSelfAwareness {
       },
       uncertainty: {
         providerOutcomeUncertain: uncertain,
-        rule: 'If a service hasn't confirmed what happened, say so and check before trying again.'
+        rule: 'If a service has not confirmed what happened, say so and check before trying again.'
       },
       updatedAt: this.clock()
     };
