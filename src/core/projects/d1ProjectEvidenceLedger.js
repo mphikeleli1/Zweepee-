@@ -122,7 +122,9 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
           actorId:ID.test(actorId || '') ? actorId : current.ownerActorId, fromStatus:current.status,
           toStatus:updated.status, version:updated.version, reasonCode:updated.rejectionCode || null, occurredAt:now });
         if (!audit) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_INVALID' };
-        const results = await db.batch([update,audit]);
+        let results;
+        try { results = await db.batch([update,audit]); }
+        catch (_) { return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_TRANSACTION_UNCERTAIN', retrySafe:false }; }
         if (Number(results?.[0]?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_VERSION_CONFLICT' };
         if (Number(results?.[1]?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_TRANSACTION_FAILED', retrySafe:false };
       } else {
