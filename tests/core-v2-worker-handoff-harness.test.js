@@ -179,7 +179,7 @@ test('Worker handoff does not consume an intent whose Core capability is disable
     async markPhase() { return { ok: true }; },
     async recordPreparedResult() { calls.prepared += 1; return { ok: true }; },
     async complete() { calls.complete += 1; return { ok: true }; },
-    async markRecoveryRequired() { return { ok: true }; }
+    async markRecoveryRequired(input) { calls.recovery.push(input.result); return { ok: true }; }
   });
   const bridge = await interpretWhatsAppWithCore({
     AI: {
