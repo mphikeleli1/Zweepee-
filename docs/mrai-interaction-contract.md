@@ -48,3 +48,29 @@ A feature is not ready merely because its database and API work. Its user-facing
 - no success message when the action is not durably complete.
 
 The AI may interpret natural language, resolve context, explain options and ask clarifying questions. It must not bypass deterministic validation, authorization, action-specific approval or execution controls to make the conversation feel smoother. Simplicity must never weaken safety.
+
+
+## Professional practices and trusted office teams
+
+The same organisation, business, membership and explicit-authority model must support professional practices and institutions, not only retail or conventional companies. Examples include:
+- a doctor and practice administrator/receptionist;
+- a lawyer and paralegal or legal secretary;
+- an accountant and bookkeeper;
+- a therapist and practice administrator;
+- a school principal and school administrator;
+- an NGO director and programme coordinator.
+
+These are ordinary mrAI workspaces with the same simple conversational experience. The system should help teams coordinate permitted administrative work such as appointments, reminders, document preparation, filing, task follow-ups, invoices and office operations. The exact services depend on the relevant provider integrations and applicable law; listing an example does not mean that capability is already live.
+
+### Confidentiality and professional boundaries
+
+- Access to office operations does not automatically grant access to every patient, client, student, employee or case record.
+- Separate administrative metadata from confidential professional content wherever possible. Grant access to the minimum fields and records needed for a task.
+- An administrator may, where authorised, schedule an appointment or prepare a document for professional review; that does not authorise them to diagnose, prescribe, give legal opinions, sign professional advice or make a regulated decision on the professional's behalf.
+- Professional judgement and advice remain with the appropriately qualified person. mrAI must not present itself or an administrator as a substitute for that professional.
+- Sensitive records require explicit purpose-bound access, auditable disclosure and appropriate retention/security controls. A broad role such as "office administrator" is never enough by itself.
+- Every action must be checked against the relevant organisation, practice/business, record, person and current authority at execution time.
+
+Example: "Please book Ms Dlamini for Thursday" should be handled as a simple scheduling conversation if the sender has appointment access. It must not expose clinical notes or make a medical decision. "Prepare the file for the lawyer" may organise authorised documents, but must not create or send legal advice without the lawyer's review and approval.
+
+These are product boundaries and design examples, not claims of legal or regulatory compliance. Applicable privacy, professional and records-management requirements must be reviewed before any sensitive-data workflow is enabled.
