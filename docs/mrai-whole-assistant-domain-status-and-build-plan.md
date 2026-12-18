@@ -89,3 +89,35 @@ Never use "available", "bookable", "live", "partnered" or "confirmed" based only
 - Provider timeouts remain uncertain until reconciled; do not blindly retry a booking or payment.
 - Keep official free public services and employment assistance free. Separate official charges, provider costs and mrAI fees transparently.
 - Protect personal, family, employer, client, patient and business information by purpose and workspace.
+
+
+## Serving the person and every organisation they belong to
+
+The same person may use mrAI as a private personal assistant, an employee, a professional, a business owner, a team member, a manager or an authorised representative of an organisation. These are connected roles, not separate bots or unrelated customer accounts.
+
+The target product must support separately permissioned workspaces for:
+- Personal life and family administration.
+- Employment and daily work, where employer policy permits.
+- Independent professional practice.
+- A business the user owns or is authorised to run.
+- Teams, projects, departments and shared work.
+- Companies, institutions, non-profits, associations, clubs and public organisations.
+
+**Current repository truth:** existing professional, business, project and team foundations are partial. This audit does not establish a complete multi-organisation workspace, membership, role/permission, invitation, offboarding or organisation-level approval system. Do not present that capability as live until it is implemented and tested.
+
+### Required organisation and workspace foundation
+
+1. One user identity may hold multiple roles and memberships without merging their records.
+2. Each workspace has an owner, organisation identity where applicable, membership list, role grants, data boundaries and audit history.
+3. Personal, employer, client, business and organisation records are isolated by default; sharing requires a specific permission and purpose.
+4. Organisation membership and authority must be verified before access or action. Employment or association alone grants no administrative authority.
+5. Support invitation, acceptance, role assignment, delegation, approval, suspension, exit and access revocation.
+6. Enforce least-privilege access for each record and action, including connected accounts and external providers.
+7. Consequential actions record who requested, approved and executed them, in which workspace, for which organisation/account/resource and with what verified result.
+8. Keep personal approvals distinct from organisation approvals. An action may require both, depending on who owns the account, funds and records.
+9. Test cross-user, cross-workspace and cross-organisation isolation, including revoked users, shared links, background jobs and notification delivery.
+10. WhatsApp remains the common front door. The user should not need to know the internal workspace model; mrAI resolves the right scope or asks one short clarification.
+
+### Additional build priority
+
+Add the multi-workspace and organisation permission foundation to the canonical profile and memory stage, before expanding team execution. Do not bolt organisation access onto a single flat user profile or assume that a connected WhatsApp number proves authority to act for an employer or organisation.
