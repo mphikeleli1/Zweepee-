@@ -634,3 +634,10 @@ This is a schema and deterministic persistence/authorization foundation, not a f
 - No legacy KV records are read, copied, modified or deleted by this foundation. No business write path or production route is enabled by it.
 
 The next implementation sequence is: finish membership lifecycle and invitation identity binding; migrate business-state ownership to business IDs; then build source-hash-protected legacy import/reconciliation; only after that migrate back-office preparation, approvals, deterministic writes and recovery. Multi-business separation and membership authorization are prerequisites, not optional later enhancements.
+
+
+## Universal simplicity and conversational UX contract (18 December 2026)
+
+Added `docs/mrai-interaction-contract.md` as an acceptance contract for every mrAI service. Complexity stays behind the scenes; users interact in ordinary language, with one useful question at a time, progressive disclosure, plain-language choices, least-privilege defaults, understandable action previews, specific approvals, and easy correction/cancellation. Multi-business selection should be automatic only when unambiguous; otherwise ask one short question. A manager invitation must not become active until the intended person securely accepts and is bound to their own account.
+
+This is not a claim that every current journey already meets the contract. It is a standard against which existing and new flows must be audited and tested. Conversation simplicity must never bypass deterministic validation, explicit authority, action-specific approval or execution safety.
