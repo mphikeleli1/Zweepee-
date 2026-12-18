@@ -186,7 +186,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its four implemented capability adapter registrations', () => {
+test('Core 2.0 default runtime exposes only its five implemented capability adapter registrations', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
@@ -195,7 +195,8 @@ test('Core 2.0 default runtime exposes only its four implemented capability adap
     'commerce.food',
     'commerce.retail',
     'employment.candidate',
-    'employment.cv'
+    'employment.cv',
+    'business.administration'
   ];
   const defaultDomains = DEFAULT_CAPABILITY_REGISTRY.list().map((item) => item.capabilityId).sort();
   const runtimeDomains = runtime.capabilityRegistry.list();
@@ -211,7 +212,7 @@ test('Core 2.0 default runtime exposes only its four implemented capability adap
   assert.equal(defaultDomains.length, 23);
   assert.equal(runtimeDomains.length, 23);
   assert.deepEqual(registered, expectedRegistered);
-  assert.equal(disabled.length, 19);
+  assert.equal(disabled.length, 18);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
@@ -237,6 +238,6 @@ test('Core 2.0 preserves the full back-office feature inventory without falsely 
     'business.invoice_preparation'
   ]) assert.ok(ids.has(id), 'missing preserved back-office feature: ' + id);
   assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').capabilityId, 'business.administration');
-  assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').availability, 'DISABLED');
-  assert.deepEqual(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').supportedIntents, []);
+  assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('BUSINESS_HELP').supportedIntents, ['BUSINESS_HELP']);
 });
