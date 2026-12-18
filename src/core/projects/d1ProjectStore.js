@@ -80,6 +80,44 @@ export function createD1ProjectStore(db, { encryptionSecret } = {}) {
       return decoded.filter(Boolean);
     },
 
+    // Internal workspace lookup. The runtime must authorize the caller before
+    // returning a decoded record to a team member.
+    async getByProjectId(projectId) {
+      if (typeof projectId !== 'string' || !projectId) return null;
+      const row = await db.prepare(
+        `SELECT project_id, workspace_id, owner_actor_id, status, version, record_json, created_at, updated_at
+         FROM ${TABLE} WHERE project_id = ? LIMIT 1`
+      ).bind(projectId).first();
+      return decode(row, encryptionSecret);
+    },
+
+    async listByWorkspace(workspaceId) {
+      if (typeof workspaceId !== 'string' || !workspaceId) return [];
+      const result = await db.prepare(
+        `SELECT project_id, workspace_id, owner_actor_id, status, version, record_json, created_at, updated_at
+         FROM ${TABLE} WHERE workspace_id = ? ORDER BY updated_at DESC, project_id ASC`
+      ).bind(workspaceId).all();
+      const rows = Array.isArray(result?.results) ? result.results : [];
+      const decoded = await Promise.all(rows.map((row) => decode(row, encryptionSecret)));
+      return decoded.filter(Boolean);
+    },
+
+    async compareAndSwapInWorkspace(workspaceId, projectId, expectedVersion, nextRecord) {
+      if (typeof workspaceId !== 'string' || !workspaceId || typeof projectId !== 'string' || !projectId ||
+          !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
+          !valid(nextRecord) || nextRecord.workspaceId !== workspaceId ||
+          nextRecord.projectId !== projectId || nextRecord.version !== expectedVersion + 1) return false;
+      const encrypted = await encode(nextRecord, encryptionSecret);
+      if (!encrypted) return false;
+      const result = await db.prepare(
+        `UPDATE ${TABLE}
+         SET status = ?, version = ?, record_json = ?, updated_at = ?
+         WHERE workspace_id = ? AND project_id = ? AND version = ?`
+      ).bind(nextRecord.status, nextRecord.version, encrypted, nextRecord.updatedAt,
+        workspaceId, projectId, expectedVersion).run();
+      return Number(result?.meta?.changes || 0) === 1;
+    },
+
     async compareAndSwap(actorId, projectId, expectedVersion, nextRecord) {
       if (typeof actorId !== 'string' || !actorId || typeof projectId !== 'string' || !projectId ||
           !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
