@@ -127,8 +127,7 @@ test('completion refuses unresolved outbound actions and only completes the owne
   assert.deepEqual(blocked, { ok: false, code: 'CORE_INBOUND_ACTION_RECONCILIATION_REQUIRED' });
   assert.equal(db.row.status, 'PROCESSING');
 
-  db.prepare = statefulD1({ actionCount: 0 }).prepare;
-  // Keep the original event row as the object mutated by the mock D1 binding.
+  // Verify a separate clean event can complete after its action ledger is clear.
   const fresh = statefulD1({ actionCount: 0 });
   const freshCallbacks = callbacksFor(fresh);
   await freshCallbacks.bindCoreMessageHash(identity);
