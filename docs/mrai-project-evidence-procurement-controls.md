@@ -151,3 +151,11 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 
 - Evidence state and its append-only lifecycle event must be committed in the same D1 batch. The ledger now rejects append-only audit adapters that cannot provide a prepared statement and D1 batch; it never falls back to a state-first/audit-later write. Transition batch exceptions return an explicit uncertain result and do not report success.
 - A user deletion request is authorised as the requesting actor, but the internal project aggregate unlink is executed using the configured system actor. The runtime now requires a valid system actor identity and binds aggregate unlink to it; bounded recovery separately verifies that same system identity and pending ledger state.
+
+
+### Durable project registration recovery
+
+- The evidence ledger now persists the intended project-registration title, kind and optional work-item link before any file bytes are staged. Registration starts as `PENDING`; older rows default to `NOT_REQUIRED` and are not silently reinterpreted.
+- Only clean, `AVAILABLE` records enter the bounded registration-recovery query. The retry reuses the original uploader identity and original registration intent; the application service rechecks current `project.read` and `project.evidence.register` authority before changing the project aggregate. The recovery worker does not grant permissions or bypass a revoked grant.
+- After the aggregate command succeeds, the ledger marks registration `REGISTERED`. If that final marker write is uncertain, the next retry is safe: the application service recognises an exact matching aggregate record as an idempotent duplicate, rechecks authority, and the ledger marker can then be completed.
+- Registration metadata and status are persisted in migration `0072_core_v2_project_evidence_registration_recovery.sql`. This provides a durable bounded recovery surface, not a configured scheduled Worker job. The evidence runtime is still not instantiated by the production Worker; user-facing uploads remain disabled.
