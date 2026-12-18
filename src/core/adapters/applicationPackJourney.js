@@ -970,7 +970,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW';
         }
       } else if (stage === 'AWAITING_CANDIDATE_PACK_REVIEW') {
-        const match = clean(answer, 100).match(/^(?:DOCUMENTS CHECKED|DOCUMENTS CHECKED) (MR-[A-Z0-9-]+)$/i);
+        const match = clean(answer, 100).match(/^(?:DOCUMENTS CHECKED|PACK REVIEWED) (MR-[A-Z0-9-]+)$/i);
         if (!match || match[1].toUpperCase() !== data.applicationRef) {
           return fail('APPLICATION_PACK_REVIEW_CONFIRMATION_REQUIRED', {
             applicationReference: data.applicationRef

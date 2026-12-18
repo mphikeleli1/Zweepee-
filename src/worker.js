@@ -3412,7 +3412,7 @@ const worker = {
                   await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
                   const missing = Array.isArray(record.pack.missingCandidateInput) ? record.pack.missingCandidateInput : [];
                   const z83Note = record.pack.z83CompletionReported
-                    ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
+                    ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not checked or sent the form.'
                     : '';
                   employmentReply = missing.length || record.pack.readyForSubmission !== true
                     ? `You've checked the documents for *${ref}*, but the application isn't ready to send yet. I won't accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please add the missing details or documents, then ask me to refresh your application documents.'}\nNothing has been submitted.`
@@ -3426,13 +3426,13 @@ const worker = {
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || record?.pack?.readyForCandidateReview !== true || !record?.pack?.cv?.text) {
-                employmentReply = `I cannot find a delivered CV draft prepared for this job for *${ref}*. Nothing has been approved. Refresh the application documents first.`;
+                employmentReply = `I can't find the CV draft for this job for *${ref}*. Nothing has been approved. Refresh the application documents first.`;
               } else {
                 const cvStore = getCvStorage(env);
                 let cvBytes = null;
                 try { cvBytes = record.cvStorageKey ? await cvStore?.get?.(record.cvStorageKey) : null; } catch {}
                 if (typeof cvBytes !== 'string' || !record.pack.candidateId) {
-                  employmentReply = `I could not retrieve the exact CV prepared for this job for *${ref}*. Nothing has been approved. Please open your application documents and check them again.`;
+                  employmentReply = `I couldn't retrieve the CV prepared for this job for *${ref}*. Nothing has been approved. Please open your application documents and check them again.`;
                 } else {
                   const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
                   try {
@@ -3452,7 +3452,7 @@ const worker = {
                     record.cvApprovedVersion = record.pack.packVersion || ref;
                     record.approvedCvObjectKey = durableCvKey;
                     await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
-                    employmentReply = `Your CV prepared for *${ref}* is approved and saved safely for this application only. Please check the rest of your application documents and reply *DOCUMENTS CHECKED ${ref}*; the application itself still needs separate approval.`;
+                    employmentReply = `Your CV prepared for *${ref}* is approved and saved safely for this application only. Please check the rest of your application documents and reply *DOCUMENTS CHECKED ${ref}*; you still need to approve the application itself.`;
                   } catch {
                     employmentReply = `I couldn't save your approved CV for *${ref}*. Nothing has been sent. Please try again.`;
                   }
@@ -3470,7 +3470,7 @@ const worker = {
                 employmentReply = `I haven't recorded that you've checked all the application documents for *${ref}*. Nothing has been sent. Check the cover letter and answers, then reply *DOCUMENTS CHECKED ${ref}*.`;
               } else if (record.pack?.readyForSubmission !== true || (record.pack?.missingCandidateInput || []).length > 0) {
                 const missing = Array.isArray(record.pack?.missingCandidateInput) ? record.pack.missingCandidateInput : [];
-                employmentReply = `I cannot approve *${ref}* yet. Some information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Some required information is still missing.'}\nNothing has been approved or submitted.`;
+                employmentReply = `I can't approve *${ref}* yet. Some information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Some required information is still missing.'}\nNothing has been approved or submitted.`;
               } else {
                 if (!record.approvedCvObjectKey || !record.candidateProfile || !record.pack?.vacancySnapshot) {
                   employmentReply = `I can't approve *${ref}* because the details you checked or your approved CV are missing. Nothing has been submitted. Please open your application documents and check them again.`;
@@ -3657,7 +3657,7 @@ const worker = {
                     // Keep the application reference addressable so the candidate can correct an answer later.
                     const missing = activePackRecord.pack.missingCandidateInput || [];
                     const z83Note = activePackRecord.pack.z83CompletionReported
-                      ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
+                      ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not checked or sent the form.'
                       : '';
                     employmentReply = `Thank you. Your answers have been saved exactly as supplied.${z83Note} Nothing has been submitted. Review the saved answers in your application documents and reply *DOCUMENTS CHECKED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
                   }
@@ -3779,12 +3779,12 @@ const worker = {
             CALL_LIMITER_UNAVAILABLE: 'Calling is temporarily unavailable because the safety limit could not be checked. No call was placed.',
             DAILY_CALL_LIMIT_REACHED: 'You have reached the daily outbound calling limit. No further call was placed today.',
             INVALID_PHONE_NUMBER: 'The call could not be placed because the phone number configuration is invalid.',
-            KROSAI_OUTCOME_UNCERTAIN: 'I cannot confirm whether KrosAI accepted this call. I have locked this approval to prevent a duplicate. Support must reconcile the provider record before another attempt.',
+            KROSAI_OUTCOME_UNCERTAIN: 'I can't confirm whether KrosAI accepted this call. I have locked this approval to prevent a duplicate. Support must reconcile the provider record before another attempt.',
             ACTION_LEDGER_UNAVAILABLE: 'Calling is paused because mrAI cannot securely record this approved action. No call was submitted.',
             ACTION_ALREADY_ACCEPTED: 'This approved call action was already accepted by KrosAI. I will not submit it again.',
             ACTION_ALREADY_CLAIMED: 'This approved call action has already been used or is awaiting reconciliation. I will not submit it again.',
             KROSAI_CALL_REJECTED: 'KrosAI rejected the call request. No call was confirmed.',
-            KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not return a call reference, so I cannot confirm that the request was accepted.'
+            KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not return a call reference, so I can't confirm that the request was accepted.'
           };
           screenResponse = callResult.success
             ? { text: `📞 The call request to +${callRequest.toNumber} was accepted. Reference: ${callResult.callId}. This does not mean the person answered or that a conversation took place.` }
@@ -5327,7 +5327,7 @@ const worker = {
             .bind(order.restaurant_id).first();
           const customerMessage = quoteExpired
             ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
-            : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
+            : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI can't confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
           if (order.courier_failure_customer_notice_state === 'PENDING' &&
               await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
             try {
