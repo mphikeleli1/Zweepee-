@@ -125,7 +125,8 @@ function legacyEntities(entities = [], intent = '') {
       'my invoices': 'LIST_INVOICES', 'show my invoices': 'LIST_INVOICES', 'list invoices': 'LIST_INVOICES',
       'my customers': 'LIST_CUSTOMERS', 'show my customers': 'LIST_CUSTOMERS', 'list customers': 'LIST_CUSTOMERS',
       'mark invoice paid': 'MARK_INVOICE_PAID', 'invoice paid': 'MARK_INVOICE_PAID',
-      'send document': 'SEND_DOCUMENT', 'send invoice': 'SEND_DOCUMENT', 'send quote': 'SEND_DOCUMENT'
+      'send document': 'SEND_DOCUMENT', 'send invoice': 'SEND_DOCUMENT', 'send quote': 'SEND_DOCUMENT',
+      'clear business profile': 'CLEAR_BUSINESS_PROFILE', 'clear saved business details': 'CLEAR_BUSINESS_PROFILE', 'forget my business details': 'CLEAR_BUSINESS_PROFILE', 'delete my business profile': 'CLEAR_BUSINESS_PROFILE'
     };
     if (businessOperationAliases[value]) result.business_operation = businessOperationAliases[value];
   }
