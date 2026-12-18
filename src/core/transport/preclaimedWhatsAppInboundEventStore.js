@@ -35,7 +35,7 @@ export function createPreclaimedWhatsAppInboundEventStore({
   recordPreparedResult
 } = {}) {
   if (!validIdentity(identity)) {
-    throw new TypeError('A complete provider/event/actor/token preclaim identity is required; Core's hash is bound during claim()');
+    throw new TypeError("A complete provider/event/actor/token preclaim identity is required; Core's hash is bound during claim()");
   }
   for (const [name, callback] of Object.entries({
     bindCoreMessageHash, assertClaimOwnership, complete,
