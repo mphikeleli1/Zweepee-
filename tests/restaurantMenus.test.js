@@ -906,7 +906,7 @@ test('food order status operation is read-only and formats persisted status fact
   }, 1000);
   assert.deepEqual(result, {
     status: 'COURIER_BOOKED',
-    message: 'Courier booked. Your order is being prepared for collection.',
+    message: 'A courier is booked. Your order is being prepared.',
     courierEtaMinutes: 18,
     courierTrackingUrl: 'https://courier.example/track/123',
     expiredUnpaidLink: false
@@ -920,7 +920,7 @@ test('food order status warns against paying an expired Paystack link', () => {
     quote_expires_at: 999
   }, 1000);
   assert.equal(result.expiredUnpaidLink, true);
-  assert.match(result.message, /Do not pay the old link/);
+  assert.match(result.message, /Don’t use the old link/);
 });
 
 test('food order status rejects missing orders and invalid evaluation times', () => {
