@@ -29,7 +29,7 @@ function fixture({clean=true, scannerThrows=false}={}) {
     async get(input){const id=input.storageRef.slice(3),o=objects.get(id); return o?{ok:true,bytes:o.bytes,contentType:o.contentType,sha256:o.sha256,byteLength:o.bytes.length}:{ok:false};}
   });
   const intake=createProjectEvidenceIntake({
-    ledger,quarantineStorage:makeStorage('q'),finalStorage:makeStorage('f'),
+    ledger,quarantineStorage:makeStorage('q'),finalStorage:makeStorage('f'),systemActorId:'mrai-system-evidence',
     scanner:{async scan(){if(scannerThrows) throw Error('offline'); return {clean,provider:'test-scanner'};}},
     authorize:async()=>true,
     now:()=>++time,idFactory:()=> 'evidence-'+String(++seq)
@@ -76,7 +76,7 @@ test('fails closed when project evidence upload authority is denied',async()=>{
    quarantineStorage:{put:async()=>({}),get:async()=>({})},
    finalStorage:{put:async()=>({}),get:async()=>({})},
    scanner:{scan:async()=>({clean:true,provider:'scanner'})},
-   authorize:async()=>false, now:()=>200, idFactory:()=> 'evidence-denied'
+   authorize:async()=>false, systemActorId:'mrai-system-evidence', now:()=>200, idFactory:()=> 'evidence-denied'
  });
  const result=await denied.ingest(input);
  assert.equal(result.code,'PROJECT_EVIDENCE_UPLOAD_NOT_AUTHORIZED');
@@ -92,4 +92,26 @@ test('matches the encrypted storage adapter text MIME classification rules',asyn
  const csvBytes=new TextEncoder().encode('name,amount\\nA,10');
  const csvAccepted=await csv.intake.ingest({...input,bytes:csvBytes,contentType:'text/csv'});
  assert.equal(csvAccepted.ok,true);
+});
+
+
+test('automated lifecycle transitions are audited to the configured system actor, not the uploader',async()=>{
+ const actors=[];
+ const {intake}=fixture();
+ const ledger={
+   records:new Map(),
+   async create(r){this.records.set(r.evidenceId,{...r});return {ok:true,record:{...r}};},
+   async get({evidenceId}){return this.records.get(evidenceId)||null;},
+   async transition(args){actors.push(args.actorId);const r=this.records.get(args.evidenceId);if(!r||r.version!==args.expectedVersion)return {ok:false,code:'conflict'};const updated={...r,...args.next,version:r.version+1,updatedAt:args.now};this.records.set(args.evidenceId,updated);return {ok:true,record:updated};}
+ };
+ const storage=()=>({put:async ({bytes,contentType})=>({ok:true,evidence:{storageRef:'ev:abcdefghijklmnop',sha256:await hashBytes(bytes),byteLength:bytes.length,contentType}}),get:async ({bytes})=>({ok:false})});
+ const service=createProjectEvidenceIntake({ledger,quarantineStorage:storage(),finalStorage:storage(),scanner:{scan:async()=>({clean:true,provider:'scanner'})},authorize:async()=>true,systemActorId:'mrai-system-evidence'});
+ await service.ingest(input);
+ assert.ok(actors.length>0);
+ assert.ok(actors.every(actor=>actor==='mrai-system-evidence'));
+ assert.ok(!actors.includes(input.actorId));
+});
+
+test('requires an explicit trusted system actor for automated lifecycle attribution',()=>{
+ assert.throws(()=>createProjectEvidenceIntake({ledger:{create(){},transition(){},get(){}},quarantineStorage:{put(){},get(){}},finalStorage:{put(){},get(){}},scanner:{scan(){}},authorize:()=>true}),/trusted system actor ID/);
 });
