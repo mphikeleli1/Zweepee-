@@ -230,6 +230,10 @@ test('professional work items require independent workspace review before accept
     workItemId: 'specialist-deliverable', status: 'IN_PROGRESS'
   });
   assert.equal(result.ok, true); project = result.project;
+  const bypassReview = await apply(project, 'WORK_ITEM_STATUS_SET', {
+    workItemId: 'specialist-deliverable', status: 'IN_REVIEW'
+  });
+  assert.equal(bypassReview.code, 'PROJECT_WORK_REVIEW_REQUEST_REQUIRED');
   result = await apply(project, 'WORK_ITEM_STATUS_SET', {
     workItemId: 'specialist-deliverable', status: 'DONE', evidenceRefs: ['specialist-evidence']
   });
