@@ -281,7 +281,7 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
   };
   cacheAnswer(engine, 'CANCEL');
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(result.text, /request is paused/i);
+  assert.match(result.text, /paused this request/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
   assert.equal(session.pendingOrchestration.activeTaskId, null);
   assert.equal(session.heavyweightJourney, null);
