@@ -523,3 +523,16 @@ Validation on commit `bdebf2755d568f325b7b1385ce6271823da1ff0c`:
 - Cloudflare Worker dry-run #50273555430: passed.
 
 The test-only dependency is absent from the production `fetch()` call. This proves the hand-back contract can be composed safely under test; it does not switch production requests to Core. Active legacy journeys, supported-intent execution, full adapter parity, and production routing remain separate gates. PR #296 remains draft and unmerged; production remains unchanged.
+
+
+### Active legacy conversations also return to the Worker
+
+A real Worker-path regression exposed the same lifecycle issue for active legacy journeys: treating an unsupported legacy context as retryable Core failure attempted to quarantine the inbound event instead of allowing the Worker to continue its existing conversation logic.
+
+The coordinator now distinguishes the two cases:
+- If Core already has an active durable journey, the prevalidated handoff remains fail-closed and recovery-protected; it is not sent back to a legacy handler.
+- If the Worker reports an active legacy journey and Core has no active Core journey, the coordinator returns `handoffToWorker: true` without completing or marking recovery. The Worker retains its original claim and continues its existing active-journey/new-request logic.
+
+The real Worker regression uses the exact reported collision: a new drone-specialist-pilot job request arriving during a Store Manager work-history interview. It verifies the old interview answers remain intact and paused, the new role is handled as a new request, Core does not complete or quarantine the event, and the Worker performs final acknowledgement.
+
+The full suite and SQL migration-history validation passed on commit `7e0495ec3bac40274def4675883dd6d7f722429e` (Tests workflow #50274014877). The final assertion-only follow-up commit is `d8d674f03c1399f457e9fcced422842fe0150523`; its CI is being verified separately.
