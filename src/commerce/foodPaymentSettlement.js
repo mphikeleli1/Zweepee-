@@ -97,6 +97,41 @@ export async function settleVerifiedFoodOrder({
       String(settledOrder.paystack_transaction_id || '') !== transactionId) {
     return { ok: false, reason: 'PAYMENT_NOT_DURABLY_VERIFIED', fulfillmentStarted: false };
   }
+  // A verified paid order is a confirmed life event. Save a small, encrypted
+  // memory record for the customer's own Personal Vault; never let memory failure
+  // delay payment settlement or courier fulfilment.
+  try {
+    const phone = String(settledOrder.customer_phone || '').replace(/[^0-9]/g, '');
+    const namespace = env?.USER_PASSPORT_DO;
+    if (phone && namespace?.idFromName && namespace?.get) {
+      const vault = namespace.get(namespace.idFromName('whatsapp:' + phone));
+      const items = String(settledOrder.item_name || '').slice(0, 300);
+      const response = await vault.fetch('https://user-passport-do/vault/record', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'purchases_and_orders',
+          source: 'PAID_FOOD_ORDER',
+          sourceId: String(settledOrder.order_id),
+          summary: 'Paid order at ' + String(settledOrder.restaurant_name || 'a restaurant').slice(0, 160),
+          details: {
+            merchant: String(settledOrder.restaurant_name || '').slice(0, 160),
+            items,
+            amountCents: amountCents,
+            currency: 'ZAR',
+            paidAt: Number(settledOrder.paid_at || paymentData.paidAt) || Date.now()
+          },
+          confidence: 'confirmed',
+          userConfirmed: false
+        })
+      });
+      if (!response.ok) {
+        console.warn('[personal-vault] verified food purchase was not saved:', response.status);
+      }
+    }
+  } catch (vaultError) {
+    console.warn('[personal-vault] verified food purchase capture failed:', vaultError?.message || 'unknown');
+  }
   const fulfillment = await fulfillOrder(settledOrder, reference);
   const booking = fulfillment?.booking || null;
   if (isRetryableCourierBookingFailure(booking)) {
