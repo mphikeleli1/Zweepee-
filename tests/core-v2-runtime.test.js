@@ -10,7 +10,7 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   assert.equal(typeof runtime.coordinateInbound, 'function');
   assert.equal(typeof runtime.journeyStore.listByActor, 'function');
@@ -31,7 +31,7 @@ test('Core 2.0 composes the encrypted universal execution service when configure
   const runtime = createCoreV2Runtime({
     env: {
       DB: db,
-      AI: { async run() { return { response: '{}' }; } },
+      AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456',
       EXECUTION_DATA_ENCRYPTION_KEY: 'x'.repeat(32)
     }
   });
@@ -62,7 +62,7 @@ test('Core 2.0 rechecks the sender fence immediately before its D1 writes', asyn
     }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     assertWriteOwnership: async () => {
       ownershipChecks += 1;
       throw new Error('SENDER_FENCE_LOST');
@@ -92,7 +92,7 @@ test('Core 2.0 rejects modality adapters that cannot prepare interpretation inpu
     async reconcile() { return { ok: true }; }
   };
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     modalityAdapters: { IMAGE: adapter }
   }), /deterministic interpret\(\), handle\(\) and reconcile\(\)/);
 });
@@ -100,7 +100,7 @@ test('Core 2.0 rejects modality adapters that cannot prepare interpretation inpu
 test('Core 2.0 exposes built-in merchant discovery as preparation-only and disables unconnected domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').availability, 'PREPARATION_ONLY');
   assert.equal(runtime.capabilityRegistry.getByIntent('RETAIL_SHOPPING').availability, 'PREPARATION_ONLY');
@@ -122,7 +122,7 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
     async reconcile() { return { ok: true, outcome: 'FOOD_TASK_RECONCILED' }; }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     capabilityAdapters: { 'commerce.food': foodAdapter }
   });
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').availability, 'PREPARATION_ONLY');
@@ -130,15 +130,15 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').supportedIntents, ['FOOD_GROCERY_ORDER']);
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').supportedIntents.includes('RETAIL_SHOPPING'), false);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     capabilityAdapters: { 'commerce.unknown': foodAdapter }
   }), /Unknown Core 2.0 capability adapter/);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     capabilityAdapters: { 'commerce.food': { capabilityId: 'commerce.food', async start() {}, async advance() {} } }
   }), /exact supportedIntents allowlist/);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     capabilityAdapters: { 'commerce.food': {
       capabilityId: 'commerce.food',
       async start() {}, async advance() {}, async reconcile() {}
@@ -166,7 +166,7 @@ test('Core 2.0 exposes a read-only legacy state reader without replacing legacy 
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   const snapshot = await runtime.legacyStateReader.readSnapshot('+27 82 123 4567');
   assert.equal(snapshot.ok, true);
@@ -196,7 +196,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   const inventory = await runtime.inspectLegacyState('+27 82 123 4567');
   assert.equal(inventory.ok, true);
@@ -217,7 +217,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 test('Core 2.0 default runtime exposes only its five implemented capability adapter registrations', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   const expectedRegistered = [
     'business.administration',
@@ -254,7 +254,7 @@ test('Core 2.0 default runtime exposes only its five implemented capability adap
 test('Core 2.0 preserves the full back-office feature inventory without falsely enabling an unmigrated adapter', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   const businessFeatures = CORE_V2_FEATURE_CATALOG.filter(feature =>
     ['BUSINESS_HELP', 'TRADES_HIRE'].some(intent => feature.intent.includes(intent))
@@ -280,7 +280,7 @@ test('Core 2.0 accepts an explicitly injected inbound event store for coordinate
     async reclaimRecovery() { return { ok: true, claimed: true, token: 'recovery' }; }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     inboundEventStore
   });
   assert.equal(runtime.eventStore, inboundEventStore);
@@ -289,7 +289,7 @@ test('Core 2.0 accepts an explicitly injected inbound event store for coordinate
 test('Core 2.0 rejects an injected inbound event store missing recovery-safe lifecycle methods', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
     inboundEventStore: { async claim() {}, async complete() {} }
   }), /durable inbound-event lifecycle contract/);
 });
