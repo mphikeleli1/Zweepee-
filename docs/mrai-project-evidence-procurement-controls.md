@@ -48,3 +48,13 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - Operational rollout still requires a private R2 bucket binding, secret provisioning/rotation, authorization-enforced application endpoints, malware scanning and quarantine, retention/deletion rules, audit events and end-to-end tests. Until then, do not claim project file uploads or downloads are live.
 - The D1 project application service now exposes `readEvidence({actorId, projectId, evidenceId})`. It resolves the project from authoritative storage, checks active organisation authority for `project.read`, then enforces the separate confidential/restricted evidence grants. The caller cannot supply a storage key or override classification. The method is available only when a private evidence bucket is supplied at trusted service composition.
 - This is an application-service retrieval path, not yet a WhatsApp attachment workflow or public upload endpoint. It does not issue a public URL. The Worker still needs trusted composition and a user-facing upload/download flow.
+
+
+## Durable evidence lifecycle ledger
+
+- Added migration `0070_core_v2_project_evidence_lifecycle.sql` and `createD1ProjectEvidenceLedger` for durable, versioned evidence state.
+- The allowed lifecycle is `INITIATED → QUARANTINED → SCANNING → AVAILABLE`; scanner failures may return to `QUARANTINED`, and unsafe or unscannable content is `REJECTED`. Available or rejected objects may move through `DELETE_PENDING → DELETED`.
+- Availability requires a clean scan result, a named scanner provider, an opaque final storage reference, SHA-256 digest, detected content type and byte length. A direct transition from INITIATED to AVAILABLE is rejected.
+- Every transition uses an expected-version compare-and-swap. Cross-project/workspace lookups are scoped, and the ledger does not expose public URLs or accept a caller-supplied storage key for reads.
+- This is lifecycle persistence and state validation only. It does not yet perform quarantine uploads, call a malware scanner, promote objects between R2 buckets, register an AVAILABLE record into the encrypted project aggregate, enforce retention schedules, or delete R2 objects. Those steps need a trusted orchestrator with retry/reconciliation and audit logging before any user-facing upload flow is enabled.
+- The lifecycle ledger is covered by focused tests; CI for the latest branch head is pending.
