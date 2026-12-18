@@ -80,6 +80,8 @@ test('rejects declared MIME types that do not match file bytes', async () => {
   assert.equal((await storage.put({ ...identity, bytes: fakePdf, contentType: 'application/pdf' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
   const realPdfHeader = new TextEncoder().encode('%PDF-1.7\\nvalid-looking fixture');
   assert.equal((await storage.put({ ...identity, bytes: realPdfHeader, contentType: 'text/plain' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
+  const csv = new TextEncoder().encode('item,quantity\\nsteel,12');
+  assert.equal((await storage.put({ ...identity, evidenceId: 'evidence-csv', bytes: csv, contentType: 'text/csv' })).ok, true);
   const binaryAsText = new Uint8Array([0x00, 0xff, 0x01]);
   assert.equal((await storage.put({ ...identity, bytes: binaryAsText, contentType: 'text/plain' })).code, 'PROJECT_EVIDENCE_UPLOAD_INVALID');
   const zipHeader = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]);
