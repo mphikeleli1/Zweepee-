@@ -7,7 +7,9 @@ function bucketMock() {
   return {
     objects,
     async put(key, value, options) {
+      if (options.onlyIf?.etagDoesNotMatch === '*' && objects.has(key)) return null;
       objects.set(key, { value, customMetadata: structuredClone(options.customMetadata) });
+      return { key };
     },
     async get(key) {
       const item = objects.get(key);
