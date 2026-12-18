@@ -6,7 +6,8 @@ test('Core 2.0 migration guard detects the currently reachable legacy architectu
   const report = await collectCore2ArchitectureAudit();
   assert.ok(report.sourceFileCount > 0);
   assert.equal(report.status, 'MIGRATION_REQUIRED');
-  assert.equal(report.core2RuntimeEntrypointPresent, false);
+  assert.equal(report.core2RuntimeEntrypointPresent, true);
+  assert.equal(report.workerInstantiatesCore2Runtime, false);
   assert.ok(report.legacyPhraseCounts.sessionEngine > 0);
   assert.ok(report.legacyPhraseCounts.round2Handlers > 0);
   assert.ok(report.legacyPhraseCounts.regressionHandlers > 0);
