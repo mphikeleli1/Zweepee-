@@ -74,7 +74,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.etenders.gov.za/',
     prompt: 'Are you looking for tenders, checking whether you qualify, preparing a bid or registering as a supplier? Tell me your province, what your business sells or does and business size and what it does. Do not send tax passwords, bank details or director ID numbers.',
     checklist: ['Goods/services category and delivery province', 'Business registration and whether the business is on the government supplier list (yes/no only)', 'What your business can supply, work it has done and any certificates', 'Tender reference and closing date, if you already have one'],
-    nextStep: 'Use the National Treasury's eTenders website to check the current notice, closing date, documents and any changes before preparing a bid.'
+    nextStep: 'Use the National Treasury’s eTenders website to check the current notice, closing date, documents and any changes before preparing a bid.'
   }
   ,
   CCMA: {
