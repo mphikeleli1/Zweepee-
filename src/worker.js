@@ -1604,8 +1604,7 @@ const worker = {
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
-        if (savedEmploymentState && env?.DB?.prepare && sender &&
-            /\b(job|jobs|work|employment|career|vacanc|cv|resume)\b/i.test(incomingForIntent)) {
+        if (savedEmploymentState && env?.DB?.prepare && sender) {
           try {
             const phoneNumber = String(sender).replace(/[^0-9]/g, '');
             const candidate = await env.DB.prepare(
