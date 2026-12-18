@@ -154,6 +154,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     DECISION_RECORD: 'project.decision.record',
     CHANGE_PROPOSE: 'project.change.propose',
     RESOURCE_ASSIGN: 'project.resource.assign',
+    RESOURCE_ASSIGNMENT_RELEASE: 'project.resource.assign',
     BUDGET_LINE_CREATE: 'project.budget.plan',
     COST_RECORD: 'project.cost.record',
     SCHEDULE_BASELINE_SET: 'project.schedule.baseline',
@@ -446,6 +447,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     if (!activeMember) return fail('PROJECT_RESOURCE_ACTOR_NOT_ACTIVE_MEMBER');
     const overlapping = project.resourceAssignments
       .filter((item) => item.actorId === assignment.actorId &&
+        item.status !== 'RELEASED' &&
         assignment.startAt < item.endAt && item.startAt < assignment.endAt)
       .reduce((sum, item) => sum + item.allocationPercent, 0);
     if (overlapping + assignment.allocationPercent > 100) {
@@ -454,9 +456,21 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     changes.resourceAssignments = [...project.resourceAssignments, {
       assignmentId: assignment.assignmentId, actorId: assignment.actorId,
       role: assignment.role.trim(), allocationPercent: assignment.allocationPercent,
-      startAt: assignment.startAt, endAt: assignment.endAt,
+      startAt: assignment.startAt, endAt: assignment.endAt, status: 'ACTIVE',
       assignedByActorId: context.actorId, assignedAt: now
     }];
+  } else if (command.type === 'RESOURCE_ASSIGNMENT_RELEASE') {
+    if (!validId(command.assignmentId) || !validText(command.reason, 500)) {
+      return fail('PROJECT_RESOURCE_RELEASE_INVALID');
+    }
+    const assignment = project.resourceAssignments.find((item) => item.assignmentId === command.assignmentId);
+    if (!assignment) return fail('PROJECT_RESOURCE_ASSIGNMENT_NOT_FOUND');
+    if (assignment.status === 'RELEASED') return fail('PROJECT_RESOURCE_ASSIGNMENT_ALREADY_RELEASED');
+    changes.resourceAssignments = project.resourceAssignments.map((item) =>
+      item.assignmentId === assignment.assignmentId
+        ? { ...item, status: 'RELEASED', releasedByActorId: context.actorId,
+            releasedAt: now, releaseReason: command.reason.trim() }
+        : item);
   } else if (command.type === 'BUDGET_LINE_CREATE') {
     const line = command.budgetLine;
     if (!line || !validId(line.budgetLineId) || !validText(line.category, 120) ||
