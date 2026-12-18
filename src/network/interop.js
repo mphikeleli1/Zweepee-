@@ -69,9 +69,11 @@ export class ExternalAgentInteropAdapter {
       return {
         protocol: protocol || 'OPEN_AGENT_PROTOCOL_V1',
         senderAgentId,
-        status: 'DEAL_PROPOSED',
+        status: 'PROPOSAL_PREVIEW_ONLY',
+        proposalRecorded: false,
+        transactionCreated: false,
         requiresHumanApprovalGate: true,
-        approvalNotice: 'Proposal received. Human tap approval required on WhatsApp before authorization.'
+        approvalNotice: 'This is only a preview. No proposal was recorded and no transaction was created. The sender must be identity-bound and the exact proposal must be approved through mrAI before any consequential action.'
       };
     }
 
