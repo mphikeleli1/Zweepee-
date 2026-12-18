@@ -2030,8 +2030,15 @@ const worker = {
         const foreignActiveJourneyOwnsAnswer = activeJourneyResponseForPrehandler?.is_answer === true &&
           activeJourneyOwnerForPrehandler !== 'employment' &&
           !/^(?:cv-review-|application-pack-|employer-screening-questions$)/.test(activeJourneyOwnerForPrehandler);
+        // A pending business-operation clarification is itself durable ownership
+        // evidence. Do not let the employment pre-handler consume its answer when
+        // the legacy session context has not yet been projected into Core's journey
+        // contract. A separately classified new job-search task may still proceed.
+        const pendingBusinessClarificationOwnsMessage =
+          !!savedWhatsAppSession?.pendingBusinessOperationClarification && !isJobSearchRequest;
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj &&
-            String(messageText || '').trim() && !foreignActiveJourneyOwnsAnswer) {
+            String(messageText || '').trim() && !foreignActiveJourneyOwnsAnswer &&
+            !pendingBusinessClarificationOwnsMessage) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
