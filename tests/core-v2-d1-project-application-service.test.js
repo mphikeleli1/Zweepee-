@@ -251,7 +251,7 @@ test('project reminders require explicit consent and the dedicated manage permis
             async first() { return sql.includes('FROM core_v2_projects') ? row : null; },
             async all() {
               return { results: sql.includes('FROM core_v2_authority_grants') && canManage
-                ? [{ max_amount_minor: null, currency: null }] : []; 
+                ? [{ max_amount_minor: null, currency: null }] : [] };
             },
             async run() {
               writes.push({ sql, values });
@@ -294,7 +294,7 @@ test('project reminder scheduler methods reject non-system actors', async () => 
     db: { prepare() { return { bind() { return {
       async first() { reads += 1; return null; },
       async all() { return { results: [] }; },
-      async run() { return { meta: { changes: 0 }; }
+      async run() { return { meta: { changes: 0 } }; }
     }; } }; }, batch() { return Promise.resolve([]); } },
     encryptionSecret: KEY,
     resolveWorkspaceAuthorityContext: async () => null,
