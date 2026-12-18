@@ -56,8 +56,9 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
            VALUES (?, ?, ?, ?, ?, 'INITIATED', 1, ?, ?)`
         ).bind(record.evidenceId, record.projectId, record.workspaceId, record.ownerActorId,
           record.classification, record.createdAt, record.updatedAt);
-        if (auditStore?.prepareAppend) {
-          if (typeof db.batch !== 'function') return { ok:false, code:'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE', retrySafe:false };
+        if (auditStore) {
+          if (typeof auditStore.prepareAppend !== 'function' || typeof db.batch !== 'function')
+            return { ok:false, code:'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE', retrySafe:false };
           const audit = auditStore.prepareAppend({ evidenceId:record.evidenceId, projectId:record.projectId,
             workspaceId:record.workspaceId, actorId:record.ownerActorId, fromStatus:null, toStatus:'INITIATED',
             version:1, occurredAt:record.createdAt });
@@ -68,12 +69,6 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
         } else {
           const result = await insert.run();
           if (Number(result?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_CREATE_FAILED' };
-          if (auditStore) {
-            const audited = await auditStore.append({ evidenceId:record.evidenceId, projectId:record.projectId,
-              workspaceId:record.workspaceId, actorId:record.ownerActorId, fromStatus:null, toStatus:'INITIATED',
-              version:1, occurredAt:record.createdAt });
-            if (audited?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNCERTAIN', retrySafe:false };
-          }
         }
         return { ok:true, record:{...record} };
       } catch (_) { return { ok: false, code: 'PROJECT_EVIDENCE_CREATE_FAILED' }; }
@@ -120,8 +115,9 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
         updated.sha256 ?? null, updated.contentType ?? null, updated.byteLength ?? null,
         updated.scanProvider ?? null, updated.scanResult ?? null, updated.rejectionCode ?? null, now,
         evidenceId, projectId, workspaceId, expectedVersion, current.status);
-      if (auditStore?.prepareAppend) {
-        if (typeof db.batch !== 'function') return { ok:false, code:'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE', retrySafe:false };
+      if (auditStore) {
+        if (typeof auditStore.prepareAppend !== 'function' || typeof db.batch !== 'function')
+          return { ok:false, code:'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE', retrySafe:false };
         const audit = auditStore.prepareAppend({ evidenceId, projectId, workspaceId,
           actorId:ID.test(actorId || '') ? actorId : current.ownerActorId, fromStatus:current.status,
           toStatus:updated.status, version:updated.version, reasonCode:updated.rejectionCode || null, occurredAt:now });
@@ -132,12 +128,6 @@ export function createD1ProjectEvidenceLedger(db, { auditStore = null } = {}) {
       } else {
         const result = await update.run();
         if (Number(result?.meta?.changes || 0) !== 1) return { ok:false, code:'PROJECT_EVIDENCE_VERSION_CONFLICT' };
-        if (auditStore) {
-          const audited = await auditStore.append({ evidenceId, projectId, workspaceId,
-            actorId:ID.test(actorId || '') ? actorId : current.ownerActorId, fromStatus:current.status,
-            toStatus:updated.status, version:updated.version, reasonCode:updated.rejectionCode || null, occurredAt:now });
-          if (audited?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_AUDIT_UNCERTAIN', retrySafe:false, record:updated };
-        }
       }
       return { ok: true, record: updated };
     }
