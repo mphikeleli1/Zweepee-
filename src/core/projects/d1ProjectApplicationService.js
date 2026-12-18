@@ -202,15 +202,16 @@ export function createD1ProjectApplicationService({
      * explicit consent; disabling revokes consent and cancels pending reminders.
      */
     async configureWorkReminders({
-      actorId, projectId, enabled, consent = false, channel = 'WHATSAPP',
+      actorId, projectId, enabled, consent = false, receiveEscalations = false, channel = 'WHATSAPP',
       timeZone = 'Africa/Johannesburg',
       leadTimesMs = [24 * 60 * 60 * 1000, 0]
     } = {}) {
       if (!ID.test(actorId || '') || !ID.test(projectId || '') ||
-          typeof enabled !== 'boolean' || typeof consent !== 'boolean') {
+          typeof enabled !== 'boolean' || typeof consent !== 'boolean' ||
+          typeof receiveEscalations !== 'boolean' || (receiveEscalations && !enabled)) {
         return { ok: false, code: 'PROJECT_REMINDER_CONFIGURATION_INVALID' };
       }
-      if (enabled && consent !== true) {
+      if ((enabled || receiveEscalations) && consent !== true) {
         return { ok: false, code: 'PROJECT_REMINDER_CONSENT_REQUIRED' };
       }
       const project = await projects.getByProjectId(projectId);
@@ -221,21 +222,25 @@ export function createD1ProjectApplicationService({
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
         return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
       }
-      let access;
       try {
-        access = await authority.authorize({
-          actorId, organizationId: resolved.organizationId,
-          businessId: resolved.businessId ?? null,
-          permissionKey: 'project.reminder.manage', now: timestamp
-        });
+        const permissions = ['project.reminder.manage'];
+        if (receiveEscalations) permissions.push('project.read');
+        for (const permissionKey of permissions) {
+          const access = await authority.authorize({
+            actorId, organizationId: resolved.organizationId,
+            businessId: resolved.businessId ?? null, permissionKey, now: timestamp
+          });
+          if (access.ok !== true || access.allowed !== true) {
+            return { ok: false, code: permissionKey === 'project.read'
+              ? 'PROJECT_ESCALATION_READ_AUTHORITY_REQUIRED'
+              : 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
+          }
+        }
       } catch (_) {
         return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
       }
-      if (access.ok !== true || access.allowed !== true) {
-        return { ok: false, code: 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED' };
-      }
       const saved = await projectReminderStore.setPreference({
-        projectId, workspaceId: project.workspaceId, actorId, enabled,
+        projectId, workspaceId: project.workspaceId, actorId, enabled, receiveEscalations,
         channel, timeZone, leadTimesMs,
         consentedAt: enabled ? timestamp : null,
         revokedAt: enabled ? null : timestamp,
@@ -248,7 +253,7 @@ export function createD1ProjectApplicationService({
         });
         if (!cancelled.ok) return { ok: false, code: cancelled.code, preferenceSaved: true };
       }
-      return { ok: true, projectId, enabled, channel, timeZone, leadTimesMs };
+      return { ok: true, projectId, enabled, receiveEscalations, channel, timeZone, leadTimesMs };
     },
 
     /**
