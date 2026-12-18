@@ -156,3 +156,15 @@ The manufacturing operating profile now has dedicated specialist packs for eight
 - chemical and continuous-process manufacturing.
 
 These packs distinguish sector-specific product/lot genealogy, configuration and revision control, process-stage records, supplier and material traceability, inspection evidence, nonconformance/change control, and release dossiers. They are workflow/record blueprints, not machine-control integrations, process recipes, engineering certification or quality release authority. Qualified production, engineering, safety and quality personnel remain accountable for operational decisions.
+
+
+## Accounting and finance operations expansion (18 Dec 2026)
+
+Five specialist workflows extend the accounting and chartered-accountancy profiles:
+- tax compliance administration and filing coordination;
+- payroll operations and employee-pay administration;
+- management accounting and performance reporting;
+- forensic accounting and investigation case administration;
+- insolvency, business rescue and restructuring case administration.
+
+These are operational workflow blueprints: obligation calendars, evidence intake, reconciliations, review queues, case records, custody history, approvals, authoritative receipts and controlled reporting. They do not provide tax, legal, financial, investment, employment or insolvency advice; they do not make statutory determinations, approve payroll or payments, issue audit opinions, or decide creditor claims and distributions.
