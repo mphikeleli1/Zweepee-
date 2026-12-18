@@ -28,7 +28,7 @@ async function sha256(bytes) {
 }
 
 export function createProjectEvidenceIntake({
-  ledger, quarantineStorage, finalStorage, scanner, authorize, now = () => Date.now(), idFactory = () => crypto.randomUUID()
+  ledger, quarantineStorage, finalStorage, scanner, authorize, systemActorId, now = () => Date.now(), idFactory = () => crypto.randomUUID()
 } = {}) {
   if (!ledger || typeof ledger.create !== 'function' || typeof ledger.transition !== 'function' || typeof ledger.get !== 'function') {
     throw new TypeError('A durable evidence ledger is required');
@@ -39,6 +39,7 @@ export function createProjectEvidenceIntake({
   }
   if (!scanner || typeof scanner.scan !== 'function') throw new TypeError('A trusted malware scanner is required');
   if (typeof authorize !== 'function') throw new TypeError('A trusted evidence-upload authorization callback is required');
+  if (!ID.test(systemActorId || '')) throw new TypeError('A trusted system actor ID is required for automated lifecycle transitions');
   if (typeof now !== 'function' || typeof idFactory !== 'function') throw new TypeError('Trusted clock and ID factory are required');
 
   async function transition(record, next) {
@@ -46,7 +47,7 @@ export function createProjectEvidenceIntake({
     if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok:false, code:'PROJECT_CLOCK_INVALID' };
     return ledger.transition({
       evidenceId:record.evidenceId, projectId:record.projectId, workspaceId:record.workspaceId,
-      expectedVersion:record.version, next, now:timestamp, actorId:record.ownerActorId
+      expectedVersion:record.version, next, now:timestamp, actorId:systemActorId
     });
   }
 
@@ -77,11 +78,13 @@ export function createProjectEvidenceIntake({
         actorId, workspaceId, projectId, evidenceId, classification, bytes, contentType
       });
       if (!staged?.ok || !staged.evidence || !/^ev:[A-Za-z0-9_-]{16,128}$/.test(staged.evidence.storageRef || '') || !HASH.test(staged.evidence.sha256 || '') || staged.evidence.byteLength !== bytes.byteLength || staged.evidence.contentType !== contentType) {
-        await transition(created.record, { status:'REJECTED', rejectionCode:staged.code || 'QUARANTINE_WRITE_FAILED' });
+        const rejected = await transition(created.record, { status:'REJECTED', rejectionCode:staged.code || 'QUARANTINE_WRITE_FAILED' });
+        if (rejected?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_REJECTION_STATE_UNCERTAIN', retrySafe:false, evidenceId };
         return { ok:false, code:staged.code || 'PROJECT_EVIDENCE_QUARANTINE_FAILED' };
       }
-      let current = (await transition(created.record, { status:'QUARANTINED', quarantineRef:staged.evidence.storageRef })).record;
-      if (!current) return { ok:false, code:'PROJECT_EVIDENCE_QUARANTINE_STATE_UNCERTAIN', retrySafe:false, evidenceId };
+      const quarantined = await transition(created.record, { status:'QUARANTINED', quarantineRef:staged.evidence.storageRef });
+      if (quarantined?.ok !== true || !quarantined.record) return { ok:false, code:'PROJECT_EVIDENCE_QUARANTINE_STATE_UNCERTAIN', retrySafe:false, evidenceId };
+      let current = quarantined.record;
 
       const scanning = await transition(current, { status:'SCANNING' });
       if (!scanning.ok) return { ok:false, code:'PROJECT_EVIDENCE_SCAN_STATE_UNCERTAIN', retrySafe:false, evidenceId };
@@ -94,7 +97,8 @@ export function createProjectEvidenceIntake({
       if (!stagedRead?.ok || !(stagedRead.bytes instanceof Uint8Array) ||
           stagedRead.contentType !== contentType || stagedRead.byteLength !== bytes.byteLength ||
           stagedRead.sha256 !== staged.evidence.sha256 || await sha256(stagedRead.bytes) !== staged.evidence.sha256) {
-        await transition(current, { status:'QUARANTINED' });
+        const reset = await transition(current, { status:'QUARANTINED' });
+        if (reset?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_RECOVERY_STATE_UNCERTAIN', retrySafe:false, evidenceId };
         return { ok:false, code:'PROJECT_EVIDENCE_QUARANTINE_READ_FAILED', retrySafe:true, evidenceId };
       }
 
@@ -105,7 +109,8 @@ export function createProjectEvidenceIntake({
           sha256:stagedRead.sha256, evidenceId, projectId
         });
       } catch (_) {
-        await transition(current, { status:'QUARANTINED' });
+        const reset = await transition(current, { status:'QUARANTINED' });
+        if (reset?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_RECOVERY_STATE_UNCERTAIN', retrySafe:false, evidenceId };
         return { ok:false, code:'PROJECT_EVIDENCE_SCANNER_UNAVAILABLE', retrySafe:true, evidenceId };
       }
       if (!verdict || verdict.clean !== true || typeof verdict.provider !== 'string' || !verdict.provider.trim()) {
@@ -114,7 +119,7 @@ export function createProjectEvidenceIntake({
           scanResult:verdict?.clean === false ? 'MALICIOUS' : 'UNSCANNABLE',
           rejectionCode:verdict?.clean === false ? 'MALWARE_DETECTED' : 'SCAN_NOT_CLEAN'
         });
-        return { ok:false, code:'PROJECT_EVIDENCE_REJECTED', evidenceId, stateRecorded:rejected.ok };
+        return { ok:false, code:'PROJECT_EVIDENCE_REJECTED', evidenceId, stateRecorded:rejected?.ok === true, retrySafe:rejected?.ok !== true };
       }
 
       const promoted = await finalStorage.put({
@@ -122,7 +127,8 @@ export function createProjectEvidenceIntake({
         bytes:stagedRead.bytes, contentType:stagedRead.contentType
       });
       if (!promoted.ok) {
-        await transition(current, { status:'QUARANTINED' });
+        const reset = await transition(current, { status:'QUARANTINED' });
+        if (reset?.ok !== true) return { ok:false, code:'PROJECT_EVIDENCE_RECOVERY_STATE_UNCERTAIN', retrySafe:false, evidenceId };
         return { ok:false, code:'PROJECT_EVIDENCE_PROMOTION_FAILED', retrySafe:true, evidenceId };
       }
       if (!promoted.evidence || !/^ev:[A-Za-z0-9_-]{16,128}$/.test(promoted.evidence.storageRef || '') ||
