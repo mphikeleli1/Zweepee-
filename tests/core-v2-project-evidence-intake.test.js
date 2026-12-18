@@ -115,3 +115,22 @@ test('automated lifecycle transitions are audited to the configured system actor
 test('requires an explicit trusted system actor for automated lifecycle attribution',()=>{
  assert.throws(()=>createProjectEvidenceIntake({ledger:{create(){},transition(){},get(){}},quarantineStorage:{put(){},get(){}},finalStorage:{put(){},get(){}},scanner:{scan(){}},authorize:()=>true}),/trusted system actor ID/);
 });
+
+
+test('quarantine storage exceptions become an explicit rejected state instead of escaping',async()=>{
+ const records=new Map();
+ const ledger={
+  async create(r){records.set(r.evidenceId,{...r});return {ok:true,record:{...r}};},
+  async get({evidenceId}){return records.get(evidenceId)||null;},
+  async transition({evidenceId,expectedVersion,next,now}){const r=records.get(evidenceId);if(!r||r.version!==expectedVersion)return {ok:false};const updated={...r,...next,version:r.version+1,updatedAt:now};records.set(evidenceId,updated);return {ok:true,record:updated};}
+ };
+ const intake=createProjectEvidenceIntake({
+  ledger,quarantineStorage:{put:async()=>{throw Error('R2 unavailable');},get:async()=>({ok:false})},
+  finalStorage:{put:async()=>({ok:false}),get:async()=>({ok:false})},
+  scanner:{scan:async()=>({clean:true,provider:'scanner'})},authorize:async()=>true,
+  systemActorId:'mrai-system-evidence',now:()=>200,idFactory:()=> 'evidence-storage-error'
+ });
+ const result=await intake.ingest(input);
+ assert.equal(result.code,'PROJECT_EVIDENCE_QUARANTINE_FAILED');
+ assert.equal(records.get('evidence-storage-error').status,'REJECTED');
+});
