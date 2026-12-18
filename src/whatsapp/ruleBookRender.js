@@ -7,7 +7,7 @@ export function renderRuleBook(match) {
   const lines = [
     'I can help organise the information for this request and prepare a checklist.',
     '',
-    "I don't have a working connection to the official service yet, so I can't check your account or submit anything."
+    "I can’t access the official service yet, so I can’t check your account or send anything."
   ];
   if (match?.sentinelPause === 'Y') {
     lines.push("I'll ask you before anything is sent, filed or paid.");
