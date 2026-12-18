@@ -22,7 +22,15 @@ function makeKv(initial = {}) {
   };
 }
 
-function makeSenderNamespace({ vaultReady = true } = {}) {
+function makeMemoryConsentDb() {
+  return {
+    prepare() {
+      return { bind() { return { async run() { return { meta: { changes: 1 } }; } }; } };
+    }
+  };
+}
+
+function makeSenderNamespace({ vaultReady = true, db = null } = {}) {
   const instances = new Map();
   return {
     idFromName(name) { return name; },
@@ -47,7 +55,7 @@ function makeSenderNamespace({ vaultReady = true } = {}) {
           values.set('vault_security', { pinSalt: '00', pinHash: 'test-fixture-hash', failedAttempts: 0, lockedUntil: 0 });
           values.set('vault_settings', { enabled: true, categories: {} });
         }
-        instances.set(id, new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789' }));
+        instances.set(id, new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789', DB: db || makeMemoryConsentDb() }));
       }
       const instance = instances.get(id);
       return { fetch: (input, init) => instance.fetch(input instanceof Request ? input : new Request(input, init)) };
