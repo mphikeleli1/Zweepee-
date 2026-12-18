@@ -1,3 +1,5 @@
+import { createD1VerifiedWhatsAppRecipientResolver } from './verifiedWhatsAppRecipient.js';
+import { createGreenApiProjectReminderSender } from './greenApiProjectReminderSender.js';
 import { dispatchClaimedProjectReminder } from './projectReminderDelivery.js';
 
 const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(value);
@@ -98,4 +100,22 @@ export async function runProjectReminderDeliveryPage({
     };
   }
   return { ok: true, sent, notSent, processed, limitReached: true };
+}
+
+/**
+ * Fully composed Green-API runtime. This remains an explicit callable boundary;
+ * callers must choose when to invoke it. The Worker cron does not invoke it yet.
+ */
+export async function runGreenApiProjectReminderDeliveryPage({
+  db, env, service, systemActorId, now = () => Date.now(),
+  fetchImpl, maxMessages = 10
+} = {}) {
+  if (!db?.prepare || !env || typeof now !== 'function') {
+    return { ok: false, code: 'PROJECT_REMINDER_DELIVERY_COMPOSITION_INVALID' };
+  }
+  const resolveVerifiedRecipient = createD1VerifiedWhatsAppRecipientResolver({ db, now });
+  const sendMessage = createGreenApiProjectReminderSender({ env, fetchImpl });
+  return runProjectReminderDeliveryPage({
+    service, systemActorId, resolveVerifiedRecipient, sendMessage, now, maxMessages
+  });
 }
