@@ -1510,7 +1510,7 @@ const worker = {
             if (!/^\d{6}$/.test(typedPin)) {
               await transportAdapter.sendMessage(sender, { text: 'Please send the same six digits again to confirm your PIN.' });
             } else {
-              const confirmed = await setupRequest({ action: 'confirm_pin', pin: typedPin });
+              const confirmed = await setupRequest({ action: 'confirm_pin', pin: typedPin, ownerId: String(sender).replace(/[^0-9]/g, '') });
               const result = confirmed.ok ? await confirmed.json() : null;
               if (result?.success && result.enabled) {
                 await transportAdapter.sendMessage(sender, {
