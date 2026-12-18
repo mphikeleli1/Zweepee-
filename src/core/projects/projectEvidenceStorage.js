@@ -44,7 +44,7 @@ async function digest(bytes) {
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
-function detectContentType(bytes) {
+function detectContentType(bytes, declaredType) {
   if (bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 &&
       bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) return 'application/pdf';
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
@@ -55,7 +55,8 @@ function detectContentType(bytes) {
       String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') return 'image/webp';
   try {
     const value = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    if (/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]/.test(value)) return null;
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)) return null;
+    if (declaredType === 'text/csv' && value.includes(',')) return 'text/csv';
     return 'text/plain';
   } catch (_) {
     return null;
@@ -86,7 +87,7 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
       const identity = { actorId, workspaceId, projectId, evidenceId, classification };
       const input = bytesOf(bytes);
       if (!validIdentity(identity) || !input || input.byteLength < 1 || input.byteLength > MAX_BYTES ||
-          !TYPES.has(contentType) || detectContentType(input) !== contentType) return { ok: false, code: 'PROJECT_EVIDENCE_UPLOAD_INVALID' };
+          !TYPES.has(contentType) || detectContentType(input, contentType) !== contentType) return { ok: false, code: 'PROJECT_EVIDENCE_UPLOAD_INVALID' };
       const key = await deriveKey(encryptionSecret);
       if (!key) return { ok: false, code: 'PROJECT_EVIDENCE_ENCRYPTION_UNAVAILABLE' };
       const iv = crypto.getRandomValues(new Uint8Array(12));
