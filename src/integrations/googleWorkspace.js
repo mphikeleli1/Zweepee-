@@ -27,6 +27,13 @@ function parseGrantedScopes(value) {
   return [...new Set(value.split(/\s+/).map(scope => scope.trim()).filter(Boolean))].sort();
 }
 
+function capabilitiesForScopes(scopes) {
+  const granted = new Set(scopes || []);
+  return Object.entries(GOOGLE_REQUIRED_SCOPES)
+    .filter(([, scope]) => granted.has(scope))
+    .map(([capability]) => capability);
+}
+
 function assertGrantedScopes(grantedScopes, requiredScopes) {
   const granted = new Set(grantedScopes || []);
   const missing = (requiredScopes || []).filter(scope => !granted.has(scope));
@@ -327,7 +334,11 @@ export class GoogleWorkspaceOAuth {
       `).bind(userId,email,encrypted,now()).run();
 
       console.log('[google-oauth] callback-completed', JSON.stringify({stage:'account-save',emailDomain:email.split('@')[1] || 'unknown'}));
-      return { userId,email,returnTo,connected:true };
+      return {
+        userId,email,returnTo,connected:true,
+        requestedCapabilities:capabilitiesForScopes(parseGrantedScopes(savedState.requested_scopes)),
+        grantedCapabilities:capabilitiesForScopes(grantedScopes)
+      };
     } catch (error) {
       const message = String(error?.message || error || 'unknown').replace(/(access_token|refresh_token|client_secret|authorization code)[^ ]*/gi,'[redacted]').slice(0,180);
       console.error('[google-oauth] callback-stage-failed', JSON.stringify({
