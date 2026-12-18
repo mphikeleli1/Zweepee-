@@ -183,31 +183,30 @@ async function coordinateClaimedInboundMessage({
     return fail('JOURNEY_PERSISTENCE_FAILED', { retrySafe: true });
   }
   const active = journeys.filter((item) => item.status === 'ACTIVE');
-  if (active.length > 1) return fail('MULTIPLE_ACTIVE_JOURNEYS_REQUIRE_RECONCILIATION');
-  const currentJourney = active[0] || null;
+  if (active.length && typeof resolveAnswerSchema !== 'function') {
+    return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
+  }
 
-  let answerSchema = null;
-  if (currentJourney) {
-    if (typeof resolveAnswerSchema !== 'function') return fail('ACTIVE_ANSWER_SCHEMA_RESOLVER_REQUIRED');
-    try {
-      answerSchema = resolveAnswerSchema(currentJourney);
-    } catch (_) {
-      return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
-    }
+  const activeCandidates = [];
+  for (const journey of active) {
+    let answerSchema;
+    try { answerSchema = resolveAnswerSchema(journey); }
+    catch (_) { return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE'); }
     if (!answerSchema || typeof answerSchema.validate !== 'function') {
       return fail('ACTIVE_ANSWER_SCHEMA_UNAVAILABLE');
     }
-    if (!currentJourney.currentQuestion?.questionId ||
-        !currentJourney.currentQuestion?.text ||
-        !currentJourney.currentQuestion?.answerContract) {
+    if (!journey.currentQuestion?.questionId ||
+        !journey.currentQuestion?.text ||
+        !journey.currentQuestion?.answerContract) {
       return fail('ACTIVE_JOURNEY_QUESTION_INVALID');
     }
+    activeCandidates.push(activeJourneyContext(journey, answerSchema));
   }
 
   if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
-  const interpretation = await interpretInbound(env, message, {
-    activeJourney: activeJourneyContext(currentJourney, answerSchema)
-  });
+  const interpretation = await interpretInbound(env, message, activeCandidates.length > 1
+    ? { activeJourneys: activeCandidates }
+    : { activeJourney: activeCandidates[0] || null });
   if (!interpretation.ok) return fail(interpretation.code, {
     attempts: interpretation.attempts || [],
     // Keep the original inbound payload in RECOVERY_REQUIRED when model
@@ -217,6 +216,18 @@ async function coordinateClaimedInboundMessage({
 
   const envelope = interpretation.value;
   const disposition = envelope.journey.disposition;
+  // A multi-journey answer/help must identify one exact actor-owned question.
+  // A new request is independent of all active journeys; do not arbitrarily
+  // park one journey or bind the new task to whichever happens to sort first.
+  let currentJourney = active.length === 1 ? active[0] : null;
+  if (['ANSWER', 'HELP', 'MIXED'].includes(disposition) && active.length > 1) {
+    currentJourney = active.find((journey) =>
+      journey.journeyId === envelope.journey.journeyId &&
+      journey.currentQuestion?.questionId === envelope.journey.questionId &&
+      journey.version === envelope.journey.stateVersion) || null;
+    if (!currentJourney) return fail('ACTIVE_JOURNEY_SELECTION_NOT_FOUND');
+  }
+  if (active.length > 1 && disposition === 'NEW_REQUEST') currentJourney = null;
   // WhatsApp providers commonly send Unix seconds; internal journey clocks
   // use milliseconds. Normalize once before persistence and stale-answer checks.
   const eventTimeMs = eventTimestamp < 1e12 ? eventTimestamp * 1000 : eventTimestamp;
