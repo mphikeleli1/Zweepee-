@@ -94,6 +94,19 @@ function makeDb() {
                   payload_json: payloadJson, actor_id: actorId, processing_phase: 'SAFE_PREPARATION' });
                 return { success: true, meta: { changes: 1 } };
               }
+              if (query.startsWith("UPDATE whatsapp_inbound_events SET status='COMPLETED'")) {
+                const [completedAt, updatedAt, provider, messageId, token, actionProvider, actionMessageId] = args;
+                const row = inboundEvents.get(provider + ':' + messageId);
+                const unresolved = [...inboundActions.values()].some(action =>
+                  action.provider === actionProvider && action.messageId === actionMessageId &&
+                  ['PROCESSING', 'UNCERTAIN'].includes(action.status)
+                );
+                if (!row || row.status !== 'PROCESSING' || row.processing_token !== token || unresolved) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                Object.assign(row, { status: 'COMPLETED', processing_token: null, completed_at: completedAt, updated_at: updatedAt });
+                return { success: true, meta: { changes: 1 } };
+              }
               if (query.includes('SET processing_phase=CASE') && query.includes('whatsapp_inbound_events')) {
                 const [phase, updatedAt, provider, messageId, token] = args;
                 const row = inboundEvents.get(provider + ':' + messageId);
@@ -149,6 +162,17 @@ function makeDb() {
               const query = sql.trimStart();
               if (query.includes('FROM mrai_journey_state')) {
                 return journeyStates.get(args[0]) || null;
+              }
+              if (query.includes('FROM whatsapp_inbound_events') && query.includes('SELECT status, processing_token')) {
+                const row = inboundEvents.get(args[0] + ':' + args[1]);
+                return row ? { status: row.status, processing_token: row.processing_token } : null;
+              }
+              if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*) AS total')) {
+                const [provider, messageId] = args;
+                return { total: [...inboundActions.values()].filter(row =>
+                  row.provider === provider && row.messageId === messageId &&
+                  ['PROCESSING', 'UNCERTAIN'].includes(row.status)
+                ).length };
               }
               if (query.includes('FROM whatsapp_inbound_actions') && query.includes('COUNT(*)')) {
                 const [provider, messageId] = args;
