@@ -33,8 +33,15 @@ test('preclaimed WhatsApp store verifies the Worker claim and never performs a s
 test('preclaimed WhatsApp store rejects a mismatched actor, event, provider or hash', async () => {
   const cb = callbacks();
   const store = createPreclaimedWhatsAppInboundEventStore({ identity, ...cb });
-  const result = await store.claim({ ...identity, actorId: '27829999999' });
-  assert.equal(result.code, 'INBOUND_EVENT_PRECLAIM_IDENTITY_CONFLICT');
+  for (const changed of [
+    { provider: 'META_WEBHOOK' },
+    { eventId: 'different-event' },
+    { actorId: '27829999999' },
+    { messageHash: 'b'.repeat(64) }
+  ]) {
+    const result = await store.claim({ ...identity, ...changed });
+    assert.equal(result.code, 'INBOUND_EVENT_PRECLAIM_IDENTITY_CONFLICT');
+  }
   assert.deepEqual(cb.calls, []);
 });
 
