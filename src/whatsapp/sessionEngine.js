@@ -2632,7 +2632,7 @@ export class WhatsAppSessionEngine {
           });
           if (!result.success) return { text: 'I could not safely access the records needed to delete your account. Nothing has been deleted yet. Please try again later.' };
           const googleNote = result.googleRevocationUnconfirmed
-            ? '\n\n⚠️ Google didn't confirm that all access was removed. To be safe, open your Google Account, go to Security, then Connected apps, and remove mrAI there too.'
+            ? '\n\n⚠️ Google didn’t confirm that all access was removed. To be safe, open your Google Account, go to Security, then Connected apps, and remove mrAI there too.'
             : '';
           return { text: '🗑️ *Your mrAI personal information has been deleted.*\n\nYour profile, saved tasks, job records, CV files, business details and saved Google connection were deleted. Some order and payment records were kept without your personal details where required. Google Drive files, WhatsApp chat history and records held by employers, banks or payment companies are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
         } catch (error) {
