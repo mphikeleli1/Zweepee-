@@ -462,3 +462,34 @@ Validation on commit `945145cd6b29840c0a21961f33dc878ef035f1db`:
 - PR #296 remains draft, open and unmerged. No production deployment occurred.
 
 **This is an API seam, not Worker integration.** `src/worker.js` still does not import or instantiate `createCoreV2Runtime`, construct the preclaimed event-store facade, or pass the active Worker claim token and validated envelope into Core. The current coordinator also deliberately rejects prevalidated envelopes when Core durable journeys are active or when the envelope carries a journey disposition other than `NONE`. Legacy active-journey continuation therefore remains outside this handoff and must be reconciled before any universal routing change. No service execution path has been switched.
+
+
+## Worker handoff source audit: execution boundary and safe entry conditions (18 December 2026)
+
+A direct source audit of the current branch confirms the exact live request path and prevents a premature Core cutover:
+
+- `src/worker.js` imports `interpretWhatsAppWithCore`, not `createCoreV2Runtime`. The current Worker claim is acquired once, before transcription, state changes or outbound sends.
+- The Worker then resolves voice/media input, loads the existing session and durable job/document/Google/business journey contexts, and calls the compatibility bridge through its injected `classifyMessage` dependency.
+- The bridge's returned `validatedEnvelope` is available in the same isolate. It is not a serialized/reconstructed object; its validator brand must remain intact when handed to the coordinator.
+- After classification, the Worker continues through its established clarification, active-journey, media, Google, employment, food and other service handlers. Core does not yet own this execution path.
+- The Worker builds multiple independent journey contexts from WhatsApp session state, USERS_KV and D1. This means a Core envelope with `journey.disposition === 'NONE'` is not sufficient evidence that the user has no pending legacy conversation. The existing `legacyJourneyContextPresent` fence must be set from the complete context inventory, not just `savedWhatsAppSession.flow`.
+- The Worker completion wrapper already requires durable completion and treats a Core-completed event as idempotent success. The tracked transport independently fences outbound messages with the exact Worker claim token.
+- The preclaimed store requires all six lifecycle callbacks. Its phase callback must return an explicit `{ ok: true }`; the existing Worker phase helper throws on failure but returns no success object, so the adapter wrapper must await it and then return `{ ok: true }`.
+- The Core runtime can accept an injected event store and a sender-ownership assertion, but simply constructing it is not safe: its coordinator can persist tasks and dispatch registered adapters. A “shadow” call is therefore not harmless and could duplicate legacy service work.
+
+### Safe handoff conditions
+
+A first live Core-owned request cannot be enabled until all of the following are true:
+
+1. The exact Worker claim is converted into a preclaimed event-store facade; no second claim, INSERT, lease or token reclaim is allowed inside Core.
+2. The same-isolate branded envelope from the bridge is passed unchanged. No second model interpretation is allowed on that path.
+3. The complete legacy journey inventory is supplied to the coordinator. Any active legacy journey, active Core journey or non-`NONE` disposition is rejected until a durable cross-system continuation contract exists.
+4. Worker sender-lock ownership is rechecked before Core D1 writes, and the Worker event token is rechecked by every event/action callback.
+5. Core and Worker outbound sends share the same tracked transport and exact claim token; Core completion cannot acknowledge an event with unresolved actions.
+6. The exact task/capability adapter must be registered and proven for the requested intent. An unavailable adapter must not consume the request or strand the user's existing service journey.
+7. Unsupported or not-yet-migrated intents must continue through the existing safe clarification/routing path. The legacy handler cannot be removed merely because Core classified the request.
+8. Replay/recovery must use a newly acquired Worker token and the durable prior Core result; Core must never reclaim the transport event itself.
+
+### Current decision
+
+No Worker routing change is made in this step. The safe next implementation unit is an integration harness that composes the real Worker claim, bridge-produced envelope, callback facade and Core runtime under test, with a deliberately limited allowlist of intents and explicit assertions that legacy journeys and unsupported capabilities never dispatch. Only after that harness proves no duplicate interpretation, claim, send or execution should the Worker path be wired. Production remains on its current handlers; PR #296 remains draft and unmerged.
