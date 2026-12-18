@@ -448,3 +448,17 @@ The Worker now:
 The completion SQL remains atomic with the unresolved-action check. Outbound action insertion independently requires the parent event to remain PROCESSING under the exact Worker token, so the two competing writes remain fenced whichever wins.
 
 Regression tests cover unresolved-action refusal, idempotent completion after Core completion, and stale/missing claim refusal. This is transport acknowledgement hardening; it does not activate the Core runtime or change production routing.
+
+
+## Runtime API: reuse of the exact Worker-validated envelope (18 December 2026)
+
+The Core runtime's public `coordinateInbound()` method now accepts an optional `validatedEnvelope` and forwards that exact object to the inbound coordinator. This removes an API-level obstacle to the intended same-isolate handoff: the Worker bridge can interpret once, then pass the exact validated object to Core without a second model interpretation.
+
+The regression test supplies a branded envelope from the real validator and an interpreter that throws if called. It verifies that a no-task message completes through the injected inbound-event store with zero second interpreter calls.
+
+Validation on commit `945145cd6b29840c0a21961f33dc878ef035f1db`:
+- Tests workflow #50257570612: passed, including complete SQL migration-history validation.
+- Cloudflare Worker dry-run #50257570592: passed.
+- PR #296 remains draft, open and unmerged. No production deployment occurred.
+
+**This is an API seam, not Worker integration.** `src/worker.js` still does not import or instantiate `createCoreV2Runtime`, construct the preclaimed event-store facade, or pass the active Worker claim token and validated envelope into Core. The current coordinator also deliberately rejects prevalidated envelopes when Core durable journeys are active or when the envelope carries a journey disposition other than `NONE`. Legacy active-journey continuation therefore remains outside this handoff and must be reconciled before any universal routing change. No service execution path has been switched.
