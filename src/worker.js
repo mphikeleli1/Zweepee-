@@ -1782,6 +1782,45 @@ const worker = {
           }
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
         }
+        // Test-only composition seam: exercise the real Worker claim, sender lock,
+        // same-isolate validated envelope and Core runtime together. Production does
+        // not supply this dependency; normal legacy service routing remains unchanged.
+        if (frontDoorInterpretation?.ok &&
+            typeof internalDeps.coordinateCoreInboundForTest === 'function') {
+          if (!inboundEventClaim?.token || !inboundMessageId) {
+            throw new Error('CORE_HANDOFF_REQUIRES_WORKER_EVENT_CLAIM');
+          }
+          await internalDeps.coordinateCoreInboundForTest({
+            message: coreInterpretationInput,
+            validatedEnvelope: frontDoorInterpretation.validatedEnvelope,
+            actorId: sender,
+            provider: providerType,
+            eventId: inboundMessageId,
+            eventClaim: inboundEventClaim,
+            legacyJourneyContextPresent: coreActiveJourneyContexts.length > 0,
+            assertSenderLockOwnership: async () => {
+              if (!senderLock || senderLock.lost) {
+                throw new Error('CORE_HANDOFF_SENDER_LOCK_NOT_OWNED');
+              }
+              const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: senderLock.token })
+              });
+              if (!verified.ok) {
+                senderLock.lost = true;
+                throw new Error('CORE_HANDOFF_SENDER_LOCK_VERIFICATION_FAILED');
+              }
+              const ownership = await verified.json();
+              if (ownership?.fence !== senderLock.fence) {
+                senderLock.lost = true;
+                throw new Error('CORE_HANDOFF_SENDER_LOCK_FENCE_MISMATCH');
+              }
+              return true;
+            }
+          });
+        }
+
         // Persist stale-journey cleanup only after Core has successfully classified
         // this inbound request. A failed/ambiguous interpretation must not mutate
         // the user's saved journey state.
