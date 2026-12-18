@@ -54,24 +54,12 @@ test('rejects stale writes, cross-project lookups and unscanned availability', a
   assert.equal((await ledger.transition({ evidenceId:'ev-1', projectId:'project-1', workspaceId:'workspace-1', expectedVersion:3, now:103, next:{status:'AVAILABLE', storageRef:ref, sha256:hash, contentType:'application/pdf', byteLength:12, scanResult:'MALICIOUS', scanProvider:'scanner-1'} })).code, 'PROJECT_EVIDENCE_TRANSITION_INVALID');
 });
 
-test('writes audit events for creation and every accepted lifecycle transition', async () => {
-  const events=[];
-  const auditStore={async append(event){events.push(event);return {ok:true};}};
-  const ledger=createD1ProjectEvidenceLedger(dbMock(),{auditStore});
-  assert.equal((await ledger.create(base)).ok,true);
-  const q=await ledger.transition({evidenceId:'ev-1',projectId:'project-1',workspaceId:'workspace-1',
-    expectedVersion:1,now:101,actorId:'actor-1',next:{status:'QUARANTINED',quarantineRef:ref}});
-  assert.equal(q.ok,true);
-  assert.equal(events.length,2);
-  assert.equal(events[0].toStatus,'INITIATED');
-  assert.equal(events[1].fromStatus,'INITIATED');
-  assert.equal(events[1].toStatus,'QUARANTINED');
-  assert.equal(events[1].actorId,'actor-1');
-});
-test('does not report a successful ledger write when its audit append is uncertain', async () => {
-  const ledger=createD1ProjectEvidenceLedger(dbMock(),{auditStore:{async append(){return {ok:false};}}});
+test('refuses non-atomic append-only audit adapters before changing evidence state', async () => {
+  const db=dbMock();
+  const ledger=createD1ProjectEvidenceLedger(db,{auditStore:{async append(){return {ok:true};}}});
   const result=await ledger.create(base);
-  assert.equal(result.code,'PROJECT_EVIDENCE_AUDIT_UNCERTAIN');
+  assert.equal(result.code,'PROJECT_EVIDENCE_ATOMIC_AUDIT_UNAVAILABLE');
+  assert.equal(db.rows.size,0);
 });
 
 test('D1 evidence state and its audit event commit atomically',async()=>{
