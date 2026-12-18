@@ -551,7 +551,7 @@ export class WhatsAppSessionEngine {
       if (currentStep) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `Welcome back. I've saved your progress with ${activeJourney.destinationLabel || activeJourney.destinationId}.\n\n${currentStep.question}\n\nYour previous answers are saved and unchanged. Reply *CANCEL* to pause this task.`
+          text: `Welcome back. I've saved your progress with ${activeJourney.destinationLabel || activeJourney.destinationId}.\n\n${currentStep.question}\n\nYour earlier answers are still saved. Reply *CANCEL* to pause this task.`
         };
       }
     }
@@ -577,7 +577,7 @@ export class WhatsAppSessionEngine {
         const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
         return { type: 'HEAVYWEIGHT_GUIDE', text: currentStep
           ? `No problem. I will keep your preparation on this question.\n\n${currentStep.question}`
-          : 'Your preparation remains saved. Tell me what part you would like explained.' };
+          : 'Your answers are saved. Tell me what you'd like me to explain.' };
       }
       if (ambiguousJourneyMessage) {
         return { type: 'HEAVYWEIGHT_GUIDE', text: cachedJourneyIntent.clarifying_question ||
@@ -638,7 +638,7 @@ export class WhatsAppSessionEngine {
           session.heavyweightJourney = null;
           return {
             type: 'HEAVYWEIGHT_GUIDE',
-            text: `*Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is a preparation summary only. I haven't sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
+            text: `*Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation summary*\n\n${summary}\n\n*What you'll need*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is only a summary to help you get ready. I haven't sent an application, made a payment or booked anything. Check the latest requirements on the official website or with the organisation.`
           };
         }
       }
@@ -2634,7 +2634,7 @@ export class WhatsAppSessionEngine {
           const googleNote = result.googleRevocationUnconfirmed
             ? '\n\n⚠️ Google didn't confirm that all access was removed. To be safe, open your Google Account, go to Security, then Connected apps, and remove mrAI there too.'
             : '';
-          return { text: '🗑️ *Your mrAI personal information has been deleted.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Some order and payment records were kept without your personal details where required. Google Drive files, WhatsApp chat history and records held by employers, banks or payment companies are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
+          return { text: '🗑️ *Your mrAI personal information has been deleted.*\n\nYour profile, saved tasks, job records, CV files, business details and saved Google connection were deleted. Some order and payment records were kept without your personal details where required. Google Drive files, WhatsApp chat history and records held by employers, banks or payment companies are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
         } catch (error) {
           console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
           return { text: '⚠️ Your account wasn't fully deleted. I won't tell you it was when it wasn't. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
@@ -2643,7 +2643,7 @@ export class WhatsAppSessionEngine {
       if (/^CANCEL[.! ]*$/i.test(gateText)) {
         delete gateSession.pendingAccountErasure;
         await this.saveSession(waId, gateSession);
-        return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
+        return { text: 'Account deletion cancelled. Your mrAI information is still there.' };
       }
       return { text: 'Please reply exactly *CONFIRM DELETE MY ACCOUNT* to erase your mrAI personal data, or *CANCEL* to keep your account.' };
     }
