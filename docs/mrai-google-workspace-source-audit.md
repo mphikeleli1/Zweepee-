@@ -190,3 +190,18 @@ For commit `f28b0779fcef3aef05db986634f760820118a70e`:
 - Cloudflare Worker dry-run build #1127: **success**.
 
 These are branch CI results only. No live Google OAuth grant, production data, production Worker, or deployment was changed. The PR remains draft/open/unmerged.
+
+
+## User-choice follow-up — 18 December 2026
+
+The WhatsApp connection flow now supports explicit choice rather than forcing one fixed bundle:
+
+- A user can connect Gmail, Drive/Docs, Calendar, any combination they request, or all currently supported Google Workspace services.
+- The default remains no optional service access until the user chooses. An unspecified request asks which services they want.
+- The OAuth builder accepts a list of capabilities and requests the union of only those scopes. The explicit all-services option is opt-in and still uses the narrow `drive.file` scope rather than unrestricted Drive access.
+- Existing `include_granted_scopes=true` behaviour remains, so a later capability connection can build on previously granted Google access; each provider operation still checks its required stored scope.
+- The WhatsApp prompt explains that users can add services later.
+
+Regression coverage now checks multi-service selection, the all-services scope bundle, and that choosing Gmail plus Drive/Docs does not silently add Calendar or unrestricted Drive access.
+
+This follow-up is committed on the draft PR. CI must finish against the latest branch head before the change is considered validated. No merge, production deployment, live OAuth grant or connected-account change was performed.
