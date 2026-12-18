@@ -5257,6 +5257,7 @@ export class WhatsAppSessionEngine {
         };
       }
       const sp = coreBusinessOperation === 'SEND_DOCUMENT' ? parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) : null;
+      if (coreBusinessOperation === 'SEND_DOCUMENT' && !sp) return { text: 'Which saved quote or invoice should I send, and to which South African cellphone number? For example: *send INV-0001 to 0821234567*. Nothing has been sent.' };
       if (sp) {
         const ledger = await loadLedger(this.kvUsers, waId);
         const doc = ledger.docs.find((x) => x.no === sp.no);
@@ -5283,6 +5284,7 @@ export class WhatsAppSessionEngine {
         if (wantsPaid && ledger.docs.some((d) => d.kind === 'INVOICE')) {
           const r = markPaid(ledger, ptext);
           if (!r.nomatch) { if (r.changed) await saveLedger(this.kvUsers, waId, ledger); return { text: r.text }; }
+          return { text: 'I could not match that payment to an unpaid invoice. Send the invoice reference (for example *INV-0001*) or the exact customer name. I have not changed your records.' };
         }
       }
     }
