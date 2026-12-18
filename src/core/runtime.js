@@ -73,7 +73,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
   }
   for (const [contentType, adapter] of Object.entries(modalityAdapters)) {
-    if (!['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE'].includes(contentType) ||
+    if (!['BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE', 'VIDEO', 'STICKER'].includes(contentType) ||
         !adapter || typeof adapter.interpret !== 'function' || typeof adapter.handle !== 'function' || typeof adapter.reconcile !== 'function') {
       throw new TypeError('Core 2.0 modality adapter requires a supported content type plus deterministic interpret(), handle() and reconcile()');
     }
