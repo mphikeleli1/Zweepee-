@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PROFESSIONAL_DEPTH_PACKS,
+  PROFESSIONAL_EXPERIENCE_LEVELS,
+  listProfessionalDepthPacks,
+  buildAdaptiveProfessionalBlueprint
+} from '../src/core/planning/professionalAdaptiveDepth.js';
+
+test('specialist depth packs are unique, immutable and attached to known profession profiles', async () => {
+  const { getProfessionalOperatingProfile } = await import('../src/core/planning/professionalOperatingProfiles.js');
+  assert.ok(PROFESSIONAL_DEPTH_PACKS.length >= 10);
+  assert.equal(new Set(PROFESSIONAL_DEPTH_PACKS.map((pack) => pack.id)).size, PROFESSIONAL_DEPTH_PACKS.length);
+  for (const pack of PROFESSIONAL_DEPTH_PACKS) {
+    assert.ok(getProfessionalOperatingProfile(pack.profileId), pack.id);
+    assert.ok(pack.focus.length >= 5, pack.id);
+    assert.ok(pack.workflow.length >= 4, pack.id);
+    assert.ok(pack.artifacts.length >= 3, pack.id);
+    assert.ok(pack.capabilities.length > 0, pack.id);
+    assert.ok(pack.boundaries.length > 0, pack.id);
+    assert.ok(Object.isFrozen(pack.workflow), pack.id);
+  }
+});
+
+test('geologist can select mineral exploration depth with real specialist workflows and records', () => {
+  const result = buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice',
+    specialisationId: 'mineral_exploration',
+    experienceLevel: 'SENIOR',
+    complexity: 'PROGRAMME',
+    projectContext: 'Greenfields copper exploration across multiple licence areas'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 'SPECIALIST_DEPTH_CONFIGURED');
+  assert.ok(result.specialistWorkflow.some((item) => item.id === 'laboratory_tracking'));
+  assert.ok(result.specialistArtifacts.some((item) => item.id === 'sample_register'));
+  assert.ok(result.requiredCapabilityDomains.includes('project.evidence'));
+  assert.ok(result.optionalToolRecommendations.includes('qgis'));
+  assert.equal(result.adaptation.seniorDelegationAndOversight, true);
+  assert.ok(result.adaptation.complexityControls.includes('baseline_and_change_control'));
+  assert.equal(result.externalActionsPerformed, false);
+});
+
+test('geology supports multiple distinct specialisations, not one generic geologist template', () => {
+  const exploration = buildAdaptiveProfessionalBlueprint({ profileId: 'geology_geoscience_practice', specialisationId: 'mineral_exploration' });
+  const hydro = buildAdaptiveProfessionalBlueprint({ profileId: 'geology_geoscience_practice', specialisationId: 'hydrogeology' });
+  const engineering = buildAdaptiveProfessionalBlueprint({ profileId: 'geology_geoscience_practice', specialisationId: 'engineering_geology' });
+  assert.notDeepEqual(exploration.specialistWorkflow, hydro.specialistWorkflow);
+  assert.notDeepEqual(hydro.specialistArtifacts, engineering.specialistArtifacts);
+});
+
+test('specialist adaptation changes review scaffolding by experience and project complexity', () => {
+  const junior = buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice', specialisationId: 'mineral_exploration',
+    experienceLevel: 'JUNIOR', complexity: 'SMALL'
+  });
+  const lead = buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice', specialisationId: 'mineral_exploration',
+    experienceLevel: 'LEAD', complexity: 'COMPLEX'
+  });
+  assert.equal(junior.adaptation.learnerOrJuniorReview, true);
+  assert.equal(lead.adaptation.seniorDelegationAndOversight, true);
+  assert.ok(lead.adaptation.complexityControls.length > junior.adaptation.complexityControls.length);
+});
+
+test('research, accounting, engineering and software profiles receive distinct specialist depth', () => {
+  const cases = [
+    ['academic_research_practice', 'academic_research', 'RESEARCH_GROUP'],
+    ['accounting_practice', 'accounting_bookkeeping', 'ACCOUNTING_PRACTICE'],
+    ['civil_engineering_practice', 'civil_structural_engineering', null],
+    ['it_services_operations', 'software_product_delivery', 'MANAGED_SERVICE_PROVIDER']
+  ];
+  for (const [profileId, specialisationId, practiceModel] of cases) {
+    const result = buildAdaptiveProfessionalBlueprint({ profileId, specialisationId, practiceModel });
+    assert.equal(result.ok, true, specialisationId);
+    assert.equal(result.status, 'SPECIALIST_DEPTH_CONFIGURED', specialisationId);
+    assert.ok(result.specialistWorkflow.length >= 4, specialisationId);
+    assert.equal(result.externalActionsPerformed, false);
+  }
+});
+
+test('specialisation selection fails closed on unknown IDs and profile mismatch', () => {
+  assert.deepEqual(buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice', specialisationId: 'made_up'
+  }), { ok: false, code: 'UNKNOWN_SPECIALISATION' });
+  assert.deepEqual(buildAdaptiveProfessionalBlueprint({
+    profileId: 'accounting_practice', specialisationId: 'mineral_exploration'
+  }), { ok: false, code: 'SPECIALISATION_PROFILE_MISMATCH' });
+  assert.deepEqual(buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice', experienceLevel: 'EXPERT'
+  }), { ok: false, code: 'INVALID_EXPERIENCE_LEVEL' });
+});
+
+test('unsupported specialisation is never silently fabricated from the general profile', () => {
+  const result = buildAdaptiveProfessionalBlueprint({ profileId: 'geology_geoscience_practice' });
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 'GENERAL_PROFILE_ONLY');
+  assert.equal(result.specialistDepthAvailable, false);
+  assert.equal(result.specialistWorkflow.length, 0);
+  assert.ok(result.limitations.length > 0);
+});
+
+test('specialisation catalogue can be browsed by profession profile', () => {
+  const result = listProfessionalDepthPacks('geology_geoscience_practice');
+  assert.equal(result.ok, true);
+  assert.ok(result.packs.some((pack) => pack.id === 'mineral_exploration'));
+  assert.ok(result.packs.some((pack) => pack.id === 'hydrogeology'));
+  assert.deepEqual(listProfessionalDepthPacks('unknown'), { ok: false, code: 'UNKNOWN_PROFESSIONAL_PROFILE' });
+});
+
+test('invalid project context and complexity fail closed', () => {
+  assert.deepEqual(buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice', complexity: 'UNBOUNDED'
+  }), { ok: false, code: 'INVALID_PROJECT_COMPLEXITY' });
+  assert.deepEqual(buildAdaptiveProfessionalBlueprint({
+    profileId: 'geology_geoscience_practice', projectContext: 'x'.repeat(501)
+  }), { ok: false, code: 'INVALID_PROJECT_CONTEXT' });
+  assert.ok(PROFESSIONAL_EXPERIENCE_LEVELS.includes('PRACTITIONER'));
+});
