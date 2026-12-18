@@ -49,15 +49,17 @@ const envelope = {
 test('routes typed button events only to their explicit deterministic modality adapter', async () => {
   const store = eventStore();
   const calls = [];
+  let modalityPreparations = 0;
+  let aiInterpretations = 0;
   const adapters = { BUTTON: {
-    async interpret(input) { return { ok: true, message: 'The user selected Confirm for the current task.', context: {} }; },
+    async interpret(input) { modalityPreparations += 1; return { ok: true, message: 'The user selected Confirm for the current task.', context: {} }; },
     async handle(input) { calls.push({ content: input.envelope.content, interpretation: input.interpretation }); return { ok: true, outcome: 'BUTTON_HANDLED' }; },
     async reconcile() { return { ok: true, outcome: 'BUTTON_RECONCILED' }; }
   } };
   const result = await coordinateTypedInboundEvent({
     envelope, eventStore: store, modalityAdapters: adapters,
     env: { AI: { async run() { return {}; } } },
-    interpretInbound: async (_env, message) => ({ ok: true, value: { message, tasks: [], journey: { disposition: 'ANSWER' } } })
+    interpretInbound: async (_env, message) => { aiInterpretations += 1; return { ok: true, value: { message, tasks: [], journey: { disposition: 'ANSWER' } } }; }
   });
   assert.equal(result.ok, true);
   assert.equal(result.outcome, 'BUTTON_HANDLED');
@@ -71,6 +73,8 @@ test('routes typed button events only to their explicit deterministic modality a
   });
   assert.equal(replay.replayed, true);
   assert.equal(calls.length, 1);
+  assert.equal(modalityPreparations, 1, 'duplicate event must not rerun modality preparation');
+  assert.equal(aiInterpretations, 1, 'duplicate event must not rerun Core AI interpretation');
 });
 
 test('accepts VIDEO and STICKER events declared by the canonical inbound envelope', async () => {
@@ -117,12 +121,14 @@ test('never executes a typed event when Core interpretation fails or is unavaila
     envelope, eventStore: eventStore(), modalityAdapters: adapters
   });
   assert.equal(unavailable.code, 'CORE_INTERPRETER_UNAVAILABLE');
+  const rejectedStore = eventStore();
   const rejected = await coordinateTypedInboundEvent({
-    envelope, eventStore: eventStore(), modalityAdapters: adapters,
+    envelope, eventStore: rejectedStore, modalityAdapters: adapters,
     env: { AI: { async run() { return {}; } } },
     interpretInbound: async () => ({ ok: false, code: 'INTERPRETATION_FAILED_CLOSED' })
   });
   assert.equal(rejected.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.equal(rejectedStore.rows.get('GREEN_API:event-1').status, 'RECOVERY_REQUIRED');
   assert.equal(executions, 0);
 });
 
