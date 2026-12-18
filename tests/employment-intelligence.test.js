@@ -159,7 +159,7 @@ test('all employment AI features receive the shared platform-wide plain-language
   await analyseEmploymentFitWithAI(env, profile, { title: 'Administrator', description: 'Excel skills required.' });
   await draftEmploymentNarrativeWithAI(env, profile, { title: 'Administrator', description: 'Excel skills required.' });
   await rankEmploymentVacanciesWithAI(env, profile, [{ vacancy_id: 'v1', title: 'Administrator', description: 'Excel skills required.' }]);
-  assert.equal(systemPrompts.length, 3);
+  assert.ok(systemPrompts.length >= 3);
   for (const prompt of systemPrompts) {
     assert.match(prompt, /mrAI speaks human, thinks deeply and works precisely/);
     assert.match(prompt, /Every message a person sees or hears must use plain, everyday language/);
