@@ -32,7 +32,7 @@ function makeCoreJourneyCandidate(item = {}) {
   const contract = item.answerContract || { type: 'free_text' };
   return {
     journeyId: 'legacy-' + hash(identity),
-    questionId: type + ':' + hash(step + '|' + question),
+    questionId: type + ':' + hash(identity),
     stateVersion: hash(identity),
     capability: 'legacy.whatsapp',
     question,
