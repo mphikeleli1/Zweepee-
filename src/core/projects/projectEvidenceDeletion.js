@@ -4,10 +4,11 @@
  * the original uploader identity recorded in the evidence ledger.
  */
 const ID=/^[A-Za-z0-9:_-]{1,128}$/;
-export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalStorage,authorize,now=()=>Date.now()}={}) {
+export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalStorage,authorize,finalizeDeletion,now=()=>Date.now()}={}) {
   if(!ledger||typeof ledger.get!=='function'||typeof ledger.transition!=='function'||typeof ledger.listPendingDeletes!=='function') throw new TypeError('A durable evidence ledger is required');
   for(const storage of [quarantineStorage,finalStorage]) if(!storage||typeof storage.delete!=='function') throw new TypeError('Identity-scoped storage deletion adapters are required');
   if(typeof authorize!=='function') throw new TypeError('A trusted evidence deletion authorization callback is required');
+  if(typeof finalizeDeletion!=='function') throw new TypeError('A recoverable project aggregate unlink callback is required');
   if(typeof now!=='function') throw new TypeError('A trusted clock is required');
 
   async function permitted(actorId,record) {
@@ -27,6 +28,9 @@ export function createProjectEvidenceDeletion({ledger,quarantineStorage,finalSto
       const result=await item.storage.delete({...identity,storageRef:item.ref});
       if(result?.ok!==true) return {ok:false,code:result?.code||'PROJECT_EVIDENCE_DELETE_FAILED',pending:true,evidenceId:record.evidenceId};
     }
+    let finalized;
+    try { finalized=await finalizeDeletion({actorId,workspaceId:record.workspaceId,projectId:record.projectId,evidenceId:record.evidenceId}); } catch(_) { finalized=null; }
+    if(finalized?.ok!==true) return {ok:false,code:finalized?.code||'PROJECT_EVIDENCE_AGGREGATE_UNLINK_PENDING',pending:true,evidenceId:record.evidenceId,retrySafe:true};
     const timestamp=now();
     if(!Number.isSafeInteger(timestamp)||timestamp<0) return {ok:false,code:'PROJECT_CLOCK_INVALID',pending:true,evidenceId:record.evidenceId};
     const deleted=await ledger.transition({
