@@ -20,7 +20,7 @@ function statefulD1({ actionCount = 0 } = {}) {
     core_message_hash: null,
     core_prepared_result_json: null,
     core_result_json: null,
-    processing_phase: 'SAFE_PREPARATION'
+    processing_phase: 'SAFE_PREPARATION', side_effect_started_at: null
   };
   return {
     row,
@@ -37,6 +37,21 @@ function statefulD1({ actionCount = 0 } = {}) {
                 return { meta: { changes: 0 } };
               }
               row.core_message_hash = hash;
+              return { meta: { changes: 1 } };
+            }
+            if (sql.includes('SET processing_phase = CASE')) {
+              const [phase, phaseAgain, requested, sidePhase, startedAt, updatedAt, coreUpdatedAt,
+                provider, eventId, actorId, hash, token] = args;
+              if (row.provider !== provider || row.message_id !== eventId ||
+                  row.actor_id !== actorId || row.core_message_hash !== hash ||
+                  row.status !== 'PROCESSING' || row.processing_token !== token) {
+                return { meta: { changes: 0 } };
+              }
+              const rank = { SAFE_PREPARATION: 0, SESSION_MUTATION: 1, SIDE_EFFECT: 2 };
+              if (rank[requested] > rank[row.processing_phase]) row.processing_phase = requested;
+              if (sidePhase === 'SIDE_EFFECT' && row.side_effect_started_at == null) {
+                row.side_effect_started_at = startedAt;
+              }
               return { meta: { changes: 1 } };
             }
             if (sql.includes('SET core_prepared_result_json = ?')) {
