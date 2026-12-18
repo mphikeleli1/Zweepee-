@@ -147,3 +147,27 @@ test('review requirement is carried into the typed project creation command', as
   const reportCall = calls.find((call) => call.command.workItem.workstreamId === 'reports_and_documents');
   assert.equal(reportCall.command.workItem.requiresReview, true);
 });
+
+
+test('technical and regulated deliverables across professions carry independent human-review gates', () => {
+  const cases = [
+    ['geology_geoscience_practice', 'INDEPENDENT_GEOLOGIST', 'technical_delivery'],
+    ['accounting_practice', 'BOOKKEEPER_OR_ACCOUNTANT', 'period_close'],
+    ['audit_assurance_practice', 'INDEPENDENT_AUDITOR', 'review_reporting'],
+    ['mining_engineering_operations', 'INDEPENDENT_CONSULTANT', 'risk_compliance'],
+    ['metallurgy_process_practice', 'INDEPENDENT_METALLURGIST', 'plant_performance'],
+    ['land_surveying_practice', 'INDEPENDENT_SURVEYOR', 'mapping_deliverables'],
+    ['quantity_surveying_practice', 'INDEPENDENT_QUANTITY_SURVEYOR', 'cost_planning'],
+    ['civil_engineering_practice', 'SOLE_PRACTITIONER', 'design_delivery'],
+    ['laboratory_science_operations', 'DIAGNOSTIC_LABORATORY', 'results'],
+    ['public_health_epidemiology', 'PUBLIC_HEALTH_INSTITUTE', 'analysis_reporting']
+  ];
+  for (const [profileId, practiceModel, workstreamId] of cases) {
+    const plan = buildProfessionalProjectWorkPlan({
+      profileId, practiceModel, projectId: 'review-project', actorId: 'owner-1',
+      commandIdPrefix: 'review-setup'
+    });
+    assert.equal(plan.ok, true, profileId);
+    assert.equal(plan.workItems.find((item) => item.workstreamId === workstreamId)?.requiresReview, true, profileId);
+  }
+});
