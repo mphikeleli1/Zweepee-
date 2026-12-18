@@ -2035,7 +2035,8 @@ const worker = {
         // the legacy session context has not yet been projected into Core's journey
         // contract. A separately classified new job-search task may still proceed.
         const pendingBusinessClarificationOwnsMessage =
-          !!savedWhatsAppSession?.pendingBusinessOperationClarification && !isJobSearchRequest;
+          !!savedWhatsAppSession?.pendingBusinessOperationClarification &&
+          (activeJourneyResponseForPrehandler?.is_answer === true || !isJobSearchRequest);
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj &&
             String(messageText || '').trim() && !foreignActiveJourneyOwnsAnswer &&
             !pendingBusinessClarificationOwnsMessage) {
