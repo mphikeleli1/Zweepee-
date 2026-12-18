@@ -257,7 +257,8 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     }];
   } else if (command.type === 'ASSUMPTION_STATUS_SET') {
     const { assumptionId, status, resolutionNote, supersededByAssumptionId } = command;
-    if (!validId(assumptionId) || !ASSUMPTION_STATUSES.has(status) || status === 'OPEN') {
+    if (!validId(assumptionId) || !ASSUMPTION_STATUSES.has(status) || status === 'OPEN' ||
+        (resolutionNote != null && (typeof resolutionNote !== 'string' || resolutionNote.length > 2000))) {
       return fail('PROJECT_ASSUMPTION_STATUS_INVALID');
     }
     const current = project.assumptions.find((item) => item.assumptionId === assumptionId);
