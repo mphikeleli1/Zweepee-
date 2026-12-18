@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { coordinateInboundMessage, dispatchPlannedTasks } from '../src/core/orchestration/inboundCoordinator.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { createPublicClickCollectTaskAdapter } from '../src/core/adapters/publicClickCollectTaskAdapter.js';
+import { interpretInboundMessage } from '../src/core/interpretation/interpreter.js';
 
 function modelEnv(message, disposition = 'NONE') {
   const output = {
@@ -182,6 +183,77 @@ test('creates deterministic tasks through the universal gate with no active jour
   assert.equal(result.tasks.length, 1);
   assert.match(result.tasks[0].taskId, /^task-[a-f0-9]{40}-0$/);
   assert.equal(result.tasks[0].inboundEventId, base.provider + ':' + base.eventId);
+});
+
+test('reuses the exact Core-validated envelope without a second interpretation', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  let modelCalls = 0;
+  const env = {
+    AI: {
+      async run() {
+        modelCalls += 1;
+        return { response: JSON.stringify({
+          schemaVersion: '2.0',
+          interpretationId: 'prevalidated-worker-envelope',
+          language: 'en',
+          tasks: [{
+            taskId: 'validated-job-task',
+            intent: 'JOB_SEEKING',
+            evidence: [{ start: 0, end: message.length, text: message }],
+            entities: [{
+              type: 'role',
+              value: 'drone specialist pilot',
+              evidence: {
+                start: message.indexOf('drone specialist pilot'),
+                end: message.length,
+                text: 'drone specialist pilot'
+              }
+            }],
+            missing: [],
+            confidence: 0.99
+          }],
+          journey: { disposition: 'NONE' }
+        }) };
+      }
+    }
+  };
+  const interpreted = await interpretInboundMessage(env, message, {});
+  assert.equal(interpreted.ok, true);
+  const tasks = taskStore();
+  const events = memoryEventStore();
+  const result = await coordinateInboundMessage({
+    ...base,
+    env,
+    message,
+    validatedEnvelope: interpreted.value,
+    eventStore: events,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.outcome, 'TASKS_CREATED');
+  assert.equal(modelCalls, 1);
+  assert.equal(result.tasks[0].intent, 'JOB_SEEKING');
+  assert.equal(result.tasks[0].entities.role, 'drone specialist pilot');
+  assert.equal(events.records.get(base.provider + ':' + base.eventId).status, 'COMPLETED');
+});
+
+test('rejects a prevalidated envelope when Core has an active journey', async () => {
+  const message = 'Find me a job as a drone specialist pilot';
+  const env = modelEnv(message);
+  const interpreted = await interpretInboundMessage(env, message, {});
+  assert.equal(interpreted.ok, true);
+  const result = await coordinateInboundMessage({
+    ...base,
+    env,
+    message,
+    validatedEnvelope: interpreted.value,
+    journeyStore: journeyStore(activeJourney()),
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: value => typeof value === 'string' })
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
 });
 
 test('parks the exact active journey only after new tasks are durably created', async () => {
