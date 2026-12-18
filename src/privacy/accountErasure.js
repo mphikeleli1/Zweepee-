@@ -234,9 +234,9 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     resumeObjectsDeleted,
     googleAccountsRevoked,
     googleRevocationUnconfirmed,
-    retainedRecords: ['Anonymised order/payment evidence required for financial reconciliation and statutory recordkeeping.'],
+    retainedRecords: ['Some order and payment records must be kept by law. Personal details have been removed from them.'],
     followUp: googleRevocationUnconfirmed
-      ? 'Remove mrAI access from your Google Account security settings; Google did not confirm every revocation.'
+      ? 'Google has not confirmed that every connection was removed. To finish, open your Google Account security settings and remove mrAI access.'
       : null
   };
 }

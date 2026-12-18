@@ -59,7 +59,7 @@ test('housing intake never claims a filing or invented attorney match', () => {
   const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
+  assert.match(result.finalRenderText, /Nothing has been filed, sent or paid/i);
   assert.doesNotMatch(result.finalRenderText, /matched with \d+ verified|complaint.*prepared against landlord/i);
 });
 
@@ -108,7 +108,7 @@ test('Housing dispute intake gathers province, facts and evidence without claimi
   const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
   assert.match(result.finalRenderText, /province and municipality/i);
   assert.match(result.finalRenderText, /lease, messages, payment proof/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
+  assert.match(result.finalRenderText, /Nothing has been filed, sent or paid/i);
 });
 
 test('Accommodation booking intake requests dates and budget but never invents availability', async () => {
@@ -156,7 +156,7 @@ for (const [request, expected, officialDomain] of [
     assert.match(result.finalRenderText, new RegExp(officialDomain.replace('.', '\\.')));
     assert.match(result.finalRenderText, /Preparation checklist/i);
     assert.match(result.finalRenderText, /Do not send|Never share/i);
-    assert.match(result.finalRenderText, /No external action has been taken/i);
+    assert.match(result.finalRenderText, /Nothing has been filed, sent or paid/i);
   });
 }
 
@@ -173,7 +173,7 @@ test('SASSA heavyweight journey remembers each answer and advances one question 
 
   cacheAnswer(engine, 'Disability grant');
   const second = engine.processHeavyweightRuleBookRequest('27820000000', 'Disability grant', session, {});
-  assert.match(second.text, /new application, status check, review/i);
+  assert.match(second.text, /new application, checking progress, asking for the decision to be looked at again/i);
   assert.equal(session.heavyweightJourney.answers.grantType, 'Disability grant');
   assert.equal(session.heavyweightJourney.stepIndex, 1);
 
@@ -213,7 +213,7 @@ test('heavyweight journey can be cancelled cleanly', () => {
   engine.processHeavyweightRuleBookRequest('27820000000', 'Help with CIPC annual returns', session, {});
   cacheAnswer(engine, 'CANCEL');
   const response = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(response.text, /stopped this preparation journey/i);
+  assert.match(response.text, /paused this request/i);
   assert.equal(session.heavyweightJourney, null);
 });
 
@@ -281,7 +281,7 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
   };
   cacheAnswer(engine, 'CANCEL');
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(result.text, /task is paused/i);
+  assert.match(result.text, /paused this request/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
   assert.equal(session.pendingOrchestration.activeTaskId, null);
   assert.equal(session.heavyweightJourney, null);
@@ -293,7 +293,7 @@ test('an active orchestrated journey cannot be hijacked by an unrelated destinat
   const session = { heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 1, stepIndex: 0, answers: {} } };
   cacheTask(engine, 'Help me with my SASSA grant', 'SASSA');
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me with my SASSA grant', session, {});
-  assert.match(result.text, /currently working on Task 1/i);
+  assert.match(result.text, /middle of a saved request/i);
   assert.match(result.text, /CANCEL/i);
   assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
 });
@@ -341,7 +341,7 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
     } }
   };
   const result = await engine.handleIncomingMessage('27820000000', 'SUBMIT');
-  assert.match(result.text, /no verified submission connection yet/i);
+  assert.match(result.text, /cannot send this application directly yet/i);
   assert.match(result.text, /Nothing has been submitted or lodged/i);
   assert.equal(result.execution.status, 'PROVIDER_NOT_CONNECTED');
   assert.ok(saved.pendingAgentExecution);

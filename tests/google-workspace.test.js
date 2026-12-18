@@ -314,7 +314,7 @@ function whatsappEmailHarness() {
 async function assertRawGoogleRequestRejected(text) {
   const { engine, calls } = whatsappEmailHarness();
   const result = await engine.handleIncomingMessage('27820000000', text);
-  assert.match(result.text, /haven't yet matched|cannot identify|clarify/i);
+  assert.match(result.text, /not sure which mrAI service|cannot identify|clarify/i);
   assert.equal(calls.prepare, 0);
   assert.equal(calls.execute, 0);
   for (const key of ['driveSearchArgs', 'driveFolderSearchArgs', 'driveReadArgs', 'calendarArgs', 'inboxArgs', 'readArgs']) {

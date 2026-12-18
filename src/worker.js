@@ -5,6 +5,8 @@ import { runProjectReminderReconciliationPage } from './core/projects/projectRem
 import { runGreenApiProjectReminderDeliveryPage } from './core/projects/projectReminderDeliveryRunner.js';
 import { createD1ProjectReminderStore } from './core/projects/d1ProjectReminderStore.js';
 import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
+import { createD1OrganizationAuthorityStore } from './core/organizations/d1OrganizationAuthorityStore.js';
+import { formatProjectReminderStatus, formatProjectReminderCount } from './core/presentation/plainLanguage.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
@@ -91,26 +93,21 @@ export function buildGoogleConnectionResultMessage(linked = {}) {
   const requestedCapabilities = Array.isArray(linked.requestedCapabilities)
     ? linked.requestedCapabilities : linked.requestedCapabilities ? [linked.requestedCapabilities] : [];
   const grantedCapabilities = new Set(Array.isArray(linked.grantedCapabilities) ? linked.grantedCapabilities : []);
-  const serviceLabels = {
-    gmail: 'Gmail',
-    calendar: 'Google Calendar',
-    drive: 'Google Drive and Docs'
-  };
-  const grantedLabels = requestedCapabilities
-    .filter(capability => grantedCapabilities.has(capability))
+  const serviceLabels = { gmail: 'Gmail', calendar: 'Google Calendar', drive: 'Google Drive and Docs' };
+  const grantedLabels = requestedCapabilities.filter(capability => grantedCapabilities.has(capability))
     .map(capability => serviceLabels[capability] || 'Google service');
-  const missingLabels = requestedCapabilities
-    .filter(capability => !grantedCapabilities.has(capability))
+  const missingLabels = requestedCapabilities.filter(capability => !grantedCapabilities.has(capability))
     .map(capability => serviceLabels[capability] || 'Google service');
-  const requestedLabels = requestedCapabilities
-    .map(capability => serviceLabels[capability] || 'Google service');
+  const requestedLabels = requestedCapabilities.map(capability => serviceLabels[capability] || 'Google service');
   if (requestedCapabilities.length > 0 && missingLabels.length === 0) {
-    return `✅ ${requestedLabels.join(', ')} connected for *${linked.email}*. Only these services were requested. I will still show you each action and ask your approval before sending, editing or sharing anything.`;
+    return `✅ Your ${requestedLabels.join(', ')} are connected for *${linked.email}*. I can use only the services you chose. Before I send, change or share anything, I'll show you what I plan to do and ask you first.`;
   }
   if (requestedCapabilities.length > 0) {
-    return `Your Google account identity was linked. Google granted: ${grantedLabels.join(', ') || 'none of the requested services'}. Not granted: ${missingLabels.join(', ')}. Services without permission are not ready to use. You can ask mrAI to connect the missing services later.`;
+    const available = grantedLabels.length ? `I can use: ${grantedLabels.join(', ')}.` : "I couldn't get access to any of the services you chose.";
+    const unavailable = missingLabels.length ? `I can't use: ${missingLabels.join(', ')} yet.` : '';
+    return `Your Google account is connected. ${available} ${unavailable} You can ask me to connect the other services later.`;
   }
-  return `Your Google account identity was linked for *${linked.email}*. No Google service permissions were requested.`;
+  return `Your Google account is connected for *${linked.email}*. You have not asked me to use Gmail, Calendar, Drive or Docs.`;
 }
 
 export async function readJsonBodyLimited(request, maxBytes = 256 * 1024) {
@@ -587,7 +584,7 @@ const worker = {
     const path = url.pathname;
     const method = request.method;
 
-    // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
+    // Short-lived bearer URL for a generated your CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
       const resumeStore = getCvStorage(env);
@@ -715,13 +712,13 @@ const worker = {
             text: buildGoogleConnectionResultMessage(linked)
           });
         }
-        return new Response('Google account linking was processed. You can return to WhatsApp.', {
+        return new Response('Your Google account connection is ready. You can return to WhatsApp.', {
           headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       } catch (error) {
         const diagnostic = /^[A-Z0-9_:-]{1,100}$/.test(String(error?.message || '')) ? String(error.message) : 'GOOGLE_OAUTH_CALLBACK_FAILED';
         console.error('[google-oauth] callback failed:', diagnostic);
-        return new Response(`Google could not be connected (${diagnostic}). Return to WhatsApp and try again. No action has been performed.`, {
+        return new Response(`Google couldn't be connected. Return to WhatsApp and try again. Nothing was changed.`, {
           status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       }
@@ -1001,8 +998,8 @@ const worker = {
         missingSecrets: missing,
         outboundReady: missing.length === 0,
         hint: missing.length
-          ? 'Add the missing Green-API secrets as Worker secrets/variables, then redeploy.'
-          : 'Outbound secrets are set. If replies still do not arrive, check that the Green-API instance is authorized and its webhook URL points at this endpoint.'
+          ? 'Add the missing WhatsApp connection details in your Cloudflare settings, then try again.'
+          : 'Your WhatsApp connection details are in place. If replies still do not arrive, reconnect your WhatsApp account and check that messages are being sent to the correct address.'
       }), { headers: { 'Content-Type': 'application/json' } });
     }
 
@@ -1061,11 +1058,11 @@ const worker = {
           webhookConfigured: callbackUrl,
           instanceState: state?.state || 'unknown',
           nextStep: state?.state === 'authorized'
-            ? 'Done. Send a WhatsApp message to the instance number to test.'
-            : 'Webhook is set. Open your Green-API console and scan the WhatsApp QR code to authorize the instance.'
+            ? 'Done. Send a WhatsApp message to this number to check that it works.'
+            : 'Your WhatsApp connection is ready to finish. Open the connection page and scan the QR code to connect your account.'
         }), { headers: { 'Content-Type': 'application/json' } });
       } catch (err) {
-        return new Response(JSON.stringify({ success: false, error: err.message, callbackUrl }), {
+        return new Response(JSON.stringify({ success: false, error: 'We could not finish connecting WhatsApp. Check your connection details and try again.', callbackUrl }), {
           status: 502,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -1593,7 +1590,7 @@ const worker = {
           type: pendingApplicationPackQuestionContext.mode === 'correction'
             ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
           applicationRef: pendingApplicationPackQuestionContext.applicationRef,
-          journeyLabel: pendingApplicationPackQuestionContext.journeyLabel || 'application pack',
+          journeyLabel: pendingApplicationPackQuestionContext.journeyLabel || 'application documents',
           currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
           step: pendingApplicationPackQuestionContext.step
         });
@@ -1610,8 +1607,8 @@ const worker = {
             type: 'application-pack-screening-questions',
             applicationRef: String(s.pendingApplicationPack.vacancySnapshot?.applicationRef ||
               s.pendingApplicationPack.vacancySnapshot?.vacancyId || '').toUpperCase(),
-            journeyLabel: 'application pack',
-            currentQuestion: 'Saved application pack. To answer an employer screening question, explicitly name its question number and provide the answer. A bare yes/no is not an answer to this pack. First unanswered question: ' + String(pendingQuestion?.question || 'not supplied'),
+            journeyLabel: 'application documents',
+            currentQuestion: 'Saved application documents. To answer an employer screening question, explicitly name its question number and provide the answer. A bare yes/no is not an answer to this pack. First unanswered question: ' + String(pendingQuestion?.question || 'not supplied'),
             step: Number(pendingQuestion?.index || 0)
           });
         }
@@ -2028,7 +2025,7 @@ const worker = {
               typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
               env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32 ||
               !inboundEventClaim?.token || !inboundMessageId) {
-            return await reply('This WhatsApp account operation is not available on this connection yet. No account or project settings were changed.');
+            return await reply('I can’t do this from the current WhatsApp connection yet. I haven’t changed your account or project.');
           }
           const systemActorId = 'mrai-project-reminder-system';
           const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
@@ -2042,7 +2039,7 @@ const worker = {
             const targetActorId = String(whatsappLinkTask.entities?.actor_id || '').trim();
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-              resolveWorkspaceAuthorityContext: async () => null,
+              resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
               systemActorId, now: () => Date.now()
             });
             if (/^[A-F0-9]{24}$/.test(code)) {
@@ -2051,56 +2048,56 @@ const worker = {
                 messageId: inboundMessageId, processingToken: inboundEventClaim.token
               });
               return await reply(redeemed.ok
-                ? '✅ Your WhatsApp account is now linked to your mrAI project identity. You can receive project reminders only where you have separately opted in.'
+                ? '✅ Your WhatsApp number is now linked to this project. You’ll receive reminders only if you’ve turned them on for this project.'
                 : redeemed.code === 'WHATSAPP_LINK_CODE_INVALID' || redeemed.code === 'WHATSAPP_LINK_INVITATION_EXPIRED'
-                  ? 'That linking code is invalid or has expired. Ask the project owner to issue a new one. No account was linked.'
-                  : 'I could not complete that account link safely. The code may already have been used or this WhatsApp identity may not be verified. No reminder has been sent.');
+                  ? 'That one-time code is wrong or has expired. Ask the project owner for a new one. Your WhatsApp number has not been linked.'
+                  : 'I couldn’t connect this WhatsApp number. The code may have been used already, or this may not be the number the project owner invited. No reminder has been sent.');
             }
             if (actorResolution?.ok !== true) {
-              return await reply('I could not verify your WhatsApp identity for this project action. Check that the Green-API webhook verification token is configured, then try again. Nothing was changed.');
+              return await reply('I couldn’t confirm that this WhatsApp number is linked to your mrAI account. Nothing was changed. Please ask the mrAI team to check your account.');
             }
             if (!projectId || !targetActorId) {
-              return await reply('To invite a project member, send the project ID and that member’s exact internal actor ID. I will create a one-time code for you to share privately with them.');
+              return await reply('I couldn’t identify the project or team member. Please tell me the project name and the person’s name.');
             }
             const invitation = await projectService.createProjectWhatsAppLinkInvitation({
               actorId: actorResolution.actorId, projectId, targetActorId
             });
             if (!invitation.ok) {
               return await reply(invitation.code === 'WHATSAPP_LINK_TARGET_NOT_ON_PROJECT'
-                ? 'That actor is not the project owner or an assigned work-item owner. No invitation was created.'
+                ? 'That person isn’t listed as the project owner or as someone who works on the project. I haven’t sent an invitation.'
                 : invitation.code === 'PROJECT_REMINDER_MANAGEMENT_NOT_AUTHORIZED'
-                  ? 'You do not have permission to invite this project member.'
-                  : 'I could not create that invitation. Check the project ID, member actor ID and your project permissions. Nothing was linked.');
+                  ? 'You aren’t allowed to invite this team member. Ask the project owner to help.'
+                  : 'I couldn’t create the invitation. Please check the project and team member’s details with the project owner. Nothing was linked.');
             }
-            return await reply('🔐 One-time WhatsApp link code: *' + invitation.code +
-              '*\nExpires: ' + new Date(invitation.expiresAt).toISOString() +
-              '\nShare this code privately with the intended project member. They must send the code to mrAI from their own Green-API WhatsApp chat. The code is single-use; do not post it in a group.');
+            return await reply('🔐 One-time WhatsApp code: *' + invitation.code +
+              '*\nUse before: ' + new Intl.DateTimeFormat('en-ZA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Johannesburg' }).format(new Date(invitation.expiresAt)) +
+              '\nShare this code privately with the intended project member. They must send the code to mrAI from their own WhatsApp account. The code is single-use; do not post it in a group.');
           }
           if (whatsappUnlinkTask) {
             if (actorResolution?.ok !== true) {
-              return await reply('I could not verify a linked WhatsApp account for this sender. No account link was changed.');
+              return await reply('I couldn’t confirm that this WhatsApp number is linked to the right person. Nothing was changed.');
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-              resolveWorkspaceAuthorityContext: async () => null,
+              resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
               systemActorId, now: () => Date.now()
             });
             const revoked = await projectService.revokeProjectWhatsAppActorLink({
               actorId: actorResolution.actorId
             });
             return await reply(revoked.ok
-              ? 'Your WhatsApp account link has been revoked. mrAI will no longer send project reminders to this account.'
-              : 'No active WhatsApp account link was found to revoke. No other project data was changed.');
+              ? 'Your WhatsApp number is no longer linked to this project. mrAI won’t send project reminders to you.'
+              : 'This WhatsApp number is not linked to the project, so there is nothing to disconnect. No other project information was changed.');
           }
           if (reminderStatusTask) {
             const projectId = String(reminderStatusTask.entities?.project_id || '').trim();
-            if (!projectId) return await reply('Which project ID should I check?');
+            if (!projectId) return await reply('Which project should I check? Please tell me its name.');
             if (actorResolution?.ok !== true) {
-              return await reply('I could not verify your WhatsApp identity for this project status request. No project data was changed.');
+              return await reply('I couldn’t confirm that this WhatsApp account is linked to you. No project information was changed.');
             }
             const projectService = createD1ProjectApplicationService({
               db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-              resolveWorkspaceAuthorityContext: async () => null,
+              resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
               systemActorId, now: () => Date.now()
             });
             const status = await projectService.readProjectReminderDeliveryStatus({
@@ -2108,22 +2105,17 @@ const worker = {
             });
             if (!status.ok) {
               return await reply(status.code === 'PROJECT_ACCESS_NOT_AUTHORIZED'
-                ? 'You do not have permission to view reminder status for that project.'
-                : 'I could not retrieve reminder status. Check the project ID and try again.');
+                ? 'You don’t have access to reminders for that project. Ask the project owner to help.'
+                : 'I couldn’t find that project. Check its name and try again.');
             }
-            const totals = new Map();
-            for (const item of status.counts) {
-              const key = item.deliveryStatus || item.state;
-              totals.set(key, (totals.get(key) || 0) + item.count);
-            }
-            const lines = [...totals.entries()].map(([key, count]) => '• ' + key + ': ' + count);
+            const lines = status.counts.map(item => '• ' + formatProjectReminderCount(item));
             const latest = status.recent.slice(0, 5).map(item =>
-              '• ' + item.reminderKind + ' — ' + item.state + ' / ' + item.deliveryStatus
+              '• ' + formatProjectReminderStatus(item)
             );
-            return await reply('📊 *Project reminder status*\n' +
+            return await reply('📊 *Project reminders*\n' +
               (lines.length ? lines.join('\n') : 'No reminders recorded yet.') +
               (latest.length ? '\n\n*Latest activity*\n' + latest.join('\n') : '') +
-              '\n\nSENT means the provider accepted the message; DELIVERED means it reached WhatsApp; READ means WhatsApp reported it read. Read receipts may be unavailable when the recipient disables them.');
+              '\n\n*Sent* means WhatsApp accepted the message. *Delivered* means it reached the person. *Opened* means WhatsApp says they opened it. You may not see whether it was opened if they have turned off the setting that shows when a message is opened.');
           }
         }
 
@@ -2147,7 +2139,7 @@ const worker = {
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
           (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
         if (!buttonPayload && !locationObj && !isWorkHistoryContinue && hasUnresolvedIntent && !frontDoorClarification) {
-          await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
+          await transportAdapter.sendMessage(sender, { text: 'I’m not sure what you want me to do. Could you say it another way? Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
           }), { headers: { 'Content-Type': 'application/json' } });
@@ -2202,18 +2194,18 @@ const worker = {
             try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google account linking is not configured yet.' });
+              await transportAdapter.sendMessage(sender, { text: 'You can’t connect a Google account through mrAI yet. Nothing has changed.' });
             } else {
               const accounts = await oauth.listAccounts(sender);
               await transportAdapter.sendMessage(sender, {
                 text: accounts.length
                   ? '🔗 *Your connected Google account(s)*\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\n') + '\n\nYou control access and can revoke it from your Google Account security settings.'
-                  : 'No Google account is connected yet. Send *CONNECT GOOGLE* to link one.'
+                  : 'No Google account is connected yet. Send *CONNECT GOOGLE* if you’d like to connect one.'
               });
             }
           } catch (error) {
             console.error('[google-oauth] status failed:', error?.message || 'unknown');
-            await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
+            await transportAdapter.sendMessage(sender, { text: 'I couldn’t check whether your Google account is connected right now.' });
           }
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
         }
@@ -2249,10 +2241,10 @@ const worker = {
               s.pendingGoogleCapabilitySelection = true;
               await sessionEngine.saveSession(sender, s);
               await transportAdapter.sendMessage(sender, {
-                text: 'Which Google services would you like to connect: Gmail, Drive/Docs, Calendar, or all supported Google Workspace services? You can choose more than one, and add services later. mrAI will request only the permissions for your choices.'
+                text: 'Which Google tools would you like mrAI to use: Gmail, Drive and Docs, Calendar, or all of them? You can choose more than one and add others later. mrAI will ask only for the access needed for your choices.'
               });
             } else if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
+              await transportAdapter.sendMessage(sender, { text: 'Google sign-in isn’t ready yet. Nothing has been requested from your account.' });
             } else {
               console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
                 userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
@@ -2268,7 +2260,7 @@ const worker = {
             }
           } catch (error) {
             console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
-            await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. The connection setup may still need its database migration or Google credentials. Nothing has been connected.' });
+            await transportAdapter.sendMessage(sender, { text: 'I couldn’t start the Google connection. Its setup may still need to be completed. Nothing has been connected.' });
           }
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
@@ -2283,7 +2275,7 @@ const worker = {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
           }
           const resumed = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
-          await transportAdapter.sendMessage(sender, { text: resumed?.text || 'Your saved task has been restored.' });
+          await transportAdapter.sendMessage(sender, { text: resumed?.text || 'I’m ready to continue where we left off.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-resume', status: 'RESTORED' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
@@ -2293,7 +2285,7 @@ const worker = {
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
         if (frontDoorAiFailure && coreInterpretationInput.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
-          await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
+          await transportAdapter.sendMessage(sender, { text: 'I didn’t understand that request just now, so I haven’t started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (menuImageExtractionFailure) {
@@ -2301,7 +2293,7 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (unsupportedMedia) {
-          await transportAdapter.sendMessage(sender, { text: `I received your ${String(unsupportedMedia).slice(0, 40)} attachment, but I can't process that attachment yet. I have not acted on its contents. Please send the request as text or use a supported document/voice route. 🙏` });
+          await transportAdapter.sendMessage(sender, { text: `I received your file, but I can’t open this kind of file yet. I haven’t done anything with it. Please send a PDF, Word document or voice note. 🙏` });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media?.kind === 'document') {
@@ -2309,12 +2301,12 @@ const worker = {
           // path currently stores candidate documents, so require Core to have
           // identified a CV/job request before touching resume storage or state.
           if (!isCoreAuthorizedCvDocumentIntake(frontDoorInterpretation)) {
-            await transportAdapter.sendMessage(sender, { text: 'I received the document, but I have not stored it as a CV. Tell me you are uploading your CV, or explain what you want done with this document.' });
+            await transportAdapter.sendMessage(sender, { text: 'I received the document, but I haven’t saved it as your CV. Tell me if it is your CV, or explain what you want me to do with it.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'document-intake-not-authorized-by-core', status: 'NO_STORAGE' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
-            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
+            await transportAdapter.sendMessage(sender, { text: 'For now, I can receive PDF files or Word documents. Please send one of those.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const stored = await saveJobResume(env, greenMessage.media, sender);
@@ -2322,9 +2314,9 @@ const worker = {
             const reason = stored.status === 'RESUME_TOO_LARGE'
               ? 'That document is too large. Please send a file smaller than 10 MB.'
               : stored.status === 'RESUME_PASSWORD_PROTECTED'
-                ? 'This Word document appears to be encrypted or password-protected. Please remove the password protection and resend it. I have not tried to bypass its protection.'
+                ? 'This Word document has a password or other protection. Please remove it and send the document again. I haven’t tried to get around that protection.'
                 : stored.status === 'RESUME_FILE_INVALID'
-                  ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
+                  ? 'I couldn’t check this file. Please save it again as a PDF or Word document and send it again.'
                   : 'I could not safely save that document. Please try again.';
             await transportAdapter.sendMessage(sender, { text: reason });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
@@ -2360,9 +2352,9 @@ const worker = {
           const suggestionText = awaitingExistingCv
             ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
             : stored.classification
-              ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+              ? `The words I could read suggest this may be a *${stored.classification.toLowerCase()}*. Is that right? Reply *${stored.classification}* to confirm, or *OTHER* if I’ve got it wrong.`
               : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
-          const reply = `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
+          const reply = `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? 'I could read the words in it and will use them to help with job matching.' : 'I couldn’t read the words in it. It may be a scanned image or a file type I cannot read yet.'}\n\n${suggestionText}`;
           await transportAdapter.sendMessage(sender, { text: reply });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
@@ -2371,7 +2363,7 @@ const worker = {
         // bare YES here: another active journey or approval may own that response.
         if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
-          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
+          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but I cannot search for jobs right now. Your saved profile and choices are unchanged. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
         const activeJourneyResponseForPrehandler = frontDoorInterpretation?.ok === true
@@ -2476,26 +2468,26 @@ const worker = {
             await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download-docx/${token}`, request.url).toString(),
               `mrAI-${ref}-CV.docx`, 'Editable Word copy of the same tailored application CV.');
             const questions = pack.screeningAnswers.length
-              ? pack.screeningAnswers.map((item, index) => `${index + 1}. ${item.question}\n${item.answer ? 'Candidate-supplied answer: ' + item.answer + ' — please check it carefully.' : 'YOUR ANSWER REQUIRED — no answer has been invented.'}`).join('\n\n')
-              : 'No employer screening questions were supplied with this vacancy.';
+              ? pack.screeningAnswers.map((item, index) => `${index + 1}. ${item.question}\n${item.answer ? 'Your answer: ' + item.answer + ' — please check it carefully.' : 'YOUR ANSWER REQUIRED — no answer has been invented.'}`).join('\n\n')
+              : 'The job listing did not include any questions from the employer.';
             const documents = pack.documentChecklist.length
-              ? pack.documentChecklist.map(item => `${item.requirement}: ${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'available — confirmation still required' : 'not found in saved documents'}`).join('\n')
+              ? pack.documentChecklist.map(item => `${item.requirement}: ${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'found in your saved documents — please confirm it is the right one' : 'not found in your saved documents'}`).join('\n')
               : 'No supporting documents were specified by the vacancy.';
             const dpsaAdvertInstructions = dpsaApplicationInstructions
-              ? `\n\n*ORIGINAL DPSA ADVERT AND APPLICATION DESTINATION*\nOfficial department annexure: ${application.application_url}\nReference number: ${application.source_reference}${dpsaApplicationPortalUrl ? '\nApplication portal: ' + dpsaApplicationPortalUrl : ''}\nInstructions copied from the advert:\n${dpsaApplicationInstructions}\n\nThe advert PDF is the original source. Follow the destination and method above. mrAI has not emailed or submitted anything.`
+              ? `\n\n*ORIGINAL DEPARTMENT OF PUBLIC SERVICE AND ADMINISTRATION (DPSA) ADVERT AND HOW TO APPLY*\nOfficial department attachment: ${application.application_url}\nReference number: ${application.source_reference}${dpsaApplicationPortalUrl ? '\nWhere to apply: ' + dpsaApplicationPortalUrl : ''}\nInstructions copied from the advert:\n${dpsaApplicationInstructions}\n\nThe advert PDF is the original source. Follow the destination and method above. mrAI has not emailed or submitted anything.`
               : '';
             const z83Instructions = pack.z83Support
-              ? `\n\n*SOUTH AFRICAN PUBLIC-SERVICE FORM (Z83)*\nOfficial editable form: ${pack.z83Support.formUrl}\nThis is the current Z83 form effective 1 January 2021. I will not ask you to send identity, demographic, disability or criminal-history details in WhatsApp. Complete those sections privately in the official form.\n\n${pack.z83Support.submissionInstruction}\n\nI will ask you to confirm that you have completed and signed the form before this pack can pass its review.`
+              ? `\n\n*GOVERNMENT JOB APPLICATION FORM (Z83)*\nOfficial editable form: ${pack.z83Support.formUrl}\nThis is the current government job application form (Z83). I will not ask you to send identity, demographic, disability or criminal-history details in WhatsApp. Complete those sections privately in the official form.\n\n${pack.z83Support.submissionInstruction}\n\nI will ask you to confirm that you have completed and signed the form before this pack can pass its review.`
               : '';
             const missingInput = pack.missingCandidateInput.length
               ? pack.missingCandidateInput.map(item => '• ' + item).join('\n')
               : 'None';
             await transportAdapter.sendMessage(sender, { text:
-              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${dpsaAdvertInstructions}${z83Instructions}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n` +
-              (pack.aiFit?.requirementMatches?.length ? `\n*AI evidence insights — please check these:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your evidence: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
-              (pack.aiFit?.transferableSkills?.length ? `\n*Possible transferable strengths:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
-              (pack.aiNarrativeDraft ? '\n\nAI-assisted professional wording has been prepared from your supplied information. Please check every statement.' : '') +
-              `\nInspect the attached tailored CV. If every detail is accurate, reply *CV APPROVED ${ref}*. Then review the cover letter and answers and reply *PACK REVIEWED ${ref}*. Nothing has been shared or submitted. If required answers or documents are missing, approval will be blocked. You must separately approve this individual application with *APPROVE ${ref}*.`
+              `*YOUR APPLICATION DOCUMENTS — PRIVATE REVIEW*\nJob: *${application.title}* at *${application.company_name}* (${ref})\n\n*Cover letter for this job*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${dpsaAdvertInstructions}${z83Instructions}\n\n*Still needed before I can send the application*\n${missingInput}\n\n*Words from the job advert that also appear in your CV:* ${pack.fit.score}% of the important words in the advert also appear in your CV. This is not your chance of getting the job.\n` +
+              (pack.aiFit?.requirementMatches?.length ? `\n*Details to check:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your examples: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
+              (pack.aiFit?.transferableSkills?.length ? `\n*Skills from your experience that may help in this job:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
+              (pack.aiNarrativeDraft ? '\n\nI’ve prepared suggested wording using the information you gave me. Please check that every statement is correct.' : '') +
+              `\nPlease check the attached CV. If every detail is correct, reply *CV APPROVED ${ref}*. Then check the cover letter and answers and reply *DOCUMENTS CHECKED ${ref}*. Nothing has been shared or sent. If anything is missing, I can’t send the application yet. You must give a separate final approval for this job by replying *APPROVE ${ref}*.`
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
@@ -2636,7 +2628,7 @@ const worker = {
               const pendingDocuments = Array.isArray(baseProfile.pendingDocuments) ? baseProfile.pendingDocuments : [];
               const document = pendingDocuments.find(item => item.objectKey === pending.objectKey);
               if (!document?.objectKey) {
-                employmentReply = 'I could not find the privately stored CV record. Nothing has been imported or shared. Please upload the CV again.';
+                employmentReply = 'I couldn’t find the CV you saved. Nothing has been added or shared. Please upload it again.';
               } else {
                 const draft = extractCandidateProfileDraft(document.extractedText || '');
                 if (Object.keys(draft.fields || {}).length) {
@@ -2679,7 +2671,7 @@ const worker = {
                   });
                   await jobOnboarding.saveOnboardingState(sender, onboardingState);
                   const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
-                  employmentReply = 'I could not reliably extract structured details, so I have not guessed or added any. Your original CV is attached privately. ' + stepResult.text;
+                  employmentReply = 'I could not read enough details from your CV, so I have not guessed or added anything. Your original CV is saved privately. ' + stepResult.text;
                 }
               }
             }
@@ -2694,7 +2686,7 @@ const worker = {
                 receivedAt: draft.receivedAt
               };
               if (!draft.objectKey || !document.objectKey) {
-                employmentReply = 'I could not retrieve the CV review details safely. Nothing has been imported or shared. Please upload the CV again.';
+                employmentReply = 'I couldn’t safely open the CV details for review. Nothing has been added or shared. Please upload the CV again.';
               } else {
                 const jobProfile = mergeConfirmedCvFields({
                   ...(baseProfile.jobProfile || {}), ...(onboardingState.data || {})
@@ -2718,7 +2710,7 @@ const worker = {
               employmentReply = getJobSeekerCurrentQuestion('AWAITING_CV_PROFILE_CONFIRMATION');
             }
           } else if (cvReviewQueueActive && regenerateCvCommand) {
-            employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
+            employmentReply = 'I still need one answer. Please reply or say *SKIP*. Then I will prepare the updated draft for you to check.';
           } else if (cvReviewQueueActive && (isCvReviewJourneyAnswer || isCvReviewJourneyHelp) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
@@ -2735,7 +2727,7 @@ const worker = {
                 queue.awaitingEdit = true;
                 onboardingState.data.cvReviewQueue = queue;
                 await jobOnboarding.saveOnboardingState(sender, onboardingState);
-                employmentReply = 'Please type the exact wording or correction you want included. I will not guess what you mean. You can say *SKIP* instead.';
+                employmentReply = 'Please type the words you want changed or tell me what is wrong. I won’t guess. You can say *SKIP* instead.';
               } else if (!result.resolved) {
                 employmentReply = 'I could not match that response to this CV question. ' + (queue.awaitingEdit
                   ? 'Please type the exact correction, or say *SKIP*.'
@@ -2913,7 +2905,7 @@ const worker = {
                   db: env.DB, identityId, documentObjectKey: newCvKey, documentVersion: String(savedAt)
                 }) : { success: false, status: 'CANDIDATE_IDENTITY_NOT_FOUND' };
                 if (!registered.success) {
-                  employmentReply = 'I received the replacement PDF, but could not register its review record safely. Your current CV remains unchanged. Please try again later.';
+                  employmentReply = 'I received your replacement PDF, but couldn’t save the review of your new CV. Your current CV is unchanged. Please try again later.';
                 } else {
                 const dbUpdate = await employment.updateCandidateProfile(sender, {
                   cvObjectKey: newCvKey, cvFileName: String(pending.fileName || 'Busani_Improved_CV.pdf').slice(0, 120),
@@ -3016,7 +3008,7 @@ const worker = {
             // Only an explicitly approved active CV may be resent; pending review
             // drafts (including legacy raw intake exports) are never delivered here.
             if (onboardingState.data?.cvApproval !== 'APPROVED') {
-              employmentReply = 'Your current CV is not approved for use yet, so I will not resend it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
+              employmentReply = 'Your current CV has not been approved yet, so I will not send it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
             } else {
             const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
             const resumeStore = getCvStorage(env);
@@ -3024,9 +3016,9 @@ const worker = {
               ? await resumeStore?.get?.(savedCvKey)
               : null;
             if (!savedCv) {
-              employmentReply = 'I can still access your saved job profile, but the original CV PDF is not available in secure storage. I have not generated a replacement or changed its review status. Your existing draft remains NOT APPROVED until you explicitly review a new draft.';
+              employmentReply = 'I can still access your saved job profile, but the original CV PDF is not available in saved files. I have not generated a replacement or changed its review status. Your existing draft remains NOT APPROVED until you explicitly review a new draft.';
             } else if (providerType !== 'GREEN_API' || !resumeStore?.put) {
-              employmentReply = 'Your saved CV is available, but PDF delivery is not configured for this WhatsApp connection. I have not changed the file or its review status.';
+              employmentReply = 'Your saved CV is available, but I cannot send PDF files through this WhatsApp account right now. I have not changed your file or its approval.';
             } else {
               try {
                 const token = [...crypto.getRandomValues(new Uint8Array(32))]
@@ -3056,7 +3048,7 @@ const worker = {
             // never a fresh general-assistant intent (which could switch journeys).
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             if (!baseProfile.name) {
-              employmentReply = 'Your job-search permission is already saved. Complete your basic mrAI profile with your name, then send *find jobs* to continue.';
+              employmentReply = 'Your permission to search for jobs is already saved. Complete your basic mrAI profile with your name, then send *find jobs* to continue.';
             } else {
               const saved = await employment.upsertCandidate({
                 phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
@@ -3068,17 +3060,17 @@ const worker = {
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
                 for (const item of pending.applications || []) await deliverApplicationPack(item, onboardingState.data || {});
                 employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These application packs are ready for your review:\n' +
+                  ? 'Your permission to search for jobs is already saved. These application documentss are ready for your review:\n' +
                     pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                   : queued.status === 'NO_MATCHING_VACANCIES'
-                    ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
-                    : 'Your job-search permission is already saved. No applications are waiting for approval.';
+                    ? 'Your permission to search for jobs is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
+                    : 'Your permission to search for jobs is already saved. No applications are waiting for approval.';
               } else {
                 employmentStage = 'find-matching-vacancies';
                 const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
                 employmentReply = matches.vacancies.length
-                  ? 'Your job-search permission is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
-                  : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
+                  ? 'Your permission to search for jobs is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
+                  : 'Your permission to search for jobs is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
               }
             }
           } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
@@ -3110,7 +3102,7 @@ const worker = {
               employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
-                ? '*Current verified job matches — review the application pack before deciding:*\n' +
+                ? '*Current job matches we could confirm — check the application documents before deciding:*\n' +
                   pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                 : queued.status === 'NO_MATCHING_VACANCIES'
                   ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
@@ -3390,14 +3382,14 @@ const worker = {
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
             const appliedMatch = incoming.match(/^(?:applied|i applied|done)\s+(MR-[A-Z0-9-]+)$/i);
             const outcomeMatch = incoming.match(/^(INTERVIEW|REJECTED|OFFER|WITHDRAWN)\s+(MR-[A-Z0-9-]+)$/i);
-            if (/^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
-              const ref = incoming.match(/^pack reviewed\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+            if (/^(?:documents checked|pack reviewed)\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
+              const ref = incoming.match(/^(?:documents checked|pack reviewed)\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || !record?.pack?.readyForCandidateReview) {
-                employmentReply = 'I cannot confirm that a complete application pack was delivered for that reference. Nothing has been approved. Send *find jobs* to refresh your matches.';
+                employmentReply = 'I cannot confirm that the application documents were sent to you for checking. Nothing has been approved. Send *find jobs* to see current job listings.';
               } else {
                 const unansweredIndex = (record.pack.screeningAnswers || []).findIndex(item => !item.answer);
                 if (unansweredIndex >= 0) {
@@ -3408,7 +3400,7 @@ const worker = {
                   await env.USERS_KV.put(activeKey, ref, { expirationTtl: 7 * 24 * 60 * 60 });
                   const question = record.pack.screeningAnswers[unansweredIndex];
                   employmentReply = question.z83Confirmation
-                    ? `Before this public-service application can be completed, please finish the official Z83 form privately: ${record.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Do not send sensitive declarations in WhatsApp.\n\n*${unansweredIndex + 1}. ${question.question}*`
+                    ? `Before this government job application can be completed, please fill in the official government job application form (Z83) outside WhatsApp: ${record.pack.z83Support?.formUrl || 'use the official Department of Public Service and Administration (DPSA) Z83 form'}. Do not send sensitive declarations in WhatsApp.\n\n*${unansweredIndex + 1}. ${question.question}*`
                     : `Before this application can be completed, I need your answer to one employer question.\n\n*${unansweredIndex + 1}. ${question.question}*\nPlease answer in your own words. I will not invent an answer.`;
                 } else {
                   record.reviewedAt = Date.now();
@@ -3416,11 +3408,11 @@ const worker = {
                   await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
                   const missing = Array.isArray(record.pack.missingCandidateInput) ? record.pack.missingCandidateInput : [];
                   const z83Note = record.pack.z83CompletionReported
-                    ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
+                    ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not checked or sent the form.'
                     : '';
                   employmentReply = missing.length || record.pack.readyForSubmission !== true
-                    ? `Your pack for *${ref}* is reviewed, but the application is NOT complete. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing candidate details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
-                    : `Your complete application pack for *${ref}* is marked as reviewed.${z83Note} Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
+                    ? `You've checked the documents for *${ref}*, but the application isn't ready to send yet. I won't accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please add the missing details or documents, then ask me to refresh your application documents.'}\nNothing has been submitted.`
+                    : `You've checked all the application documents for *${ref}*.${z83Note} Nothing has been submitted. To approve this application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
                 }
               }
               } else if (/^cv approved MR-[A-Z0-9-]+$/i.test(incoming)) {
@@ -3430,13 +3422,13 @@ const worker = {
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || record?.pack?.readyForCandidateReview !== true || !record?.pack?.cv?.text) {
-                employmentReply = `I cannot find a delivered tailored CV draft for *${ref}*. Nothing has been approved. Refresh the application pack first.`;
+                employmentReply = `I can't find the CV draft for this job for *${ref}*. Nothing has been approved. Refresh the application documents first.`;
               } else {
                 const cvStore = getCvStorage(env);
                 let cvBytes = null;
                 try { cvBytes = record.cvStorageKey ? await cvStore?.get?.(record.cvStorageKey) : null; } catch {}
                 if (typeof cvBytes !== 'string' || !record.pack.candidateId) {
-                  employmentReply = `I could not retrieve the exact tailored CV file for *${ref}*. Nothing has been approved. Please refresh the application pack and review it again.`;
+                  employmentReply = `I couldn't retrieve the CV prepared for this job for *${ref}*. Nothing has been approved. Please open your application documents and check them again.`;
                 } else {
                   const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
                   try {
@@ -3456,9 +3448,9 @@ const worker = {
                     record.cvApprovedVersion = record.pack.packVersion || ref;
                     record.approvedCvObjectKey = durableCvKey;
                     await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
-                    employmentReply = `Your tailored CV for *${ref}* is explicitly approved and securely saved for this application only. Please review the rest of the pack and reply *PACK REVIEWED ${ref}*; the application itself still needs separate approval.`;
+                    employmentReply = `Your CV prepared for *${ref}* is approved and saved safely for this application only. Please check the rest of your application documents and reply *DOCUMENTS CHECKED ${ref}*; you still need to approve the application itself.`;
                   } catch {
-                    employmentReply = `I could not securely save the approved CV for *${ref}*. Nothing has been approved for submission. Please try again.`;
+                    employmentReply = `I couldn't save your approved CV for *${ref}*. Nothing has been sent. Please try again.`;
                   }
                 }
               }
@@ -3469,15 +3461,15 @@ const worker = {
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
               if (!record?.deliveredAt || !record?.cvApprovedAt) {
-                employmentReply = `I have not recorded explicit approval of the tailored CV for *${ref}*. Nothing has been approved or submitted. Inspect it and reply *CV APPROVED ${ref}* only if accurate.`;
+                employmentReply = `I haven't recorded your approval of the CV prepared for this job for *${ref}*. Nothing has been approved or sent. Check it and reply *CV APPROVED ${ref}* only if accurate.`;
               } else if (!record?.reviewedAt) {
-                employmentReply = `I have not recorded your review of the complete application pack for *${ref}*. Nothing has been submitted. Review the cover letter and answers, then reply *PACK REVIEWED ${ref}*.`;
+                employmentReply = `I haven't recorded that you've checked all the application documents for *${ref}*. Nothing has been sent. Check the cover letter and answers, then reply *DOCUMENTS CHECKED ${ref}*.`;
               } else if (record.pack?.readyForSubmission !== true || (record.pack?.missingCandidateInput || []).length > 0) {
                 const missing = Array.isArray(record.pack?.missingCandidateInput) ? record.pack.missingCandidateInput : [];
-                employmentReply = `I cannot approve *${ref}* yet. Required candidate information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'The pack has not passed its completeness check.'}\nNothing has been approved or submitted.`;
+                employmentReply = `I can't approve *${ref}* yet. Some information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Some required information is still missing.'}\nNothing has been approved or submitted.`;
               } else {
                 if (!record.approvedCvObjectKey || !record.candidateProfile || !record.pack?.vacancySnapshot) {
-                  employmentReply = `I cannot safely approve *${ref}* because the exact reviewed candidate snapshot or approved CV is missing. Nothing has been submitted. Please refresh and review the application pack again.`;
+                  employmentReply = `I can't approve *${ref}* because the details you checked or your approved CV are missing. Nothing has been submitted. Please open your application documents and check them again.`;
                 } else {
                   const frozenCandidateProfile = {
                     ...record.candidateProfile,
@@ -3488,12 +3480,12 @@ const worker = {
                   const approvedSnapshot = { candidateId: record.pack.candidateId, applicationRef: ref, packVersion: record.pack.packVersion, candidateProfile: frozenCandidateProfile, vacancySnapshot: record.pack.vacancySnapshot, vacancyRawJson: record.vacancyRawJson || '{}', cvObjectKey: record.approvedCvObjectKey, coverLetter: record.pack.coverLetter || '', screeningAnswers: record.pack.screeningAnswers || [], approvedAt: Date.now() };
                   const result = await employment.approveApplication(sender, ref, approvedSnapshot);
                 employmentReply = result.success
-                  ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
+                  ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. Your application is ready to be sent. I'll tell you once the employer confirms it has received the application.`
                   : result.status === 'VACANCY_STALE'
-                    ? 'That vacancy is no longer current and verified, so I did not approve or submit it. Send *find jobs* for fresh matches.'
+                    ? 'That job listing is no longer current or I can’t confirm it, so I did not approve or send an application. Send *find jobs* to see current listings.'
                     : result.status === 'APPLICATION_NOT_FOUND'
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
-                      : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
+                      : 'This application is no longer waiting for your approval. Send *my job applications* to check its status.';
                 }
               }
             } else if (outcomeMatch) {
@@ -3502,15 +3494,15 @@ const worker = {
               employmentReply = result.success
                 ? `I have recorded your report of ${outcomeLabels[result.outcome] || 'an application update'} for *${result.title}* at *${result.companyName}*. This is your update; the employer has not independently confirmed it.`
                 : result.status === 'APPLICATION_NOT_SUBMITTED'
-                  ? 'I can only record an interview, rejection, offer or withdrawal after the application has been recorded as submitted.'
-                  : 'I could not find a submitted application with that reference. Please check the reference and try again.';
+                  ? 'I can only record an interview, rejection, offer or withdrawal after the application has been sent to the employer.'
+                  : 'I couldn’t find an application sent to the employer with that reference. Please check the reference and try again.';
             } else if (appliedMatch) {
               const result = await employment.recordCandidateReportedApplication(sender, appliedMatch[1]);
               employmentReply = result.success
-                ? `Thanks. I have recorded that you reported completing the external application for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
+                ? `Thanks. I have recorded that you reported completing the application on the employer’s website for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
                 : result.status === 'NOT_REPORTABLE'
-                  ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your external submission.'
-                  : 'I could not find an approved application awaiting your external submission. Check the reference and try again.';
+                  ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your sending it through the employer’s website.'
+                  : 'I could not find an approved application that is ready for you to send through the employer website. Check the reference and try again.';
                           } else if (/^reapply\\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
               const previousRef = incoming.match(/^reapply\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const result = await employment.reapplyToVacancy(sender, previousRef);
@@ -3520,16 +3512,16 @@ const worker = {
                 if (application) {
                   const delivered = await deliverApplicationPack(application, onboardingState.data || {});
                   employmentReply = delivered?.delivered
-                    ? `A fresh application pack for *${result.title}* at *${result.companyName}* is ready. Reference: *${result.applicationRef}*. Review it from the beginning. Your previous decision and approval have not been reused.`
-                    : 'I created a fresh application attempt, but could not deliver its pack. Send *find jobs* to refresh it.';
+                    ? `A fresh application documents for *${result.title}* at *${result.companyName}* is ready. Reference: *${result.applicationRef}*. Review it from the beginning. Your previous decision and approval have not been reused.`
+                    : 'I created a fresh application draft, but could not deliver its pack. Send *find jobs* to refresh it.';
                 } else {
-                  employmentReply = 'I created a fresh application attempt, but could not retrieve its review pack. Nothing has been approved or submitted.';
+                  employmentReply = 'I started a new application draft, but couldn’t open the documents for you to check. Nothing has been approved or sent.';
                 }
               } else {
                 employmentReply = result.status === 'APPLICATION_ALREADY_IN_PROGRESS'
-                  ? 'There is already an active application attempt for that vacancy. Continue with its existing reference; I will not create a duplicate.'
+                  ? 'You already have an application in progress for this job. Continue with its existing reference; I won’t create another one.'
                   : result.status === 'VACANCY_STALE'
-                    ? 'That vacancy is no longer current and verified, so I cannot prepare a new application for it.'
+                    ? 'That job listing is no longer current or I can’t confirm it, so I can’t prepare a new application for it.'
                     : result.status === 'JOB_SEARCH_PERMISSION_REQUIRED'
                       ? 'Please enable job-application permission first. No application has been created.'
                       : 'I could not find that previous application under your WhatsApp number.';
@@ -3595,7 +3587,7 @@ const worker = {
               employmentReply = journey.success && journey.applications.length
                 ? '*Your job applications*\n' + journey.applications.map(item => {
                     const label = item.approval_status === 'INVALID'
-                      ? 'Stopped — application pack needs a fresh review; nothing was sent'
+                      ? 'Stopped — application documents needs a fresh review; nothing was sent'
                       : item.submissionDelayed
                         ? 'Submission confirmation delayed — being checked; do not apply again yet'
                         : (statusLabels[item.status] || 'Update available');
@@ -3623,7 +3615,7 @@ const worker = {
                   delete activePackRecord.awaitingCorrectionIndex;
                   activePackRecord.reviewedAt = null;
                   await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
-                  employmentReply = `Your replacement answer has been saved exactly as supplied for *Question ${correctedQuestionNumber}*. The previous answer is retained in the private change history. Nothing has been submitted. Please review the updated pack and reply *PACK REVIEWED ${activePackRef}* before approval.`;
+                  employmentReply = `Your replacement answer has been saved exactly as supplied for *Question ${correctedQuestionNumber}*. The previous answer is retained in the private change history. Nothing has been submitted. Please review the updated pack and reply *DOCUMENTS CHECKED ${activePackRef}* before approval.`;
                 }
               } else if (correctionTask && activePackRecord?.pack?.screeningAnswers?.length) {
                 const target = correctionTask.entities?.question_number || correctionTask.entities?.question_target || '';
@@ -3642,7 +3634,7 @@ const worker = {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
                 if (!savedAnswer.success) {
                   employmentReply = savedAnswer.reason === 'Z83_COMPLETION_REQUIRED'
-                    ? `I have not marked the Z83 as complete. Please finish and sign the official form privately first: ${activePackRecord.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Then reply YES. Do not send sensitive details in WhatsApp.`
+                    ? `I have not marked the Z83 as complete. Please finish and sign the official form privately first: ${activePackRecord.pack.z83Support?.formUrl || 'use the official Department of Public Service and Administration (DPSA) Z83 form'}. Then reply YES. Do not send sensitive details in WhatsApp.`
                     : 'I could not safely save that answer. Please answer the current employer question in your own words.';
                 } else {
                   activePackRecord.pack = savedAnswer.pack;
@@ -3661,9 +3653,9 @@ const worker = {
                     // Keep the application reference addressable so the candidate can correct an answer later.
                     const missing = activePackRecord.pack.missingCandidateInput || [];
                     const z83Note = activePackRecord.pack.z83CompletionReported
-                      ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
+                      ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not checked or sent the form.'
                       : '';
-                    employmentReply = `Thank you. Your answers have been saved exactly as supplied.${z83Note} Nothing has been submitted. Review the saved answers in your application pack and reply *PACK REVIEWED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
+                    employmentReply = `Thank you. Your answers have been saved exactly as supplied.${z83Note} Nothing has been submitted. Review the saved answers in your application documents and reply *DOCUMENTS CHECKED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
                   }
                 }
               } else {
@@ -3721,7 +3713,7 @@ const worker = {
           }
           } catch (employmentError) {
             console.error('[employment-whatsapp] job-search handler failed:', JSON.stringify({ stage: employmentStage, error: employmentError?.message || 'unknown error' }));
-            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but a technical problem stopped the search. Your saved profile and permission have not been changed, and no application was submitted. Please try again shortly.' });
+            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but I couldn’t look for jobs just now. Your saved profile and choices are unchanged. No application was sent. Please try again shortly.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp-error', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
@@ -3783,16 +3775,16 @@ const worker = {
             CALL_LIMITER_UNAVAILABLE: 'Calling is temporarily unavailable because the safety limit could not be checked. No call was placed.',
             DAILY_CALL_LIMIT_REACHED: 'You have reached the daily outbound calling limit. No further call was placed today.',
             INVALID_PHONE_NUMBER: 'The call could not be placed because the phone number configuration is invalid.',
-            KROSAI_OUTCOME_UNCERTAIN: 'I cannot confirm whether KrosAI accepted this call. I have locked this approval to prevent a duplicate. Support must reconcile the provider record before another attempt.',
+            KROSAI_OUTCOME_UNCERTAIN: 'I cannot confirm whether KrosAI accepted this call. I have stopped another attempt to avoid a duplicate. Support needs to check the call record before trying again.',
             ACTION_LEDGER_UNAVAILABLE: 'Calling is paused because mrAI cannot securely record this approved action. No call was submitted.',
             ACTION_ALREADY_ACCEPTED: 'This approved call action was already accepted by KrosAI. I will not submit it again.',
             ACTION_ALREADY_CLAIMED: 'This approved call action has already been used or is awaiting reconciliation. I will not submit it again.',
             KROSAI_CALL_REJECTED: 'KrosAI rejected the call request. No call was confirmed.',
-            KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not return a call reference, so I cannot confirm that the request was accepted.'
+            KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not give us a call reference, so I cannot confirm that it accepted the request.'
           };
           screenResponse = callResult.success
-            ? { text: `📞 KrosAI accepted the call request for +${callRequest.toNumber}. Reference: ${callResult.callId}. This confirms acceptance only, not that the person answered or the conversation took place.` }
-            : { text: callMessages[callResult.status] || 'The call could not be confirmed. No success is being reported.' };
+            ? { text: `📞 The call request to +${callRequest.toNumber} was accepted. Reference: ${callResult.callId}. This does not mean the person answered or that a conversation took place.` }
+            : { text: callMessages[callResult.status] || 'I can’t confirm that the call went through. Please check before trying again.' };
         }
         if (screenResponse.brand === 'MRAI_WELCOME') {
           screenResponse = {
@@ -4952,7 +4944,7 @@ const worker = {
           const projectService = createD1ProjectApplicationService({
             db: env.DB,
             encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-            resolveWorkspaceAuthorityContext: async () => null,
+            resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
             systemActorId,
             now: () => Date.now()
           });
@@ -4985,7 +4977,7 @@ const worker = {
             const projectService = createD1ProjectApplicationService({
               db: env.DB,
               encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY,
-              resolveWorkspaceAuthorityContext: async () => null,
+              resolveWorkspaceAuthorityContext: createD1OrganizationAuthorityStore(env.DB).resolveWorkspaceAuthorityContext,
               systemActorId,
               now: () => Date.now()
             });
@@ -5243,7 +5235,7 @@ const worker = {
               .bind(Date.now(), notice.order_id).run();
             continue;
           }
-          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI restaurant order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery: ${notice.delivery_address}\nCustomer total: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nCourier quote expiry: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare the order until payment and courier booking are confirmed.` });
+          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery address: ${notice.delivery_address}\nAmount the customer will pay: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nThe delivery driver's price offer expires: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare the order until payment is confirmed and a driver has been booked.` });
           await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='SENT', restaurant_notification_error=NULL, updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
             .bind(Date.now(), notice.order_id).run();
         } catch (error) {
@@ -5297,7 +5289,7 @@ const worker = {
         if (notice.courier_booking_customer_notice_state === 'PENDING' &&
             await menuService.claimCourierBookingNotice(notice.order_id, 'customer')) {
           try {
-            await whatsapp.sendMessage(notice.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${notice.order_id}*\nETA: ${notice.courier_eta_minutes} minutes.${tracking}` });
+            await whatsapp.sendMessage(notice.customer_phone, { text: `🚚 *A driver has been booked for your paid order*\n\nOrder: *${notice.order_id}*\nExpected arrival: ${notice.courier_eta_minutes} minutes.${tracking}` });
             await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'SENT');
           } catch (error) {
             await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
@@ -5311,7 +5303,7 @@ const worker = {
             continue;
           }
           try {
-            await whatsapp.sendMessage(notice.owner_phone, { text: `💳 Payment verified and courier booked for order *${notice.order_id}*. ETA: ${notice.courier_eta_minutes} minutes. Do not hand over the order until courier collection.` });
+            await whatsapp.sendMessage(notice.owner_phone, { text: `💳 Payment confirmed and a driver has been booked for order *${notice.order_id}*. Expected arrival: ${notice.courier_eta_minutes} minutes. Please hand over the order only when the driver arrives.` });
             await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'SENT');
           } catch (error) {
             await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
@@ -5331,7 +5323,7 @@ const worker = {
             .bind(order.restaurant_id).first();
           const customerMessage = quoteExpired
             ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
-            : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
+            : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI can't confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
           if (order.courier_failure_customer_notice_state === 'PENDING' &&
               await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
             try {

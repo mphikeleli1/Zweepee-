@@ -73,7 +73,7 @@ export class ExternalAgentInteropAdapter {
         proposalRecorded: false,
         transactionCreated: false,
         requiresHumanApprovalGate: true,
-        approvalNotice: 'This is only a preview. No proposal was recorded and no transaction was created. The sender must be identity-bound and the exact proposal must be approved through mrAI before any consequential action.'
+        approvalNotice: 'This is only a preview. Nothing has been saved or paid for. The person sending it must be signed in to their own mrAI account and approve this exact action before anything important happens.'
       };
     }
 

@@ -5,11 +5,11 @@
 const QUESTIONS = {
   AWAITING_INTENT: 'What kind of work are you looking for? You can describe a job, trade, industry or qualification in your own words.',
   AWAITING_CV: 'Before we build or update anything, do you already have a CV? Please answer yes or no.',
-  AWAITING_CV_UPLOAD: 'Please upload your existing CV as a PDF, DOC or DOCX. I will keep the original and use it as the source for your job profile. If you do not want to upload it, reply SKIP.',
+  AWAITING_CV_UPLOAD: 'Please send your current CV as a PDF or Word document. I will keep the original and use it to help prepare your job profile. If you do not want to send it, reply SKIP.',
   AWAITING_CV_CONFIRMATION: 'I have received your document. Does it contain your CV? Reply CV to confirm, or OTHER if it is another document.',
-  AWAITING_CV_PROFILE_CONFIRMATION: 'I extracted some details from your CV. Would you like me to add these details to your private job profile? Reply yes to add them, or no to attach the original CV only.',
+  AWAITING_CV_PROFILE_CONFIRMATION: 'I found some details in your CV. Would you like me to add them to your private job profile? Reply YES or NO. If you say NO, I will keep only the original CV.',
   DRIVER_LICENSE_CODE: 'What driving licence code do you hold? For example Code 8, Code 10 or Code 14. If you do not have one, say skip.',
-  DRIVER_PDP: 'Do you currently have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
+  DRIVER_PDP: 'If you drive people for work, do you have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
   GRAD_QUALIFICATION: 'What qualification or course should appear on your CV? Include its exact name, institution and dates if known. Options: completed / currently studying / started but did not complete / no qualification / skip. Example: BCom degree, University of Johannesburg, currently studying. You can also answer in your own words.',
   FIRST_TIME_EDUCATION: 'What is your highest school or college qualification? Include the year if you can.',
   FIRST_TIME_INTERESTS: 'What kind of work interests you? Have you done volunteering, school leadership, projects, sport or informal work?',
@@ -22,27 +22,27 @@ const QUESTIONS = {
   LANGUAGES: 'Which languages can you use comfortably at work? For example isiZulu, isiXhosa, Sesotho, Afrikaans or English.',
   EMAIL: 'What email address can employers use to contact you? Reply SKIP if you do not have one.',
   CONSTRAINT_LOCATION: 'Which town or suburb do you live in, and how would you travel to work? Do not send your full home address.',
-  WORK_TYPE: 'What work arrangement are you looking for: permanent, fixed-term, contract, temporary, part-time, casual, internship, SETA learnership, apprenticeship, graduate programme, seasonal, freelance/gig work or any? You can answer in your own words.',
+  WORK_TYPE: 'What work arrangement are you looking for: permanent, fixed-term, contract, temporary, part-time, casual, internship, learnership through a Sector Education and Training Authority (SETA), apprenticeship, graduate programme, seasonal, freelance/gig work or any? You can answer in your own words.',
   AVAILABILITY: 'When could you start, and are there days, shifts or travel requirements you cannot manage? You can answer in your own words.',
   SALARY_EXPECTATION: 'What monthly pay range are you hoping for? You can say negotiable or prefer not to disclose.',
   EMPLOYMENT_CONTEXT: 'Which best describes your current work situation? For example: first job/no experience; student; recent graduate; apprentice or learnership candidate; informal work; self-employed; freelance or gig work; seasonal work; currently employed; retrenched; changing careers; returning after a break. You may choose more than one, explain in your own words or reply SKIP.',
   WORK_ELIGIBILITY: 'Are you currently eligible to work in South Africa? You can say South African citizen, permanent resident, valid work permit (include expiry only if you wish), need sponsorship, unsure or prefer not to say. You may reply SKIP.',
   WORK_MODE: 'What work setting would you consider: on-site, hybrid, remote, shift-based, rotational/rostered, or any? You can choose more than one or explain in your own words.',
-  EMPLOYER_SCOPE: 'Which employer types would you consider: national or provincial government, municipality, public entity or state-owned company, private company, NGO/NPO, international employer, or any? You can choose more than one or reply in your own words.',
+  EMPLOYER_SCOPE: 'Which employer types would you consider: national or provincial government, municipality, public entity or state-owned company, private company, non-governmental organisation (NGO) or non-profit organisation (NPO), international employer, or any? You can choose more than one or reply in your own words.',
   WORK_ADJUSTMENTS: 'Would any practical workplace, interview or access arrangements help you take part in recruitment or do the job? You do not need to disclose a diagnosis or medical details. Describe only the adjustment you need, or reply NO or SKIP.',
-  PROFESSIONAL_CREDENTIALS: 'Do you hold any relevant professional registrations, trade tests, licences, permits or certificates? For example SACE, ECSA, HPCSA, PSIRA, PrDP, trade test or equipment licences. List only what applies, or reply NONE or SKIP. These are recorded as candidate-declared, not independently verified.',
+  PROFESSIONAL_CREDENTIALS: 'Do you have any work-related registrations, trade tests, licences or certificates? For example, a teacher registration, engineering registration, health-profession registration, security licence, driving permit or trade test. List what applies, or reply NONE or SKIP. I will record what you tell me; I will not claim that I have checked it.',
   EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.',
-  ACADEMIC_RESEARCH_PROFILE: 'Academic CV (1/11): Describe your research focus and doctoral thesis/dissertation. Include the exact title, institution, department, supervisor, completion year and a short summary if relevant. You may reply SKIP to omit details.',
-  ACADEMIC_RESEARCH_EXPERIENCE: 'Academic CV (2/11): List research appointments, postdoctoral roles, fellowships, research projects, methods, specialist equipment, software and datasets. Include institutions, titles and dates where possible. Reply SKIP if none.',
-  ACADEMIC_TEACHING: 'Academic CV (3/11): Describe teaching, lecturing, tutorials, curriculum design, assessment, student supervision and mentoring. Include course names, level, class sizes and dates where known. Reply SKIP if none.',
-  ACADEMIC_PUBLICATIONS: 'Academic CV (4/11): List peer-reviewed journal articles with full citations and DOI/URL where available. Clearly label each as published, accepted/in press, submitted or under review. Never describe an unpublished paper as published. Reply SKIP if none.',
-  ACADEMIC_BOOKS: 'Academic CV (5/11): List books, edited volumes and book chapters with full citations, publisher and year. Reply SKIP if none.',
-  ACADEMIC_WORKS: 'Academic CV (6/11): List works in progress separately: manuscripts in preparation, submitted work, working papers, datasets, software, policy outputs or other research products. State the exact status. Reply SKIP if none.',
-  ACADEMIC_FUNDING: 'Academic CV (7/11): List scholarships, fellowships, grants, awards and prizes. Include funder, award name, amount if relevant, year and your role as lead/co-investigator/recipient. Reply SKIP if none.',
-  ACADEMIC_PRESENTATIONS: 'Academic CV (8/11): List conference papers, posters, invited talks and keynote presentations. Include title, event, location and date, and identify oral presentation versus poster. Reply SKIP if none.',
-  ACADEMIC_SERVICE: 'Academic CV (9/11): List editorial work, peer review, journal or conference committees, professional memberships, academic administration, community engagement and patents. Include dates and roles. Reply SKIP if none.',
-  ACADEMIC_SKILLS: 'Academic CV (10/11): Add specialist research and technical skills, software, laboratory or field methods, data analysis tools, supervision, student mentoring and relevant professional training. Include proficiency or level where possible. Reply SKIP if none.',
-  ACADEMIC_CREDENTIALS: 'Academic CV (11/11): Add academic referees who have agreed to be contacted (name, title, institution, relationship, email and phone), ORCID, professional website and relevant professional registrations. Reply SKIP for anything you do not want included.'
+  ACADEMIC_RESEARCH_PROFILE: 'Academic CV (1 of 11): What was the main subject of your research or doctorate? If you have one, give its title, university, department, supervisor and year completed. You can reply SKIP.',
+  ACADEMIC_RESEARCH_EXPERIENCE: 'Academic CV (2 of 11): What research jobs, university research roles, fellowships or research projects have you worked on? Include where you worked, your role and dates. You can also mention methods, equipment, software or information sets you used. Reply SKIP if none.',
+  ACADEMIC_TEACHING: 'Academic CV (3 of 11): What teaching have you done? Include lectures, tutorials, preparing course material, marking work, guiding students or mentoring. Add course names, student numbers and dates if you know them. Reply SKIP if none.',
+  ACADEMIC_PUBLICATIONS: 'Academic CV (4 of 11): List your research papers in journals. For each one, say whether it has been published, accepted, sent to a journal, or is still being reviewed. Add the journal details and web link if you have them. Never list an unpublished paper as published. Reply SKIP if none.',
+  ACADEMIC_BOOKS: 'Academic CV (5 of 11): Have you written or helped edit any books or book chapters? Give the title, publisher and year. Reply SKIP if none.',
+  ACADEMIC_WORKS: 'Academic CV (6 of 11): What research work are you still preparing or working on? This could include papers, reports, information sets, software or policy work. Tell me what stage each item has reached. Reply SKIP if none.',
+  ACADEMIC_FUNDING: 'Academic CV (7 of 11): Have you received scholarships, research funding, awards or prizes? Give the name, organisation, year and your role. Include the amount if useful. Reply SKIP if none.',
+  ACADEMIC_PRESENTATIONS: 'Academic CV (8 of 11): Have you presented your work at conferences or other events? Include the title, event, place and date. Say whether you gave a talk or showed a poster. Reply SKIP if none.',
+  ACADEMIC_SERVICE: 'Academic CV (9 of 11): Have you helped edit research publications, reviewed other people’s research, served on university or conference committees, joined professional groups, worked with the community or registered a patent? Include your role and dates. Reply SKIP if none.',
+  ACADEMIC_SKILLS: 'Academic CV (10 of 11): Which research methods, computer programmes, laboratory or field tools, data skills or specialist training can you use? Also mention any student supervision or mentoring. Say how confident you are with each. Reply SKIP if none.',
+  ACADEMIC_CREDENTIALS: 'Academic CV (11 of 11): Would you like to add university or research referees who have agreed to be contacted? You can also add your research profile link, website or professional registrations. Reply SKIP for anything you want to leave out.'
 };
 
 
@@ -88,9 +88,9 @@ const WORK_HISTORY_BANKS = {
     ['designStages','Which project stages did you personally work on?'],
     ['designDocuments','Which drawings, specifications, schedules or models did you prepare?'],
     ['documentCoordination','Which design documents did you coordinate or review?'],
-    ['architectureSoftware','Which CAD, BIM or visualisation tools did you use?'],
+    ['architectureSoftware','Which design tools did you use, such as computer-aided design (CAD) or building information modelling (BIM) software?'],
     ['softwareProficiency','How independently could you use those tools?'],
-    ['buildingCodes','Which building regulations or SANS standards did you apply?'],
+    ['buildingCodes','Which building rules or South African National Standards (SANS) did you apply?'],
     ['planningApprovals','Did you prepare or coordinate zoning, planning or municipal submissions?'],
     ['consultants','Which consultants or technical disciplines did you coordinate?'],
     ['designClashes','Did you resolve design clashes or technical coordination issues?'],
@@ -99,13 +99,13 @@ const WORK_HISTORY_BANKS = {
     ['siteAuthority','Were you authorised to inspect, certify or approve work?'],
     ['clientContact','What direct client responsibilities did you hold?'],
     ['architectureOutcomes','What project outcomes can you demonstrate?'],
-    ['sacapStatus','What is your exact current SACAP registration category or candidate status?'],
+    ['sacapStatus','What is your current registration category with the South African Council for the Architectural Profession (SACAP), if any?'],
     ['architectureCredentials','Which architectural qualifications or memberships do you hold?'],
   ],
   retail: [
     ['employerAndTitle','Which company did you work for, and what was your exact job title?'],
     ['dates','What were your employment dates?'],
-    ['industryAndEnvironment','Was it a supermarket, FMCG wholesaler, convenience retailer or another type of operation?'],
+    ['industryAndEnvironment','Was it a supermarket, fast-moving consumer goods (FMCG) wholesaler, convenience retailer or another type of operation?'],
     ['departmentAndProducts','Which department did you manage or work in?'],
     ['productRange','What types of products did that department cover?'],
     ['customerSegments','Did you serve business customers, walk-in retail customers, or both?'],
@@ -118,7 +118,7 @@ const WORK_HISTORY_BANKS = {
     ['dailySalesMonitoring','How did you monitor daily turnover and sales performance?'],
     ['commercialTurnover','What was the approximate monthly turnover under your responsibility?'],
     ['turnoverContext','Was that figure typical turnover, a peak, or a target?'],
-    ['skuVolume','Approximately how many product lines or SKUs did your department manage?'],
+    ['skuVolume','Approximately how many product lines or individual stock codes did your department manage?'],
     ['grossMargin','What gross-profit margin was monitored in your department?'],
     ['marginContribution','What did you personally do to maintain or improve that margin?'],
     ['stockManagement','Which stock duties did you personally handle?'],
@@ -155,7 +155,7 @@ const WORK_HISTORY_BANKS = {
     ['hrCaseAuthority','What was your role in resolving those cases?'],
     ['hrLabourLaw','Which labour laws or collective agreements did you apply?'],
     ['hrPolicies','Which HR policies or compliance processes did you administer?'],
-    ['hrSystems','Which HRIS, payroll or applicant-tracking systems did you use?'],
+    ['hrSystems','Which staff, payroll or job-application software did you use? Give the names if you remember them.'],
     ['hrAnalytics','Which HR reports or workforce insights did you prepare?'],
     ['hrLearning','Did you manage training or skills-development activities?'],
     ['hrPerformance','Did you administer performance reviews or performance-management processes?'],
@@ -172,7 +172,7 @@ const WORK_HISTORY_BANKS = {
     ['procurementSpend','What approximate annual or monthly spend was within your scope?'],
     ['supplierCount','How many suppliers did you work with regularly?'],
     ['purchaseOrderVolume','Approximately how many purchase orders or sourcing events did you handle?'],
-    ['sourcingDocuments','Did you prepare specifications, RFQs, RFPs or tender documents?'],
+    ['sourcingDocuments','Did you prepare product or service requirements, requests for quotations (RFQs), requests for proposals (RFPs) or tender documents?'],
     ['bidEvaluation','Did you evaluate supplier bids or quotations?'],
     ['awardRecommendations','Did you recommend suppliers for appointment or award?'],
     ['supplierOnboarding','Did you assess or onboard new suppliers?'],
@@ -180,9 +180,9 @@ const WORK_HISTORY_BANKS = {
     ['supplierKpis','Which supplier performance measures did you track?'],
     ['contractDuties','Did you draft, negotiate or administer supplier contracts?'],
     ['contractAuthority','What contract decisions were you authorised to make?'],
-    ['procurementSystems','Which procurement, ERP or tendering systems did you use?'],
+    ['procurementSystems','Which purchasing, supplier or tender software did you use? Give the names if you remember them.'],
     ['procurementCompliance','Which procurement policies or audit requirements applied?'],
-    ['bbbEE','Did your role include BBBEE or public-sector procurement requirements?'],
+    ['bbbEE','Did your role include Broad-Based Black Economic Empowerment (B-BBEE) or government purchasing requirements?'],
     ['procurementSavings','What cost savings or cost avoidance did you achieve?'],
     ['savingsMeasurement','How were those savings calculated or verified?'],
     ['leadTimeQuality','Did you improve supplier lead times or quality? Give an example.'],
@@ -197,7 +197,7 @@ const WORK_HISTORY_BANKS = {
     ['mediaContent','What content, programmes, stories or productions did you personally create or deliver?'],
     ['mediaResearch','How did you research, verify or fact-check material before publication or broadcast?'],
     ['mediaTools','Which editing, publishing, newsroom, camera, audio or production systems did you use?'],
-    ['mediaWorkflow','Which stages did you handle: commissioning, planning, scripting, recording, editing, publishing or distribution?'],
+    ['mediaWorkflow','Which steps did you handle: planning, scripting, recording, editing, publishing or sharing the finished work?'],
     ['mediaCompliance','What editorial standards, rights, permissions, privacy or broadcasting rules applied?'],
     ['mediaDeadlines','How did you manage live deadlines, production schedules or breaking stories?'],
     ['mediaTeam','Which contributors, presenters, crews, freelancers or agencies did you coordinate?'],
@@ -226,13 +226,13 @@ const WORK_HISTORY_BANKS = {
   academia: [
     ['academiaInstitution','What type of institution and faculty, school or department did you work in?'],
     ['academiaAppointment','What was your academic appointment or employment status?'],
-    ['academiaDiscipline','Which academic discipline or subject area was your work in?'],
+    ['academiaDiscipline','Which academic subject or area was your work in?'],
     ['academiaTeaching','What teaching, tutoring, curriculum or academic-support duties did you perform?'],
     ['academiaResearch','What research responsibilities did you hold, and were you lead, co-investigator or contributor?'],
     ['academiaSupervision','Did you supervise or mentor undergraduate, honours, masters or doctoral students? Specify level and role.'],
-    ['academiaOutputs','Which publications, conference papers, patents, creative works or other scholarly outputs did you produce?'],
+    ['academiaOutputs','Which research papers, conference presentations, patents, creative works or other academic work did you produce?'],
     ['academiaGrants','Did you apply for, administer or report on research grants or funded projects?'],
-    ['academiaGovernance','Which faculty boards, senate committees, accreditation or quality-assurance activities did you support?'],
+    ['academiaGovernance','Which faculty or university committees, formal approval processes or quality checks did you support?'],
     ['academiaAdministration','Which academic administration duties did you handle: admissions, timetabling, examinations, records or programme coordination?'],
     ['academiaSystems','Which learning, student-record, research or library systems did you use?'],
     ['academiaEngagement','What external examining, peer review, editorial, industry or community engagement did you undertake?'],
@@ -247,10 +247,11 @@ const WORK_HISTORY_BANKS = {
     ['factoryEquipment','Which machines, tools, control panels or production systems could you use?'],
     ['factoryVolume','What production volume, line speed, shift output or batch size did you handle?'],
     ['factoryQuality','Which quality checks, specifications or defect procedures did you follow?'],
-    ['factorySafety','Which safety procedures, PPE, permits or machine-isolation rules applied to your work?'],
+    ['factorySafety','Which safety rules did you follow, including personal protective equipment (PPE), work permits and safely switching off and locking machines before repairs?'],
     ['factoryMaintenance','Did you perform routine cleaning, changeovers, inspections or basic maintenance?'],
     ['factoryMaterials','How did you handle raw materials, stock, packaging or finished goods?'],
-    ['factoryRecords','Which production, downtime, waste, traceability or shift records did you complete?'],
+    ['factoryRecords','Which production, downtime, waste or shift records did you complete? Did you keep records that let the factory trace each batch?'],
+    ['factorySystems','Did you use computer systems to plan stock, orders or factory production? These may be called enterprise resource planning (ERP) or manufacturing execution systems (MES).'],
     ['factoryTeam','How many people or production lines did you work with or supervise?'],
     ['factoryTargets','Which output, waste, quality or efficiency targets applied to your role?'],
     ['factoryImprovement','Did you help reduce downtime, defects, waste or changeover time? Give an example.'],
@@ -450,7 +451,7 @@ const WORK_HISTORY_BANKS = {
     ['entertainmentAuthority','Which creative, technical or event decisions could you make, and who held final approval?']
   ],
   educational: [
-    ['educationalSetting','What type of education or learning provider did you work for: ECD centre, training provider, college, skills programme, tutoring service or another setting?'],
+    ['educationalSetting','What type of education or learning organisation did you work for: early childhood development (ECD) centre, training provider, college, skills programme, tutoring service or another setting?'],
     ['educationalRole','What was your exact role in the learning service?'],
     ['educationalLearners','Which ages, learner groups or qualification levels did you support?'],
     ['educationalProgramme','Which curriculum, course, occupational programme or learning outcomes did you work with?'],
@@ -527,11 +528,11 @@ const WORK_HISTORY_BANKS = {
     ['marketingSignoff','Who approved final campaigns and material expenditure?'],
   ],
   financialAnalysis: [
-    ['financeDomain','Which financial-analysis area did you work in: financial analysis, FP&A, investment analysis, credit, treasury or risk?'],
+    ['financeDomain','Which finance area did you work in: financial analysis, financial planning and analysis (FP&A), investment analysis, credit, treasury or risk?'],
     ['financeOutputs','Which financial reports or outputs did you prepare?'],
     ['financialModels','Did you build or maintain financial models?'],
     ['modelMethods','Which modelling methods or assumptions did you use?'],
-    ['financeSystems','Which ERP, accounting, BI or modelling tools did you use?'],
+    ['financeSystems','Which business-management, accounting, data-analysis or financial-modelling software did you use? Give the names if you remember them.'],
     ['financialStatements','Which financial statements did you analyse?'],
     ['financialRatios','Which financial ratios or performance measures did you calculate?'],
     ['financialReconciliations','Did you perform or review financial reconciliations?'],
@@ -546,7 +547,7 @@ const WORK_HISTORY_BANKS = {
     ['financePresentation','How did you present your findings?'],
     ['financialOutcomes','What decisions or measurable improvements did your analysis support?'],
     ['financeControls','Which financial controls or accounting standards applied?'],
-    ['financeRegulation','Which regulatory or audit requirements applied?'],
+    ['financeRegulation','Which rules or checks applied to your work?'],
     ['financeAuthority','Were you authorised to approve transactions or financial decisions?'],
   ],
   accounting: [
@@ -555,10 +556,10 @@ const WORK_HISTORY_BANKS = {
     ['accountingVolume','Approximately how many transactions or accounts did you process in a typical month?'],
     ['accountingCycles','Which monthly, quarterly or annual reporting cycles did you support?'],
     ['accountingProcesses','Which accounting processes did you personally handle: accounts payable, accounts receivable, general ledger, journals, reconciliations or fixed assets?'],
-    ['accountingClose','Did you take part in month-end or year-end close? Which tasks did you own?'],
+    ['accountingClose','Did you help close the accounts at month end or year end? Which parts did you handle?'],
     ['accountingStandards','Which accounting standards did you apply?'],
-    ['accountingTax','Which tax rules, returns or statutory filings did you work with?'],
-    ['accountingSystems','Which accounting or ERP systems did you use?'],
+    ['accountingTax','Which tax rules, returns or government forms did you work with?'],
+    ['accountingSystems','Which accounting or business-management software did you use? Give the names if you remember them.'],
     ['accountingAudit','What audit preparation or evidence gathering did you handle?'],
     ['accountingControls','Which internal financial controls did you operate or monitor?'],
     ['accountingReporting','Which financial statements, management reports, tax returns or schedules did you prepare or review?'],
@@ -608,13 +609,13 @@ const WORK_HISTORY_BANKS = {
   ],
   legal: [
     ['legalPracticeArea','Which area of law did your work mainly support?'],
-    ['legalJurisdiction','In which jurisdiction or legal system did you work?'],
+    ['legalJurisdiction','Which country’s or region’s laws did you work under?'],
     ['legalClientTypes','Who were the clients or users you supported?'],
     ['legalMatterTypes','What types of matters, transactions, cases or files did you handle?'],
     ['legalMatterVolumes','Approximately how many matters or files did you handle in a typical month?'],
     ['legalResearch','What legal research did you personally carry out?'],
     ['legalDrafting','Which legal documents did you personally prepare or format?'],
-    ['legalProcedure','Which court, tribunal, regulatory, conveyancing or corporate procedures did you work with?'],
+    ['legalProcedure','Which court, hearing, government, property-transfer or company procedures did you work with?'],
     ['legalClientWork','What direct client communication or coordination did you personally handle?'],
     ['legalNegotiations','Did you take part in negotiations or consultations? If yes, what was your role?'],
     ['legalSystems','Which case-management, document-management, research or e-discovery tools did you use?'],
@@ -654,11 +655,11 @@ const WORK_HISTORY_BANKS = {
     ['logisticsTasks','Which logistics tasks did you personally perform?'],
     ['planningDispatch','Did you plan routes, schedules or dispatches?'],
     ['receivingPicking','Did you handle receiving, picking, packing or inventory control?'],
-    ['logisticsSystems','Which WMS, TMS, ERP or tracking systems did you use?'],
+    ['logisticsSystems','Which warehouse, transport, business-management or tracking software did you use? Give the names if you remember them.'],
     ['logisticsCompliance','Which transport, customs or operating requirements applied?'],
     ['safetyDangerousGoods','Did your work involve safety rules or dangerous-goods controls?'],
     ['logisticsPartners','Which carriers, clearing agents, suppliers or customers did you coordinate?'],
-    ['logisticsKpis','Which logistics KPIs did you monitor?'],
+    ['logisticsKpis','Which logistics performance measures did you monitor?'],
     ['logisticsResults','What delivery, cost, service or inventory results did you achieve?'],
     ['logisticsEvidence','How were those results measured?'],
     ['logisticsAuthority','Which dispatch, routing or operational decisions could you make?'],
@@ -697,7 +698,7 @@ const WORK_HISTORY_BANKS = {
     ['educationGovernance','Which curriculum, safeguarding or quality requirements applied?'],
     ['educationOutcomes','What learner or programme outcomes can you evidence?'],
     ['educationCredentials','What exact teaching qualifications and subject specialisations do you hold?'],
-    ['teacherRegistration','Do you hold SACE registration or another relevant professional registration?'],
+    ['teacherRegistration','Are you registered with the South African Council for Educators (SACE) or another relevant professional body?'],
   ],
   trades: [
     ['tradeSpecialism','What trade or technical specialisation do you work in?'],
@@ -748,7 +749,7 @@ const WORK_HISTORY_BANKS = {
     ['hospitalityFunctions','Which operational functions did you personally handle?'],
     ['hospitalityVolume','How many guests, covers, rooms or bookings did you typically handle?'],
     ['hospitalityEvents','How many events or functions did you coordinate, if applicable?'],
-    ['hospitalitySystems','Which booking, POS or property-management systems did you use?'],
+    ['hospitalitySystems','Which booking, till or property-management software did you use?'],
     ['hospitalityStockSystems','Did you use stock or inventory systems? Which ones?'],
     ['hospitalityTeam','How many staff did you supervise or coordinate?'],
     ['hospitalityTraining','Did you train or coach hospitality staff?'],
@@ -844,7 +845,7 @@ const WORK_HISTORY_BANKS = {
     ['technologyRequirements','Did you gather or define technical or user requirements?'],
     ['technologyDesign','Did you produce technical designs or architecture?'],
     ['technologyStack','Which programming languages, frameworks, platforms or specialist tools did you use?'],
-    ['technologyData','Which databases, data platforms or APIs did you work with?'],
+    ['technologyData','Which databases, data platforms or software connections did you work with?'],
     ['technologyTesting','What testing or quality-assurance work did you perform?'],
     ['technologyDeployment','Did you deploy or release software or system changes?'],
     ['technologyOperations','Did you support live systems or production operations?'],
@@ -872,8 +873,8 @@ const WORK_HISTORY_BANKS = {
     ['realEstatePeriod','Over what period were those transactions completed?'],
     ['realEstateNegotiation','What negotiation work did you personally perform?'],
     ['realEstateDueDiligence','Did you coordinate due diligence or transaction documentation?'],
-    ['realEstateSystems','Which CRM, listing portals or transaction systems did you use?'],
-    ['realEstateCompliance','Which FICA, mandate, disclosure or consumer-protection requirements applied?'],
+    ['realEstateSystems','Which customer-record systems, property-listing websites or transaction systems did you use?'],
+    ['realEstateCompliance','Which customer identity checks, written permissions, information disclosures or consumer-protection rules applied?'],
     ['realEstateResults','What verified commission, sales, rental or client-retention results can you provide?'],
     ['realEstateCredentials','What exact property practitioner registration or fidelity fund certificate status do you hold?'],
     ['realEstateAuthority','Which mandates, representations or transaction documents were you authorised to sign?'],
@@ -886,14 +887,14 @@ const WORK_HISTORY_BANKS = {
     ['safetyRiskAssessments','Did you conduct or assist with hazard identification and risk assessments? Which methods did you use?'],
     ['safetyInspections','Which workplace, equipment or site inspections did you personally conduct?'],
     ['safetyIncidents','Did you investigate incidents, near misses or occupational injuries? What was your role?'],
-    ['safetyLegal','Which OHS laws, regulations, standards or client requirements did you apply?'],
+    ['safetyLegal','Which workplace health and safety laws, rules or client requirements did you follow?'],
     ['safetySystems','Which safety management systems, registers or reporting tools did you use?'],
     ['safetyTraining','Did you deliver inductions, toolbox talks or other safety training?'],
-    ['safetyAudits','Did you conduct or support internal, client or regulatory safety audits?'],
+    ['safetyAudits','Did you carry out or help with workplace safety checks, including checks required by law or a government body?'],
     ['safetyEmergency','What emergency preparedness, evacuation or response duties did you hold?'],
     ['safetyContractors','How did you monitor contractor or subcontractor safety compliance?'],
     ['safetyCorrectiveActions','How did you track corrective actions and verify that hazards were controlled?'],
-    ['safetyCredentials','Which exact OHS qualifications, certificates or professional registrations do you hold?'],
+    ['safetyCredentials','Which workplace health and safety qualifications, certificates or professional registrations do you hold?'],
     ['safetyAuthority','What could you stop, approve or escalate, and who held final accountability?'],
     ['safetyOutcomes','What measurable improvements in incidents, compliance or risk reduction can you evidence?']
   ],
@@ -913,7 +914,7 @@ const WORK_HISTORY_BANKS = {
     ['miningEnvironment','What environmental, rehabilitation, water or waste controls applied to your work?'],
     ['miningTeam','Which crews, contractors or technical teams did you work with or supervise?'],
     ['miningAuthority','Which operational or safety decisions could you make independently, and what required authorisation?'],
-    ['miningCredentials','Which exact mining-related qualifications, licences, certificates or statutory appointments do you hold?'],
+    ['miningCredentials','Which mining qualifications, licences, certificates or officially required roles do you hold?'],
     ['miningOutcomes','What production, safety, quality or cost outcomes can you demonstrate?']
   ],
   infrastructure: [
@@ -929,7 +930,7 @@ const WORK_HISTORY_BANKS = {
     ['infrastructureQuality','Which quality checks, testing, commissioning or handover activities did you handle?'],
     ['infrastructureSafety','Which public, worker or site safety controls applied to your work?'],
     ['infrastructureStakeholders','Which communities, utilities, consultants, contractors or government bodies did you work with?'],
-    ['infrastructureCompliance','Which technical, environmental, procurement or statutory requirements applied?'],
+    ['infrastructureCompliance','Which technical, environmental, purchasing or legal requirements applied?'],
     ['infrastructureAuthority','What could you approve, instruct, certify or sign off, and what required another authority?'],
     ['infrastructureCredentials','Which exact technical qualifications, trade licences or professional registrations do you hold?'],
     ['infrastructureOutcomes','What service-delivery, reliability, quality, cost or completion outcomes can you evidence?']
@@ -944,7 +945,7 @@ const WORK_HISTORY_BANKS = {
     ['ngoFunding','Did you work with grants, donors, fundraising or proposal development? What was your role?'],
     ['ngoBudget','Did you manage, monitor or report on a programme budget? What value or scope?'],
     ['ngoMonitoring','Which monitoring, evaluation, accountability or learning methods and indicators did you use?'],
-    ['ngoReporting','Which donor, funder, board or statutory reports did you prepare?'],
+    ['ngoReporting','Which reports did you prepare for donors, funders, the board or government?'],
     ['ngoPartnerships','Which community groups, government departments, donors or partner organisations did you coordinate with?'],
     ['ngoSafeguarding','What safeguarding, consent, confidentiality or vulnerable-person protection procedures applied?'],
     ['ngoCompliance','Which grant conditions, organisational policies or regulatory requirements did you follow?'],
@@ -973,15 +974,15 @@ const WORK_HISTORY_BANKS = {
     ['governmentSphere','Was the employer a national department, provincial department, municipality, public entity, state-owned company or another public institution?'],
     ['governmentDepartment','Which department, directorate or public-service function did you work in?'],
     ['governmentRole','What was your exact job title, occupational level if known, and personal responsibility?'],
-    ['governmentMandate','Which public service, statutory mandate or government programme did your work support?'],
+    ['governmentMandate','Which public service, government responsibility or programme did your work support?'],
     ['governmentServiceUsers','Which members of the public, communities, businesses or internal clients did you serve?'],
     ['governmentWorkload','What volume of applications, cases, transactions, sites or service requests did you handle?'],
     ['governmentProcesses','Which administrative, operational, technical or frontline processes did you personally perform?'],
     ['governmentPolicy','Which legislation, regulations, policies or departmental procedures guided your work?'],
     ['governmentSystems','Which government, case-management, financial, records or service-delivery systems did you use?'],
-    ['governmentProcurement','Did your role involve SCM, tenders, quotations, contract administration or supplier monitoring? Describe your exact part.'],
+    ['governmentProcurement','Did your role involve supply chain management (SCM), tenders, quotations, managing contracts or checking suppliers? Describe your exact part.'],
     ['governmentBudget','Did you prepare, monitor or report on public budgets or expenditure? What was your level of responsibility?'],
-    ['governmentReporting','Which management, performance, statutory or audit reports did you prepare?'],
+    ['governmentReporting','Which management, performance, legally required or audit reports did you prepare?'],
     ['governmentStakeholders','Which other departments, municipalities, public entities or community stakeholders did you work with?'],
     ['governmentControls','What records, audit trails, ethics, transparency or access-to-information controls applied?'],
     ['governmentAuthority','Which decisions could you make or recommend, and which required delegated authority or approval?'],
@@ -1034,13 +1035,13 @@ const WORK_HISTORY_BANKS = {
     ['manufacturingShifts','How many shifts or production lines were in your scope?'],
     ['manufacturingRole','What was your exact role in production or operations?'],
     ['manufacturingResponsibilities','Which production, maintenance, quality or planning tasks did you personally own?'],
-    ['manufacturingSystems','Which ERP, MES, SCADA or maintenance systems did you use?'],
+    ['manufacturingSystems','Which factory or maintenance systems did you use, such as enterprise resource planning (ERP), manufacturing execution systems (MES) or supervisory control and data acquisition (SCADA)?'],
     ['manufacturingMethods','Which lean, Six Sigma, 5S or continuous-improvement methods did you apply?'],
     ['manufacturingQuality','Which quality inspections or tests did you perform or manage?'],
-    ['manufacturingTraceability','Did you manage traceability or non-conformance records?'],
+    ['manufacturingTraceability','Did you keep records to trace products or record problems that did not meet quality standards?'],
     ['manufacturingSafety','Which machine-safety or occupational-health controls applied?'],
     ['manufacturingEnvironment','What environmental or hazardous-material controls applied?'],
-    ['manufacturingMetrics','Which yield, scrap, downtime, throughput or OEE measures did you monitor?'],
+    ['manufacturingMetrics','Which production measures did you monitor, such as output, waste, downtime or how well machines were running?'],
     ['manufacturingOutcomes','What verified productivity, quality, safety or cost improvements did you contribute to?'],
     ['manufacturingAuthority','Which production, maintenance or shutdown decisions could you make independently?'],
   ],
@@ -1139,13 +1140,13 @@ const WORK_HISTORY_BANKS = {
     ['securityIncidentResponse','What was your role when a security incident occurred?'],
     ['securityInvestigations','Did you conduct or assist with investigations?'],
     ['securityRiskAssessment','Did you conduct security risk assessments?'],
-    ['securitySystems','Which CCTV, alarm or access-control systems did you use?'],
+    ['securitySystems','Which security cameras, alarm or entry-control systems did you use?'],
     ['securityEvidence','Did you preserve or handle evidence or incident records?'],
     ['securityProcedures','Which legal requirements or emergency procedures did you follow?'],
     ['securityLeadership','Did you supervise or train security officers?'],
     ['securityReporting','Which incident or client reports did you prepare?'],
     ['securityOutcomes','What verified safety, loss-prevention or response-time outcomes can you evidence?'],
-    ['securityCredentials','What exact PSIRA grade or other relevant certificates do you hold?'],
+    ['securityCredentials','What grade or certificates do you hold from the Private Security Industry Regulatory Authority (PSIRA), or another relevant body?'],
     ['securityAuthority','What actions were you authorised to take, and when were you required to escalate?'],
   ],
   administration: [
@@ -1198,7 +1199,7 @@ const WORK_HISTORY_BANKS = {
     ['agriCompliance','Which animal-welfare, food-safety or chemical-handling standards applied?'],
     ['agriEnvironment','What environmental or water-management requirements did you follow?'],
     ['agriCommercial','Did you manage input costs, yields, procurement or sales?'],
-    ['agriSystems','Which farm-management, GPS, inventory or traceability systems did you use?'],
+    ['agriSystems','Which farm-management tools, GPS (satellite location), stock records or product-tracking systems did you use?'],
     ['agriOutcomes','What verified yield, quality, animal-health or efficiency outcomes can you evidence?'],
     ['agriAuthority','Which operational or treatment decisions could you make independently?'],
     ['agriEscalation','Which decisions required an agronomist, veterinarian or manager?'],
@@ -1288,7 +1289,7 @@ const WORK_HISTORY_BANKS = {
     ['emergencyProtocols','Which incident command, dispatch, triage, fireground, rescue or disaster protocols did you follow?'],
     ['emergencyEquipment','Which vehicles, communications systems and specialist equipment were you trained and authorised to use?'],
     ['emergencyMedicalScope','If you provided patient care, what was your exact registered or certified scope and level of practice?'],
-    ['emergencySafety','How did you manage scene safety, PPE, hazards and risks to the public and colleagues?'],
+    ['emergencySafety','How did you keep the scene safe, including personal protective equipment (PPE), hazards and risks to the public and colleagues?'],
     ['emergencyRecords','Which incident reports, patient records, dispatch logs or statutory records did you complete?'],
     ['emergencyTeamwork','Which agencies, hospitals, police, municipalities or other responders did you coordinate with?'],
     ['emergencyCredentials','Which current registrations, licences, certificates and response training do you hold?'],
@@ -1405,7 +1406,7 @@ const WORK_HISTORY_BANKS = {
     ['cleaningMachinery','Were you trained or authorised to operate floor machines, pressure washers, lifts or other specialist equipment?'],
     ['cleaningSupervision','Did you allocate work, supervise cleaners, train staff or check attendance? State the team size.'],
     ['cleaningStock','Did you control cleaning stock, issue supplies or report shortages?'],
-    ['cleaningSafety','How did you manage wet-floor risks, PPE, chemical exposure, sharps or other site hazards?'],
+    ['cleaningSafety','How did you manage wet-floor risks, personal protective equipment (PPE), chemical exposure, sharp objects or other site hazards?'],
     ['cleaningOutcomes','What service quality, inspection, productivity or customer results can you describe?']
   ],
   warehouseOperations: [
@@ -1414,7 +1415,7 @@ const WORK_HISTORY_BANKS = {
     ['warehouseGoods','What products, materials or stock categories did you handle?'],
     ['warehouseFlow','Which processes did you personally handle: receiving, put-away, replenishment, picking, packing, dispatch or returns?'],
     ['warehouseVolume','What approximate order, item, pallet or shipment volumes did you process per shift or day?'],
-    ['warehouseSystems','Which WMS, ERP, barcode-scanning or stock-control systems did you use?'],
+    ['warehouseSystems','Which warehouse, business-management, barcode-scanning or stock-control software did you use?'],
     ['warehouseAccuracy','How were picking accuracy, stock accuracy or order completeness measured?'],
     ['warehouseEquipment','Which equipment did you operate, and what licences or authorisations did you hold?'],
     ['warehouseInventory','Did you conduct cycle counts, stocktakes, investigate variances or manage expiry and batch controls?'],
@@ -1427,17 +1428,17 @@ const WORK_HISTORY_BANKS = {
   facilitiesManagement: [
     ['facilitiesPortfolio','What type and scale of facilities did you support: offices, campuses, hospitals, shopping centres, industrial sites, residential buildings or public facilities?'],
     ['facilitiesRole','What was your exact facilities, building-operations or maintenance role?'],
-    ['facilitiesAssets','Which building systems and assets were within your scope: HVAC, lifts, generators, electrical, plumbing, fire systems, access control or building fabric?'],
+    ['facilitiesAssets','Which building systems were you responsible for: heating, ventilation and air conditioning (HVAC), lifts, generators, electrical systems, plumbing, fire systems, entry control or the building itself?'],
     ['facilitiesServices','Which hard or soft services did you manage or coordinate, such as maintenance, cleaning, security, landscaping or waste?'],
     ['facilitiesMaintenance','How did you plan, log, prioritise and close preventive and reactive maintenance work?'],
     ['facilitiesContractors','Which contractors or service providers did you coordinate, and how did you monitor their performance?'],
     ['facilitiesCompliance','Which statutory inspections, certificates, health and safety requirements or building compliance duties applied?'],
     ['facilitiesBudgets','Did you manage operating budgets, maintenance spend, quotations, purchase orders or service contracts? State your authority.'],
-    ['facilitiesSystems','Which CAFM, CMMS, building-management, access-control or helpdesk systems did you use?'],
+    ['facilitiesSystems','Which building, maintenance, entry-control or helpdesk software did you use?'],
     ['facilitiesIncidents','How did you respond to breakdowns, outages, leaks, fire-system faults or other facility incidents?'],
     ['facilitiesOccupants','How did you handle tenant, employee, customer or public-service requests and complaints?'],
     ['facilitiesTeam','How many technicians, cleaners, security staff or contractors did you coordinate or supervise?'],
-    ['facilitiesPerformance','Which service levels, uptime, response times, energy use or maintenance KPIs did you monitor?'],
+    ['facilitiesPerformance','Which service standards, operating time, response times, energy use or maintenance measures did you monitor?'],
     ['facilitiesAuthority','Which work could you approve or sign off, and what required a competent person or senior approval?'],
     ['facilitiesOutcomes','What measurable improvements in uptime, safety, cost, compliance or service did you achieve?']
   ],
@@ -1450,7 +1451,7 @@ const WORK_HISTORY_BANKS = {
     ['wasteEquipment','Which vehicles, plant, machinery or specialist equipment did you operate?'],
     ['wasteRecords','Which weighbridge, manifest, tracking or waste-transfer records did you complete?'],
     ['wasteCompliance','Which permits, licences, waste classifications or environmental requirements applied to your work?'],
-    ['wasteSafety','How did you manage hazardous materials, PPE, exposure, spills, fire risks or site safety?'],
+    ['wasteSafety','How did you manage dangerous materials, personal protective equipment (PPE), exposure, spills, fire risks or site safety?'],
     ['wasteEnvironmental','How did you prevent pollution, contamination, illegal dumping or damage to the environment?'],
     ['wasteCustomers','Did you coordinate with municipalities, businesses, residents, contractors or recycling partners?'],
     ['wasteTeam','Did you allocate routes, supervise teams or monitor contractor performance? State the team size.'],
@@ -1467,12 +1468,12 @@ const WORK_HISTORY_BANKS = {
     ['insuranceUnderwriting','Did you gather risk information, assess risks, apply underwriting rules or recommend terms? Describe your authority.'],
     ['insuranceClaims','Did you register, assess, investigate, validate, negotiate or settle claims? Which steps were yours?'],
     ['insuranceBrokerService','If you worked in a brokerage, how did you obtain quotations, compare cover, advise within your authorised role or service renewals?'],
-    ['insuranceSystems','Which policy administration, broker, claims, rating or CRM systems did you use?'],
-    ['insuranceCompliance','Which FAIS, PPR, TCF, FICA/KYC, POPIA or insurer-specific requirements applied to your work?'],
+    ['insuranceSystems','Which insurance policy, broker, claims, pricing or customer-record systems did you use?'],
+    ['insuranceCompliance','Which rules applied to your work: financial-advice and insurance rules, customer identity checks, fair treatment of customers, protection of personal information or insurer-specific requirements?'],
     ['insuranceConduct','How did you handle disclosures, exclusions, complaints, cancellations or vulnerable customers?'],
     ['insuranceFraud','Did you identify or refer suspected fraud, non-disclosure or unusual claims? What was your role?'],
     ['insuranceTargets','Were you measured on sales, retention, loss ratio, claims turnaround, quality or service targets?'],
-    ['insuranceCredentials','What exact RE exams, class-of-business training, product-specific training or regulatory status do you hold?'],
+    ['insuranceCredentials','Which financial-services regulatory exams (RE), product training or professional registrations have you completed?'],
     ['insuranceAuthority','What could you quote, recommend, bind, decline, amend or settle independently, and what needed approval?'],
     ['insuranceOutcomes','What measurable results in retention, turnaround, quality, portfolio performance or customer service can you evidence?']
   ],
@@ -1692,9 +1693,9 @@ const GUIDED_INTERVIEW_PROMPTS = {
   reporting: 'Did you prepare or present reports to management? Reply YES or NO.',
   decisionAuthority: 'Could you make some decisions yourself, or did most decisions need a manager’s approval? Reply SELF, APPROVAL, or BOTH.',
   coreResponsibilities: 'Which best describes your work: doing the task yourself, helping someone else, supervising others, or being accountable for the result?',
-  industryAndEnvironment: 'Which type of operation was it: FMCG wholesaler, supermarket, convenience retailer, factory, office or something else?',
+  industryAndEnvironment: 'Which type of operation was it: fast-moving consumer goods (FMCG) wholesaler, supermarket, convenience retailer, factory, office or something else?',
   customerSegments: 'Did you mainly serve business customers, walk-in customers, or both?',
-  workEnvironment: 'Was this a shop, supermarket, FMCG wholesaler, factory, office, site or another workplace?'
+  workEnvironment: 'Was this a shop, supermarket, fast-moving consumer goods (FMCG) wholesaler, factory, office, site or another workplace?'
 };
 function isRetailTarget(profile = {}) {
   const role = String(profile.targetRole || '').toLowerCase();
@@ -1834,7 +1835,7 @@ const INTERVIEW_ANSWER_OPTIONS = {
   reporting: 'daily sales; stock; staff; finance; operational reports; verbal updates; written reports',
   decisionAuthority: 'made decisions independently; recommended and senior approved; worked within delegated limits; a combination',
   coreResponsibilities: 'performed tasks personally; assisted; supervised others; managed the process; accountable for the outcome',
-  industryAndEnvironment: 'FMCG wholesaler; supermarket; convenience retailer; specialist store; factory; office; site; another setting',
+  industryAndEnvironment: 'fast-moving consumer goods (FMCG) wholesaler; supermarket; convenience retailer; specialist store; factory; office; site; another setting',
   workArrangement: 'permanent; temporary; contract; self-employed; freelance/gig; seasonal; informal; apprenticeship; internship; volunteering',
   employerAndTitle: 'company or business name; exact job title; department or branch; acting or relief title if applicable',
   dates: 'start month and year; end month and year; approximate dates if exact months are not remembered',
@@ -1896,7 +1897,7 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   return `Work experience: ${item.prompt}${choices}\n\nReply SKIP to leave this detail out, or DONE to save what we have.`;
 }
 
-export const EDUCATION_UPDATE_QUESTION = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. You can reply SKIP if you do not want to change the saved education details.';
+export const EDUCATION_UPDATE_QUESTION = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include a National Qualifications Framework (NQF) level only if you have checked it. You can reply SKIP if you do not want to change the saved education details.';
 
 export function getJobSeekerCurrentQuestion(step) {
   return QUESTIONS[String(step || '')] || null;
@@ -1964,7 +1965,7 @@ export function getJobSeekerAnswerContract(step) {
 
 const SKIP = /^(skip|none|not applicable|n\/a|prefer not to say|prefer not to disclose)$/i;
 const YES = /^(yes|y|yeah|yep|i do|i have)$/i;
-const NO = /^(no|n|nope|i don't|i do not|i have not)$/i;
+const NO = /^(no|n|nope|i do not|i do not|i have not)$/i;
 
 /**
  * CV-first onboarding is for genuinely new candidates. A durable candidate
@@ -2029,7 +2030,7 @@ export class JobSeekerOnboardingEngine {
       return { text: '⏸️ Your progress is saved. Reply RESUME when you are ready to continue.' };
     }
     if (state.isPaused) {
-      if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME to continue.' };
+      if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME whenever you’d like to continue.' };
       state.isPaused = false;
       await this.saveOnboardingState(waId, state);
       return { text: `▶️ Welcome back. ${QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT}` };
@@ -2104,7 +2105,7 @@ export class JobSeekerOnboardingEngine {
         return { completed: true, profileUpdateCompleted: true, candidateProfile: { ...state.data }, text: 'Your work-history details have been saved to your job profile. I have kept your responsibilities and approval limits exactly as you described them.' };
       };
       if (/^done$/i.test(input)) return finish();
-      if (/^(give me options|options|help me answer|i don't know how to answer|i do not know how to answer|not sure how to answer)$/i.test(input)) {
+      if (/^(give me options|options|help me answer|i do not know how to answer|i do not know how to answer|not sure how to answer)$/i.test(input)) {
         const current = interview.questions[interview.index];
         if (!current) return finish();
         interview.communicationStyle = 'GUIDED';

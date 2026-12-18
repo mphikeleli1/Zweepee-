@@ -12,7 +12,7 @@ export class RuleBookDataLoader {
       problem: options.problem || '',
       core_functions: options.core_functions || [],
       price_fetchers: options.price_fetchers || [],
-      boundary: options.boundary || 'mrAI prepares, routes, evidences. Registered professional certifies/advises.',
+      boundary: options.boundary || 'mrAI helps organise and prepare the work. A suitably qualified professional provides advice and signs off work that requires professional judgement.',
       monetisation: options.monetisation || 'free or flat preparation fee',
       line: options.line || '',
       evidence_chain: options.evidence_chain || [],
@@ -71,7 +71,7 @@ export class AgentFactory {
 
   collectData(agentId, data) {
     const record = this.drafts.get(agentId);
-    if (!record) throw new Error(`Draft agent ${agentId} not found`);
+    if (!record) throw new Error("I couldn't find the saved business setup.");
 
     const agent = record.agent;
     if (data.location) agent.location = { ...agent.location, ...data.location };
@@ -88,9 +88,9 @@ export class AgentFactory {
     agent.status = 'VALIDATING';
     const errors = [];
 
-    if (!agent.name || agent.name.trim().length === 0) errors.push('Business name is required');
-    if (!agent.ownerUserId) errors.push('Owner user ID is required');
-    if (!agent.catalog || agent.catalog.length === 0) errors.push('Catalog must have at least one product/service');
+    if (!agent.name || agent.name.trim().length === 0) errors.push('Add the business name');
+    if (!agent.ownerUserId) errors.push('Tell me who owns this business');
+    if (!agent.catalog || agent.catalog.length === 0) errors.push('Add at least one product or service before continuing');
 
     if (errors.length > 0) {
       agent.status = 'COLLECTING';
@@ -102,11 +102,11 @@ export class AgentFactory {
 
   activate(agentId) {
     const record = this.drafts.get(agentId);
-    if (!record) throw new Error(`Draft agent ${agentId} not found`);
+    if (!record) throw new Error("I couldn't find the saved business setup.");
 
     const validation = this.validateConfig(record.agent);
     if (!validation.valid) {
-      throw new Error(`Validation failed: ${validation.errors.join(', ')}`);
+      throw new Error(`Some details are missing or need correcting: ${validation.errors.join(', ')}`);
     }
 
     record.agent.status = 'ACTIVE';

@@ -47,7 +47,7 @@ function questionFor(pack, stage) {
     index: null,
     question: {
       questionId: 'application:review',
-      text: 'Have you inspected the tailored CV, cover letter and every employer answer for this specific vacancy? Reply YES only when you have checked them, or NO if you need more time.',
+      text: 'Have you checked the CV, cover letter and all answers for this job? Reply YES when you’ve checked everything, or NO if you need more time.',
       answerContract: { type: 'choice', values: ['yes', 'no'] }
     }
   };
@@ -548,12 +548,12 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         const correctionQuestion = selected
           ? {
               questionId: 'application-correction:answer',
-              text: 'Please send the replacement answer for employer question ' + selected.questionNumber + ': ' + selected.question,
+              text: 'Please send the new answer to question ' + selected.questionNumber + ': ' + selected.question,
               answerContract: { type: 'free_text', maxLength: 2000 }
             }
           : {
               questionId: 'application-correction:target',
-              text: 'Which employer screening question number do you want to correct? Reply with its number.',
+              text: 'Which employer question would you like to change? Reply with its number.',
               answerContract: { type: 'free_text', maxLength: 12 }
             };
         const correctionJourneyId = 'application-correction-' + task.taskId;
@@ -964,13 +964,13 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           data.stage = 'AWAITING_CANDIDATE_PACK_REVIEW';
           nextQuestion = {
             questionId: 'application:pack-review:' + pending.applicationRef,
-            text: 'Your complete application pack for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + ' has been delivered. Please inspect the attached vacancy-specific CV, cover letter and screening answers. If everything is accurate, reply PACK REVIEWED ' + pending.applicationRef + '. This only confirms that you reviewed the pack; it does not submit an application. If anything is wrong, request a correction. Nothing has been sent to the employer.',
+            text: 'Your application documents for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + ' are ready. Please check the attached CV, cover letter and answers to the employer’s questions. If everything is accurate, reply DOCUMENTS CHECKED ' + pending.applicationRef + '. This only confirms that you’ve checked the documents. It does not send an application. If anything is wrong, ask me to correct it. Nothing has been sent to the employer.',
             answerContract: { type: 'free_text', maxLength: 100 }
           };
           outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW';
         }
       } else if (stage === 'AWAITING_CANDIDATE_PACK_REVIEW') {
-        const match = clean(answer, 100).match(/^PACK REVIEWED (MR-[A-Z0-9-]+)$/i);
+        const match = clean(answer, 100).match(/^(?:DOCUMENTS CHECKED|PACK REVIEWED) (MR-[A-Z0-9-]+)$/i);
         if (!match || match[1].toUpperCase() !== data.applicationRef) {
           return fail('APPLICATION_PACK_REVIEW_CONFIRMATION_REQUIRED', {
             applicationReference: data.applicationRef
@@ -985,7 +985,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         data.stage = 'AWAITING_APPLICATION_APPROVAL';
         nextQuestion = {
           questionId: 'application:approval:' + data.applicationRef,
-          text: 'You confirmed that you reviewed the application pack. To authorise only this application, reply APPROVE ' +
+          text: 'You’ve confirmed that you’ve checked the documents. To approve this application only, reply APPROVE ' +
             data.applicationRef + '. To decline only this application, reply DECLINE ' +
             data.applicationRef + '. A plain YES is not approval. Nothing is submitted until the exact approval is confirmed.',
           answerContract: { type: 'free_text', maxLength: 100 }

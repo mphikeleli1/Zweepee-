@@ -9,24 +9,24 @@ const text = (value, max = 1800) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
 const OUTCOME_MESSAGES = Object.freeze({
-  NO_TASKS: "I couldn't confidently identify a request. Could you tell me what you'd like me to do?",
-  CLARIFICATION_REQUIRED: "I may have misunderstood. Could you rephrase what you'd like me to do?",
-  EXPLAIN_PENDING_QUESTION: "You're in the middle of a saved task. Here's the current question:",
-  STALE_MESSAGE_CLARIFICATION_REQUIRED: "That message may relate to an earlier question. Please answer the current question:",
-  ANSWER_ARRIVED_AFTER_QUESTION_CHANGED: "That task has moved on. Please answer the current question:",
-  INBOUND_EVENT_TASK_QUEUED: "I've saved your new request. I'll continue it after the current task.",
+  NO_TASKS: "I couldn't tell what you'd like me to do. Could you explain it another way?",
+  CLARIFICATION_REQUIRED: "I may have misunderstood. Could you say that another way?",
+  EXPLAIN_PENDING_QUESTION: "You're part-way through something we saved. Here's the question we're up to:",
+  STALE_MESSAGE_CLARIFICATION_REQUIRED: "Your message may be an answer to an earlier question. Please answer this one first:",
+  ANSWER_ARRIVED_AFTER_QUESTION_CHANGED: "We've moved to the next question. Please answer this one:",
+  INBOUND_EVENT_TASK_QUEUED: "I've saved your new request. I'll come back to it when I'm finished with the current request.",
   TASKS_CREATED: "I've received your request and saved it.",
-  TASKS_CREATED_JOURNEY_PARKED: "I've saved your new request and safely paused the previous task.",
-  TASKS_CREATED_JOURNEY_PARK_PENDING: "I've saved your request, but the previous task needs a state check before I continue. Nothing has been discarded.",
-  INBOUND_EVENT_RECOVERED: "I've safely recovered your request and continued from its saved state."
+  TASKS_CREATED_JOURNEY_PARKED: "I've saved your new request and safely paused the previous request.",
+  TASKS_CREATED_JOURNEY_PARK_PENDING: "I've saved your request. I need to check where we left off on the earlier request before continuing. Nothing has been lost.",
+  INBOUND_EVENT_RECOVERED: "I've restored your request and continued from where we left off."
 });
 
 const SAFE_FAILURE_MESSAGES = Object.freeze({
-  CAPABILITY_ADAPTER_UNAVAILABLE: "I understand what you're asking, but that service is not connected to the new assistant yet. Your request has not been actioned.",
-  CAPABILITY_INTENT_UNSUPPORTED: "I understand the request, but that operation is not enabled yet. Nothing has been actioned.",
-  CORE_V2_DEPENDENCY_UNAVAILABLE: "The assistant is temporarily unable to access its task service. Nothing has been actioned; please try again shortly.",
-  INTERPRETATION_FAILED_CLOSED: "I couldn't safely understand that request. Nothing has been actioned. Please rephrase it.",
-  INBOUND_EVENT_RECOVERY_REQUIRED: "Your request is saved, but its outcome needs checking before it can safely continue. It will not be submitted twice."
+  CAPABILITY_ADAPTER_UNAVAILABLE: "This service is not connected to mrAI yet, so I haven't done anything.",
+  CAPABILITY_INTENT_UNSUPPORTED: "I understand what you'd like, but mrAI can't do that yet. Nothing has been changed.",
+  CORE_V2_DEPENDENCY_UNAVAILABLE: "mrAI can't reach the service it needs right now. Nothing has been changed. Please try again shortly.",
+  INTERPRETATION_FAILED_CLOSED: "I couldn't understand your request well enough to act. Nothing has been changed. Please say it another way.",
+  INBOUND_EVENT_RECOVERY_REQUIRED: "I've saved your request. I need to check what happened before trying again, so I don't repeat something that may already be done."
 });
 
 function questionText(result) {
@@ -46,7 +46,7 @@ export function renderWhatsAppCoreOutcome(result) {
   const outcome = text(result?.outcome, 100) || null;
   if (!result || typeof result !== 'object') {
     return {
-      text: "I couldn't confirm the status of that request. Please try again shortly.",
+      text: "I couldn't check what happened to that request. Please try again shortly.",
       handled: true, outcome: null, retrySafe: true
     };
   }
@@ -73,8 +73,8 @@ export function renderWhatsAppCoreOutcome(result) {
   const code = text(result.code, 120);
   const safeMessage = SAFE_FAILURE_MESSAGES[code] ||
     (result.retrySafe === true
-      ? "Your request is safely held while I check its status. I won't repeat an action that may already have happened."
-      : "I couldn't complete that request safely. Nothing has been reported as completed.");
+      ? "Your request is safely held while I check what happened. I won't repeat an action that may already have happened."
+      : "I couldn't complete that safely. I won't say it's done when I can't confirm that.");
   return {
     text: safeMessage,
     handled: true,

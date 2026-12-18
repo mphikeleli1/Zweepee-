@@ -253,3 +253,35 @@ test('account deletion is a Core intent with a deterministic privacy capability'
   assert.equal(capability.capabilityId, 'privacy.account_management');
   assert.ok(capability.featureIds.includes('privacy.account_management'));
 });
+
+
+test('professional practice setup is a grounded project-management request with exact practice entities', () => {
+  const request = 'Set up my geology consultancy TerraWorks as an independent geologist';
+  const values = [
+    ['operation', 'Set up'],
+    ['profession', 'geologist'],
+    ['practice_model', 'independent geologist'],
+    ['practice_name', 'TerraWorks']
+  ];
+  const entities = values.map(([type, value]) => {
+    const start = request.indexOf(value);
+    return { type, value, evidence: { start, end: start + value.length, text: value } };
+  });
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'professional-practice-setup',
+    language: 'en',
+    tasks: [{
+      taskId: 'practice-setup-task',
+      intent: 'PROJECT_MANAGEMENT',
+      evidence: [{ start: 0, end: request.length, text: request }],
+      entities,
+      missing: [],
+      confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, request, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.value.tasks[0].entities.map((item) => item.type), values.map(([type]) => type));
+  assert.equal(DEFAULT_CAPABILITY_REGISTRY.getByIntent('PROJECT_MANAGEMENT').capabilityId, 'work.project-management');
+});

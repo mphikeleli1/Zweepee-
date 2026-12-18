@@ -4,22 +4,22 @@
  */
 
 const CUSTOMER_STATUS_MESSAGES = Object.freeze({
-  PENDING_RESTAURANT: 'Waiting for the restaurant to accept.',
-  ACCEPTED_BY_RESTAURANT: 'Restaurant accepted. Waiting for your payment.',
-  PAYMENT_PENDING: 'Waiting for Paystack to confirm your payment.',
-  PAID: 'Payment verified. Courier booking is pending.',
-  COURIER_BOOKED: 'Courier booked. Your order is being prepared for collection.',
-  PICKED_UP: 'Courier has collected your order.',
+  PENDING_RESTAURANT: 'Waiting for the restaurant to accept your order.',
+  ACCEPTED_BY_RESTAURANT: 'The restaurant accepted your order. Please pay to continue.',
+  PAYMENT_PENDING: 'Waiting for the payment service to confirm your payment.',
+  PAID: 'Your payment is confirmed. I’m arranging delivery.',
+  COURIER_BOOKED: 'A courier is booked. Your order is being prepared.',
+  PICKED_UP: 'The courier has collected your order.',
   IN_TRANSIT: 'Your order is on its way.',
   DELIVERED: 'Your order has been delivered.',
-  DELIVERY_FAILED: 'Courier reported a delivery problem. Support intervention is required.',
-  REJECTED_BY_RESTAURANT: 'Restaurant declined the order. No payment was taken.',
-  CANCELLED: 'Order request was cancelled.',
-  EXPIRED: 'The courier quote expired before payment was completed. No payment was taken.'
+  DELIVERY_FAILED: 'The courier reported a delivery problem. Support needs to help.',
+  REJECTED_BY_RESTAURANT: 'The restaurant couldn’t accept your order. No payment was taken.',
+  CANCELLED: 'Your order was cancelled.',
+  EXPIRED: 'The delivery price estimate expired before payment was completed. No payment was taken.'
 });
 
 const EXPIRED_PAYMENT_MESSAGE =
-  'The courier quote expired after the Paystack link was created. Do not pay the old link; it may still be active. If you already paid, do not pay again and contact support.';
+  'The delivery price estimate expired after the payment link was created. Do not pay the old link. It may still work. If you have already paid, do not pay again. Contact support.';
 
 /**
  * Formats only persisted order facts. The caller must first retrieve the order
@@ -42,7 +42,7 @@ export function getCustomerFoodOrderStatus(order, now = Date.now()) {
     status: typeof order.status === 'string' ? order.status : 'UNKNOWN',
     message: expiredUnpaidLink
       ? EXPIRED_PAYMENT_MESSAGE
-      : CUSTOMER_STATUS_MESSAGES[order.status] || 'We are checking the order.',
+      : CUSTOMER_STATUS_MESSAGES[order.status] || 'I’m checking your order.',
     courierEtaMinutes: order.courier_eta_minutes || null,
     courierTrackingUrl: order.courier_tracking_url || null,
     expiredUnpaidLink

@@ -212,7 +212,7 @@ test('application-pack journey persists screening answers, review and safe prepa
     const hex = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
     assert.equal(hex, artifact.sha256);
   }
-  assert.match(reviewed.journey.currentQuestion.text, new RegExp('PACK REVIEWED ' + reviewed.journey.data.applicationRef));
+  assert.match(reviewed.journey.currentQuestion.text, new RegExp('DOCUMENTS CHECKED ' + reviewed.journey.data.applicationRef));
   assert.equal(reviewed.journey.data.applicationRef.startsWith('MR-'), true);
 
   const notReviewed = await adapter.advance({
@@ -223,7 +223,7 @@ test('application-pack journey persists screening answers, review and safe prepa
 
   const confirmed = await adapter.advance({
     actorId: 'wa:27820000000', journey: reviewed.journey,
-    answer: 'PACK REVIEWED ' + reviewed.journey.data.applicationRef, now: 375
+    answer: 'DOCUMENTS CHECKED ' + reviewed.journey.data.applicationRef, now: 375
   });
   assert.equal(confirmed.ok, true);
   assert.equal(confirmed.outcome, 'APPLICATION_PACK_REVIEW_CONFIRMED_AWAITING_EXPLICIT_APPROVAL');
@@ -443,7 +443,7 @@ test('candidate can reapply to the same vacancy with a fresh application referen
   const firstRef = firstReview.journey.data.applicationRef;
   const firstConfirmed = await adapter.advance({
     actorId: 'wa:27820000000', journey: firstReview.journey,
-    answer: 'PACK REVIEWED ' + firstRef, now: 250
+    answer: 'DOCUMENTS CHECKED ' + firstRef, now: 250
   });
   assert.equal(firstConfirmed.ok, true, JSON.stringify(firstConfirmed));
   const declined = await adapter.advance({
@@ -464,7 +464,7 @@ test('candidate can reapply to the same vacancy with a fresh application referen
   assert.equal(db.applications.size, 2);
   const secondConfirmed = await adapter.advance({
     actorId: 'wa:27820000000', journey: secondReview.journey,
-    answer: 'PACK REVIEWED ' + secondReview.journey.data.applicationRef, now: 550
+    answer: 'DOCUMENTS CHECKED ' + secondReview.journey.data.applicationRef, now: 550
   });
   assert.notEqual(secondConfirmed.journey.data.applicationRef, firstRef);
   assert.notEqual(secondConfirmed.journey.data.applicationId, firstConfirmed.journey.data.applicationId);
@@ -489,7 +489,7 @@ test('application is not queued when its action-specific approval audit is unava
   });
   const confirmed = await adapter.advance({
     actorId: 'wa:27820000000', journey: reviewed.journey,
-    answer: 'PACK REVIEWED ' + reviewed.journey.data.applicationRef, now: 250
+    answer: 'DOCUMENTS CHECKED ' + reviewed.journey.data.applicationRef, now: 250
   });
   assert.equal(confirmed.ok, true, JSON.stringify(confirmed));
   const approval = await adapter.advance({

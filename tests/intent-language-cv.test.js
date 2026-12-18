@@ -108,3 +108,15 @@ test('active journey help prompt accepts natural wording, not only command phras
   assert.match(system, /recognise natural-language requests for help, explanation, examples, simpler wording/);
   assert.match(system, /Do not treat the help request as an answer/);
 });
+
+
+test('legacy interpreter prompt enforces mrAI plain-language rules', () => {
+  const system = buildMessages('Help me with my work')[0].content;
+  assert.match(system, /mrAI speaks human, thinks deeply and works precisely/);
+  assert.match(system, /natural, everyday language that is easy to understand/);
+  assert.match(system, /Never use technical jargon/);
+  assert.match(system, /Ask only one clear question at a time/);
+  assert.match(system, /Every message a person sees or hears must use plain, everyday language/);
+  assert.match(system, /whole platform, every profession, service, feature and channel/);
+  assert.match(system, /Never show internal intent names/);
+});

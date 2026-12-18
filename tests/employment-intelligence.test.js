@@ -145,3 +145,26 @@ test('batch semantic vacancy ranking falls back cleanly when Workers AI is unava
   assert.equal(result.status, 'AI_UNAVAILABLE');
   assert.deepEqual(result.rankings, []);
 });
+
+
+test('all employment AI features receive the shared platform-wide plain-language rules', async () => {
+  const systemPrompts = [];
+  const env = { AI: { run: async (_model, input) => {
+    systemPrompts.push(input.messages.find(message => message.role === 'system').content);
+    if (systemPrompts.length === 1) return { response: JSON.stringify({ requirementMatches: [], transferableSkills: [], gaps: [], followUpQuestions: [] }) };
+    if (systemPrompts.length === 2) return { response: JSON.stringify({ professionalSummary: 'Retail worker with customer service experience.', coverLetter: 'Dear Hiring Team, I am applying for this role.' }) };
+    return { response: JSON.stringify({ rankings: [{ vacancyId: 'v1', factIds: ['skills.0'], kind: 'direct', reason: 'Excel appears in the vacancy and candidate profile.', score: 80 }] }) };
+  } } };
+  const profile = { skills: ['Excel'], experienceAndSkills: 'Used Excel in an office.' };
+  await analyseEmploymentFitWithAI(env, profile, { title: 'Administrator', description: 'Excel skills required.' });
+  await draftEmploymentNarrativeWithAI(env, profile, { title: 'Administrator', description: 'Excel skills required.' });
+  await rankEmploymentVacanciesWithAI(env, profile, [{ vacancy_id: 'v1', title: 'Administrator', description: 'Excel skills required.' }]);
+  assert.ok(systemPrompts.length >= 3);
+  for (const prompt of systemPrompts) {
+    assert.match(prompt, /mrAI speaks human, thinks deeply and works precisely/);
+    assert.match(prompt, /Every message a person sees or hears must use natural, everyday language/);
+    assert.match(prompt, /Never expose technical jargon/);
+    assert.match(prompt, /Ask only one clear question at a time/);
+    assert.match(prompt, /whole platform, every profession, service, feature and channel/);
+  }
+});

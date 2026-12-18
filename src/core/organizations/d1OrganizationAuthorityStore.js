@@ -13,7 +13,8 @@ const OWNER_ADMIN_PERMISSIONS = [
   'business.manage',
   'membership.manage',
   'authority.manage',
-  'audit.read'
+  'audit.read',
+  'project.create'
 ];
 
 function validId(value) { return typeof value === 'string' && ID.test(value); }
@@ -54,6 +55,34 @@ export function createD1OrganizationAuthorityStore(db) {
   }
 
   return Object.freeze({
+    /**
+     * Resolve a project workspace only when it is the organisation's own
+     * canonical ID and the actor has an active membership in that organisation.
+     * No message-supplied organisation or business claim is trusted.
+     */
+    async resolveWorkspaceAuthorityContext({ actorId, workspaceId } = {}) {
+      if (!validId(actorId) || !validId(workspaceId)) return null;
+      try {
+        const row = await db.prepare(`
+          SELECT o.organization_id
+          FROM core_v2_organizations o
+          JOIN core_v2_memberships m ON m.organization_id = o.organization_id
+          WHERE o.organization_id = ? AND o.status = 'ACTIVE'
+            AND m.actor_id = ? AND m.status = 'ACTIVE'
+          LIMIT 1
+        `).bind(workspaceId, actorId).first();
+        if (row?.organization_id !== workspaceId) return null;
+        return {
+          actorId,
+          workspaceId,
+          organizationId: row.organization_id,
+          businessId: null
+        };
+      } catch (_) {
+        return null;
+      }
+    },
+
     async createOrganization(input = {}) {
       const { organizationId, organizationType, displayName, ownerActorId, membershipId, grantIds, now } = input;
       if (!validId(organizationId) || !ORG_TYPES.has(organizationType) ||

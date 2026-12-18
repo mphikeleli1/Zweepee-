@@ -19,7 +19,7 @@ test('fails safely when a recognised capability has no deterministic adapter', (
     ok: false, code: 'CAPABILITY_ADAPTER_UNAVAILABLE'
   });
   assert.match(reply.text, /not connected/);
-  assert.match(reply.text, /not been actioned/);
+  assert.match(reply.text, /haven't done anything/);
   assert.equal(reply.retrySafe, false);
 });
 

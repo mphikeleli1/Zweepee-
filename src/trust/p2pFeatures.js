@@ -18,14 +18,15 @@ export class P2PCommerceEngine {
       sellerId,
       completedDeals: 0,
       disputeCount: 0,
-      trustScore: 100, // Percentage 0-100%
+      trustScore: 100, // Internal transaction-history score; not an identity check.
       isVerifiedSeller: false,
+      hasStrongTransactionHistory: false,
       badgeText: '⭐ New Seller'
     };
 
     if (profile.completedDeals >= 5 && profile.trustScore >= 95) {
-      profile.isVerifiedSeller = true;
-      profile.badgeText = '🛡️ VERIFIED TRUSTED SELLER (100% Safety Rating)';
+      profile.hasStrongTransactionHistory = true;
+      profile.badgeText = 'Seller with a strong transaction history';
     }
 
     return profile;
@@ -40,8 +41,8 @@ export class P2PCommerceEngine {
     profile.trustScore = Math.min(100, Math.round((profile.completedDeals / (profile.completedDeals + profile.disputeCount)) * 100));
 
     if (profile.completedDeals >= 5 && profile.trustScore >= 95) {
-      profile.isVerifiedSeller = true;
-      profile.badgeText = '🛡️ VERIFIED TRUSTED SELLER (100% Safety Rating)';
+      profile.hasStrongTransactionHistory = true;
+      profile.badgeText = 'Seller with a strong transaction history';
     }
 
     this.sellerTrustScores.set(sellerId, profile);
@@ -62,10 +63,10 @@ export class P2PCommerceEngine {
       status: 'ESCROW_HELD',
       releaseTimestamp,
       inspectionWindowHours: holdHours,
-      noticeText: `🛡️ *Paystack Pure Escrow Active:* Your payment of R${(amountCents / 100).toFixed(2)} is held safely in escrow.\n\n` +
-        `📍 *Safe Meeting Location:* Meet at a safe public spot (Police Station or Shopping Mall).\n` +
-        `🚚 *Delivery:* This transaction must use an approved courier. Self-collection and face-to-face cash/PIN handover are not supported.\n\n` +
-        `🔐 Escrow release follows the recorded transaction workflow and verified delivery evidence.`
+      noticeText: `🛡️ *Payment protection is active:* Your payment of R${(amountCents / 100).toFixed(2)} is being held safely until delivery is confirmed.\n\n` +
+        `📍 *Stay safe:* If you need to meet, choose a busy public place, such as a police station or shopping centre.\n` +
+        `🚚 *Delivery:* An approved courier must deliver this order. You cannot collect it in person or hand over cash or a payment code.\n\n` +
+        `🔐 The payment is released only after the delivery has been confirmed.`
     };
 
     this.escrowHolds.set(transactionId, hold);
@@ -79,7 +80,7 @@ export class P2PCommerceEngine {
     return {
       success: false,
       status: 'SELF_COLLECTION_RETIRED',
-      message: 'Self-collection and face-to-face escrow PIN release are not supported. mrAI uses courier-fulfilled Pay & Collect only.'
+      message: 'You cannot collect this order in person or release payment by sharing a code. mrAI supports courier delivery only.'
     };
   }
 
@@ -91,14 +92,14 @@ export class P2PCommerceEngine {
     if (!hold) {
       return {
         success: false,
-        message: 'Escrow transaction record not found.'
+        message: "I couldn't find the payment record for this order."
       };
     }
 
     if (hold.buyerId !== buyerId) {
       return {
         success: false,
-        message: 'Unauthorized: Only the buyer can release escrow funds early.'
+        message: 'Only the buyer can approve an early payment release.'
       };
     }
 
@@ -110,7 +111,7 @@ export class P2PCommerceEngine {
       success: true,
       transactionId,
       status: hold.status,
-      message: `🎉 *Escrow Funds Released!* You have approved early release of R${(hold.amountCents / 100).toFixed(2)} to seller (${hold.sellerId}). Thank you for confirming!`
+      message: `🎉 *Payment released!* You approved early release of R${(hold.amountCents / 100).toFixed(2)} to the seller. Thank you for confirming!`
     };
   }
 }

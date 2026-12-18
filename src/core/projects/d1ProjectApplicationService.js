@@ -5,7 +5,7 @@
  * encrypted D1 storage and organisation authority. Workspace-to-organisation
  * resolution is supplied by trusted server configuration, never by a message.
  */
-import { applyProjectCommand } from './projectDomain.js';
+import { applyProjectCommand, createProjectRecord } from './projectDomain.js';
 import { createD1ProjectStore } from './d1ProjectStore.js';
 import { createD1OrganizationAuthorityStore } from '../organizations/d1OrganizationAuthorityStore.js';
 import { createD1ApprovalStore } from '../policy/d1ApprovalStore.js';
@@ -105,6 +105,76 @@ export function createD1ProjectApplicationService({
   }
 
   const service = {
+    /**
+     * Create one encrypted project aggregate for an authenticated workspace
+     * member. The workspace resolver and explicit project.create grant are
+     * authoritative; message-supplied titles or role claims grant no access.
+     */
+    async createProject({
+      actorId, workspaceId, projectId, profileId, name, objective,
+      ownerConfirmed = false
+    } = {}) {
+      if (![actorId, workspaceId, projectId].every((value) => ID.test(value || '')) ||
+          !/^[a-z][a-z0-9_:-]{1,95}$/.test(profileId || '') ||
+          typeof name !== 'string' || !name.trim() || name.length > 160 ||
+          typeof objective !== 'string' || !objective.trim() || objective.length > 2000) {
+        return { ok: false, code: 'PROJECT_CREATE_INPUT_INVALID' };
+      }
+      if (ownerConfirmed !== true) {
+        return { ok: false, code: 'PROJECT_CREATE_OWNER_CONFIRMATION_REQUIRED' };
+      }
+      const resolved = await resolveAuthority(actorId, workspaceId);
+      if (!resolved) {
+        return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      }
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      let permission;
+      try {
+        permission = await authority.authorize({
+          actorId, organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null,
+          permissionKey: 'project.create', now: timestamp
+        });
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      }
+      if (permission?.ok !== true || permission.allowed !== true) {
+        return { ok: false, code: 'PROJECT_CREATE_NOT_AUTHORIZED' };
+      }
+
+      // A stable project ID makes inbound retries idempotent without allowing
+      // the same ID to be rebound to a different owner or workspace.
+      const existing = await projects.get(actorId, projectId);
+      if (existing) {
+        const sameRequest = existing.workspaceId === workspaceId &&
+          existing.profileId === profileId && existing.name === name.trim() &&
+          existing.objective === objective.trim();
+        return sameRequest
+          ? { ok: true, duplicate: true, project: redactProjectForRead(existing) }
+          : { ok: false, code: 'PROJECT_ID_REUSED' };
+      }
+      const created = createProjectRecord({
+        projectId, workspaceId, ownerActorId: actorId, profileId,
+        name, objective, now: timestamp
+      });
+      if (!created.ok) return created;
+      let inserted = false;
+      try { inserted = await projects.insert(created.project); }
+      catch (_) { return { ok: false, code: 'PROJECT_PERSISTENCE_UNAVAILABLE', retrySafe: true }; }
+      if (!inserted) {
+        const raced = await projects.get(actorId, projectId);
+        if (raced && raced.workspaceId === workspaceId && raced.profileId === profileId &&
+            raced.name === name.trim() && raced.objective === objective.trim()) {
+          return { ok: true, duplicate: true, project: redactProjectForRead(raced) };
+        }
+        return { ok: false, code: 'PROJECT_CREATE_CONFLICT', retrySafe: true };
+      }
+      return { ok: true, duplicate: false, project: redactProjectForRead(created.project) };
+    },
+
     /**
      * Read-only delivery calendar. Due dates are commitments, not meetings.
      * The server clock and persisted project aggregate remain authoritative.

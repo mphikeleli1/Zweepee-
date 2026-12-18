@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpretInboundMessage } from '../src/core/interpretation/interpreter.js';
+import { interpretInboundMessage, buildCoreInterpretationMessages } from '../src/core/interpretation/interpreter.js';
 
 function responseFor(message, overrides = {}) {
   return {
@@ -523,4 +523,51 @@ test('rejects an answer that does not identify exactly one active journey candid
   assert.equal(result.ok, false);
   assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
   assert.ok(result.attempts.some((attempt) => attempt.reason === 'ACTIVE_JOURNEY_REFERENCE_MISMATCH'));
+});
+
+
+test('universal interpreter prompt explicitly routes professional practice setup through project management', async () => {
+  const message = 'Set up my geology consultancy TerraWorks as an independent geologist';
+  const entities = [
+    ['operation', 'Set up'],
+    ['profession', 'geologist'],
+    ['practice_model', 'independent geologist'],
+    ['practice_name', 'TerraWorks']
+  ].map(([type, value]) => {
+    const start = message.indexOf(value);
+    return { type, value, evidence: { start, end: start + value.length, text: value } };
+  });
+  const modelResponse = responseFor(message, {
+    tasks: [{
+      taskId: 'practice-setup',
+      intent: 'PROJECT_MANAGEMENT',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities,
+      missing: [],
+      confidence: 0.99
+    }]
+  });
+  const systemPrompts = [];
+  const env = { AI: { run: async (_model, options) => {
+    systemPrompts.push(options.messages[0].content);
+    return modelResponse;
+  } } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, true);
+  assert.equal(result.value.tasks[0].intent, 'PROJECT_MANAGEMENT');
+  assert.match(systemPrompts[0], /professional practice, laboratory, consultancy, clinic, firm, department or operational workspace/);
+  assert.match(systemPrompts[0], /practice_model as the exact stated practice or organisation model/);
+  assert.equal(systemPrompts[0].includes('Never invent a profession'), true);
+});
+
+
+test('universal interpreter enforces mrAI plain-language rules', () => {
+  const system = buildCoreInterpretationMessages('Set up my practice')[0].content;
+  assert.match(system, /mrAI speaks human, thinks deeply and works precisely/);
+  assert.match(system, /natural, everyday language that is easy to understand/);
+  assert.match(system, /Never use technical jargon/);
+  assert.match(system, /Ask only one clear question at a time/);
+  assert.match(system, /Every message a person sees or hears must use plain, everyday language/);
+  assert.match(system, /whole platform, every profession, service, feature and channel/);
+  assert.match(system, /Never show internal intent names/);
 });

@@ -1,6 +1,23 @@
 import { centsToRandsFormatted } from '../lib/money.js';
 import { translate } from '../lib/i18n.js';
 
+const ORDER_STATUS_LABELS = Object.freeze({
+  PENDING_RESTAURANT: 'Waiting for the restaurant to accept',
+  ACCEPTED_BY_RESTAURANT: 'Restaurant accepted the order',
+  PAYMENT_PENDING: 'Waiting for payment',
+  PAID: 'Payment received',
+  PREPARING: 'Being prepared',
+  READY_FOR_PICKUP: 'Ready for collection',
+  OUT_FOR_DELIVERY: 'On the way',
+  DELIVERED: 'Delivered',
+  CANCELLED: 'Cancelled',
+  DELIVERY_FAILED: 'Delivery problem — support is needed'
+});
+const friendlyOrderStatus = (status) => {
+  const key = String(status || '').trim().toUpperCase();
+  return ORDER_STATUS_LABELS[key] || 'Being updated';
+};
+
 export class WhatsAppUIBuilder {
   /**
    * FLIGHT OPTIONS SCREEN (FREE vs CONCIERGE ALL-IN SINGLE TOTAL)
@@ -12,16 +29,16 @@ export class WhatsAppUIBuilder {
 
     return {
       type: 'FLIGHT_OPTIONS_SCREEN',
-      text: `✈️ *Flight Offer Found*\n` +
+      text: `✈️ *Flight option found*\n` +
         `───────────────\n\n` +
         `Found *${flight.airline}* ${flight.route} at *${flight.departureTime}*\n` +
         `💵 *Flight Price:* ${flightRands}\n\n` +
         `Choose your booking preference:\n\n` +
         `*Option 1: Free* — I'll send you a booking link (${flightRands})\n` +
-        `*Option 2: Concierge (${totalAllInRands})* — mrAI books through a connected provider and requests check-in *(subject to provider confirmation)*`,
+        `*Option 2: Booking help (${totalAllInRands})* — mrAI helps arrange the booking and requests check-in. The airline must confirm both.`,
       buttons: [
         { type: 'reply', reply: { id: `flight_free_${flight.offerId}`, title: `🔗 Free (${flightRands})` } },
-        { type: 'reply', reply: { id: `flight_concierge_${flight.offerId}`, title: `🛎️ Concierge (${totalAllInRands})` } }
+        { type: 'reply', reply: { id: `flight_concierge_${flight.offerId}`, title: `🛎️ Booking help (${totalAllInRands})` } }
       ]
     };
   }
@@ -36,13 +53,13 @@ export class WhatsAppUIBuilder {
 
     return {
       type: 'FLIGHT_CONCIERGE_PAYMENT_SCREEN',
-      text: `Tap to pay ${totalRands} Flight & Concierge: ${paymentUrl}\n\n` +
+      text: `Pay R${totalRands} for the flight and booking help: ${paymentUrl}\n\n` +
         `📋 *Price Breakdown (Combined into One Single Total):*\n` +
         `• Airline Ticket: ${flightRands}\n` +
-        `• Concierge Booking & Check-in Fee: ${feeRands}\n` +
+        `• Booking help and check-in fee: ${feeRands}\n` +
         `💳 *ONE TOTAL YOU PAY:* *${totalRands}*\n\n` +
-        `This covers provider-backed booking assistance and check-in requests. Boarding passes are sent only after the provider issues them.\n\n` +
-        `⚠️ *Important:* A payment does not itself confirm a flight booking. mrAI confirms only after receiving a verified provider booking reference. Changes, cancellations and refunds are handled directly by the airline or booking provider. Any provider hold expiry must be confirmed by that provider.`
+        `This pays for help arranging the booking and requesting check-in. I’ll send your boarding pass only after the airline provides it.\n\n` +
+        `⚠️ *Important:* A payment does not itself confirm a flight booking. mrAI confirms the booking only after the airline sends a booking reference. The airline or booking service handles changes, cancellations and refunds. The airline or booking service must confirm when a held seat expires.`
     };
   }
 
@@ -50,9 +67,9 @@ export class WhatsAppUIBuilder {
    * FLIGHT BOOKED CONFIRMATION SCREEN WITH TAX INVOICE & GROUND TRANSFER BUTTONS
    */
   renderFlightBookedScreen({ pnr, eTicketUrl }) {
-    let text = `Your flight booking has been confirmed by the provider. Reference: *${pnr}*.\n\n` +
-      `Check-in will be requested when the airline opens it. I’ll send your boarding pass only after the check-in provider confirms it.`;
-    if (eTicketUrl) text += `\n\n📄 *Provider e-ticket:* ${eTicketUrl}`;
+    let text = `Your flight booking is confirmed. Reference: *${pnr}*.\n\n` +
+      `Check-in will be requested when the airline opens it. I’ll send your boarding pass only after the airline confirms check-in.`;
+    if (eTicketUrl) text += `\n\n📄 *Airline ticket:* ${eTicketUrl}`;
     return { type: 'FLIGHT_BOOKED_SCREEN', text };
   }
   /**
@@ -61,7 +78,7 @@ export class WhatsAppUIBuilder {
   renderFlightHoldExpiredScreen() {
     return {
       type: 'FLIGHT_HOLD_EXPIRED_SCREEN',
-      text: `Payment not received. Your seat hold has expired. Tap here to try again or choose the free option.`,
+      text: `We haven't received your payment, so the seat is no longer being held. Try again or choose the free option.`,
       buttons: [
         { type: 'reply', reply: { id: 'search_flights_retry', title: '🔄 Search Flights Again' } }
       ]
@@ -75,7 +92,7 @@ export class WhatsAppUIBuilder {
     const feeRands = centsToRandsFormatted(feeCents);
     return {
       type: 'FLIGHT_BOOKING_FAILED_REFUNDED_SCREEN',
-      text: `Booking failed due to airline system error. Your ${feeRands} concierge fee has been refunded. Tap here to try another flight.`,
+      text: `The airline couldn't complete the booking. Your R${feeRands} booking-help fee has been refunded. Try another flight.`,
       buttons: [
         { type: 'reply', reply: { id: 'search_flights_retry', title: '✈️ Try Another Flight' } }
       ]
@@ -88,10 +105,10 @@ export class WhatsAppUIBuilder {
   renderProactiveClarificationScreen({ query, productCategory = 'Product' }) {
     return {
       type: 'PROACTIVE_CLARIFICATION_SCREEN',
-      text: `🔍 *myAI™ Intelligent Sourcing Clarification*\n` +
+      text: `🔍 *A quick question about what you're looking for*\n` +
         `───────────────\n\n` +
         `Looking for *${query}*!\n\n` +
-        `To source your exact item with 0% store price markup, please specify:\n` +
+        `To find the exact item without adding a charge to the shop's price, please tell me:\n` +
         `• *Preferred Store:* (e.g. Takealot, Makro, HiFi Corp, Dischem)\n` +
         `• *Condition:* New or Pre-owned?\n` +
         `• *Budget:* (e.g. Under R1,500)\n\n` +
@@ -107,21 +124,21 @@ export class WhatsAppUIBuilder {
   renderEmploymentPackScreen({ candidateName, packPriceCents = 0, transactionId, cvPreviewUrl, z83PreviewUrl }) {
     const documents = [
       '• 📄 Professional CV (prepared with your confirmed information)',
-      '• ✉️ Vacancy-specific application documents when needed',
+      '• ✉️ Job-specific application documents when needed',
       '• 💡 Interview preparation'
     ];
-    if (z83PreviewUrl) documents.splice(1, 0, '• 📋 Completed Z83 form (where the vacancy requires it)');
+    if (z83PreviewUrl) documents.splice(1, 0, '• 📋 Completed government job application form (Z83), if the job requires it');
     const links = [];
     if (cvPreviewUrl) links.push(`📄 *Your CV:* ${cvPreviewUrl}`);
-    if (z83PreviewUrl) links.push(`📋 *Your Z83 form:* ${z83PreviewUrl}`);
+    if (z83PreviewUrl) links.push(`📋 *Your government job application form (Z83):* ${z83PreviewUrl}`);
     const text = `💼 *Your Employment Preparation*\n` +
       `────────────────────────\n\n` +
-      `👤 *Candidate:* ${candidateName || 'Job Seeker'}\n\n` +
-      `*Included in Phase 1:*\n` +
+      `👤 *Job seeker:* ${candidateName || 'Job seeker'}\n\n` +
+      `*Included with your job-seeker service:*\n` +
       documents.join('\n') + '\n\n' +
       (links.length ? links.join('\n') + '\n\n' : '') +
-      `We find suitable vacancies and prepare applications with you. We submit an application only after you approve that specific job. No employer receives your profile just because you joined mrAI.\n\n` +
-      `*Candidate service: FREE (R0.00).*\n` +
+      `We find suitable jobs and prepare applications with you. We submit an application only after you approve that specific job. No employer receives your profile just because you joined mrAI.\n\n` +
+      `*Job-seeker service: FREE (R0.00).*\n` +
       `You stay in control of every application.`;
 
     return {
@@ -145,12 +162,12 @@ export class WhatsAppUIBuilder {
       : '';
     return {
       type: 'JOBS_MATCH_SCREEN',
-      text: `💼 *Vacancy matches found*\n` +
+      text: `💼 *Jobs that may suit you*\n` +
         `────────────────────\n\n` +
         `🎯 *Your target role:* ${jobTitle || 'As discussed'}\n` +
         `📍 *Location:* ${location || 'Your preferred area'}\n` +
-        `🔎 *Matching vacancies:* ${count}${salary}\n` +
-        `\nYou choose which vacancy interests you. mrAI will not submit an application until you approve that specific job.`,
+        `🔎 *Matching jobs:* ${count}${salary}\n` +
+        `\nYou choose which job interests you. mrAI will not submit an application until you approve that specific job.`,
       buttons: []
     };
   }
@@ -173,7 +190,7 @@ export class WhatsAppUIBuilder {
     }
 
     text += `\n───────────────\n` +
-      `Tap below to request a viewing or lock deposit in Paystack escrow!`;
+      `Tap below to ask for a viewing or pay the deposit into a protected holding account.`;
 
     return {
       type: 'PROPERTY_MATCH_SCREEN',
@@ -303,7 +320,7 @@ export class WhatsAppUIBuilder {
   renderLocationPinCaptured({ lat, lng, addressName }) {
     return {
       type: 'LOCATION_PIN_SCREEN',
-      text: `📍 *GPS Location Pin Saved*\n` +
+      text: `📍 *Your location has been saved*\n` +
         `───────────────\n\n` +
         `Latitude: *${lat.toFixed(4)}*\n` +
         `Longitude: *${lng.toFixed(4)}*\n` +
@@ -396,7 +413,7 @@ export class WhatsAppUIBuilder {
       type: 'CART_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: 'proceed_delivery', title: '🚚 Get delivery quote' } }
+        { type: 'reply', reply: { id: 'proceed_delivery', title: '🚚 See delivery price' } }
       ]
     };
   }
@@ -407,21 +424,21 @@ export class WhatsAppUIBuilder {
   renderDeliveryScreen({ vehicleClass, customerDeliveryPriceCents, etaMinutes }) {
     const vehicleIcon = vehicleClass === 'BIKE' ? '🏍️' : '🚛';
     if (!Number.isSafeInteger(customerDeliveryPriceCents) || customerDeliveryPriceCents <= 0) {
-      throw new TypeError('A verified customer delivery price is required.');
+      throw new TypeError('I couldn’t confirm the delivery price. Please ask me to check it again before continuing.');
     }
 
     const text = `🚚 *DELIVERY OPTION*\n` +
       `Your order, on its way\n\n` +
       `${vehicleIcon} *Vehicle:* ${vehicleClass}\n` +
       `💳 *Delivery:* ${centsToRandsFormatted(customerDeliveryPriceCents)}\n` +
-      `⏱️ *ETA:* ~${etaMinutes} mins\n\n` +
+      `⏱️ *Estimated arrival:* about ${etaMinutes} minutes\n\n` +
       `\n✨ Confirm this delivery option to continue.`;
 
     return {
       type: 'DELIVERY_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: 'confirm_transport', title: '✅ Accept Delivery' } }
+        { type: 'reply', reply: { id: 'confirm_transport', title: '✅ Accept delivery' } }
       ]
     };
   }
@@ -429,25 +446,25 @@ export class WhatsAppUIBuilder {
   /**
    * SCREEN 5 & 6: CONFIRM & PAY
    */
-  renderConfirmScreen({ transactionId, totalCustomerPaysCents, isP2P = false, sellerBadge = '🛡️ VERIFIED TRUSTED SELLER' }) {
-    let text = `🧾 *ORDER REVIEW*\n` +
+  renderConfirmScreen({ transactionId, totalCustomerPaysCents, isP2P = false, sellerBadge = 'Seller' }) {
+    let text = `🧾 *CHECK YOUR ORDER*\n` +
       `Please check before continuing\n\n` +
-      `💳 *Total Payable:* *${centsToRandsFormatted(totalCustomerPaysCents)}*\n\n`;
+      `💳 *Total to pay:* *${centsToRandsFormatted(totalCustomerPaysCents)}*\n\n`;
 
     if (isP2P) {
       text += `👤 *Seller:* ${sellerBadge}\n` +
-        `🛡️ *Paystack Escrow:* Funds held safely in escrow.\n` +
-        `🔍 *In-Person Verification:* Inspect item before sharing 6-Digit Escrow PIN.\n\n` +
-        `⚠️ Both buyer and seller must tap Approve to authorize.`;
+        `🛡️ *Payment protection:* Your money is held safely until the agreed checks are complete.\n` +
+        `🔍 Check the item in person before sharing the 6-digit payment release code.\n\n` +
+        `⚠️ Both the buyer and seller must approve before payment can go ahead.`;
     } else {
-      text += `🔒 *Secure checkout* — your payment is processed by our payment partner.`;
+      text += `🔒 Your payment will be handled safely by our payment service.`;
     }
 
     return {
       type: 'CONFIRM_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title: '👍 APPROVE & PAY' } },
+        { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title: '👍 Approve and pay' } },
         { type: 'reply', reply: { id: `tap_cancel_${transactionId}`, title: '❌ CANCEL' } }
       ]
     };
@@ -459,10 +476,10 @@ export class WhatsAppUIBuilder {
   renderLiveOrderScreen({ orderId, status, courierName, driverName = 'Sipho', etaMinutes = 3 }) {
     const text = `📦 *YOUR DELIVERY*\n` +
       `Live order progress\n\n` +
-      `🆔 *Ref:* ${orderId}\n` +
-      `🚦 *Status:* *${status}*\n` +
+      `🆔 *Order number:* ${orderId}\n` +
+      `🚦 *Status:* *${friendlyOrderStatus(status)}*\n` +
       `🛵 *Driver:* *${driverName}* (${courierName})\n` +
-      `⏱️ *ETA:* *${etaMinutes} mins away*\n\n` +
+      `⏱️ *Estimated arrival:* *${etaMinutes} minutes*\n\n` +
       `\n✨ We'll keep you updated as your order progresses.`;
 
     return {
@@ -483,7 +500,7 @@ export class WhatsAppUIBuilder {
       `Order *${orderId}* delivered successfully.\n\n`;
 
     if (deliveryPhotoUrl) {
-      text += `📷 *Door Photo Proof:* ${deliveryPhotoUrl}\n\n`;
+      text += `📷 *Delivery photo:* ${deliveryPhotoUrl}\n\n`;
     }
 
     text += `How was your experience today?`;
@@ -504,7 +521,7 @@ export class WhatsAppUIBuilder {
   renderDisputeOptionsScreen({ disputeId, vertical, issueTitle }) {
     return {
       type: 'DISPUTE_OPTIONS_SCREEN',
-      text: `🤝 *Dispute Support*\n` +
+      text: `🤝 *Help with a problem*\n` +
         `───────────────\n\n` +
         `🆔 *Ref:* ${disputeId}\n` +
         `🏷️ *Category:* ${vertical}\n` +
@@ -512,7 +529,7 @@ export class WhatsAppUIBuilder {
         `🔒 Payment to supplier has been *PAUSED* for your protection.\n\n` +
         `Select how you would like to resolve this:`,
       buttons: [
-        { type: 'reply', reply: { id: `autoresolve_${disputeId}`, title: '⚡ Auto-Resolve Now' } },
+        { type: 'reply', reply: { id: `autoresolve_${disputeId}`, title: '⚡ Try to resolve now' } },
         { type: 'reply', reply: { id: `refund_${disputeId}`, title: '💵 100% Full Refund' } }
       ]
     };
@@ -524,7 +541,7 @@ export class WhatsAppUIBuilder {
   renderDisputeResolutionScreen({ disputeId, resolutionMessage }) {
     return {
       type: 'DISPUTE_RESOLUTION_SCREEN',
-      text: `🌸 *Dispute Resolved*\n` +
+      text: `🌸 *Problem resolved*\n` +
         `───────────────\n\n` +
         `🆔 *Ref:* ${disputeId}\n\n` +
         `${resolutionMessage}\n\n` +

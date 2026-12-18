@@ -80,11 +80,11 @@ export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(
   }
   if (!rec) return null;
   if (yes && viaVoice) return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
-  if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍' }; }
+  if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing has left this chat. 👍' }; }
   if (now > rec.expires) { await audit(kv, waId, { event: 'expired', ref: rec.payload.ref }); return { text: 'That approval expired, so I did *not* send anything. Ask me to send it again if you still want to.' }; }
   if ((await hashPayload(rec.payload)) !== rec.hash) { await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref }); return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' }; }
   await audit(kv, waId, { event: 'approved', ref: rec.payload.ref, to: rec.payload.to });
-  return { approved: true, payload: rec.payload, text: `✅ Approved. Sending ${rec.payload.ref} to +${rec.payload.to} now.` };
+  return { approved: true, payload: rec.payload, text: `✅ Approved. I'm sending ${rec.payload.ref} to the recipient you chose now.` };
 }
 
 export async function readAudit(kv, waId) {

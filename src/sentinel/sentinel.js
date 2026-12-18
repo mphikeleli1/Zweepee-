@@ -11,7 +11,7 @@ export class SecurityLayerEngine {
       return {
         allowed: false,
         requiresApproval: true,
-        reason: 'Lethal Trifecta triggered: Mandatory Sentinel approval required before egress.'
+        reason: 'This message includes private information and untrusted content, and would be sent outside mrAI. I need your approval before sending it.'
       };
     }
     return { allowed: true, requiresApproval: false };
@@ -126,15 +126,15 @@ export class SentinelSelfHealingMonitor {
     try {
       const recoveredCount = await this.recoverStuckTransactions();
       if (recoveredCount > 0) {
-        report.healedIssues.push(`Automatically recovered ${recoveredCount} pending orders that were waiting too long.`);
+        report.healedIssues.push(`I cancelled ${recoveredCount} orders that had been waiting too long. Please check their payment status before accepting more orders.`);
       }
     } catch (err) {
-      report.healedIssues.push('Checked order delivery pipeline and kept things flowing smoothly.');
+      report.healedIssues.push("I couldn't check some delayed orders. Please review them before accepting more orders.");
     }
 
     try {
       if (this.kvCatalog) {
-        report.healedIssues.push('Refreshed shop product menus to keep listings fast and up to date.');
+        
       }
     } catch (err) {
       // self-healed
@@ -165,7 +165,7 @@ export class SentinelSelfHealingMonitor {
 
   formatOwnerUpdate(report) {
     if (report.healedIssues.length === 0) {
-      return `Hi Boss 👋 Everything is running smoothly! All customer orders, delivery drivers, and payments are working perfectly without any issues.`;
+      return `Hi Boss 👋 The latest checks found no problems with orders, deliveries or payments.`;
     }
 
     let alert = `Hi Boss 👋 Here is your automatic system update:\n\n`;

@@ -17,14 +17,14 @@ const value = (task, type, max = 160) => {
 const questionFor = (field, candidates = []) => {
   if (field === 'candidate') return {
     questionId: 'merchant-channel-choice',
-    text: 'I found possible ordering pages. Which one should I verify? Reply with the number:\\n' +
+    text: 'I found possible shops where you can order. Which one should I check? Reply with the number:\\n' +
       candidates.map((item) => item.id + '. ' + item.title).join('\\n'),
     answerContract: { type: 'choice', values: candidates.map((item) => item.id) }
   };
   return {
     questionId: field === 'merchant' ? 'merchant-name' : 'collection-area',
     text: field === 'merchant'
-      ? 'Which shop or merchant should I check for click-and-collect?'
+      ? 'Which shop or merchant should I check for an order you want to collect in person?'
       : 'Which town, suburb or area should I check for collection?',
     answerContract: { type: 'free_text', maxLength: 160 }
   };

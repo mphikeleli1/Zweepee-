@@ -906,7 +906,7 @@ test('food order status operation is read-only and formats persisted status fact
   }, 1000);
   assert.deepEqual(result, {
     status: 'COURIER_BOOKED',
-    message: 'Courier booked. Your order is being prepared for collection.',
+    message: 'A courier is booked. Your order is being prepared.',
     courierEtaMinutes: 18,
     courierTrackingUrl: 'https://courier.example/track/123',
     expiredUnpaidLink: false

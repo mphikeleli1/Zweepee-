@@ -291,7 +291,7 @@ test('11. Sentinel Self-Healing & Jargon-Free Owner Notification', async () => {
   const report = await sentinel.runHealthCheckAndSelfHeal();
 
   assert.equal(report.status, 'HEALTHY');
-  assert.ok(report.ownerAlertMessage.includes('Everything is running smoothly!'));
+  assert.ok(report.ownerAlertMessage.includes('no problems with orders, deliveries or payments'));
   assert.ok(!report.ownerAlertMessage.includes('database'));
   assert.ok(!report.ownerAlertMessage.includes('SQL'));
   assert.ok(!report.ownerAlertMessage.includes('HTTP'));
@@ -445,8 +445,9 @@ test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
   }
 
   const profile = p2pEngine.getSellerTrustProfile('seller_trusted_1');
-  assert.equal(profile.isVerifiedSeller, true);
-  assert.ok(profile.badgeText.includes('VERIFIED TRUSTED SELLER'));
+  assert.equal(profile.isVerifiedSeller, false);
+  assert.equal(profile.hasStrongTransactionHistory, true);
+  assert.ok(profile.badgeText.includes('strong transaction history'));
 });
 
 test('19. Apple-Level 1-Tap Instant Checkout', async () => {

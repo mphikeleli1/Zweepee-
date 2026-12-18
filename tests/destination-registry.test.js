@@ -134,8 +134,8 @@ test('municipal guide collects complaint facts without exposing account credenti
   const guide = getHeavyweightGuide('MUNICIPAL');
   assert.ok(guide.steps.some((step) => /municipality/i.test(step.question)));
   assert.ok(guide.steps.some((step) => /account numbers/i.test(step.question)));
-  assert.match(guide.nextStep, /differ by municipality/i);
-  assert.match(guide.nextStep, /No complaint, payment or account change/i);
+  assert.match(guide.nextStep, /Each municipality has its own process/i);
+  assert.match(guide.nextStep, /does not file a complaint, make a payment or change your account/i);
 });
 
 
@@ -146,9 +146,9 @@ test('licensing and business regulatory guides preserve regulator-specific verif
   assert.ok(licensing.steps.length >= 5);
   assert.ok(regulatory.steps.length >= 5);
   assert.match(licensing.nextStep, /differ by licence type and province/i);
-  assert.match(regulatory.nextStep, /differ significantly between regulators/i);
-  assert.match(licensing.nextStep, /does not issue, renew or amend/i);
-  assert.match(regulatory.nextStep, /does not grant accreditation or registration/i);
+  assert.match(regulatory.nextStep, /different offices handle construction, private security, liquor and skills-training registrations/i);
+  assert.match(licensing.nextStep, /does not issue, renew or change/i);
+  assert.match(regulatory.nextStep, /does not grant approval or registration/i);
 });
 
 
