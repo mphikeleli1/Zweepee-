@@ -1,6 +1,6 @@
 /**
  * Deterministic, source-backed intake guides for South African heavyweight destinations.
- * These guides prepare users; they do not claim provider access or submit transactions.
+ * These guides prepare users; they do not claim company access or submit transactions.
  */
 export const HEAVYWEIGHT_GUIDES = Object.freeze({
   RENTAL_HOUSING: {
@@ -94,15 +94,15 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   HEALTH: {
     steps: [
       { key: 'service', question: 'What do you need help with: checking whether a health professional is registered, making a complaint about a medical scheme, disputing cover for essential medical treatment, or finding the right health government body?' },
-      { key: 'provider', question: 'Which practitioner, medical scheme or organisation is involved? Share its public name only.' },
+      { key: 'company', question: 'Which practitioner, medical scheme or organisation is involved? Share its public name only.' },
       { key: 'issue', question: 'Briefly describe the issue and what response you have already received. Leave out patient numbers and medical record identifiers.' },
       { key: 'dates', question: 'When did this happen, and is there a response or appeal deadline?' },
-      { key: 'outcome', question: 'What do you want to happen next: verify registration, request reasons, prepare a complaint or identify the correct government body?' }
+      { key: 'outcome', question: 'What do you want to happen next: verify registration, request reasons, prepare a complaint or identify the government body responsible?' }
     ],
     officialUrl: 'https://www.hpcsa.co.za/',
     prompt: 'I can help identify the right South African health government body and organise the information for a complaint or registration check. Is this about a health professional or a medical scheme? Do not share medical record numbers, ID numbers or sensitive clinical details.',
     checklist: ['Name and type of practitioner, scheme or organisation', 'Plain-language issue and dates', 'Copies of relevant correspondence with personal details removed', 'Any deadline stated in a notice', 'The specific action or response you are requesting'],
-    nextStep: 'Health professional registration and complaints may be handled by different government government bodys. Verify the correct government body and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
+    nextStep: 'Health professional registration and complaints may be handled by different government government bodys. Verify the government body responsible and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
   },
   LEGAL: {
     steps: [
@@ -187,10 +187,10 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'task', question: 'What do you need: manage rent records, prepare a lease pack, handle maintenance, organise tenant onboarding or check an agent/property-practitioner requirement?' },
       { key: 'status', question: 'Is this a new tenancy, an existing tenancy or a property-management process already under way?' },
       { key: 'records', question: 'Which records do you have: signed lease, inspection report, maintenance log, payment ledger or correspondence? Do not share tenant ID numbers, bank details or screening reports.' },
-      { key: 'outcome', question: 'What should be prepared next: a document checklist, maintenance workflow, rent ledger structure or referral to the relevant government body?' }
+      { key: 'outcome', question: 'What should be prepared next: a document checklist, maintenance process, rent payment record or referral to the government body responsible?' }
     ],
     officialUrl: 'https://theppra.org.za/',
-    prompt: 'I can help organise property-management information and documents. Tell me your role, property location and the task. Do not send tenant identity documents, bank details, credit reports or private screening information.',
+    prompt: 'I can help organise property-management information and documents. Tell me your role, property location and what you need help with. Do not send tenant identity documents, bank details, credit reports or private screening information.',
     checklist: ['Your role and property location', 'Residential or commercial property and tenancy stage', 'Lease, inspection and maintenance records by document type', 'A rent ledger with personal and banking details removed', 'The specific workflow or government body question to resolve'],
     nextStep: 'Property-practitioner registration and rental dispute process are separate matters. Verify the applicable requirements with the Property Practitioners Regulatory Authority (PPRA) or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
   }
@@ -199,16 +199,16 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   FINANCIAL_REFERRALS: {
     steps: [
       { key: 'service', question: 'Is this about insurance, funeral cover, credit, a loan, a financial adviser, a policy complaint or verifying a financial-services company?' },
-      { key: 'provider', question: 'What is the company or product name? Share its public name only.' },
-      { key: 'registration', question: 'Do you have the provider’s Financial Services Provider (FSP) number or registration details? Share only the public registration number, never account or policy numbers.' },
+      { key: 'company', question: 'What is the company or product name? Share its public name only.' },
+      { key: 'registration', question: 'Do you have the company's registration number with the Financial Sector Conduct Authority (FSCA), if known? Share only the public registration number, never account or policy numbers.' },
       { key: 'issue', question: 'What do you need: verify authorisation, understand a disclosure document, prepare a complaint or find the right independent complaints office?' },
-      { key: 'history', question: 'Have you already contacted the provider or received a written response? Summarise it without personal or financial identifiers.' },
-      { key: 'outcome', question: 'What would you like prepared next: a checklist, questions for the provider or a complaint evidence pack?' }
+      { key: 'history', question: 'Have you already contacted the company or received a written response? Summarise it without personal or financial identifiers.' },
+      { key: 'outcome', question: 'What would you like prepared next: a checklist, questions for the company or a complaint evidence pack?' }
     ],
     officialUrl: 'https://www.fsca.co.za/',
-    prompt: 'I can help you verify a South African financial-services company and organise questions or a complaint pack. I do not recommend loans, insurance or investments. Share only public provider details; never send account numbers, policy numbers, ID numbers, passwords or banking details.',
-    checklist: ['Provider and product public names', 'Public Financial Services Provider (FSP) or registration details, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and company's response', 'Questions or complaint outcome you want to raise'],
-    nextStep: 'Check the provider and the scope of its authorisation using the FSCA official channels. The right independent complaints office depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
+    prompt: 'I can help you verify a South African financial-services company and organise questions or a complaint. I do not recommend loans, insurance or investments. Share only public company details; never send account numbers, policy numbers, ID numbers, passwords or banking details.',
+    checklist: ['Company and product names', 'Public company registration details, if available, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and company's response', 'Questions or complaint outcome you want to raise'],
+    nextStep: 'Check the company and the financial services it is allowed to offer on the Financial Sector Conduct Authority (FSCA) website. The right independent complaints office depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
   }
 
   ,
@@ -224,7 +224,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.fsca.co.za/',
     prompt: 'I can help organise stokvel rules, meeting records and contribution tracking templates. I do not hold, transfer, collect or distribute members’ money. Tell me the group type, your role and what document or process you need. Do not share members’ ID numbers or bank details.',
     checklist: ['Group type, purpose and member roles', 'Written rules for contributions, missed payments, meetings and payouts', 'Member register stored securely by the group', 'Contribution and payout records checked against bank records by the members allowed to do so', 'Meeting minutes and a documented dispute process'],
-    nextStep: 'Keep financial records under the group’s own authorised controls and require clear approval rules for withdrawals and payouts. If the group uses a financial-services company or investment product, verify the provider and its authorisation through the relevant official government body. This guide creates administration material only; it never handles or controls stokvel funds.'
+    nextStep: 'Keep financial records under the group’s own rules agreed by the group and require clear approval rules for withdrawals and payouts. If the group uses a financial-services company or investment product, verify the company and the services it is allowed to offer through the relevant official government body. This guide creates administration material only; it never handles or controls stokvel funds.'
   },
   ACCOMMODATION_BOOKING: {
     steps: [
@@ -233,26 +233,26 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
       { key: 'guests', question: 'How many adults and children will stay? Give children’s ages only if relevant.' },
       { key: 'budget', question: 'What is your total budget for the stay, and which currency?' },
       { key: 'requirements', question: 'What matters most: private bathroom, parking, breakfast, accessibility, family-friendly space, or another requirement?' },
-      { key: 'provider', question: 'Do you have a preferred hotel or booking platform, or should we prepare criteria for comparing options?' }
+      { key: 'company', question: 'Do you have a preferred hotel or booking website, or should I help you compare options?' }
     ],
     officialUrl: 'https://www.southafrica.net/',
-    prompt: 'I can organise your accommodation requirements and help compare verified options when a current booking-service information is available. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time codes in chat.',
+    prompt: 'I can organise your accommodation needs and help compare real options when I can check a live booking website. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time codes in chat.',
     checklist: ['Destination and preferred area', 'Check-in and check-out dates', 'Number of guests and room requirements', 'Total budget including taxes and fees', 'Cancellation/refund terms, exact address and recent independent reviews to verify before paying'],
-    nextStep: 'Live property availability and booking are not connected. No accommodation provider is connected for live availability or booking in this journey. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the provider’s official platform before paying. No room has been reserved and no payment has been made.'
+    nextStep: 'I can't check current room availability or book a room from here yet. I can't check current room availability or book a room from here yet. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the company’s official platform before paying. No room has been reserved and no payment has been made.'
   },
   SUBSCRIPTIONS: {
     steps: [
-      { key: 'provider', question: 'Which company provides the service: your fibre or internet company, mobile network, gym or another provider? Give the public company name only.' },
+      { key: 'company', question: 'Which company provides the service: your internet company, mobile network, gym or another company? Give the public company name only.' },
       { key: 'service', question: 'What service or package do you want to cancel? Do not send an account number, ID number, password or one-time code.' },
       { key: 'contract', question: 'Is this month-to-month or a fixed-term contract? If fixed-term, when did it start and what end date is shown on your agreement, if known?' },
       { key: 'reason', question: 'Why are you cancelling: moving, price, poor service, duplicate service or another reason?' },
-      { key: 'notice', question: 'Have you already given notice or contacted the provider? If yes, when and what response did you receive?' },
+      { key: 'notice', question: 'Have you already given notice or contacted the company? If yes, when and what response did you receive?' },
       { key: 'outcome', question: 'When should the cancellation take effect, and do you want a final-bill check or a written cancellation confirmation?' }
     ],
     officialUrl: 'https://www.gov.za/',
-    prompt: 'I can prepare a clear cancellation request and checklist for your company. Tell me the provider, service, contract type and reason. Do not send account numbers, ID numbers, passwords, one-time codes or banking details.',
-    checklist: ['Provider and exact service/package name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and company's response', 'Request for written cancellation confirmation and final-bill breakdown'],
-    nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the prepared request through the provider’s verified official cancellation channel and keep its acknowledgement. Check any final bill and ask the provider to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
+    prompt: 'I can prepare a clear cancellation request and checklist for your company. Tell me the company, service, contract type and reason. Do not send account numbers, ID numbers, passwords, one-time codes or banking details.',
+    checklist: ['Company and exact service name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and company's response', 'Request for written cancellation confirmation and final-bill breakdown'],
+    nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the request through the company's official cancellation page or customer service, and keep its reply. Check any final bill and ask the company to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
   }
 
 });

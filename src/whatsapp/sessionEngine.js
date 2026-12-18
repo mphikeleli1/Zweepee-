@@ -513,7 +513,7 @@ export class WhatsAppSessionEngine {
       typeof result.completedAt === 'string' && Number.isFinite(Date.parse(result.completedAt)) &&
       typeof result.evidenceUrl === 'string' && /^https:\/\//i.test(result.evidenceUrl);
     if (!isLegacyScenario || hasVerifiedReceipt) return result;
-    const truthfulMessage = 'I can prepare the information for this request, but the required external provider is not connected and is not live yet. This is preparation only. No supplier order, payment, remittance, booking, ride, courier dispatch, application or filing has been completed. No price, availability, recipient or provider confirmation is being represented as live. I will report completion only when the responsible provider returns verifiable evidence.';
+    const truthfulMessage = 'I can help prepare the information, but I can't connect to the organisation's service yet. This is only preparation. No order, payment, transfer, booking, ride, delivery, application or filing has been completed. I won't say something is complete until the organisation confirms it.';
     return {
       ...result,
       status: 'PREPARATION_ONLY',
@@ -618,7 +618,7 @@ export class WhatsAppSessionEngine {
             const next = steps[activeJourney.stepIndex];
             return {
               type: 'HEAVYWEIGHT_GUIDE',
-              text: `Thanks, I've saved that answer for this request.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, OTPs or bank details.`
+              text: `Thanks, I've saved that answer for this request.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, one-time codes or bank details.`
             };
           }
           const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${activeJourney.answers[step.key] || 'Not provided'}`).join('\n');
@@ -701,17 +701,17 @@ export class WhatsAppSessionEngine {
         ? (/visa|immigration|permit/i.test(complaint)
           ? 'Which visa or permit do you need, what is your current country of residence, and when does your current status expire (if applicable)? Please do not send passport numbers or copies yet.'
           : /birth|paternity|amendment/i.test(complaint)
-            ? 'Is this a correction to a birth record, late registration, or a parent-detail change? Which province are you in, and what documents do you already have? Do not send ID or certificate numbers here.'
+            ? 'Is this a correction to a birth record, late registration, or a change to a parent's details? Which province are you in, and what documents do you already have? Do not send ID or certificate numbers here.'
             : /death|deceased|estate/i.test(complaint)
-              ? 'Has the death already been registered, and do you have a death-notification document? Which province will handle the matter? Do not send identity or account numbers.'
-              : 'Is this for a passport, smart ID, birth certificate, death registration, or another DHA service? Which town or province are you in?')
+              ? 'Has the death already been registered, and do you have a document showing the death was reported? Which province will handle the matter? Do not send identity or account numbers.'
+              : 'Is this for a passport, smart ID, birth certificate, death registration, or another Department of Home Affairs service? Which town or province are you in?')
         : destination.id === 'ACCOMMODATION'
           ? (/landlord|tenant|deposit|geyser|eviction|rental housing|repair/i.test(complaint)
             ? 'For a housing dispute: which province and municipality is the property in, what happened, when did it happen, and what outcome do you want? Keep copies of the lease, messages, payment proof and dated photos. Please do not send bank or ID numbers.'
             : 'Are you looking for a place to stay, or do you need help with a rental/landlord dispute? If you need a place, tell me the area, dates, number of guests and your budget. I cannot check live availability yet.')
           : destination.id === 'ACCOMMODATION_BOOKING'
-            ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. Live property availability and booking are not connected yet, so I will not invent prices or confirm a room.'
-            : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official provider.');
+            ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. I can't check current room availability or book a room from here yet, so I won't invent prices or say a room is reserved.'
+            : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official service.');
       return {
         ruleBooksLoaded: [destination.id],
         destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
@@ -5287,7 +5287,7 @@ export class WhatsAppSessionEngine {
         const purpose = String(callRequest[2] || '').trim();
         if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
         if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
-          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
+          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, one-time codes or bank details.' };
         }
         return {
           text: await requestApproval(this.kvUsers, waId, {

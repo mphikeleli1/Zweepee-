@@ -100,3 +100,15 @@ test('public-service guides explain common short forms instead of assuming prior
   assert.match(HEAVYWEIGHT_GUIDES.HEALTH.steps[0].question, /essential medical treatment/);
   assert.match(HEAVYWEIGHT_GUIDES.BUSINESS_REGULATORY.steps[0].question, /Construction Industry Development Board \(CIDB\)/);
 });
+
+test('professional questions explain specialist short forms when first introduced', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const architect = getWorkHistoryQuestions({ data: { targetRole: 'architect' } }).map(item => item.prompt).join(' ');
+  assert.match(architect, /computer-aided design \(CAD\)/);
+  assert.match(architect, /South African National Standards \(SANS\)/);
+  assert.match(architect, /South African Council for the Architectural Profession \(SACAP\)/);
+
+  const factory = getWorkHistoryQuestions({ data: { targetRole: 'factory manager' } }).map(item => item.prompt).join(' ');
+  assert.match(factory, /enterprise resource planning \(ERP\)/);
+  assert.match(factory, /manufacturing execution systems \(MES\)/);
+});

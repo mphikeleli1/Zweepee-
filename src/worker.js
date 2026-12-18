@@ -711,13 +711,13 @@ const worker = {
             text: buildGoogleConnectionResultMessage(linked)
           });
         }
-        return new Response('Google account linking was processed. You can return to WhatsApp.', {
+        return new Response('Your Google account connection is ready. You can return to WhatsApp.', {
           headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       } catch (error) {
         const diagnostic = /^[A-Z0-9_:-]{1,100}$/.test(String(error?.message || '')) ? String(error.message) : 'GOOGLE_OAUTH_CALLBACK_FAILED';
         console.error('[google-oauth] callback failed:', diagnostic);
-        return new Response(`Google could not be connected (${diagnostic}). Return to WhatsApp and try again. No action has been performed.`, {
+        return new Response(`Google couldn't be connected. Return to WhatsApp and try again. Nothing was changed.`, {
           status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       }
@@ -1057,8 +1057,8 @@ const worker = {
           webhookConfigured: callbackUrl,
           instanceState: state?.state || 'unknown',
           nextStep: state?.state === 'authorized'
-            ? 'Done. Send a WhatsApp message to the instance number to test.'
-            : 'Webhook is set. Open your Green-API console and scan the WhatsApp QR code to authorize the instance.'
+            ? 'Done. Send a WhatsApp message to this number to check that it works.'
+            : 'Your WhatsApp connection is ready to finish. Open the connection page and scan the QR code to connect your account.'
         }), { headers: { 'Content-Type': 'application/json' } });
       } catch (err) {
         return new Response(JSON.stringify({ success: false, error: err.message, callbackUrl }), {
