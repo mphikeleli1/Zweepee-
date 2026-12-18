@@ -91,3 +91,35 @@ test('partial persistence failure reports completed items and stops before later
   assert.equal(calls, 2);
   assert.equal(result.retrySafe, true);
 });
+
+
+test('explicit professional workstream dependencies become persisted project dependencies', () => {
+  const plan = buildProfessionalProjectWorkPlan({
+    ...input,
+    profileId: 'construction_project_practice',
+    practiceModel: 'CONTRACTOR'
+  });
+  assert.equal(plan.ok, true);
+  const controls = plan.workItems.find((item) => item.workstreamId === 'project_controls');
+  const site = plan.workItems.find((item) => item.workstreamId === 'site_operations');
+  const procurement = plan.workItems.find((item) => item.workstreamId === 'procurement');
+  assert.deepEqual(controls.dependsOn, []);
+  assert.deepEqual(site.dependsOn, [controls.workItemId]);
+  assert.deepEqual(procurement.dependsOn, [controls.workItemId]);
+});
+
+test('persistence refuses a plan whose dependency has not been persisted first', async () => {
+  const plan = buildProfessionalProjectWorkPlan(input);
+  const reordered = { ...plan, workItems: [...plan.workItems].reverse().map((item, index) => ({
+    ...item,
+    dependsOn: index === 0 ? ['missing-predecessor'] : item.dependsOn
+  })) };
+  let calls = 0;
+  const result = await applyProfessionalProjectWorkPlan({
+    projectService: { async applyCommand() { calls += 1; return { ok: true, project: { version: calls + 1 } }; } },
+    plan: reordered, expectedProjectVersion: 1, ownerConfirmed: true
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PROFESSIONAL_PROJECT_PLAN_ITEM_INVALID');
+  assert.equal(calls, 0);
+});
