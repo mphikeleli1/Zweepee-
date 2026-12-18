@@ -4192,7 +4192,7 @@ export class WhatsAppSessionEngine {
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
+        return await this.handleIncomingMessage(waId, text, null, null);
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
@@ -5314,7 +5314,8 @@ export class WhatsAppSessionEngine {
         fl.found.push(...extracted.found);
         if (validatedEntities.trade) pre.trade = validatedEntities.trade;
       }
-      const forcedProblem = validatedEntities.business_operation === 'CREATE_INVOICE' ? 'INVOICE' : null;
+      const forcedProblem = validatedEntities.business_operation === 'CREATE_INVOICE' ? 'INVOICE' :
+        ['CREATE_QUOTE', 'CREATE_TRADES_QUOTE'].includes(validatedEntities.business_operation) ? 'QUOTE' : null;
       const st = startFlow(rb, textIn, userProfile.name, pre, forcedProblem);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
