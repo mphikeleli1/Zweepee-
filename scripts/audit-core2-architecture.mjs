@@ -116,6 +116,7 @@ export async function collectCore2ArchitectureAudit() {
       !worker.includes('vacanc|cv|resume)\\b/i.test(incomingForIntent)'),
     workerDocumentIntakeAfterCoreGate: documentDispatchIndex > coreFailureGateIndex &&
       worker.includes('media: greenMessage?.media') &&
+      worker.includes('isCoreAuthorizedCvDocumentIntake(frontDoorInterpretation)') &&
       !worker.includes("sessionEngine.handleIncomingMessage(sender, 'hello')"),
     workerUnsupportedMediaFallbackAfterCoreGate:
       worker.indexOf("if (greenMessage?.unsupportedMedia && !String(messageText || '').trim())") > coreFailureGateIndex,
