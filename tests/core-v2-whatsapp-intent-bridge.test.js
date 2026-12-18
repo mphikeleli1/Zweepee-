@@ -272,3 +272,30 @@ test('Core receives every active journey and asks for clarification when the mes
   assert.equal(result.interpretation.active_journey_response.is_answer, false);
   assert.match(result.interpretation.clarifying_question, /unfinished task/i);
 });
+
+
+test('Core recognises a separate new request while multiple legacy journeys remain active', async () => {
+  const message = 'Get khc';
+  const ai = {
+    async run(_model, options) {
+      const marker = 'All active journey candidates (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      const candidates = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      assert.equal(candidates.length, 2);
+      return {
+        ...modelEnvelope(message, 'FOOD_GROCERY_ORDER', [['store', 'khc']]),
+        journey: { disposition: 'NEW_REQUEST' }
+      };
+    }
+  };
+  const result = await interpretWhatsAppWithCore({ AI: ai }, message, {
+    activeJourneys: [
+      { type: 'employment-interview', currentQuestion: 'What role are you looking for?', answerContract: { type: 'free_text' } },
+      { type: 'business-invoice', currentQuestion: 'Which invoice?', answerContract: { type: 'free_text' } }
+    ]
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.equal(result.interpretation.clarifying_question, null);
+});
