@@ -59,6 +59,16 @@ function validateJourney(journey, activeJourney, tasks, message, activeJourneys 
     );
     if (matches.length !== 1) return failure('ACTIVE_JOURNEY_REFERENCE_MISMATCH');
     selectedJourney = matches[0];
+  } else if (['NEW_REQUEST', 'MIXED', 'UNCLEAR'].includes(disposition)) {
+    if (journey.journeyId != null || journey.questionId != null ||
+        journey.stateVersion != null || journey.answer != null) {
+      const matches = candidates.filter((candidate) =>
+        journey.journeyId === candidate.journeyId &&
+        journey.questionId === candidate.questionId &&
+        journey.stateVersion === candidate.stateVersion
+      );
+      if (matches.length !== 1) return failure('ACTIVE_JOURNEY_REFERENCE_MISMATCH');
+    }
   } else if (journey.journeyId != null || journey.questionId != null ||
       journey.stateVersion != null || journey.answer != null) {
     return failure('UNEXPECTED_JOURNEY_REFERENCE');
