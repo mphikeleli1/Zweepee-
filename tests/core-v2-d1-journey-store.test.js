@@ -4,6 +4,7 @@ import { createD1JourneyStore } from '../src/core/journeys/d1JourneyStore.js';
 import { encryptCoreRecord } from '../src/core/persistence/encryptedRecord.js';
 
 const KEY = 'test-only-core-record-encryption-key-123456';
+const context = (r) => ({ table: 'core_v2_journeys', actorId: r.actorId, recordId: r.journeyId, version: r.version, status: r.status });
 
 function record(overrides = {}) {
   return {
@@ -53,7 +54,7 @@ test('D1 journey store inserts into isolated Core 2.0 table', async () => {
 
 test('D1 journey store decodes only records with matching schema and version', async () => {
   const saved = record();
-  const encrypted = await encryptCoreRecord(saved, KEY);
+  const encrypted = await encryptCoreRecord(saved, KEY, context(saved));
   const db = fakeDb({ row: { actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1, record_json: encrypted } });
   const store = createD1JourneyStore(db, { encryptionSecret: KEY });
   assert.deepEqual(await store.get('wa:1', 'j-1'), saved);
