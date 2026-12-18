@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1OrganizationAuthorityStore } from '../src/core/organizations/d1OrganizationAuthorityStore.js';
 
-function fakeDb({ permissions = [], changes = 1 } = {}) {
+function fakeDb({ permissions = [], changes = 1, membership = null } = {}) {
   const calls = [];
   return {
     calls,
@@ -16,7 +16,7 @@ function fakeDb({ permissions = [], changes = 1 } = {}) {
           return {
             async run() { calls.push({ kind: 'run', sql, values }); return { meta: { changes } }; },
             async all() { calls.push({ kind: 'all', sql, values }); return { results: permissions }; },
-            async first() { calls.push({ kind: 'first', sql, values }); return null; }
+            async first() { calls.push({ kind: 'first', sql, values }); return membership; }
           };
         }
       };
@@ -163,3 +163,39 @@ test('invalid permissions and unbounded identifiers are rejected', async () => {
     actorId: 'a', organizationId: 'o', permissionKey: 'invoice.create', now: -1
   }), { ok: false, allowed: false, code: 'INVALID_AUTHORIZATION_REQUEST' });
 });
+
+test('revoking a manager membership also revokes all their active authority grants', async () => {
+  const db = fakeDb({
+    permissions: [{ max_amount_minor: null, currency: null }],
+    membership: { relationship: 'MANAGER', status: 'ACTIVE' }
+  });
+  const store = createD1OrganizationAuthorityStore(db);
+  const result = await store.setMembershipStatus({
+    membershipId: 'member-manager', organizationId: 'org-1',
+    actorId: 'owner', status: 'REVOKED', now: 200
+  });
+  assert.deepEqual(result, { ok: true, membershipId: 'member-manager', status: 'REVOKED' });
+  const batch = db.calls.find(call => call.kind === 'batch');
+  assert.equal(batch.sql.length, 2);
+  assert.match(batch.sql[0], /relationship <> 'OWNER'/);
+  assert.match(batch.sql[0], /COUNT\(\*\)/);
+  assert.match(batch.sql[1], /core_v2_authority_grants SET status = 'REVOKED'/);
+});
+
+test('the final active owner cannot suspend or revoke their own membership', async () => {
+  const db = fakeDb({
+    permissions: [{ max_amount_minor: null, currency: null }],
+    membership: { relationship: 'OWNER', status: 'ACTIVE' },
+    changes: 0
+  });
+  const store = createD1OrganizationAuthorityStore(db);
+  const result = await store.setMembershipStatus({
+    membershipId: 'member-owner', organizationId: 'org-1',
+    actorId: 'owner', status: 'REVOKED', now: 200
+  });
+  assert.deepEqual(result, { ok: false, code: 'MEMBERSHIP_STATUS_CONFLICT' });
+  const batch = db.calls.find(call => call.kind === 'batch');
+  assert.match(batch.sql[0], /relationship <> 'OWNER'/);
+  assert.match(batch.sql[0], /status = 'ACTIVE'/);
+});
+
