@@ -156,6 +156,89 @@ test('available evidence registration rejects caller-supplied invalid identity b
  assert.equal(result.code,'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID');
  assert.equal(reads,0);
 });
+test('authorised project member can read the operational queue without evidence storage metadata', async () => {
+  const project = createProjectRecord({
+    projectId: 'project-queue', workspaceId: 'workspace-1', ownerActorId: 'owner-1',
+    profileId: 'construction_project_practice', name: 'Clinic project',
+    objective: 'Coordinate delivery', now: 100
+  }).project;
+  project.workItems = [{
+    workItemId: 'task-1', title: 'Prepare site report', type: 'TASK',
+    status: 'IN_PROGRESS', priority: 'HIGH', ownerActorId: 'owner-1',
+    dueAt: 150, dependsOn: []
+  }];
+  project.evidenceRecords = [{
+    evidenceId: 'evidence-1', title: 'Restricted drawing', classification: 'RESTRICTED',
+    storageRef: 'secret-r2-reference'
+  }];
+  const encrypted = await encryptCoreRecord(project, KEY, {
+    table: 'core_v2_projects', actorId: project.ownerActorId,
+    recordId: project.projectId, version: project.version, status: project.status
+  });
+  const row = {
+    project_id: project.projectId, workspace_id: project.workspaceId,
+    owner_actor_id: project.ownerActorId, status: project.status,
+    version: project.version, record_json: encrypted,
+    created_at: project.createdAt, updated_at: project.updatedAt
+  };
+  let canRead = false;
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async first() { return sql.includes('FROM core_v2_projects') ? row : null; },
+            async all() {
+              return { results: sql.includes('FROM core_v2_authority_grants') && canRead
+                ? [{ max_amount_minor: null, currency: null }] : [] };
+            },
+            async run() { return { meta: { changes: 0 } }; }
+          };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  const service = createD1ProjectApplicationService({
+    db, encryptionSecret: KEY,
+    resolveWorkspaceAuthorityContext: async ({ actorId, workspaceId }) => ({
+      actorId, workspaceId, organizationId: 'org-1', businessId: null
+    }),
+    now: () => 200
+  });
+  const denied = await service.readWorkQueue({ actorId: 'owner-1', projectId: 'project-queue' });
+  assert.equal(denied.code, 'PROJECT_ACCESS_NOT_AUTHORIZED');
+  canRead = true;
+  const result = await service.readWorkQueue({ actorId: 'owner-1', projectId: 'project-queue' });
+  assert.equal(result.ok, true);
+  assert.equal(result.project.name, 'Clinic project');
+  assert.equal(result.queue.summary.open, 1);
+  assert.equal(result.queue.items[0].workItemId, 'task-1');
+  assert.equal(Object.hasOwn(result, 'evidenceRecords'), false);
+  assert.equal(JSON.stringify(result).includes('secret-r2-reference'), false);
+});
+
+test('project work queue read rejects invalid identity before reading storage', async () => {
+  let reads = 0;
+  const db = {
+    prepare() {
+      return { bind() { return {
+        async first() { reads += 1; return null; },
+        async all() { return { results: [] }; }
+      }; } };
+    },
+    batch() { return Promise.resolve([]); }
+  };
+  const service = createD1ProjectApplicationService({
+    db, encryptionSecret: KEY,
+    resolveWorkspaceAuthorityContext: async () => null,
+    now: () => 100
+  });
+  const result = await service.readWorkQueue({ actorId: '', projectId: 'project-1' });
+  assert.equal(result.code, 'PROJECT_WORK_QUEUE_QUERY_INVALID');
+  assert.equal(reads, 0);
+});
+
 test('project read projections never expose internal evidence storage references',()=>{
  const projected=redactProjectForRead({projectId:'project-1',evidenceRecords:[
    {evidenceId:'evidence-1',classification:'INTERNAL',storageRef:'ev:secret-ref',title:'Report'}
