@@ -258,6 +258,15 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     const index = project.workItems.findIndex((item) => item.workItemId === command.workItemId);
     if (index < 0) return fail('PROJECT_WORK_ITEM_NOT_FOUND');
     const item = project.workItems[index];
+    const allowedTransitions = {
+      NOT_STARTED: ['IN_PROGRESS', 'BLOCKED', 'CANCELLED'],
+      IN_PROGRESS: ['BLOCKED', 'DONE', 'CANCELLED'],
+      BLOCKED: ['IN_PROGRESS', 'CANCELLED'],
+      IN_REVIEW: [],
+      DONE: [],
+      CANCELLED: []
+    };
+    if (!allowedTransitions[item.status]?.includes(command.status)) return fail('PROJECT_WORK_STATUS_TRANSITION_INVALID');
     if (command.status === 'IN_PROGRESS' && item.dependsOn.some((id) =>
       project.workItems.find((candidate) => candidate.workItemId === id)?.status !== 'DONE')) {
       return fail('PROJECT_DEPENDENCIES_NOT_COMPLETE');
@@ -265,6 +274,10 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     if (command.status === 'DONE') {
       if (item.requiresReview === true && item.review?.status !== 'APPROVED') return fail('PROJECT_WORK_REVIEW_REQUIRED');
       const evidenceRefs = Array.isArray(command.evidenceRefs) ? [...new Set(command.evidenceRefs)] : [];
+      if (item.requiresReview === true &&
+          JSON.stringify([...evidenceRefs].sort()) !== JSON.stringify([...(item.review?.evidenceRefs || [])].sort())) {
+        return fail('PROJECT_WORK_REVIEW_EVIDENCE_MISMATCH');
+      }
       if (evidenceRefs.some((id) => !validId(id))) return fail('PROJECT_DELIVERABLE_EVIDENCE_INVALID');
       if (item.type === 'DELIVERABLE' && evidenceRefs.length === 0) return fail('PROJECT_DELIVERABLE_EVIDENCE_REQUIRED');
       if (evidenceRefs.some((id) => !project.evidenceRecords.some((record) => record.evidenceId === id))) {
@@ -292,6 +305,7 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     changes.workItems = project.workItems.map((candidate) => candidate.workItemId === item.workItemId
       ? { ...candidate, status: 'IN_REVIEW', review: {
           status: 'PENDING', reviewerActorId: command.reviewerActorId,
+          evidenceRefs: [...item.evidenceRefs],
           requestedByActorId: context.actorId, requestedAt: now, decisionAt: null, decisionNote: null
         } } : candidate);
   } else if (command.type === 'WORK_ITEM_REVIEW_DECIDE') {
