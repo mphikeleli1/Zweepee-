@@ -2302,7 +2302,7 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (unsupportedMedia) {
-          await transportAdapter.sendMessage(sender, { text: `I received your ${String(unsupportedMedia).slice(0, 40)} attachment, but I can't process that attachment yet. I have not acted on its contents. Please send the request as text or use a supported document/voice route. 🙏` });
+          await transportAdapter.sendMessage(sender, { text: `I received your ${String(unsupportedMedia).slice(0, 40)} file, but I can't read this type of file yet. I haven't acted on it. Please type your request or send a PDF, Word document or voice note. 🙏` });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media?.kind === 'document') {
@@ -2361,7 +2361,7 @@ const worker = {
           const suggestionText = awaitingExistingCv
             ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
             : stored.classification
-              ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+              ? `The words I could read suggest this may be a *${stored.classification.toLowerCase()}*. Is that right? Reply *${stored.classification}* to confirm, or *OTHER* if I've got it wrong.`
               : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
           const reply = `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? 'I could read the words in it and will use them to help with job matching.' : 'I couldn't read the words in it. It may be a scanned image or a file type I cannot read yet.'}\n\n${suggestionText}`;
           await transportAdapter.sendMessage(sender, { text: reply });
@@ -3722,7 +3722,7 @@ const worker = {
           }
           } catch (employmentError) {
             console.error('[employment-whatsapp] job-search handler failed:', JSON.stringify({ stage: employmentStage, error: employmentError?.message || 'unknown error' }));
-            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but a technical problem stopped the search. Your saved profile and permission have not been changed, and no application was submitted. Please try again shortly.' });
+            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but something went wrong and I couldn't search for jobs. Your saved profile and choices are unchanged. No application was sent. Please try again shortly.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp-error', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
@@ -3792,7 +3792,7 @@ const worker = {
             KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not return a call reference, so I cannot confirm that the request was accepted.'
           };
           screenResponse = callResult.success
-            ? { text: `📞 KrosAI accepted the call request for +${callRequest.toNumber}. Reference: ${callResult.callId}. This confirms acceptance only, not that the person answered or the conversation took place.` }
+            ? { text: `📞 The call request to +${callRequest.toNumber} was accepted. Reference: ${callResult.callId}. This does not mean the person answered or that a conversation took place.` }
             : { text: callMessages[callResult.status] || 'The call could not be confirmed. No success is being reported.' };
         }
         if (screenResponse.brand === 'MRAI_WELCOME') {
@@ -5244,7 +5244,7 @@ const worker = {
               .bind(Date.now(), notice.order_id).run();
             continue;
           }
-          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI restaurant order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery: ${notice.delivery_address}\nCustomer total: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nCourier quote expiry: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare the order until payment and courier booking are confirmed.` });
+          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery address: ${notice.delivery_address}\nAmount the customer will pay: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nThe delivery driver's price offer expires: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare the order until payment is confirmed and a driver has been booked.` });
           await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='SENT', restaurant_notification_error=NULL, updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
             .bind(Date.now(), notice.order_id).run();
         } catch (error) {
@@ -5298,7 +5298,7 @@ const worker = {
         if (notice.courier_booking_customer_notice_state === 'PENDING' &&
             await menuService.claimCourierBookingNotice(notice.order_id, 'customer')) {
           try {
-            await whatsapp.sendMessage(notice.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${notice.order_id}*\nETA: ${notice.courier_eta_minutes} minutes.${tracking}` });
+            await whatsapp.sendMessage(notice.customer_phone, { text: `🚚 *A driver has been booked for your paid order*\n\nOrder: *${notice.order_id}*\nExpected arrival: ${notice.courier_eta_minutes} minutes.${tracking}` });
             await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'SENT');
           } catch (error) {
             await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
@@ -5312,7 +5312,7 @@ const worker = {
             continue;
           }
           try {
-            await whatsapp.sendMessage(notice.owner_phone, { text: `💳 Payment verified and courier booked for order *${notice.order_id}*. ETA: ${notice.courier_eta_minutes} minutes. Do not hand over the order until courier collection.` });
+            await whatsapp.sendMessage(notice.owner_phone, { text: `💳 Payment confirmed and a driver has been booked for order *${notice.order_id}*. Expected arrival: ${notice.courier_eta_minutes} minutes. Please hand over the order only when the driver arrives.` });
             await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'SENT');
           } catch (error) {
             await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
