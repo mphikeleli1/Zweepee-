@@ -255,6 +255,7 @@ test('rejects a prevalidated envelope when a legacy journey context is present',
   });
   assert.equal(result.ok, false);
   assert.equal(result.code, 'PREVALIDATED_ENVELOPE_JOURNEY_CONTEXT_UNSUPPORTED');
+  assert.equal(result.handoffToWorker, true);
 });
 
 test('rejects a prevalidated envelope when Core has an active journey', async () => {
