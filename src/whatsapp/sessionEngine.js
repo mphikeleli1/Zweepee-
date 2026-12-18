@@ -4178,6 +4178,7 @@ export class WhatsAppSessionEngine {
     }
     if (!buttonPayload && ownsBusinessChoice) {
       const choice = String(activeResponse.answer_value || '').toLowerCase();
+      console.log('[business-choice] validated answer', JSON.stringify({ choice, hasTaskId: !!pendingBusinessChoice.taskId, evidenceMatches: String(activeResponse.evidence).trim() === String(text || '').trim() }));
       delete session.pendingBusinessOperationClarification;
       if (choice === 'cancel') {
         await this.saveSession(waId, session);
@@ -4214,6 +4215,7 @@ export class WhatsAppSessionEngine {
         }
         const invoiceDispatch = { taskId: pendingBusinessChoice.taskId, intent: 'BUSINESS_HELP', evidence: pendingBusinessChoice.evidence, entities: { business_operation: 'CREATE_INVOICE' }, dispatch: 'QUOTE_FLOW', destinationId: 'INVOICE' };
         session.orchestrationDispatch = invoiceDispatch;
+        console.log('[business-choice] invoice dispatch ready', JSON.stringify({ dispatch: invoiceDispatch.dispatch, destinationId: invoiceDispatch.destinationId }));
         await this.saveSession(waId, session);
         return await this.handleIncomingMessage(waId, text, null, null, invoiceDispatch);
       }
@@ -5109,6 +5111,13 @@ export class WhatsAppSessionEngine {
       (internalDispatch?.intent === 'BUSINESS_HELP' &&
         ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(internalDispatch.dispatch) &&
         typeof internalDispatch.evidence === 'string' && !!internalDispatch.evidence.trim());
+    console.log('[onboarding-gate] dispatch bypass', JSON.stringify({
+      pending: !!session.pendingBusinessOperationClarification,
+      activeBusinessAnswer: activeJourneyAnswer('business-operation-clarification'),
+      internalDispatch: internalDispatch?.dispatch || null,
+      internalIntent: internalDispatch?.intent || null,
+      bypass: isPendingBusinessClarificationAnswer
+    }));
     if (!userProfile && !isPendingBusinessClarificationAnswer) {
       if (!session.onboardingStep) {
         session.onboardingStep = 'ONBOARDING_START';
