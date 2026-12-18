@@ -18,7 +18,7 @@ const recipient = Object.freeze({
   identityVersion: 'identity-v1', address: '27820000000@c.us'
 });
 function setup(overrides = {}) {
-  const calls = { validate: 0, resolve: 0, authorize: 0, send: 0, sent: [], uncertain: [] };
+  const calls = { validate: 0, resolve: 0, authorize: 0, send: 0, sent: [], released: [], uncertain: [] };
   const deps = {
     reminder, now: 1000, systemActorId: 'mrai-reminder-system',
     async validateBeforeDispatch() {
@@ -34,6 +34,7 @@ function setup(overrides = {}) {
       return { success: true, messageId: 'provider-message-1' };
     },
     async markSent(input) { calls.sent.push(input); return { ok: true }; },
+    async releaseClaim(input) { calls.released.push(input); return { ok: true }; },
     async markUncertain(input) { calls.uncertain.push(input); return { ok: true }; },
     ...overrides
   };
@@ -68,7 +69,8 @@ test('dispatch fails closed when actor identity is not verified', async () => {
   const result = await dispatchClaimedProjectReminder(deps);
   assert.equal(result.code, 'PROJECT_REMINDER_RECIPIENT_IDENTITY_UNVERIFIED');
   assert.equal(calls.send, 0);
-  assert.equal(calls.uncertain.length, 1);
+  assert.equal(calls.released.length, 1);
+  assert.equal(calls.uncertain.length, 0);
 });
 
 test('dispatch stops if consent or assignment changes during final validation', async () => {
@@ -84,6 +86,7 @@ test('dispatch stops if consent or assignment changes during final validation', 
   const result = await dispatchClaimedProjectReminder(deps);
   assert.equal(result.code, 'REMINDER_ASSIGNMENT_CHANGED');
   assert.equal(calls.send, 0);
+  assert.equal(calls.released.length, 1);
 });
 
 test('ordinary reminder consent revoked at final check prevents send', async () => {
@@ -100,6 +103,7 @@ test('ordinary reminder consent revoked at final check prevents send', async () 
   const result = await dispatchClaimedProjectReminder(deps);
   assert.equal(result.code, 'PROJECT_REMINDER_CONSENT_REVOKED');
   assert.equal(calls.send, 0);
+  assert.equal(calls.released.length, 1);
 });
 
 test('escalations require explicit escalation consent and current project-read authority', async () => {
@@ -114,6 +118,7 @@ test('escalations require explicit escalation consent and current project-read a
   assert.equal(result.code, 'PROJECT_REMINDER_ESCALATION_NOT_AUTHORIZED');
   assert.equal(calls.authorize, 1);
   assert.equal(calls.send, 0);
+  assert.equal(calls.released.length, 1);
 });
 
 test('escalation consent revoked at final check prevents send', async () => {
@@ -131,6 +136,7 @@ test('escalation consent revoked at final check prevents send', async () => {
   const result = await dispatchClaimedProjectReminder(deps);
   assert.equal(result.code, 'PROJECT_REMINDER_CONSENT_REVOKED');
   assert.equal(calls.send, 0);
+  assert.equal(calls.released.length, 1);
 });
 
 test('identity version or provider address changes before send are rejected', async () => {
