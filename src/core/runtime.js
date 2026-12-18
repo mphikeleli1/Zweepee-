@@ -28,7 +28,7 @@ import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.j
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { MRAI_CONSTITUTION_MANIFEST } from './planning/constitutionManifest.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null } = {}) {
   // Compose the shared encrypted execution service at the Core boundary by default.
   // Tests and controlled integrations may still inject an explicit service.
   const universalExecutionRuntime = executionService ? null : createUniversalExecutionRuntime(env);
@@ -54,7 +54,13 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
 
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
-  const eventStore = createD1InboundEventStore(db);
+  const eventStore = inboundEventStore || createD1InboundEventStore(db);
+  if (!eventStore || typeof eventStore.claim !== 'function' ||
+      typeof eventStore.complete !== 'function' ||
+      typeof eventStore.markRecoveryRequired !== 'function' ||
+      typeof eventStore.recordPreparedResult !== 'function') {
+    throw new TypeError('Core 2.0 inboundEventStore must implement the durable inbound-event lifecycle contract');
+  }
   const approvalStore = createD1ApprovalStore(db);
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
