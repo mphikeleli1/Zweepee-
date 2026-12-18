@@ -49,8 +49,8 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     ],
     officialUrl: 'https://www.sars.gov.za/',
     prompt: 'Is this personal tax, company tax, value-added tax (VAT) or pay-as-you-earn (PAYE) tax, tax compliance, access to the SARS online tax service or customs/imports? Tell me the tax period or transaction type and what notice/error you received. Never share your password, one-time code, tax reference or banking details here.',
-    checklist: ['Tax type and relevant tax year/period', 'Plain-language description of the issue and any deadline', 'A copy of the SARS notice with personal details covered', 'Whether you can sign in to SARS's online tax service'],
-    nextStep: 'Use SARS's online tax service or official website for actions on your tax account and for submissions.'
+    checklist: ['Tax type and relevant tax year/period', 'Plain-language description of the issue and any deadline', 'A copy of the SARS notice with personal details covered', 'Whether you can sign in to SARS’ online tax service'],
+    nextStep: 'Use SARS’ online tax service or official website for actions on your tax account and for submissions.'
   },
   CIPC: {
     steps: [
