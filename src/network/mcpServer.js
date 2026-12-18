@@ -66,11 +66,12 @@ export class MCPServerAdapter {
         inputSchema: {
           type: 'object',
           properties: {
-            query: { type: 'string', description: 'Search intent query' },
-            vertical: { type: 'string', description: 'COMMERCE | JOBS | PROPERTY | TRAVEL | BUNDLE' },
-            maxBudgetCents: { type: 'number', description: 'Budget limit in Rand cents' }
+            query: { type: 'string', minLength: 1, maxLength: 500, description: 'Search intent query' },
+            vertical: { type: 'string', enum: ['COMMERCE', 'JOBS', 'PROPERTY', 'TRAVEL', 'BUNDLE'] },
+            maxBudgetCents: { type: 'integer', minimum: 0, maximum: 1000000000000, description: 'Budget limit in Rand cents' }
           },
-          required: ['query']
+          required: ['query'],
+          additionalProperties: false
         }
       },
       {
@@ -79,12 +80,13 @@ export class MCPServerAdapter {
         inputSchema: {
           type: 'object',
           properties: {
-            agentId: { type: 'string' },
-            itemName: { type: 'string' },
-            askingPriceCents: { type: 'number' },
-            category: { type: 'string' }
+            agentId: { type: 'string', minLength: 1, maxLength: 120 },
+            itemName: { type: 'string', minLength: 1, maxLength: 200 },
+            askingPriceCents: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+            category: { type: 'string', minLength: 1, maxLength: 80 }
           },
-          required: ['agentId', 'itemName', 'askingPriceCents']
+          required: ['agentId', 'itemName', 'askingPriceCents'],
+          additionalProperties: false
         }
       },
       {
@@ -93,11 +95,12 @@ export class MCPServerAdapter {
         inputSchema: {
           type: 'object',
           properties: {
-            buyerMaxCents: { type: 'number' },
-            askingPriceCents: { type: 'number' },
-            sellerMinCents: { type: 'number' }
+            buyerMaxCents: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+            askingPriceCents: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+            sellerMinCents: { type: 'integer', minimum: 0, maximum: 1000000000000 }
           },
-          required: ['buyerMaxCents', 'askingPriceCents', 'sellerMinCents']
+          required: ['buyerMaxCents', 'askingPriceCents', 'sellerMinCents'],
+          additionalProperties: false
         }
       },
       {
@@ -106,12 +109,13 @@ export class MCPServerAdapter {
         inputSchema: {
           type: 'object',
           properties: {
-            buyerAgentId: { type: 'string' },
-            sellerAgentId: { type: 'string' },
-            agreedPriceCents: { type: 'number' },
-            itemDescription: { type: 'string' }
+            buyerAgentId: { type: 'string', minLength: 1, maxLength: 120 },
+            sellerAgentId: { type: 'string', minLength: 1, maxLength: 120 },
+            agreedPriceCents: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+            itemDescription: { type: 'string', minLength: 1, maxLength: 200 }
           },
-          required: ['buyerAgentId', 'sellerAgentId', 'agreedPriceCents']
+          required: ['buyerAgentId', 'sellerAgentId', 'agreedPriceCents'],
+          additionalProperties: false
         }
       }
     ];
