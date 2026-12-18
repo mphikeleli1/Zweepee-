@@ -9,6 +9,7 @@ function fixture({failFinal=false,authorized=true}={}) {
  const calls={quarantine:0,final:0};
  const ledger={
   async get(){return {...record};},
+  async listPendingDeletes(){return {ok:true,records:record.status==='DELETE_PENDING'?[{...record}]:[]};},
   async transition(input){
    if(input.expectedVersion!==record.version||input.next.status==='DELETED'&&record.status!=='DELETE_PENDING')
     return {ok:false,code:'PROJECT_EVIDENCE_VERSION_CONFLICT'};
@@ -53,4 +54,15 @@ test('completed deletion is idempotent',async()=>{
  assert.equal((await f.deletion.requestScoped(args)).ok,true);
  assert.equal((await f.deletion.requestScoped(args)).duplicate,true);
  assert.equal(f.calls.final,1);
+});
+
+test('bounded recovery retries pending deletions under a trusted system actor',async()=>{
+ const f=fixture({failFinal:true});
+ await f.deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',
+  projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
+ const recovered=await f.deletion.recoverPending({systemActorId:'system-worker-1',limit:10});
+ assert.equal(recovered.ok,true);
+ assert.equal(recovered.processed,1);
+ assert.equal(recovered.results[0].status,'DELETED');
+ assert.equal(f.record.status,'DELETED');
 });
