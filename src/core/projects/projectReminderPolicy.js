@@ -76,7 +76,8 @@ export function planProjectWorkReminders(project, {
       // Escalations go only to actors who separately opted in and have an
       // explicit project.read grant at configuration time. Never infer recipients
       // from job titles, organisation roles or reporting lines.
-      if (preference.receiveEscalations === true && item.ownerActorId !== preference.actorId) {
+      if (preference.receiveEscalations === true && item.ownerActorId &&
+          item.ownerActorId !== preference.actorId) {
         const scheduledAt = item.dueAt + ESCALATION_DELAY_MS;
         if (scheduledAt <= now) {
           plans.push({
