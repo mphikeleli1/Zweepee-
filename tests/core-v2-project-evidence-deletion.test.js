@@ -20,7 +20,7 @@ function fixture({failFinal=false,authorized=true}={}) {
  const quarantineStorage={async delete(input){calls.quarantine++;assert.equal(input.actorId,'owner-1');return {ok:true};}};
  const finalStorage={async delete(input){calls.final++;assert.equal(input.actorId,'owner-1');return failFinal&&calls.final===1?{ok:false,code:'STORAGE_OFFLINE'}:{ok:true};}};
  const deletion=createProjectEvidenceDeletion({ledger,quarantineStorage,finalStorage,
-  authorize:async()=>authorized,now:()=>500});
+  authorize:async()=>authorized,finalizeDeletion:async()=>({ok:true}),now:()=>500});
  return {deletion,record,calls};
 }
 test('deletion requires authority and does not mutate denied evidence',async()=>{
@@ -65,4 +65,19 @@ test('bounded recovery retries pending deletions under a trusted system actor',a
  assert.equal(recovered.processed,1);
  assert.equal(recovered.results[0].status,'DELETED');
  assert.equal(f.record.status,'DELETED');
+});
+
+
+test('aggregate unlink failure leaves deletion pending and retry completes it',async()=>{
+ const f=fixture({failFinal:false}); let attempts=0;
+ const ledger={get:async()=>({...f.record}),listPendingDeletes:async()=>({ok:true,records:f.record.status==='DELETE_PENDING'?[{...f.record}]:[]}),transition:async input=>{if(input.expectedVersion!==f.record.version)return {ok:false,code:'VERSION_CONFLICT'};Object.assign(f.record,input.next,{version:f.record.version+1});return {ok:true,record:{...f.record}};}};
+ const deletion=createProjectEvidenceDeletion({ledger,quarantineStorage:{delete:async()=>({ok:true})},finalStorage:{delete:async()=>({ok:true})},authorize:async()=>true,finalizeDeletion:async()=>{attempts++;return attempts===1?{ok:false,code:'PROJECT_UNLINK_UNAVAILABLE'}:{ok:true};},now:()=>501});
+ const first=await deletion.requestScoped({actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1',expectedVersion:4});
+ assert.equal(first.pending,true); assert.equal(f.record.status,'DELETE_PENDING');
+ const second=await deletion.retry({actorId:'manager-1',workspaceId:'workspace-1',projectId:'project-1',evidenceId:'evidence-1'});
+ assert.equal(second.ok,true); assert.equal(f.record.status,'DELETED'); assert.equal(attempts,2);
+});
+
+test('requires a recoverable aggregate unlink callback',()=>{
+ assert.throws(()=>createProjectEvidenceDeletion({ledger:{get(){},transition(){},listPendingDeletes(){}},quarantineStorage:{delete(){}},finalStorage:{delete(){}},authorize:()=>true}),/aggregate unlink callback/);
 });
