@@ -23,7 +23,7 @@ export async function claimWhatsAppInboundAction(db, provider, messageId, action
     SELECT ?,?,?,?,?, 'PROCESSING',?,?,?
     WHERE EXISTS (
       SELECT 1 FROM whatsapp_inbound_events
-      WHERE provider=? AND message_id=? AND status='PROCESSING'
+      WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?
     )`)
     .bind(source,eventId,key,String(actionType || 'UNKNOWN').slice(0,80),requestHash,token,now,now,source,eventId,eventClaimToken).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, token, requestHash };
