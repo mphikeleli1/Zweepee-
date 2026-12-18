@@ -389,3 +389,18 @@ Validation on commit `ad9030dfda0fd903be019c8e59b6913b8a4c30e2`:
 - Cloudflare Worker dry-run #988: passed; build only, no deployment.
 
 This closes one important race in the shared event/action boundary. It does **not** complete the Worker-to-Core production handoff. The Worker still does not instantiate `createCoreV2Runtime`; remaining capability adapters, typed modality adapters, and full legacy state/approval/recovery parity remain cutover blockers. PR #296 remains draft and unmerged; production remains untouched.
+
+### Exact Worker-token fencing for outbound actions
+
+A second pass tightened the same boundary: checking only that the parent event remained PROCESSING was insufficient if a stale Worker isolate retained an old claim while the Worker-owned recovery path had already reclaimed the event with a new token.
+
+- Every outbound action claim now requires the exact active Worker event claim token.
+- The action insert is conditional on the parent event still being PROCESSING **with that same token**.
+- The tracked WhatsApp transport receives the claim token from the inbound request; scheduled recovery notices receive the token from the Worker-owned recovery reclaim.
+- The regression D1 model now checks the parent event's exact token, including stale-token rejection and recovery-notice delivery.
+
+Validation on commit `d55076bf317f6a7aac058b37725460668d80153b`:
+- Tests workflow #6252: passed; complete SQL migration-history validation passed.
+- Cloudflare Worker dry-run #998: passed; no deployment.
+
+The action ledger now rejects both post-completion claims and claims from a stale Worker owner. This remains a prerequisite hardening step, not the production Core runtime cutover.
