@@ -1971,8 +1971,8 @@ const worker = {
           await transportAdapter.sendMessage(sender, { text: menuImageExtractionFailure });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (unsupportedMedia && !String(messageText || '').trim()) {
-          await transportAdapter.sendMessage(sender, { text: `I can't read ${String(unsupportedMedia).slice(0, 40)}s yet. Please type what you need, or send a voice note. 🙏` });
+        if (unsupportedMedia) {
+          await transportAdapter.sendMessage(sender, { text: `I received your ${String(unsupportedMedia).slice(0, 40)} attachment, but I can't process that attachment yet. I have not acted on its contents. Please send the request as text or use a supported document/voice route. 🙏` });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media?.kind === 'document') {
