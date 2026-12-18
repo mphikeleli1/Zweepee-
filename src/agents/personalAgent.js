@@ -182,7 +182,7 @@ export class UserPassportDO {
           return new Response(JSON.stringify({ success: false, code: 'PIN_DOES_NOT_MATCH' }), { status: 400 });
         }
         const ownerId = String(body.ownerId || '').replace(/[^0-9]/g, '');
-        if (!/^\\d{8,15}$/.test(ownerId) || !this.env?.DB?.prepare) {
+        if (!/^\d{8,15}$/.test(ownerId) || !this.env?.DB?.prepare) {
           return new Response(JSON.stringify({ success: false, code: 'MEMORY_OWNER_OR_DATABASE_REQUIRED' }), { status: 503 });
         }
         try {
