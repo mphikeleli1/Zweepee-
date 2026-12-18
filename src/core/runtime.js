@@ -26,6 +26,7 @@ import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
+import { MRAI_CONSTITUTION_MANIFEST } from './planning/constitutionManifest.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null } = {}) {
   // Compose the shared encrypted execution service at the Core boundary by default.
@@ -383,6 +384,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
     },
     capabilityRegistry,
+    constitutionManifest: MRAI_CONSTITUTION_MANIFEST,
 
     coordinateInbound({
       message,
