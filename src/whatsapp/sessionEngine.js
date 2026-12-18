@@ -577,7 +577,7 @@ export class WhatsAppSessionEngine {
         const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
         return { type: 'HEAVYWEIGHT_GUIDE', text: currentStep
           ? `No problem. I will keep your preparation on this question.\n\n${currentStep.question}`
-          : 'Your answers are saved. Tell me what you'd like me to explain.' };
+          : 'Your answers are saved. Tell me what you’d like me to explain.' };
       }
       if (ambiguousJourneyMessage) {
         return { type: 'HEAVYWEIGHT_GUIDE', text: cachedJourneyIntent.clarifying_question ||
@@ -586,7 +586,7 @@ export class WhatsAppSessionEngine {
       if (classifiedNewTasks.length && activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `You're in the middle of a saved request. To keep your progress safe, reply *CANCEL* to pause it. Then tell me what you'd like to do next. I will not switch until you have paused this request.`
+          text: `You're in the middle of a saved request. To keep your progress safe, reply *CANCEL* to pause it. Then tell me what you’d like to do next. I will not switch until you have paused this request.`
         };
       }
       if (classifiedNewTasks.length) {
