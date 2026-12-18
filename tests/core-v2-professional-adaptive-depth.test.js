@@ -223,7 +223,7 @@ test('science disciplines and specialist branches have explicit depth packs', ()
 
 test('allied health specialisations have distinct workflows, records and explicit clinical boundaries', () => {
   const cases = [
-    ['midwifery_practice_operations','midwifery_practice_admin','maternity_intake'],
+    ['midwifery_practice_operations','midwifery_practice_admin','maternity_admin_record'],
     ['occupational_therapy_practice','occupational_therapy_practice','assistive_device_record'],
     ['speech_language_therapy_practice','speech_language_therapy','communication_authority'],
     ['audiology_practice_operations','audiology_practice','audiology_equipment'],
