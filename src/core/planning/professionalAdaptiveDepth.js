@@ -596,6 +596,59 @@ export const PROFESSIONAL_EXPERIENCE_LEVELS = Object.freeze([
   'LEARNER', 'JUNIOR', 'PRACTITIONER', 'SENIOR', 'LEAD', 'EXECUTIVE'
 ]);
 export const PROJECT_COMPLEXITY_LEVELS = Object.freeze(['SMALL', 'MODERATE', 'COMPLEX', 'PROGRAMME']);
+export const PROFESSIONAL_TEAM_MODELS = Object.freeze([
+  'SOLO', 'SMALL_TEAM', 'MULTIDISCIPLINARY_TEAM', 'DEPARTMENT', 'MULTI_ORGANISATION'
+]);
+export const PROFESSIONAL_PROJECT_PHASES = Object.freeze([
+  'DISCOVERY', 'PLANNING', 'EXECUTION', 'REVIEW', 'CLOSING'
+]);
+
+const boundedStringArray = (value, maximumItems, maximumLength) =>
+  Array.isArray(value) && value.length <= maximumItems &&
+  value.every((item) => typeof item === 'string' && item.trim().length > 0 && item.length <= maximumLength);
+
+function validateProjectContext(context) {
+  if (context === null || context === undefined) context = {};
+  if (!context || typeof context !== 'object' || Array.isArray(context)) return null;
+  const allowed = new Set(['objectives','deliverables','standards','constraints','phase','teamModel','jurisdiction','disciplines']);
+  if (Object.keys(context).some((key) => !allowed.has(key))) return null;
+  if (context.objectives !== undefined && !boundedStringArray(context.objectives, 10, 300)) return null;
+  if (context.standards !== undefined && !boundedStringArray(context.standards, 20, 160)) return null;
+  if (context.constraints !== undefined && !boundedStringArray(context.constraints, 20, 300)) return null;
+  if (context.disciplines !== undefined && !boundedStringArray(context.disciplines, 20, 120)) return null;
+  if (context.phase !== undefined && !PROFESSIONAL_PROJECT_PHASES.includes(context.phase)) return null;
+  if (context.teamModel !== undefined && !PROFESSIONAL_TEAM_MODELS.includes(context.teamModel)) return null;
+  if (context.jurisdiction !== undefined &&
+      (typeof context.jurisdiction !== 'string' || !context.jurisdiction.trim() || context.jurisdiction.length > 100)) return null;
+  let deliverables = [];
+  if (context.deliverables !== undefined) {
+    if (!Array.isArray(context.deliverables) || context.deliverables.length > 30) return null;
+    for (const item of context.deliverables) {
+      if (!item || typeof item !== 'object' || Array.isArray(item) ||
+          Object.keys(item).some((key) => !['id','description','acceptanceCriteria','ownerRole'].includes(key)) ||
+          typeof item.id !== 'string' || !item.id.trim() || item.id.length > 100 ||
+          typeof item.description !== 'string' || !item.description.trim() || item.description.length > 300 ||
+          (item.ownerRole !== undefined && (typeof item.ownerRole !== 'string' || !item.ownerRole.trim() || item.ownerRole.length > 100)) ||
+          (item.acceptanceCriteria !== undefined && !boundedStringArray(item.acceptanceCriteria, 20, 300))) return null;
+      deliverables.push({
+        id: item.id.trim(),
+        description: item.description.trim(),
+        acceptanceCriteria: (item.acceptanceCriteria || []).map((value) => value.trim()),
+        ownerRole: item.ownerRole?.trim() || null
+      });
+    }
+  }
+  return {
+    objectives: (context.objectives || []).map((value) => value.trim()),
+    deliverables,
+    standards: (context.standards || []).map((value) => value.trim()),
+    constraints: (context.constraints || []).map((value) => value.trim()),
+    phase: context.phase || null,
+    teamModel: context.teamModel || null,
+    jurisdiction: context.jurisdiction?.trim() || null,
+    disciplines: (context.disciplines || []).map((value) => value.trim())
+  };
+}
 
 export function listProfessionalDepthPacks(profileId) {
   const profile = getProfessionalOperatingProfile(profileId);
@@ -636,7 +689,7 @@ export function buildAdaptiveProfessionalBlueprint({
   const base = {
     ok: true, mode: 'PROPOSAL_ONLY', profileId, profession: profile.profession,
     practiceModel, specialisationId: pack?.id || null, specialisation: pack?.name || null,
-    experienceLevel, complexity, projectContext: projectContext?.trim() || null,
+    experienceLevel, complexity, projectContext: projectContext?.trim() || null,\n    context: validatedContext,
     setupAreas: [...profile.setupAreas],
     workstreams: profile.workstreams.map((item) => ({ id: item.id, name: item.name, records: [...item.records], actions: [...item.actions] })),
     dataClasses: profile.dataClasses.map((item) => ({ ...item })),
