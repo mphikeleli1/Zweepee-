@@ -113,7 +113,7 @@ export const PROFESSIONAL_OPERATING_PROFILES = Object.freeze([
     dataClasses: [{ id: 'tenant_personal_data', sensitivity: 'RESTRICTED_PERSONAL', defaultAccess: 'PROPERTY_TEAM_BY_ROLE' }, { id: 'financial_records', sensitivity: 'RESTRICTED_FINANCIAL', defaultAccess: 'EXPLICIT_FINANCIAL_AUTHORITY' }],
     integrations: [{ id: 'calendar', optional: true, permissions: ['availability.read', 'events.create_with_approval'] }, { id: 'document_storage', optional: true, permissions: ['files.read_if_selected', 'files.create', 'files.share_with_approval'] }, { id: 'accounting', optional: true, permissions: ['invoices.prepare', 'payments.read_if_selected'] }],
     professionalBoundaries: ['mrAI coordinates property administration but does not provide legal, tax, investment or financial advice.', 'A tenant or owner statement is not proof of cleared payment; payment status must be reconciled against trusted evidence.']
-  })
+  }),
 
   ...[
     {
