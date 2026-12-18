@@ -34,7 +34,7 @@ function decode(value) {
 }
 function aad({ actorId, workspaceId, projectId, evidenceId, classification }) {
   return new TextEncoder().encode(JSON.stringify([
-    'mrAI:project-evidence:v1', actorId, workspaceId, projectId, evidenceId, classification
+    'mrAI:project-evidence:v1', actorId, workspaceId, projectId, evidenceId, classification, contentType
   ]));
 }
 async function deriveKey(secret) {
@@ -78,7 +78,7 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
       let encrypted;
       try {
         encrypted = new Uint8Array(await crypto.subtle.encrypt(
-          { name: 'AES-GCM', iv, additionalData: aad(identity) }, key, input
+          { name: 'AES-GCM', iv, additionalData: aad({ ...identity, contentType }) }, key, input
         ));
       } catch (_) {
         return { ok: false, code: 'PROJECT_EVIDENCE_ENCRYPTION_FAILED' };
@@ -124,7 +124,7 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
       const metadata = object.customMetadata || {};
       if (metadata.schema !== '1' || metadata.sha256 !== expectedSha256 ||
           metadata.classification !== classification || metadata.workspaceId !== workspaceId ||
-          metadata.projectId !== projectId || metadata.evidenceId !== evidenceId) {
+          metadata.projectId !== projectId || metadata.evidenceId !== evidenceId || !TYPES.has(metadata.contentType)) {
         return { ok: false, code: 'PROJECT_EVIDENCE_METADATA_MISMATCH' };
       }
       const key = await deriveKey(encryptionSecret);
@@ -135,7 +135,7 @@ export function createProjectEvidenceStorage({ bucket, encryptionSecret, idFacto
         const packed = decode(stored.slice(PREFIX.length));
         if (packed.length <= 28) throw new Error('invalid ciphertext');
         const plaintext = new Uint8Array(await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: packed.slice(0, 12), additionalData: aad(identity) },
+          { name: 'AES-GCM', iv: packed.slice(0, 12), additionalData: aad({ ...identity, contentType: metadata.contentType }) },
           key, packed.slice(12)
         ));
         if (await digest(plaintext) !== expectedSha256) {
