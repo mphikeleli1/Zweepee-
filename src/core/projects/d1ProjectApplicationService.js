@@ -18,7 +18,12 @@ const ID = /^[A-Za-z0-9:_-]{1,128}$/;
  */
 export function redactProjectForRead(project, {
   canReadConfidentialEvidence = false,
-  canReadRestrictedEvidence = false
+  canReadRestrictedEvidence = false,
+  canReadRisks = false,
+  canReadGovernance = false,
+  canReadResources = false,
+  canReadFinance = false,
+  canReadProcurement = false
 } = {}) {
   if (!project || typeof project !== 'object') return null;
   const evidenceRecords = (Array.isArray(project.evidenceRecords) ? project.evidenceRecords : [])
@@ -29,7 +34,21 @@ export function redactProjectForRead(project, {
     const { fingerprint, ...safeEvent } = event || {};
     return safeEvent;
   });
-  return { ...project, evidenceRecords, events };
+  return {
+    ...project,
+    evidenceRecords,
+    risks: canReadRisks ? (project.risks || []) : [],
+    issues: canReadRisks ? (project.issues || []) : [],
+    decisions: canReadGovernance ? (project.decisions || []) : [],
+    changeRequests: canReadGovernance ? (project.changeRequests || []) : [],
+    resourceAssignments: canReadResources ? (project.resourceAssignments || []) : [],
+    budgetLines: canReadFinance ? (project.budgetLines || []) : [],
+    costRecords: canReadFinance ? (project.costRecords || []) : [],
+    procurementRequests: canReadProcurement ? (project.procurementRequests || []) : [],
+    procurementBids: canReadProcurement ? (project.procurementBids || []) : [],
+    procurementAwards: canReadProcurement ? (project.procurementAwards || []) : [],
+    events
+  };
 }
 
 
@@ -107,11 +126,21 @@ export function createD1ProjectApplicationService({
 
       const canReadConfidentialEvidence = await hasPermission('project.evidence.read.confidential');
       const canReadRestrictedEvidence = await hasPermission('project.evidence.read.restricted');
+      const canReadRisks = await hasPermission('project.risk.read');
+      const canReadGovernance = await hasPermission('project.governance.read');
+      const canReadResources = await hasPermission('project.resource.read');
+      const canReadFinance = await hasPermission('project.finance.read');
+      const canReadProcurement = await hasPermission('project.procurement.read');
       const present = (value) => ({
         ...value,
         project: redactProjectForRead(value.project, {
           canReadConfidentialEvidence,
-          canReadRestrictedEvidence
+          canReadRestrictedEvidence,
+          canReadRisks,
+          canReadGovernance,
+          canReadResources,
+          canReadFinance,
+          canReadProcurement
         }),
         ...(value.event ? {
           event: Object.fromEntries(Object.entries(value.event).filter(([key]) => key !== 'fingerprint'))
