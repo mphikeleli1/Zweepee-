@@ -57,9 +57,12 @@ async function senderLockRequest(stub, path, token) {
 
 function makeDb() {
   const inboundActions = new Map();
+  const inboundEvents = new Map();
   const inboundRejections = new Map();
   const journeyStates = new Map();
   return {
+    inboundActions,
+    inboundEvents,
     inboundRejections,
     journeyStates,
     prepare(sql) {
@@ -83,6 +86,22 @@ function makeDb() {
                 return { success: true, meta: { changes: 1 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+                const [provider, messageId, receivedAt, token, updatedAt, payloadJson, actorId] = args;
+                const key = provider + ':' + messageId;
+                if (inboundEvents.has(key)) return { success: true, meta: { changes: 0 } };
+                inboundEvents.set(key, { provider, message_id: messageId, received_at: receivedAt,
+                  status: 'PROCESSING', processing_token: token, updated_at: updatedAt,
+                  payload_json: payloadJson, actor_id: actorId, processing_phase: 'SAFE_PREPARATION' });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.includes('SET processing_phase=CASE') && query.includes('whatsapp_inbound_events')) {
+                const [phase, updatedAt, provider, messageId, token] = args;
+                const row = inboundEvents.get(provider + ':' + messageId);
+                if (!row || row.status !== 'PROCESSING' || row.processing_token !== token) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                if (row.processing_phase !== 'SIDE_EFFECT') row.processing_phase = phase;
+                row.updated_at = updatedAt;
                 return { success: true, meta: { changes: 1 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_rejections')) {
@@ -93,9 +112,14 @@ function makeDb() {
                 return { success: true, meta: { changes: 1 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_actions')) {
-                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt] = args;
+                const [provider, messageId, actionKey, actionType, requestHash, token, createdAt, updatedAt,
+                  eventProvider, eventId, eventClaimToken] = args;
                 const key = [provider, messageId, actionKey].join(':');
-                if (inboundActions.has(key)) return { success: true, meta: { changes: 0 } };
+                const parent = inboundEvents.get(eventProvider + ':' + eventId);
+                if (!parent || parent.status !== 'PROCESSING' ||
+                    parent.processing_token !== eventClaimToken || inboundActions.has(key)) {
+                  return { success: true, meta: { changes: 0 } };
+                }
                 inboundActions.set(key, { provider, messageId, actionKey, actionType, requestHash, status: 'PROCESSING', processing_token: token, created_at: createdAt, updated_at: updatedAt });
                 return { success: true, meta: { changes: 1 } };
               }
