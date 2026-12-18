@@ -73,6 +73,32 @@ test('routes typed button events only to their explicit deterministic modality a
   assert.equal(calls.length, 1);
 });
 
+test('accepts VIDEO and STICKER events declared by the canonical inbound envelope', async () => {
+  for (const type of ['VIDEO', 'STICKER']) {
+    const store = eventStore();
+    const typedEnvelope = {
+      ...envelope,
+      eventId: 'event-' + type.toLowerCase(),
+      content: { type, mediaRef: 'provider-media-1', mimeType: 'video/mp4' }
+    };
+    const result = await coordinateTypedInboundEvent({
+      envelope: typedEnvelope,
+      eventStore: store,
+      modalityAdapters: {
+        [type]: {
+          async interpret() { return { ok: true, message: 'The user sent a ' + type.toLowerCase() + ' attachment.' }; },
+          async handle() { return { ok: true, outcome: type + '_HANDLED' }; },
+          async reconcile() { return { ok: true, outcome: type + '_RECONCILED' }; }
+        }
+      },
+      env: { AI: { async run() { return {}; } } },
+      interpretInbound: async () => ({ ok: true, value: { tasks: [], journey: { disposition: 'NEW_REQUEST' } } })
+    });
+    assert.equal(result.ok, true, type + ' should reach its explicit modality adapter');
+    assert.equal(result.outcome, type + '_HANDLED');
+  }
+});
+
 test('fails closed when a modality adapter is absent and never flattens the event to text', async () => {
   const result = await coordinateTypedInboundEvent({ envelope, eventStore: eventStore() });
   assert.equal(result.ok, false);
