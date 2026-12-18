@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isTradesCustomerQuoteRequest } from '../src/lib/tradesIntent.js';
+import { resolveOrchestrationRoute } from '../src/intentLayer.js';
 
 test('routes a tradesperson quoting their own customer into the back-office quote flow', () => {
   const message = 'Quote my customer for replacing a 150 Lt geyser at 71 Kelvin. Geyser costs R4000, labour is 3 hours at R450 per hour and callout is R300';
@@ -40,4 +41,16 @@ test('leaves unclear or absent fields for the guided flow instead of guessing', 
   assert.equal(prefill.items, 'Geyser 1 x R4000');
   assert.equal(prefill.location, undefined);
   assert.equal(prefill.job, undefined);
+});
+
+
+test('Core routes business invoices and ledger operations to deterministic back-office handlers', () => {
+  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'make me an invoice', { business_operation: 'CREATE_INVOICE' })?.dispatch, 'QUOTE_FLOW');
+  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'who owes me', { business_operation: 'SHOW_OUTSTANDING' })?.dispatch, 'BACK_OFFICE_SHOW_OUTSTANDING');
+  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'my quotes', { business_operation: 'LIST_QUOTES' })?.dispatch, 'BACK_OFFICE_LIST_QUOTES');
+  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'my invoices', { business_operation: 'LIST_INVOICES' })?.dispatch, 'BACK_OFFICE_LIST_INVOICES');
+  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'my customers', { business_operation: 'LIST_CUSTOMERS' })?.dispatch, 'BACK_OFFICE_LIST_CUSTOMERS');
+  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'INV-0001 paid', { business_operation: 'MARK_INVOICE_PAID' })?.dispatch, 'BACK_OFFICE_MARK_INVOICE_PAID');
+  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'send INV-0001 to 0821234567', { business_operation: 'SEND_DOCUMENT' })?.dispatch, 'BACK_OFFICE_SEND_DOCUMENT');
+  assert.equal(resolveOrchestrationRoute('BUSINESS_HELP', 'clear business profile', { business_operation: 'CLEAR_BUSINESS_PROFILE' }), null);
 });
