@@ -1517,6 +1517,10 @@ const worker = {
                 await transportAdapter.sendMessage(sender, {
                   text: '✅ Your personal vault is ready. All memory areas are switched on. mrAI can now keep useful details from completed services and build on them over time, helping connect the dots and spot relevant opportunities.\n\nWhat would you like to do first?'
                 });
+              } else if (confirmed.status === 503) {
+                await transportAdapter.sendMessage(sender, {
+                  text: 'I could not securely switch on your personal memory just now. Nothing has been saved. Please try again shortly.'
+                });
               } else {
                 await transportAdapter.sendMessage(sender, {
                   text: 'Those PINs did not match. Let’s start again. Choose a new private 6-digit PIN and send only the six digits.'
