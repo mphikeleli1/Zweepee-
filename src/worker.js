@@ -1791,6 +1791,7 @@ const worker = {
             throw new Error('CORE_HANDOFF_REQUIRES_WORKER_EVENT_CLAIM');
           }
           await internalDeps.coordinateCoreInboundForTest({
+            env,
             message: coreInterpretationInput,
             validatedEnvelope: frontDoorInterpretation.validatedEnvelope,
             actorId: sender,
