@@ -417,10 +417,9 @@ async function coordinateClaimedInboundMessage({
   if (!plan.ok) return fail(plan.code, {
     taskId: plan.taskId || null,
     intent: plan.intent || null,
-    // An unmigrated capability must not be acknowledged as a completed inbound
-    // request. Keep the Worker event recoverable so its existing service route
-    // can remain responsible until Core has a real adapter.
-    retrySafe: plan.code === 'CAPABILITY_UNAVAILABLE'
+    // Core has not taken ownership of this request. Return control to the
+    // existing Worker service route without completing or quarantining its claim.
+    handoffToWorker: plan.code === 'CAPABILITY_UNAVAILABLE'
   });
 
   if (taskAdapters) {
@@ -660,6 +659,11 @@ export async function coordinateInboundMessage(input = {}) {
   } catch (_) {
     result = fail('INBOUND_EVENT_PROCESSING_FAILED', { retrySafe: true });
   }
+  // An unavailable capability is a deliberate hand-back, not a failed
+  // Core execution. Leave the original Worker claim PROCESSING so its legacy
+  // route can handle this same message and perform the one final completion.
+  if (result?.handoffToWorker === true) return result;
+
   const recoveryRequired = result?.retrySafe === true;
   const recorded = recoveryRequired
     ? await eventStore.markRecoveryRequired({
