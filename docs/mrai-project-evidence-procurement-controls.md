@@ -145,3 +145,9 @@ This increment is a safe domain foundation, not a claim that procurement or docu
 - Regression coverage simulates audit-write failure during both creation and transition and verifies that neither the evidence state nor its event advances independently.
 
 - Automated deletion recovery now has a separate trusted system-actor path. It verifies the configured system actor and exact pending evidence/project/workspace scope; it does not pretend the system worker is an ordinary organisation member. Only the fixed `EVIDENCE_UNREGISTER` command is permitted through this internal path, and normal user deletion still requires the explicit `project.evidence.delete` grant. The runtime requires the recovery authorizer callback; recovery is not exposed as a public route.
+
+
+### Audit atomicity and trusted deletion identity
+
+- Evidence state and its append-only lifecycle event must be committed in the same D1 batch. The ledger now rejects append-only audit adapters that cannot provide a prepared statement and D1 batch; it never falls back to a state-first/audit-later write. Transition batch exceptions return an explicit uncertain result and do not report success.
+- A user deletion request is authorised as the requesting actor, but the internal project aggregate unlink is executed using the configured system actor. The runtime now requires a valid system actor identity and binds aggregate unlink to it; bounded recovery separately verifies that same system identity and pending ledger state.
