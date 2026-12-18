@@ -93,7 +93,6 @@ function validateJourney(journey, activeJourney, tasks, message, activeJourneys 
 
   return { ok: true };
 }
-}
 
 /**
  * Validate an untrusted model interpretation against the exact inbound message.
