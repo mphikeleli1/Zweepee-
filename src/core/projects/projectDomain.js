@@ -261,6 +261,19 @@ export async function applyProjectCommand({ project, command, context, now = Dat
     if (project.resourceAssignments.some((item) => item.assignmentId === assignment.assignmentId)) {
       return fail('PROJECT_RESOURCE_ASSIGNMENT_EXISTS');
     }
+    if (typeof context.isActorInWorkspace !== 'function') {
+      return fail('PROJECT_RESOURCE_MEMBERSHIP_CHECK_REQUIRED');
+    }
+    let activeMember = false;
+    try {
+      activeMember = await context.isActorInWorkspace({
+        actorId: assignment.actorId, workspaceId: project.workspaceId,
+        projectId: project.projectId
+      }) === true;
+    } catch (_) {
+      return fail('PROJECT_RESOURCE_MEMBERSHIP_CHECK_UNAVAILABLE', { retrySafe: true });
+    }
+    if (!activeMember) return fail('PROJECT_RESOURCE_ACTOR_NOT_ACTIVE_MEMBER');
     const overlapping = project.resourceAssignments
       .filter((item) => item.actorId === assignment.actorId &&
         assignment.startAt < item.endAt && item.startAt < assignment.endAt)
