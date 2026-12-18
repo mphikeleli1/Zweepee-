@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createD1ProjectApplicationService } from '../src/core/projects/d1ProjectApplicationService.js';
+import { createD1ProjectApplicationService, redactProjectForRead } from '../src/core/projects/d1ProjectApplicationService.js';
 
 const KEY = 'test-only-project-application-encryption-key';
 
@@ -145,4 +145,21 @@ test('project application service fails closed when organisation authority is no
   assert.equal(result.ok, false);
   assert.equal(result.code, 'PROJECT_ACCESS_NOT_AUTHORIZED');
   assert.equal(calls.some(call => /UPDATE core_v2_projects/.test(call.sql)), false);
+});
+
+test('available evidence registration rejects caller-supplied invalid identity before reading state', async()=>{
+ let reads=0;
+ const db={prepare(){return {bind(){return {async first(){reads++;return null;},async all(){return {results:[]};}};}}},batch(){return Promise.resolve([]);}};
+ const service=createD1ProjectApplicationService({db,encryptionSecret:KEY,
+   resolveWorkspaceAuthorityContext:async()=>null,now:()=>100});
+ const result=await service.registerAvailableEvidence({actorId:'actor-1',projectId:'project-1',evidenceId:'',commandId:'cmd-1',title:'Report',kind:'REPORT'});
+ assert.equal(result.code,'PROJECT_EVIDENCE_REGISTRATION_INPUT_INVALID');
+ assert.equal(reads,0);
+});
+test('project read projections never expose internal evidence storage references',()=>{
+ const projected=redactProjectForRead({projectId:'project-1',evidenceRecords:[
+   {evidenceId:'evidence-1',classification:'INTERNAL',storageRef:'ev:secret-ref',title:'Report'}
+ ]});
+ assert.equal(projected.evidenceRecords.length,1);
+ assert.equal(Object.hasOwn(projected.evidenceRecords[0],'storageRef'),false);
 });
