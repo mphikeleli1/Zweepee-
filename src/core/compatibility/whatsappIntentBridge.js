@@ -233,6 +233,9 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
     },
     model: result.model,
     ms: null,
-    coreSchemaVersion: envelope.schemaVersion
+    coreSchemaVersion: envelope.schemaVersion,
+    // Preserve the exact validated Core envelope for the staged coordinator handoff.
+    // This is in-memory only; callers must still bind it to the Worker claim and actor.
+    validatedEnvelope: envelope
   };
 }
