@@ -4049,7 +4049,7 @@ export class WhatsAppSessionEngine {
         : null;
       if (guided?.text) {
         await this.saveSession(waId, session);
-        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
+        return { ...guided, text: `🎼 *${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
       }
       delete session.activeOrchestrationTaskId;
     }
@@ -4057,7 +4057,7 @@ export class WhatsAppSessionEngine {
       const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
       return {
         type: 'GUIDED_PREPARATION',
-        text: `🧭 *Task ${orchestrationDispatch.taskId}: ${destination}*\n\nI can guide you through this, gather the facts and documents, and prepare a checklist or draft using only information you provide.\n\nThe dedicated Rule Book or external provider connection is not registered yet, so I cannot submit, cancel, pay, book, lodge or confirm an outcome. Nothing has been actioned.\n\nTell me what outcome you need and share the relevant details. I’ll prepare the next safe step.`
+        text: `🧭 *${destination}*\n\nI can guide you, gather the details and documents, and prepare a checklist or draft using only information you provide.\n\nI can’t send, cancel, pay, book or confirm this with the organisation yet. Nothing has been done.\n\nTell me what outcome you need and share the relevant details. I’ll prepare the next safe step.`
       };
     }
 
