@@ -71,3 +71,27 @@ test('WhatsApp Core bridge rejects malformed provider events without invoking Co
   assert.equal(result.ok, false);
   assert.equal(coreCalls, 0);
 });
+
+test('WhatsApp Core bridge preserves video and sticker media as distinct typed events', async () => {
+  const received = [];
+  const bridge = createWhatsAppCoreBridge({
+    runtime: {
+      async coordinateInboundEnvelope(input) {
+        received.push(input.envelope.content);
+        return { ok: true };
+      }
+    }
+  });
+  await bridge.handle({
+    ...base, eventId: 'video-1', mediaRef: 'media://opaque/video',
+    mediaKind: 'video', mimeType: 'video/mp4'
+  });
+  await bridge.handle({
+    ...base, eventId: 'sticker-1', mediaRef: 'media://opaque/sticker',
+    mediaKind: 'sticker', mimeType: 'image/webp'
+  });
+  assert.deepEqual(received.map((item) => item.type), ['VIDEO', 'STICKER']);
+  assert.deepEqual(received.map((item) => item.mediaRef), [
+    'media://opaque/video', 'media://opaque/sticker'
+  ]);
+});
