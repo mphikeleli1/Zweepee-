@@ -58,7 +58,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (!eventStore || typeof eventStore.claim !== 'function' ||
       typeof eventStore.complete !== 'function' ||
       typeof eventStore.markRecoveryRequired !== 'function' ||
-      typeof eventStore.recordPreparedResult !== 'function') {
+      typeof eventStore.recordPreparedResult !== 'function' ||
+      typeof eventStore.reclaimRecovery !== 'function') {
     throw new TypeError('Core 2.0 inboundEventStore must implement the durable inbound-event lifecycle contract');
   }
   const approvalStore = createD1ApprovalStore(db);
