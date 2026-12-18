@@ -79,17 +79,24 @@ function makeDb() {
   const inboundEvents = new Map();
   const inboundRejections = new Map();
   const journeyStates = new Map();
+  const memoryRows = new Map();
   return {
     inboundActions,
     inboundEvents,
     inboundRejections,
     journeyStates,
+    memoryRows,
     prepare(sql) {
       return {
         bind(...args) {
           return {
             async run() {
               const query = sql.trimStart();
+              if (query.startsWith('INSERT INTO mrai_personal_memories')) {
+                const [ownerKey, memoryId, payloadCiphertext, createdAt, updatedAt] = args;
+                memoryRows.set(ownerKey + ':' + memoryId, { owner_key: ownerKey, memory_id: memoryId, payload_ciphertext: payloadCiphertext, created_at: createdAt, updated_at: updatedAt });
+                return { success: true, meta: { changes: 1 } };
+              }
               if (query.startsWith('INSERT INTO mrai_journey_state')) {
                 const [phone, state_json, updated_at] = args;
                 journeyStates.set(phone, { state_json, updated_at });
@@ -191,6 +198,9 @@ function makeDb() {
             },
             async first() {
               const query = sql.trimStart();
+              if (query.startsWith('SELECT revoked_at FROM mrai_memory_consents')) {
+                return { revoked_at: null };
+              }
               if (query.includes('FROM mrai_journey_state')) {
                 return journeyStates.get(args[0]) || null;
               }
@@ -409,6 +419,39 @@ test('new WhatsApp users must set and confirm a vault PIN before any AI or servi
   const next = await sendWhatsAppMessage({ text: 'Find me a job', initialState: {}, senderNamespace });
   assert.ok(next.aiCalls > 0, 'ordinary requests resume after PIN setup');
 });
+test('a clear personal life event is saved to the encrypted user-owned memory vault', async () => {
+  const db = makeDb();
+  const senderNamespace = makeSenderNamespace({ vaultReady: true, db });
+  const message = 'I moved into a new apartment';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: {},
+    senderNamespace,
+    db,
+    useCoreInterpreter: true,
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'PERSONAL_MEMORY',
+        summary: 'The user moved into a new apartment',
+        evidence: message,
+        entities: { category: 'HOME', subject: 'SELF' },
+        missing: [],
+        confidence: 0.96
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.result.success, true);
+  assert.equal(db.memoryRows.size, 1);
+  const memory = [...db.memoryRows.values()][0];
+  assert.match(memory.payload_ciphertext, /^mem:v1:/);
+  assert.equal(memory.payload_ciphertext.includes('new apartment'), false);
+  assert.match(result.outbound.at(-1)?.body?.message || '', /remember that/i);
+});
+
 test('Google connection confirmation reports every selected service and any missing grants', () => {
   const allGranted = buildGoogleConnectionResultMessage({
     email: 'owner@example.com',
