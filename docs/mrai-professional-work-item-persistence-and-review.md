@@ -4,7 +4,7 @@ Professional work items now use the existing universal project aggregate rather 
 
 ## Specialist fields
 
-A work item can carry its declared workstream, description, priority, accountable owner, creator, due date, dependencies, acceptance criteria, evidence references and an explicit `requiresReview` policy. The project itself remains bound to its registered professional profile. Workstream IDs are bounded slugs; the specialist profile layer supplies the allowed workstream definitions.
+A work item can carry its declared workstream, description, priority, accountable owner, creator, due date, dependencies, acceptance criteria, evidence references and an explicit `requiresReview` policy. Owners, due dates, priority, description and acceptance criteria can be updated through a typed command. Reassignment is recorded with the assigning actor, previous owner, new owner and timestamp; a new assignee must be an active member of the same workspace. Unassignment is explicit. The project itself remains bound to its registered professional profile. Workstream IDs are bounded slugs; the specialist profile layer supplies the allowed workstream definitions.
 
 ## Independent review gate
 
@@ -16,10 +16,10 @@ For items marked `requiresReview`:
 4. Only that named reviewer can decide `APPROVED` or `CHANGES_REQUIRED`.
 5. A deliverable cannot be marked done until its review is approved and its evidence references resolve to registered project evidence.
 
-Review request and decision are separate typed, versioned project commands with dedicated permissions. Self-review and non-member review fail closed.
+Review request and decision are separate typed, versioned project commands with dedicated permissions. The review request captures the exact evidence-reference set being reviewed; acceptance must present that same set, preventing a reviewer-approved item from being completed against substituted evidence. Self-review and non-member review fail closed. Work status transitions are explicit: work cannot jump from not-started directly to done, bypass review, or reopen a completed/cancelled item.
 
 ## Persistence and boundaries
 
 These fields and review decisions live inside the encrypted project aggregate and are saved through the existing D1 compare-and-swap application service. The separate pure professional work-item kernel is a storage-agnostic domain contract and is not itself a production endpoint.
 
-The project service still requires authenticated actor identity, active membership and permission checks. This extension does not provide specialist judgement, certification, professional advice, evidence-content verification, external integrations or automated sign-off. Qualified humans remain responsible for regulated or safety-critical decisions.
+The project service still requires authenticated actor identity, active membership and permission checks. This extension does not provide specialist judgement, certification, professional advice, evidence-content verification, calendar invitations, reminders, external integrations or automated sign-off. Qualified humans remain responsible for regulated or safety-critical decisions.
