@@ -78,6 +78,27 @@ function fakeDb() {
         return { meta: { changes: 0 } };
       },
       async first() {
+        if (sql.includes('SELECT actor_id, identity_verified') &&
+            sql.includes('FROM whatsapp_inbound_events')) {
+          const [provider, messageId, token] = values;
+          const event = events.get(key(provider, messageId));
+          return event && event.processingToken === token
+            ? { actor_id: event.actor_id, identity_verified: event.identity_verified }
+            : null;
+        }
+        if (sql.includes('SELECT l.actor_id') &&
+            sql.includes('FROM core_v2_whatsapp_actor_links l')) {
+          const [provider, cutoff, sender, senderChat] = values;
+          for (const link of links.values()) {
+            const event = events.get(key(link.provider, link.inbound_message_id));
+            if (link.provider === provider && link.status === 'ACTIVE' &&
+                event?.status === 'COMPLETED' && event.identity_verified === 1 &&
+                event.updated_at >= cutoff && [sender, senderChat].includes(event.actor_id)) {
+              return { actor_id: link.actor_id };
+            }
+          }
+          return null;
+        }
         if (sql.includes('SELECT status, expires_at FROM core_v2_whatsapp_actor_link_invitations')) {
           const row = invitations.get(values[0]);
           return row ? { status: row.status, expires_at: row.expiresAt } : null;
@@ -235,4 +256,51 @@ test('link revocation disables recipient resolution and revokes pending invitati
   });
   assert.equal(revoked.ok, true);
   assert.equal((await store.resolveRecipient({ actorId: 'actor:opaque-1', now: 1400 })).ok, false);
+});
+
+
+test('current authenticated inbound resolves a linked opaque actor or its canonical phone actor', async () => {
+  const db = fakeDb();
+  const store = createD1WhatsAppActorLinkStore(db);
+  db.events.set('GREEN_API|current-1', {
+    provider: 'GREEN_API', status: 'PROCESSING', processingToken: 'claim-1',
+    identity_verified: 1, actor_id: '27820000000', updated_at: 5000
+  });
+  const canonical = await store.resolveActorForInbound({
+    provider: 'GREEN_API', messageId: 'current-1',
+    processingToken: 'claim-1', senderAddress: '27820000000@c.us', now: 5100
+  });
+  assert.deepEqual(canonical, {
+    ok: true, actorId: '27820000000', linked: false, canonicalPhoneActor: true
+  });
+
+  db.links.set('member:opaque-1', {
+    actor_id: 'member:opaque-1', provider: 'GREEN_API',
+    inbound_message_id: 'linked-proof', status: 'ACTIVE'
+  });
+  db.events.set('GREEN_API|linked-proof', {
+    provider: 'GREEN_API', status: 'COMPLETED', identity_verified: 1,
+    actor_id: '27820000000', updated_at: 4900
+  });
+  const linked = await store.resolveActorForInbound({
+    provider: 'GREEN_API', messageId: 'current-1',
+    processingToken: 'claim-1', senderAddress: '27820000000', now: 5200
+  });
+  assert.deepEqual(linked, {
+    ok: true, actorId: 'member:opaque-1', linked: true, canonicalPhoneActor: false
+  });
+});
+
+test('current inbound actor resolution refuses missing or unverified provider proof', async () => {
+  const db = fakeDb();
+  const store = createD1WhatsAppActorLinkStore(db);
+  db.events.set('GREEN_API|unverified', {
+    provider: 'GREEN_API', status: 'PROCESSING', processingToken: 'claim-2',
+    identity_verified: 0, actor_id: '27820000000', updated_at: 5000
+  });
+  const result = await store.resolveActorForInbound({
+    provider: 'GREEN_API', messageId: 'unverified',
+    processingToken: 'claim-2', senderAddress: '27820000000', now: 5100
+  });
+  assert.deepEqual(result, { ok: false, code: 'WHATSAPP_INBOUND_IDENTITY_NOT_VERIFIED' });
 });
