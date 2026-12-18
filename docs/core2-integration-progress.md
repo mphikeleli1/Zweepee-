@@ -177,3 +177,22 @@ Migration acceptance for each vertical requires:
 - real-world acceptance and regression tests covering happy paths, ambiguity, provider failure, timeout, duplicate inbound events and interrupted journeys.
 
 The crosswalk is guarded by `tests/core-v2-heavyweight-verticals.test.js`. It asserts all 18 verticals are represented exactly once, every mapping points to existing Core capabilities and feature-catalogue entries, and e-hailing is the only explicitly parked workflow. It also prevents the inventory from claiming that these capability descriptors are live adapters.
+
+## Explicit Core 2.0 intent contracts for the 18 heavyweight verticals (18 December 2026)
+
+The 18 heavyweight verticals remain preserved as the platform's anchor service families. Their source modules, Rule Books, guides, education/employment domains, destination registry, business back office and regression suites are retained. The crosswalk now declares explicit `intentIds` for every vertical and verifies each intent through the canonical Core schema, capability registry, intent-scoped entity schema, confidence threshold and preserved feature catalogue.
+
+Seven additional canonical intents remove broad-intent ambiguity:
+- `ACCOMMODATION` — rentals, leases, short/long stays and tenant screening.
+- `IMMIGRATION_DIASPORA` — visas, permanent residence, citizenship and diaspora administration.
+- `FAMILY_LIFE_EVENTS` — births, marriages, deaths, estates, lobola and customary family-event navigation.
+- `PROPERTY_MUNICIPAL` — property transfers/valuations and municipal property matters.
+- `GROUPS_STOKVELS` — stokvels, burial societies, buying pools, churches, clubs and co-operatives.
+- `PUBLIC_SERVICE_GOVERNMENT` — national/provincial/municipal departments, SOEs and public-service grievances.
+- `SAFETY_SECURITY` — personal safety, SAPS navigation, protection and victim support.
+
+These intents are included in the model's structured-output allowlist, deterministic intent-to-capability mapping, exact-evidence entity schema and confidence thresholds. Interpreter instructions distinguish them from neighbouring jobs, travel, generic business, legal, government and payment requests. Existing intents continue to anchor Education, Home Affairs, SASSA, Health, Jobs, Business, Tenders, Legal, Transport, Finance and Insurance.
+
+**Scope boundary:** only e-hailing ride booking and driver dispatch remain parked. Vehicle/driver/operator licensing, vehicle registration, fines, scholar transport, courier and goods transport continue in scope. The crosswalk and tests do not claim live provider access or full task-runtime migration: capabilities without a registered deterministic adapter remain disabled at runtime. Next migration work must connect these contracts to durable task adapters and the production Core ingress while preserving existing state and recovery semantics.
+
+Regression coverage now checks every vertical's declared intents exist in `CORE_INTENTS`, route only to one of its declared Core capability IDs, have entity/confidence contracts, and resolve to one of that vertical's preserved feature entries. The same test continues to assert exactly 18 verticals and e-hailing as the sole parked workflow.
