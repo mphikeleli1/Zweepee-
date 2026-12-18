@@ -1014,3 +1014,66 @@ test('dispatcher rejects a task-list row belonging to another actor', async () =
   assert.equal(result.code, 'TASK_DISPATCH_RECORD_IDENTITY_INVALID');
   assert.equal(executions, 0);
 });
+
+
+test('selects the exact matching journey when multiple Core journeys are active', async () => {
+  const first = activeJourney();
+  first.journeyId = 'journey-first';
+  first.currentQuestion.questionId = 'question-first';
+  first.currentQuestion.text = 'Which store role are you seeking?';
+  const second = activeJourney();
+  second.journeyId = 'journey-second';
+  second.capability = 'employment.candidate';
+  second.currentQuestion.questionId = 'question-second';
+  second.currentQuestion.text = 'Which city should we search in?';
+  const message = 'Sandton';
+  const calls = [];
+  const journeys = {
+    async listByActor(actorId) {
+      return actorId === base.actorId ? [structuredClone(first), structuredClone(second)] : [];
+    },
+    async get(actorId, journeyId) {
+      return actorId === base.actorId && journeyId === second.journeyId ? structuredClone(second) : null;
+    }
+  };
+  const result = await coordinateInboundMessage({
+    ...base,
+    env: {
+      AI: {
+        async run() {
+          return { response: JSON.stringify({
+            schemaVersion: '2.0',
+            interpretationId: 'select-second-active-journey',
+            language: 'en',
+            tasks: [],
+            journey: {
+              disposition: 'ANSWER',
+              journeyId: second.journeyId,
+              questionId: second.currentQuestion.questionId,
+              stateVersion: second.version,
+              answer: { value: message, evidence: { start: 0, end: message.length, text: message } }
+            }
+          }) };
+        }
+      }
+    },
+    message,
+    journeyStore: journeys,
+    taskStore: taskStore(),
+    resolveAnswerSchema: () => ({ validate: (value) => typeof value === 'string' }),
+    journeyAdapters: {
+      'employment.candidate': {
+        async advance(input) {
+          calls.push(input);
+          return { ok: true, outcome: 'EXACT_JOURNEY_ADVANCED' };
+        }
+      }
+    }
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.outcome, 'EXACT_JOURNEY_ADVANCED');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].journey.journeyId, second.journeyId);
+  assert.equal(calls[0].expectedVersion, second.version);
+  assert.equal(calls[0].answer, message);
+});
