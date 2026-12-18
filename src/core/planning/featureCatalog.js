@@ -218,7 +218,7 @@ export const CORE_V2_DESTINATION_FEATURE_MAP = Object.freeze({
   SARS: ['services.sars'],
   CIPC: ['business.cipc_compliance'],
   MUNICIPAL: ['services.municipal'],
-  TENDERS: ['business.tenders'],
+  TENDERS: ['public.tenders', 'business.tenders'],
   EMPLOYMENT: ['employment.job_matching', 'employment.application_lodging'],
   TRAVEL: ['travel.flights', 'travel.accommodation'],
   ACCOMMODATION_BOOKING: ['travel.accommodation'],
