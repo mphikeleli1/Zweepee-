@@ -10,6 +10,8 @@ import { createD1ProjectStore } from './d1ProjectStore.js';
 import { createD1OrganizationAuthorityStore } from '../organizations/d1OrganizationAuthorityStore.js';
 import { createD1ApprovalStore } from '../policy/d1ApprovalStore.js';
 import { issueProjectApproval, consumeProjectApproval } from './projectApprovalLedger.js';
+import { createProjectEvidenceStorage } from './projectEvidenceStorage.js';
+import { readProjectEvidence } from './projectEvidenceAccess.js';
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 
@@ -59,6 +61,8 @@ export function createD1ProjectApplicationService({
   encryptionSecret,
   resolveWorkspaceAuthorityContext,
   verifyProjectApproval,
+  evidenceBucket,
+  evidenceEncryptionSecret = encryptionSecret,
   now = () => Date.now()
 } = {}) {
   if (typeof resolveWorkspaceAuthorityContext !== 'function') {
@@ -69,6 +73,9 @@ export function createD1ProjectApplicationService({
   const projects = createD1ProjectStore(db, { encryptionSecret });
   const authority = createD1OrganizationAuthorityStore(db);
   const projectApprovalStore = createD1ApprovalStore(db);
+  const evidenceStorage = evidenceBucket
+    ? createProjectEvidenceStorage({ bucket: evidenceBucket, encryptionSecret: evidenceEncryptionSecret })
+    : null;
 
   async function resolveAuthority(actorId, workspaceId) {
     if (!ID.test(actorId || '') || !ID.test(workspaceId || '')) return null;
@@ -85,6 +92,36 @@ export function createD1ProjectApplicationService({
   }
 
   return Object.freeze({
+    /**
+     * Read an existing project evidence object only after project and
+     * classification-specific authority checks. No caller-supplied storage key.
+     */
+    async readEvidence({ actorId, projectId, evidenceId } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') || !ID.test(evidenceId || '')) {
+        return { ok: false, code: 'PROJECT_EVIDENCE_READ_INVALID' };
+      }
+      if (!evidenceStorage) return { ok: false, code: 'PROJECT_EVIDENCE_STORAGE_NOT_CONFIGURED' };
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      return readProjectEvidence({
+        actorId, project, evidenceId, storage: evidenceStorage,
+        authorize: async (permissionKey) => {
+          const result = await authority.authorize({
+            actorId,
+            organizationId: resolved.organizationId,
+            businessId: resolved.businessId ?? null,
+            permissionKey,
+            now: timestamp
+          });
+          return result.ok === true && result.allowed === true;
+        }
+      });
+    },
+
     /**
      * Create a pending, version-bound approval after the exact command preview
      * has been shown. This does not approve or execute the command.
