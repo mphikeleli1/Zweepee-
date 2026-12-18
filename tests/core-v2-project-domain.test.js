@@ -402,3 +402,60 @@ test('professional review rejects self-review and reviewers without workspace me
   });
   assert.equal(self.code, 'PROJECT_WORK_REVIEW_REQUEST_INVALID');
 });
+
+
+test('approved budget baselines capture every planned line and cannot be silently replaced', async () => {
+  let project = base();
+  let result = await apply(project, 'BUDGET_LINE_CREATE', {
+    budgetLine: {
+      budgetLineId: 'materials', category: 'Materials',
+      description: 'Construction materials', plannedAmountMinor: 1_000_000, currency: 'ZAR'
+    }
+  });
+  assert.equal(result.ok, true); project = result.project;
+  result = await apply(project, 'BUDGET_LINE_CREATE', {
+    budgetLine: {
+      budgetLineId: 'labour', category: 'Labour',
+      description: 'Construction labour', plannedAmountMinor: 500_000, currency: 'ZAR'
+    }
+  });
+  assert.equal(result.ok, true); project = result.project;
+
+  const baseline = {
+    baselineId: 'budget-v1',
+    approvalRef: 'budget-approval-1',
+    lines: [
+      { budgetLineId: 'materials', approvedAmountMinor: 950_000 },
+      { budgetLineId: 'labour', approvedAmountMinor: 525_000 }
+    ]
+  };
+  const missingApproval = await apply(project, 'BUDGET_BASELINE_SET', { baseline });
+  assert.equal(missingApproval.code, 'PROJECT_APPROVAL_VERIFICATION_REQUIRED');
+
+  const incomplete = await apply(project, 'BUDGET_BASELINE_SET', {
+    baseline: { ...baseline, lines: baseline.lines.slice(0, 1) }
+  }, { actorId: owner, authorize: auth, verifyApproval: async () => true });
+  assert.equal(incomplete.code, 'PROJECT_BUDGET_BASELINE_INCOMPLETE');
+
+  const rejected = await apply(project, 'BUDGET_BASELINE_SET', { baseline }, {
+    actorId: owner, authorize: auth, verifyApproval: async ({ action, approvalRef }) =>
+      action === 'project.budget.baseline' && approvalRef === 'budget-approval-1' && false
+  });
+  assert.equal(rejected.code, 'PROJECT_APPROVAL_NOT_VALID');
+
+  result = await apply(project, 'BUDGET_BASELINE_SET', { baseline }, {
+    actorId: owner, authorize: auth, verifyApproval: async ({ action, approvalRef }) =>
+      action === 'project.budget.baseline' && approvalRef === 'budget-approval-1'
+  });
+  assert.equal(result.ok, true);
+  project = result.project;
+  assert.deepEqual(project.budgetBaselines[0], {
+    ...baseline, currency: 'ZAR', approvedByActorId: owner,
+    approvedAt: 203, status: 'CURRENT'
+  });
+
+  const replacement = await apply(project, 'BUDGET_BASELINE_SET', {
+    baseline: { ...baseline, baselineId: 'budget-v2', approvalRef: 'budget-approval-2' }
+  }, { actorId: owner, authorize: auth, verifyApproval: async () => true });
+  assert.equal(replacement.code, 'PROJECT_BUDGET_BASELINE_EXISTS');
+});
