@@ -351,8 +351,8 @@ test('personal memory controls reject an invented operation without exact eviden
 
 test('accepts a canonical business operation only when its supporting source span is grounded', () => {
   const request = 'Prepare a plumber quote for a geyser repair';
-  const operationEvidence = { start: 8, end: request.length, text: request.slice(8) };
-  const tradeEvidence = { start: 8, end: 15, text: 'plumber' };
+  const operationEvidence = { start: 10, end: request.length, text: request.slice(10) };
+  const tradeEvidence = { start: 10, end: 17, text: 'plumber' };
   const result = validateInterpretationEnvelope({
     schemaVersion: '2.0', interpretationId: 'business-trades-quote-1', language: 'en',
     tasks: [{
@@ -372,7 +372,7 @@ test('accepts a canonical business operation only when its supporting source spa
 
 test('rejects an unsupported canonical business operation even when its evidence is grounded', () => {
   const request = 'Prepare a plumber quote for a geyser repair';
-  const evidence = { start: 8, end: request.length, text: request.slice(8) };
+  const evidence = { start: 10, end: request.length, text: request.slice(10) };
   const result = validateInterpretationEnvelope({
     schemaVersion: '2.0', interpretationId: 'business-trades-quote-2', language: 'en',
     tasks: [{
@@ -380,7 +380,7 @@ test('rejects an unsupported canonical business operation even when its evidence
       evidence: [{ start: 0, end: request.length, text: request }],
       entities: [
         { type: 'business_operation', value: 'SEND_DOCUMENT', evidence },
-        { type: 'trade', value: 'plumber', evidence: { start: 8, end: 15, text: 'plumber' } }
+        { type: 'trade', value: 'plumber', evidence: { start: 10, end: 17, text: 'plumber' } }
       ],
       missing: [], confidence: 0.99
     }],
