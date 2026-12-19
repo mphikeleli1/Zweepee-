@@ -631,7 +631,7 @@ const worker = {
       }
       // Notify both parties only for a newly recorded authoritative provider
       // transition. Replayed callbacks must not send duplicate WhatsApp notices.
-      if (result.replay !== true && result.status && result.transactionId &&
+      if (result.statusChanged === true && result.status && result.transactionId &&
           ['COMPLETED','REFUNDED','CANCELLED','DISPUTED'].includes(result.status)) {
         const finalDeal=await store.getTransactionForSystem({transactionId:result.transactionId});
         if (finalDeal.ok) {
