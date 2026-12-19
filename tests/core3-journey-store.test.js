@@ -77,7 +77,7 @@ function journey(actorId = "actor-1") {
 
 test("Core 3 journey records are encrypted and load as a versioned question", async () => {
   const db = fakeDb();
-  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,now:()=>200});
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>200});
   assert.equal(await store.create(journey()),true);
   const row = [...db.rows.values()][0];
   assert.match(row.journey_json,/^enc:v1:/);
@@ -93,7 +93,7 @@ test("Core 3 journey records are encrypted and load as a versioned question", as
 
 test("Core 3 advances only the exact active question and increments its version", async () => {
   const db = fakeDb();
-  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,now:()=>300});
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>300});
   await store.create(journey());
   const result = await store.advance({
     actorId:"actor-1",journeyId:"journey-1",questionId:"q-1",expectedVersion:1,answer:4,
@@ -107,7 +107,7 @@ test("Core 3 advances only the exact active question and increments its version"
 
 test("Core 3 rejects stale, wrong-question and invalid-schema journey answers", async () => {
   const db = fakeDb();
-  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,now:()=>400});
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>400});
   await store.create(journey());
   await assert.rejects(() => store.advance({
     actorId:"actor-1",journeyId:"journey-1",questionId:"q-old",expectedVersion:1,answer:4,
@@ -122,14 +122,14 @@ test("Core 3 rejects stale, wrong-question and invalid-schema journey answers", 
 
 test("Core 3 prevents a second active journey for the same actor", async () => {
   const db = fakeDb();
-  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret});
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret});
   assert.equal(await store.create(journey()),true);
   assert.equal(await store.create({...journey(),"journeyId":"journey-2"}),false);
 });
 
 test("Core 3 parks and resumes a journey only with the exact current version", async () => {
   const db = fakeDb();
-  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,now:()=>500});
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>500});
   await store.create(journey());
   const parked = await store.setStatus({actorId:"actor-1",journeyId:"journey-1",expectedVersion:1,status:"PARKED"});
   assert.deepEqual(parked,{status:"PARKED",version:2});
