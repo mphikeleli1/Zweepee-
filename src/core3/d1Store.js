@@ -534,8 +534,10 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
         !/^[a-f0-9]{64}$/.test(String(operationKey || ""))) throw new Error("CORE3_OPERATION_LOOKUP_INVALID");
     const actorDigest = await actorKey(actorId,encryptionSecret);
-    const row = await db.prepare(`SELECT * FROM core_v3_operations
-      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? LIMIT 1`)
+    const row = await db.prepare(`SELECT o.*,t.task_json,t.intent,t.task_order
+      FROM core_v3_operations o JOIN core_v3_plan_tasks t
+        ON t.provider=o.provider AND t.message_id=o.message_id AND t.task_id=o.task_id AND t.actor_id=o.actor_id
+      WHERE o.operation_key=? AND o.provider=? AND o.message_id=? AND o.actor_id=? LIMIT 1`)
       .bind(operationKey,provider,eventId,actorDigest).first();
     if (!row) return null;
     const request = typeof row.request_json === "string" && row.request_json.startsWith("enc:v1:")
@@ -543,7 +545,14 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     const result = row.result_json == null ? null
       : (typeof row.result_json === "string" && row.result_json.startsWith("enc:v1:")
         ? await decryptInboundPayload(row.result_json,encryptionSecret) : null);
-    if (!request || (row.result_json != null && !result)) throw new Error("CORE3_OPERATION_DECRYPTION_FAILED");
+    const task = typeof row.task_json === "string" && row.task_json.startsWith("enc:v1:")
+      ? await decryptInboundPayload(row.task_json,encryptionSecret) : null;
+    if (!request || (row.result_json != null && !result) || !task ||
+        await sha256Hex(task) !== row.task_hash ||
+        task.capability?.id !== row.capability_id ||
+        task.capability?.version !== row.capability_version) {
+      throw new Error("CORE3_OPERATION_OR_TASK_DECRYPTION_FAILED");
+    }
     const sealedRequest = await sealPlan({ request });
     const expectedRequestHash = await hmacHex(sealedRequest.canonical,encryptionSecret);
     if (expectedRequestHash !== row.request_hash) throw new Error("CORE3_OPERATION_REQUEST_HASH_MISMATCH");
@@ -551,7 +560,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       operationId: row.operation_id, operationKey: row.operation_key,
       taskId: row.task_id, capabilityId: row.capability_id,
       capabilityVersion: row.capability_version, taskHash: row.task_hash, status: row.status,
-      request, result, providerReference: row.provider_reference || null,
+      task, request, result, providerReference: row.provider_reference || null,
       lastErrorCode: row.last_error_code || null,
       attemptCount: Number(row.attempt_count)
     };
