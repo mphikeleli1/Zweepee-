@@ -254,6 +254,73 @@ export class UserPassportDO {
       await this.state.storage.put('vault_last_unlocked_at', now);
       return jsonNoStore({ success: true, unlocked: true });
     }
+    if (url.pathname === '/vault/memory') {
+      if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
+      const bodyResult = await readBoundedJson(request, 8192);
+      if (!bodyResult.ok) return new Response('Invalid or oversized request', { status: bodyResult.status });
+      const body = bodyResult.value;
+      const security = await this.state.storage.get('vault_security');
+      if (!security?.pinHash) return jsonNoStore({ success: false, code: 'PIN_SETUP_REQUIRED' }, 409);
+      const now = Date.now();
+      if (Number(security.lockedUntil || 0) > now) {
+        return jsonNoStore({ success: false, code: 'PIN_TEMPORARILY_LOCKED', retryAfterMs: security.lockedUntil - now }, 429);
+      }
+      const pin = String(body.pin || '');
+      if (!/^\\d{6}$/.test(pin)) return jsonNoStore({ success: false, code: 'INVALID_PIN_FORMAT' }, 400);
+      const suppliedHash = await hashVaultPin(pin, security.pinSalt);
+      if (!constantTimeHexEqual(suppliedHash, security.pinHash)) {
+        const failedAttempts = Number(security.failedAttempts || 0) + 1;
+        const lockedUntil = failedAttempts >= 5 ? now + 15 * 60 * 1000 : 0;
+        await this.state.storage.put('vault_security', { ...security, failedAttempts, lockedUntil });
+        return jsonNoStore({ success: false, code: lockedUntil ? 'PIN_TEMPORARILY_LOCKED' : 'PIN_INCORRECT' }, lockedUntil ? 429 : 401);
+      }
+      await this.state.storage.put('vault_security', { ...security, failedAttempts: 0, lockedUntil: 0 });
+      const ownerId = String(body.ownerId || '').replace(/[^0-9]/g, '');
+      if (!/^\\d{8,15}$/.test(ownerId)) return jsonNoStore({ success: false, code: 'MEMORY_OWNER_INVALID' }, 400);
+      const action = String(body.action || '').trim().toLowerCase();
+      const settings = await this.state.storage.get('vault_settings') || { enabled: false, categories: {} };
+      const allowedCategories = new Set(VAULT_MEMORY_CATEGORIES);
+      if (action === 'pause' || action === 'resume') {
+        const category = String(body.category || '').trim();
+        if (!allowedCategories.has(category)) return jsonNoStore({ success: false, code: 'MEMORY_CATEGORY_INVALID' }, 400);
+        if (action === 'resume' && settings.enabled !== true) {
+          return jsonNoStore({ success: false, code: 'MEMORY_CONSENT_REQUIRED' }, 409);
+        }
+        const categories = { ...(settings.categories || {}), [category]: action === 'resume' };
+        await this.state.storage.put('vault_settings', { ...settings, categories, updatedAt: now });
+        return jsonNoStore({ success: true, action, category, enabled: categories[category] });
+      }
+      if (!['list', 'export', 'forget'].includes(action)) {
+        return jsonNoStore({ success: false, code: 'MEMORY_ACTION_INVALID' }, 400);
+      }
+      if ((action === 'export' || action === 'forget') && body.confirm !== true) {
+        return jsonNoStore({ success: false, code: 'EXPLICIT_CONFIRMATION_REQUIRED' }, 409);
+      }
+      if (settings.enabled !== true) return jsonNoStore({ success: false, code: 'MEMORY_DISABLED' }, 409);
+      try {
+        const memoryStore = createPersonalMemoryStore({
+          db: this.env?.DB,
+          encryptionSecret: this.env?.EXECUTION_DATA_ENCRYPTION_KEY
+        });
+        if (action === 'forget') {
+          const memoryId = String(body.memoryId || '').trim();
+          if (!memoryId) return jsonNoStore({ success: false, code: 'MEMORY_ID_REQUIRED' }, 400);
+          const result = await memoryStore.forget(ownerId, memoryId);
+          return jsonNoStore({ success: result.ok === true, deleted: result.deleted === true });
+        }
+        const limit = Number.isSafeInteger(body.limit) ? Math.max(1, Math.min(100, body.limit)) : 100;
+        let records = await memoryStore.list(ownerId, limit);
+        const category = typeof body.category === 'string' ? body.category.trim() : '';
+        if (category) {
+          if (!allowedCategories.has(category)) return jsonNoStore({ success: false, code: 'MEMORY_CATEGORY_INVALID' }, 400);
+          records = records.filter(record => record.category === category);
+        }
+        return jsonNoStore({ success: true, records, exported: action === 'export' });
+      } catch (error) {
+        console.error('[personal-vault] memory control failed:', error?.message || 'unknown');
+        return jsonNoStore({ success: false, code: 'MEMORY_CONTROL_UNAVAILABLE' }, 503);
+      }
+    }
     if (url.pathname === '/passport') {
       if (!['GET', 'POST'].includes(request.method)) return new Response('Method Not Allowed', { status: 405 });
       let passport = await this.state.storage.get('passport');
