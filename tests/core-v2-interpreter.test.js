@@ -471,12 +471,13 @@ test('reports exact semantic fields that differ between valid independent models
 });
 
 
-test('universal interpretation guidance covers legacy services and new project-management requests', async () => {
+test('universal interpreter uses semantic outcomes without vertical-specific phrase routing rules', async () => {
   const { buildCoreInterpretationMessages } = await import('../src/core/interpretation/interpreter.js');
-  const messages = buildCoreInterpretationMessages('I need a visa');
-  const system = messages[0].content;
+  const system = buildCoreInterpretationMessages('I need help with an unfamiliar service')[0].content;
   assert.match(system, /outcome the person is trying to achieve/);
   assert.match(system, /Do not require a service name, provider name, official terminology or a predefined phrase/);
-  assert.match(system, /organise, run, plan, coordinate or track a project/);
-  assert.match(system, /booking a hotel or place to stay belongs to TRAVEL_BOOKING/);
+  assert.doesNotMatch(system, /For FOOD_GROCERY_ORDER/);
+  assert.doesNotMatch(system, /For JOB_SEEKING/);
+  assert.doesNotMatch(system, /For GOOGLE_DRIVE/);
+  assert.doesNotMatch(system, /For TRAVEL_BOOKING/);
 });
