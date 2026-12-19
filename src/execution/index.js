@@ -90,7 +90,11 @@ export class ExecutionService {
     if (executionId !== null) {
       const existing = await this.store.get(id);
       if (existing) {
-        if (!matchesExisting(existing)) throw new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+        if (!matchesExisting(existing)) {
+          const error = new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+          error.code = 'EXECUTION_IDEMPOTENCY_CONFLICT';
+          throw error;
+        }
         return this.#public(existing);
       }
     }
@@ -100,7 +104,11 @@ export class ExecutionService {
       if (executionId !== null) {
         const existing = await this.store.get(id);
         if (matchesExisting(existing)) return this.#public(existing);
-        if (existing) throw new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+        if (existing) {
+          const conflict = new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+          conflict.code = 'EXECUTION_IDEMPOTENCY_CONFLICT';
+          throw conflict;
+        }
       }
       throw error;
     }
