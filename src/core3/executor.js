@@ -26,12 +26,12 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
   if (!registry || typeof registry.getById !== "function") throw new TypeError("CORE3_EXECUTOR_REGISTRY_REQUIRED");
 
   return Object.freeze({
-    async reconcilePending(limit = 20) {
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+    async reconcilePending(limit = 20, scope = {}) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25 || !isRecord(scope)) {
         throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_INVALID");
       }
       const leaseRecovery = await store.promoteExpiredExecutionLeases();
-      const pending = await store.listRecoveryRequiredOperations(limit);
+      const pending = await store.listRecoveryRequiredOperations(limit,scope);
       if (!Array.isArray(pending)) throw new Error("CORE3_OPERATION_RECOVERY_LIST_INVALID");
       const results = [];
       for (const identity of pending) {
