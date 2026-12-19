@@ -35,7 +35,7 @@ import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
-import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
+import { settleVerifiedFoodOrder } from './core/payments/foodPaymentSettlement.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
