@@ -134,6 +134,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   // service, whose Core gateway requires an action/task/payload-bound approval.
   // The project service independently enforces current organisation grants.
   const projectCommandExecution = resolvedProjectService &&
+    typeof resolvedProjectService.previewCommand === 'function' &&
     typeof resolvedProjectService.applyCommand === 'function' &&
     typeof resolvedProjectService.issueApproval === 'function' &&
     typeof resolvedProjectService.readCommandStatus === 'function' &&

@@ -28,7 +28,7 @@ const INTERNAL_APPROVAL = Object.freeze({
 export class ProjectCommandExecutionAdapter {
   constructor({ projectService, now = () => Date.now() } = {}) {
     if (!projectService ||
-        typeof projectService.readWorkQueue !== 'function' ||
+        typeof projectService.previewCommand !== 'function' ||
         typeof projectService.applyCommand !== 'function' ||
         typeof projectService.readCommandStatus !== 'function' ||
         typeof projectService.issueApproval !== 'function' ||
@@ -49,33 +49,33 @@ export class ProjectCommandExecutionAdapter {
       throw new Error('PROJECT_COMMAND_INPUT_INVALID');
     }
     const commandId = crypto.randomUUID();
-    const current = await this.projectService.readWorkQueue({
-      actorId: context.userId, projectId
+    const proposedCommand = { ...command, commandId };
+    if (proposedCommand.type === 'SCHEDULE_BASELINE_SET' || proposedCommand.type === 'BUDGET_BASELINE_SET') {
+      proposedCommand.baseline = { ...proposedCommand.baseline, approvalRef: commandId };
+    } else if (proposedCommand.type === 'PROCUREMENT_AWARD_PROPOSE') {
+      proposedCommand.award = { ...proposedCommand.award, approvalRef: commandId };
+    } else if (proposedCommand.type === 'PROJECT_COMPLETE') {
+      proposedCommand.approvalRef = commandId;
+    }
+    const checked = await this.projectService.previewCommand({
+      actorId: context.userId, projectId, command: proposedCommand
     });
-    if (current?.ok !== true || !Number.isSafeInteger(current.project?.version)) {
-      const error = new Error(current?.code || 'PROJECT_READ_BEFORE_WRITE_FAILED');
-      error.code = current?.code || 'PROJECT_READ_BEFORE_WRITE_FAILED';
+    if (checked?.ok !== true || !checked.command || !checked.project) {
+      const error = new Error(checked?.code || 'PROJECT_COMMAND_PREVIEW_FAILED');
+      error.code = checked?.code || 'PROJECT_COMMAND_PREVIEW_FAILED';
       throw error;
     }
-    const boundCommand = { ...command, commandId, expectedVersion: current.project.version };
-    if (boundCommand.type === 'SCHEDULE_BASELINE_SET' || boundCommand.type === 'BUDGET_BASELINE_SET') {
-      boundCommand.baseline = { ...boundCommand.baseline, approvalRef: commandId };
-    } else if (boundCommand.type === 'PROCUREMENT_AWARD_PROPOSE') {
-      boundCommand.award = { ...boundCommand.award, approvalRef: commandId };
-    } else if (boundCommand.type === 'PROJECT_COMPLETE') {
-      boundCommand.approvalRef = commandId;
-    }
-    const timestamp = this.now();
-    if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('PROJECT_CLOCK_INVALID');
+    const boundCommand = checked.command;
     return {
       preview: {
         provider: 'mrAI Core project service',
         action: 'Apply project command',
         projectId,
-        projectName: current.project.name,
-        currentVersion: current.project.version,
+        projectName: checked.project.name,
+        currentVersion: checked.project.version,
         commandType: boundCommand.type,
         command: boundCommand,
+        validation: checked.preview,
         notice: 'No project change has been made. This exact command will be applied only after your specific approval and a fresh authority/version check.'
       },
       operation: {
