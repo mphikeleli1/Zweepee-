@@ -1493,7 +1493,7 @@ const worker = {
             const started = await setupRequest({ action: 'begin' });
             if (!started.ok) throw new Error('PERSONAL_VAULT_SETUP_COULD_NOT_START');
             await transportAdapter.sendMessage(sender, {
-              text: 'Welcome to mrAI. Your private vault can remember useful details you choose to share and confirmed activity from services you use. This helps you avoid repeating yourself and lets mrAI spot relevant opportunities. Your records are private to you.\n\nDo you agree to mrAI saving these memories in your encrypted vault? Reply I AGREE or NOT NOW. You can change this later.'
+              text: 'Welcome to mrAI. Your private vault can remember useful details you choose to share and confirmed activity from services you use. This helps you avoid repeating yourself and lets mrAI spot relevant opportunities. Your records are private to you.\n\nDo you agree to mrAI saving these memories in your encrypted vault? Reply I AGREE or NOT NOW. If you choose NOT NOW, personal memory will stay off.'
             });
           } else if (vaultStatus.setupStep === 'CONSENT') {
             const choice = typedPin.toUpperCase();
@@ -1506,7 +1506,7 @@ const worker = {
                 await transportAdapter.sendMessage(sender, {
                   text: choice === 'I AGREE'
                     ? 'Thank you. Now choose a private 6-digit PIN to protect your vault. Do not use your bank card PIN.'
-                    : 'No problem. I will keep personal memory off. You can still use mrAI. Choose a private 6-digit PIN to protect your account settings, or continue when prompted.'
+                    : 'No problem. I will keep personal memory off. You can still use mrAI. Choose a private 6-digit PIN to protect your vault settings.'
                 });
               } else {
                 await transportAdapter.sendMessage(sender, { text: 'I could not save that choice. Please try again.' });
@@ -1534,7 +1534,7 @@ const worker = {
                 await transportAdapter.sendMessage(sender, {
                   text: result.enabled
                     ? '✅ Your private vault is ready. Personal memory is switched on. mrAI can now remember useful details and confirmed activity, and build on them over time. You remain in control.\n\nWhat would you like to do first?'
-                    : '✅ Your PIN is set. Personal memory is off, as requested. You can switch it on later in WhatsApp.\n\nWhat would you like to do first?'
+                    : '✅ Your PIN is set. Personal memory is off, as requested.\n\nWhat would you like to do first?'
                 });
               } else if (confirmed.status === 503) {
                 await transportAdapter.sendMessage(sender, {
