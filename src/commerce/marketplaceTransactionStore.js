@@ -27,6 +27,10 @@ export function containsMarketplaceContactDetails(value) {
   return false;
 }
 
+async function onboardingTokenHash(token, secret) {
+  return actorHash('onboarding:' + token,secret);
+}
+
 async function actorHash(actorId, secret) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -75,6 +79,93 @@ export function createMarketplaceTransactionStore(db, {
   }
 
   return Object.freeze({
+    async createTradeSafeOnboardingSession({ actorId, role, ttlMs = 15 * 60 * 1000 } = {}) {
+      if (!validActor(actorId) || !['BUYER','SELLER'].includes(role) ||
+          !Number.isSafeInteger(ttlMs) || ttlMs < 5 * 60 * 1000 || ttlMs > 60 * 60 * 1000) {
+        return fail('MARKETPLACE_TRADESAFE_ONBOARDING_INPUT_INVALID');
+      }
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const token = [...bytes].map(value=>value.toString(16).padStart(2,'0')).join('');
+      const tokenHash = await onboardingTokenHash(token,encryptionSecret);
+      const actor = await actorHash(actorId,encryptionSecret);
+      const createdAt = now();
+      try {
+        await db.prepare(`INSERT INTO marketplace_tradesafe_onboarding_sessions
+          (token_hash,actor_hash,party_role,status,expires_at,created_at,updated_at)
+          VALUES (?,?,?,'ACTIVE',?,?,?)`)
+          .bind(tokenHash,actor,role,createdAt+ttlMs,createdAt,createdAt).run();
+        return { ok:true, token, expiresAt:createdAt+ttlMs, role };
+      } catch { return fail('MARKETPLACE_TRADESAFE_ONBOARDING_CREATE_FAILED'); }
+    },
+
+    async getTradeSafeOnboardingSession({ token } = {}) {
+      if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return fail('MARKETPLACE_TRADESAFE_ONBOARDING_TOKEN_INVALID');
+      const tokenHash = await onboardingTokenHash(token,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT o.party_role,o.status,o.expires_at,
+          COALESCE(s.seller_type,'INDIVIDUAL') AS seller_type
+          FROM marketplace_tradesafe_onboarding_sessions o
+          LEFT JOIN marketplace_seller_profiles s ON s.seller_hash=o.actor_hash
+          WHERE o.token_hash=? LIMIT 1`).bind(tokenHash).first();
+        if (!row || row.status !== 'ACTIVE' || row.expires_at <= now()) {
+          return fail('MARKETPLACE_TRADESAFE_ONBOARDING_EXPIRED');
+        }
+        return { ok:true,role:row.party_role,sellerType:row.seller_type,expiresAt:row.expires_at };
+      } catch { return fail('MARKETPLACE_TRADESAFE_ONBOARDING_LOOKUP_FAILED'); }
+    },
+
+    async claimTradeSafeOnboardingSession({ token } = {}) {
+      if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return fail('MARKETPLACE_TRADESAFE_ONBOARDING_TOKEN_INVALID');
+      const tokenHash = await onboardingTokenHash(token,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT actor_hash,party_role,status,expires_at FROM marketplace_tradesafe_onboarding_sessions
+          WHERE token_hash=? LIMIT 1`).bind(tokenHash).first();
+        if (!row || row.status !== 'ACTIVE') return fail('MARKETPLACE_TRADESAFE_ONBOARDING_ALREADY_USED');
+        if (row.expires_at <= now()) {
+          await db.prepare(`UPDATE marketplace_tradesafe_onboarding_sessions SET status='EXPIRED',updated_at=?
+            WHERE token_hash=? AND status='ACTIVE'`).bind(now(),tokenHash).run();
+          return fail('MARKETPLACE_TRADESAFE_ONBOARDING_EXPIRED');
+        }
+        const claimed = await db.prepare(`UPDATE marketplace_tradesafe_onboarding_sessions
+          SET status='PROCESSING',updated_at=? WHERE token_hash=? AND status='ACTIVE' AND expires_at>?`)
+          .bind(now(),tokenHash,now()).run();
+        if (!claimed.meta?.changes) return fail('MARKETPLACE_TRADESAFE_ONBOARDING_ALREADY_USED');
+        return { ok:true,actorHash:row.actor_hash,role:row.party_role,tokenHash };
+      } catch { return fail('MARKETPLACE_TRADESAFE_ONBOARDING_CLAIM_FAILED'); }
+    },
+
+    async completeTradeSafeOnboardingSession({ tokenHash, role, actorHashValue, providerTokenId } = {}) {
+      if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(tokenHash) ||
+          typeof actorHashValue !== 'string' || !['BUYER','SELLER'].includes(role) ||
+          typeof providerTokenId !== 'string' || !/^[A-Za-z0-9_-]{12,100}$/.test(providerTokenId)) {
+        return fail('MARKETPLACE_TRADESAFE_ONBOARDING_COMPLETION_INVALID');
+      }
+      try {
+        await db.batch([
+          db.prepare(`INSERT INTO marketplace_tradesafe_party_tokens
+            (actor_hash,party_role,tradesafe_token_id,status,created_at,updated_at)
+            VALUES (?,?,?,'ACTIVE',?,?)
+            ON CONFLICT(actor_hash,party_role) DO UPDATE SET
+              tradesafe_token_id=excluded.tradesafe_token_id,status='ACTIVE',updated_at=excluded.updated_at`)
+            .bind(actorHashValue,role,providerTokenId,now(),now()),
+          db.prepare(`UPDATE marketplace_tradesafe_onboarding_sessions SET status='COMPLETED',
+            provider_token_id=?,completed_at=?,updated_at=? WHERE token_hash=? AND actor_hash=?
+            AND party_role=? AND status='PROCESSING'`)
+            .bind(providerTokenId,now(),now(),tokenHash,actorHashValue,role)
+        ]);
+        return { ok:true,role,completed:true };
+      } catch { return fail('MARKETPLACE_TRADESAFE_ONBOARDING_COMPLETION_FAILED'); }
+    },
+
+    async failTradeSafeOnboardingSession({ tokenHash } = {}) {
+      if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(tokenHash)) return fail('MARKETPLACE_TRADESAFE_ONBOARDING_TOKEN_INVALID');
+      try {
+        await db.prepare(`UPDATE marketplace_tradesafe_onboarding_sessions SET status='FAILED',updated_at=?
+          WHERE token_hash=? AND status='PROCESSING'`).bind(now(),tokenHash).run();
+        return { ok:true };
+      } catch { return fail('MARKETPLACE_TRADESAFE_ONBOARDING_FAILURE_SAVE_FAILED'); }
+    },
+
     async saveTradeSafePartyToken({ actorId, role, tokenId } = {}) {
       if (!validActor(actorId) || !['BUYER','SELLER'].includes(role) ||
           typeof tokenId !== 'string' || !/^[A-Za-z0-9_-]{12,100}$/.test(tokenId)) {
