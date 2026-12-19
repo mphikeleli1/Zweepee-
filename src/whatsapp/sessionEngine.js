@@ -5566,7 +5566,7 @@ export class WhatsAppSessionEngine {
       return { text: 'Your item is now listed on mrAI Marketplace.\n\nListing: ' + created.listing.listingId +
         '\nItem: ' + created.listing.title + '\nPrice: R' + (created.listing.priceCents/100).toFixed(2) +
         '\nCondition: ' + created.listing.condition + '\nArea: ' + created.listing.suburb +
-        '\n\nBuyers can find this listing and send you an enquiry through mrAI. Never share OTPs, banking passwords or card details. mrAI does not hold buyer funds.' };
+        '\n\nBuyers can find this listing and enquire through mrAI. Every purchase requires TradeSafe escrow and an mrAI-approved courier; personal collection is not supported. Buyer and seller contact details are not shared.' };
     }
 
     if (session.step === 'AWAITING_P2P_BUY_QUERY') {
@@ -5584,7 +5584,7 @@ export class WhatsAppSessionEngine {
         (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
         item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
         '\nListing: ' + item.listingId
-      ).join('\n\n') + '\n\nSend the listing ID you want to enquire about. No payment is taken by mrAI.' };
+      ).join('\n\n') + '\n\nSend the listing ID you want to enquire about. Purchases require TradeSafe escrow and approved courier delivery; personal collection is not supported.' };
     }
 
     if (session.step === 'AWAITING_P2P_LISTING_MANAGEMENT_ID') {
