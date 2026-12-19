@@ -178,3 +178,19 @@ test("Core 3 fails closed on button and location until typed evidence adapters e
   });
   assert.equal(location.code, "TYPED_MODALITY_ADAPTER_NOT_REGISTERED");
 });
+
+test("Core 3 blocks unhealthy capabilities before authorization or preparation", async () => {
+  let authorized = false;
+  let prepared = false;
+  const { orchestrator } = setup({
+    descriptor: capability({
+      health: async () => ({ ready: false, code: "PROVIDER_OFFLINE" }),
+      authorize: async () => { authorized = true; return true; }
+    }),
+    prepare: async () => { prepared = true; return { ok: true, payload: {} }; }
+  });
+  const result = await orchestrator.plan(event);
+  assert.equal(result.code, "PROVIDER_OFFLINE");
+  assert.equal(authorized, false);
+  assert.equal(prepared, false);
+});
