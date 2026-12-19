@@ -303,14 +303,7 @@ export class UserPassportDO {
           encryptionSecret: this.env?.EXECUTION_DATA_ENCRYPTION_KEY
         });
         if (action === 'forget_all') {
-          const result = await memoryStore.forgetAll(ownerId);
-          if (result.ok) {
-            await this.state.storage.put('vault_settings', {
-              ...settings, enabled: false,
-              categories: Object.fromEntries(VAULT_MEMORY_CATEGORIES.map(category => [category, false])),
-              updatedAt: now
-            });
-          }
+          const result = await memoryStore.forgetAll(ownerId, { revokeConsent: false });
           return jsonNoStore({ success: result.ok === true, deletedAll: result.ok === true });
         }
         if (action === 'forget') {
