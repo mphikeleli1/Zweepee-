@@ -777,18 +777,34 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     };
   }
 
-  async function listRunnableTasks(limit = 25) {
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+  async function listRunnableTasks(limit = 25, scope = {}) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+        !isRecord(scope)) {
       throw new Error("CORE3_RUNNABLE_TASK_LIMIT_INVALID");
     }
-    const rows = await db.prepare(`SELECT p.provider,p.message_id,p.actor_id,p.plan_hash,p.plan_json,
+    let query = `SELECT p.provider,p.message_id,p.actor_id,p.plan_hash,p.plan_json,
         t.task_id,t.task_hash,t.task_json,t.status AS task_status,t.requires_approval,
         t.capability_id,t.capability_version
       FROM core_v3_plans p JOIN core_v3_plan_tasks t
         ON t.provider=p.provider AND t.message_id=p.message_id AND t.actor_id=p.actor_id
       WHERE t.status IN ('PLANNED','AWAITING_APPROVAL')
-        AND p.status NOT IN ('COMPLETED','FAILED_FINAL')
-      ORDER BY p.created_at ASC,t.task_order ASC LIMIT ?`).bind(limit).all();
+        AND p.status NOT IN ('COMPLETED','FAILED_FINAL')`;
+    const bindings=[];
+    if (scope.actorId != null) {
+      if (!safeId(scope.actorId)) throw new Error("CORE3_RUNNABLE_TASK_ACTOR_INVALID");
+      query += " AND p.actor_id=?";
+      bindings.push(await actorKey(scope.actorId,encryptionSecret));
+    }
+    if (scope.provider != null || scope.eventId != null) {
+      if (!PROVIDERS.has(scope.provider) || !safeId(scope.eventId)) {
+        throw new Error("CORE3_RUNNABLE_TASK_EVENT_SCOPE_INVALID");
+      }
+      query += " AND p.provider=? AND p.message_id=?";
+      bindings.push(scope.provider,scope.eventId);
+    }
+    query += " ORDER BY p.created_at ASC,t.task_order ASC LIMIT ?";
+    bindings.push(limit);
+    const rows = await db.prepare(query).bind(...bindings).all();
     const runnable = [];
     for (const row of rows.results || []) {
       if (!row.plan_json?.startsWith("enc:v1:") || !row.task_json?.startsWith("enc:v1:")) continue;
