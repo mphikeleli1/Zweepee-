@@ -10,6 +10,7 @@
  * exact-batch persistence make a retry safe after a partial orchestration step.
  */
 import { interpretInboundMessage } from '../interpretation/interpreter.js';
+import { isValidatedInterpretationForMessage } from '../interpretation/validator.js';
 import { planValidatedTasks } from '../planning/planner.js';
 import { createTaskBatch } from '../tasks/taskManager.js';
 import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
@@ -137,6 +138,8 @@ async function coordinateClaimedInboundMessage({
   eventStore = null,
   eventClaimToken = null,
   messageHash = null,
+  validatedEnvelope = null,
+  legacyJourneyContextPresent = false,
   now = () => Date.now()
 }) {
   if (typeof actorId !== 'string' || !actorId.trim() ||
@@ -179,18 +182,38 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
-  if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
-  const interpretation = await interpretInbound(env, message, {
-    activeJourney: activeJourneyContext(currentJourney, answerSchema)
-  });
-  if (!interpretation.ok) return fail(interpretation.code, {
-    attempts: interpretation.attempts || [],
-    // Keep the original inbound payload in RECOVERY_REQUIRED when model
-    // interpretation fails; a transient AI failure must not consume the answer.
-    retrySafe: true
-  });
+  let interpretation;
+  if (validatedEnvelope !== null) {
+    if (!isValidatedInterpretationForMessage(validatedEnvelope, message)) {
+      return fail('VALIDATED_INTERPRETATION_SOURCE_MISMATCH');
+    }
+    interpretation = { ok: true, value: validatedEnvelope, attempts: [] };
+  } else {
+    if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
+    interpretation = await interpretInbound(env, message, {
+      activeJourney: activeJourneyContext(currentJourney, answerSchema)
+    });
+    if (!interpretation.ok) return fail(interpretation.code, {
+      attempts: interpretation.attempts || [],
+      // Keep the original inbound payload in RECOVERY_REQUIRED when model
+      // interpretation fails; a transient AI failure must not consume the answer.
+      retrySafe: true
+    });
+  }
 
   const envelope = interpretation.value;
+  if (legacyJourneyContextPresent) {
+    return fail('LEGACY_JOURNEY_STATE_NOT_RECONCILED', {
+      retrySafe: false,
+      activeCoreJourneyId: currentJourney?.journeyId || null
+    });
+  }
+  if (currentJourney && envelope.journey.disposition === 'NONE') {
+    return fail('CORE_ACTIVE_JOURNEY_CONTEXT_MISMATCH', { retrySafe: false });
+  }
+  if (!currentJourney && ['ANSWER', 'HELP'].includes(envelope.journey.disposition)) {
+    return fail('CORE_JOURNEY_STATE_NOT_FOUND', { retrySafe: false });
+  }
   const disposition = envelope.journey.disposition;
   // WhatsApp providers commonly send Unix seconds; internal journey clocks
   // use milliseconds. Normalize once before persistence and stale-answer checks.
@@ -442,6 +465,8 @@ export async function coordinateInboundMessage(input = {}) {
     message,
     payload = null,
     eventTimestamp,
+    validatedEnvelope = null,
+    legacyJourneyContextPresent = false,
     now = () => Date.now()
   } = input;
   if (typeof actorId !== 'string' || !actorId.trim() ||
@@ -568,7 +593,9 @@ export async function coordinateInboundMessage(input = {}) {
       ...input,
       adapterContext: { ...(input.adapterContext || {}), inboundPayload: payload },
       eventClaimToken: claimed.token,
-      messageHash
+      messageHash,
+      validatedEnvelope,
+      legacyJourneyContextPresent
     });
   } catch (_) {
     result = fail('INBOUND_EVENT_PROCESSING_FAILED', { retrySafe: true });
