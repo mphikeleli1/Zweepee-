@@ -151,7 +151,15 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
         if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
         try {
           const result = await tradeSafe.disputeAllocationDelivery(allocationId);
-          return { ok:true,status:event.status || 'DISPUTED',providerState:result.state,disputeManagedBy:'TRADESAFE' };
+          if (!transactionStore.recordProviderEvent) {
+            return { ok:false,code:'MARKETPLACE_DISPUTE_STATE_RECONCILIATION_UNAVAILABLE' };
+          }
+          const reconciled = await transactionStore.recordProviderEvent({
+            transactionId,providerEventId:('courier-dispute:'+providerEventId).slice(0,240),
+            eventType:'DISPUTED',details:{courierEventType:normalizedEventType,providerState:result.state}
+          });
+          if (!reconciled.ok) return { ok:false,code:'MARKETPLACE_DISPUTE_STATE_RECONCILIATION_FAILED' };
+          return { ok:true,status:reconciled.status || 'DISPUTED',providerState:result.state,disputeManagedBy:'TRADESAFE' };
         } catch {
           return { ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED' };
         }
