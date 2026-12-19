@@ -1,4 +1,9 @@
 const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
 
 /**
  * Executes only a previously persisted, task-bound operation.
@@ -35,8 +40,8 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
 
       const context = Object.freeze({
         actorId,
-        task: Object.freeze(operation.task),
-        request: Object.freeze(operation.request),
+        task: deepFreeze(operation.task),
+        request: deepFreeze(operation.request),
         operationId: operation.operationId,
         operationKey,
         idempotencyKey: operationKey,
@@ -63,7 +68,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
       try {
         const result = await capability.execute(Object.freeze({
           ...context,
-          request: Object.freeze(claim.request),
+          request: deepFreeze(claim.request),
           leaseToken: claim.leaseToken,
           attemptCount: claim.attemptCount,
           startedAt: now()
