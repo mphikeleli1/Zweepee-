@@ -239,14 +239,15 @@ export function createMarketplaceTransactionStore(db, {
       }
       const buyerHash = await actorHash(buyerActorId,encryptionSecret);
       try {
-        const row = await db.prepare(`SELECT transaction_id,status,tradesafe_payment_url,chat_expires_at
+        const row = await db.prepare(`SELECT transaction_id,status,tradesafe_payment_url,chat_expires_at,sale_price_cents,courier_total_cents
           FROM marketplace_transactions WHERE buyer_hash=? AND inbound_event_id=? LIMIT 1`)
           .bind(buyerHash,inboundEventId).first();
         if (!row) return fail('MARKETPLACE_DEAL_NOT_FOUND');
         const chat = await db.prepare('SELECT chat_id FROM marketplace_transaction_chats WHERE transaction_id=?')
           .bind(row.transaction_id).first();
         return {ok:true,transactionId:row.transaction_id,chatId:chat?.chat_id || null,
-          status:row.status,paymentUrl:row.tradesafe_payment_url,chatExpiresAt:row.chat_expires_at,replay:true};
+          status:row.status,paymentUrl:row.tradesafe_payment_url,chatExpiresAt:row.chat_expires_at,
+          salePriceCents:row.sale_price_cents,courierTotalCents:row.courier_total_cents,replay:true};
       } catch { return fail('MARKETPLACE_DEAL_IDEMPOTENCY_LOOKUP_FAILED'); }
     },
 
@@ -531,7 +532,8 @@ export function createMarketplaceTransactionStore(db, {
         const record = await unseal(row.record_json,encryptionSecret,'marketplace:transaction:'+transactionId);
         if (!record) return fail('MARKETPLACE_TRANSACTION_DECRYPTION_FAILED');
         return { ok:true, transaction:{ transactionId:row.transaction_id,status:row.status,
-          tradesafeTransactionId:row.tradesafe_transaction_id,courierQuoteId:row.courier_quote_id,record } };
+          tradesafeTransactionId:row.tradesafe_transaction_id,courierQuoteId:row.courier_quote_id,
+          salePriceCents:row.sale_price_cents,courierTotalCents:row.courier_total_cents,record } };
       } catch { return fail('MARKETPLACE_TRANSACTION_READ_FAILED'); }
     },
 
