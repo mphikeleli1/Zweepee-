@@ -84,12 +84,18 @@ export function createGoogleCalendarCore3Capability({ workspace, resolveInput })
     entityTypes: Object.freeze(["email", "event_title", "event_start", "event_end"]),
 
     async health() {
-      return {
-        ready: typeof workspace.prepare === "function" &&
-          typeof workspace.execute === "function" &&
-          typeof workspace.lookupByIdempotencyKey === "function",
-        code: "GOOGLE_CALENDAR_PROVIDER_UNAVAILABLE"
-      };
+      const methodsReady = typeof workspace.prepare === "function" &&
+        typeof workspace.execute === "function" &&
+        typeof workspace.lookupByIdempotencyKey === "function";
+      if (!methodsReady || typeof workspace.oauth.db?.prepare !== "function") {
+        return { ready: false, code: "GOOGLE_CALENDAR_PROVIDER_UNAVAILABLE" };
+      }
+      try {
+        await workspace.oauth.db.prepare("SELECT 1 AS ready").first();
+        return { ready: true };
+      } catch {
+        return { ready: false, code: "GOOGLE_CALENDAR_STORAGE_UNAVAILABLE" };
+      }
     },
 
     async authorize(context) {
