@@ -73,7 +73,7 @@ export function calculatePricing({
     transportMarginCents = 0;
   } else if (mode === 'FIVE_PERCENT_ON_TOP') {
     // 5% fee on top of third-party statutory cost
-    serviceConvenienceFeeCents = calculatePercentageCents(goodsSubtotalCents, 5);
+    serviceConvenienceFeeCents = calculatePercentageCents(goodsSubtotalCents, cfg.PLATFORM_SERVICE_FEE_BPS / 100);
   } else if (mode === 'BUY_PLUS_DELIVER') {
     // Physical store goods strictly 0% markup
     goodsMarkupCents = calculatePercentageCents(goodsSubtotalCents, cfg.STORE_GOODS_MARKUP_PERCENT);
