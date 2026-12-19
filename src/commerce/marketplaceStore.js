@@ -98,6 +98,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
 
     async createListing({ actorId, title, category, condition, priceCents, suburb, description, sellerType = 'INDIVIDUAL', province = '', city = '', media = [] } = {}) {
       if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
+      if (!['INDIVIDUAL','BUSINESS'].includes(sellerType)) return fail('MARKETPLACE_SELLER_TYPE_INVALID');
       const fields = {
         title: clean(title, 160), category: clean(category, 80),
         condition: clean(condition, 60), suburb: clean(suburb, 100),
@@ -107,8 +108,8 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       };
       const safeMedia = Array.isArray(media) ? media.slice(0,8).filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(id)) : [];
       if (Array.isArray(media) && media.length > 8) return fail('MARKETPLACE_MEDIA_LIMIT_EXCEEDED');
-      if (containsMarketplaceContactDetails(fields.title) || containsMarketplaceContactDetails(fields.description) ||
-          containsMarketplaceContactDetails(fields.suburb)) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
+      if (containsMarketplaceContactDetails(fields.title) || containsMarketplaceContactDetails(fields.category) ||
+          containsMarketplaceContactDetails(fields.description) || containsMarketplaceContactDetails(fields.suburb)) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
       if (fields.sellerType === 'BUSINESS') {
         const profile = await db.prepare("SELECT status FROM marketplace_seller_profiles WHERE seller_hash=? AND seller_type='BUSINESS'")
           .bind(await actorHash(actorId,encryptionSecret)).first();
@@ -161,7 +162,9 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       try {
         const result = await db.prepare(`SELECT listing_id,title,category,condition_label,price_cents,suburb,description,created_at,expires_at,seller_type,province,city,media_json
           FROM marketplace_listings WHERE ${clauses.join(' AND ')}
-          ORDER BY created_at DESC LIMIT ?`).bind(...values).all();
+          ORDER BY CASE WHEN EXISTS (SELECT 1 FROM marketplace_promotions p WHERE p.listing_id=marketplace_listings.listing_id
+            AND p.status='ACTIVE' AND p.starts_at<=? AND p.ends_at>?) THEN 0 ELSE 1 END,
+          created_at DESC LIMIT ?`).bind(...values.slice(0,-1),now(),now(),safeLimit).all();
         return { ok: true, listings: (result.results || []).map(publicListing) };
       } catch {
         return fail('MARKETPLACE_SEARCH_UNAVAILABLE');
