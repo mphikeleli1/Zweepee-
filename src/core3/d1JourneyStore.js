@@ -133,7 +133,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
     return Number(result?.meta?.changes || 0) === 1;
   }
 
-  async function advance({ actorId, journeyId, questionId, expectedVersion, answer, nextQuestion = null, complete = false, inboundEventId = null }) {
+  async function advance({ actorId, journeyId, questionId, expectedVersion, answer, nextQuestion = null, nextData = undefined, complete = false, inboundEventId = null }) {
     if (!safeId(actorId) || !safeId(journeyId) || !safeId(questionId) ||
         (inboundEventId != null && !safeId(inboundEventId)) ||
         !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
@@ -163,6 +163,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
       version: expectedVersion + 1,
       question: complete ? null : nextQuestion,
       answers: { ...(current.answers || {}), [questionId]: answer },
+      ...(nextData !== undefined ? { data: nextData } : {}),
       ...(inboundEventId != null ? { lastAdvance: { inboundEventId, answerHash, version: expectedVersion + 1 } } : {}),
       updatedAt: timestamp
     };
