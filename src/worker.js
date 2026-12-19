@@ -1612,7 +1612,7 @@ const worker = {
             } else if (pendingVaultAction.action === 'forget') {
               await transportAdapter.sendMessage(sender, { text: 'That record has been deleted from your private vault.' });
             } else if (pendingVaultAction.action === 'forget_all') {
-              await transportAdapter.sendMessage(sender, { text: 'Your saved records have been deleted and personal memory has been switched off. You can set it up again whenever you choose.' });
+              await transportAdapter.sendMessage(sender, { text: 'Your saved records have been deleted. Personal memory remains on, so new details can be saved. You can pause it whenever you choose.' });
             } else {
               await transportAdapter.sendMessage(sender, {
                 text: payload.enabled === false
