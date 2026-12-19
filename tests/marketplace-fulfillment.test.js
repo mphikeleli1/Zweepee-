@@ -106,7 +106,7 @@ test('only the buyer can accept delivery through TradeSafe', async () => {
   const result=await service.acceptDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor'});
   assert.equal(result.ok,true);
   assert.equal(result.releaseManagedBy,'TRADESAFE');
-  assert.ok(calls.length>=0);
+  assert.ok(calls.some(c=>c[0]==='acceptDelivery' && c[1]==='ts-allocation-1'));
 });
 
 test('seller cannot accept the buyer inspection on their behalf', async () => {
@@ -120,6 +120,7 @@ test('only the buyer can raise a TradeSafe delivery dispute', async () => {
   const result=await service.disputeDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor'});
   assert.equal(result.ok,true);
   assert.equal(result.disputeManagedBy,'TRADESAFE');
+  assert.ok(calls.some(c=>c[0]==='disputeDelivery' && c[1]==='ts-allocation-1'));
 });
 
 test('cancellation is blocked after courier dispatch', async () => {
