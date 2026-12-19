@@ -523,10 +523,6 @@ const worker = {
     // message text. The one-use token travels in the URL fragment, which browsers
     // do not send to the Worker or include in HTTP referrer headers.
     if (path === '/vault/pin' && method === 'GET') {
-        return new Response('This secure setup link is invalid or has expired. Return to WhatsApp and ask for a new link.', {
-          status: 400, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
-        });
-      }
       const purpose = url.searchParams.get('purpose') === 'UNLOCK' ? 'UNLOCK' : 'SETUP';
       const heading = purpose === 'UNLOCK' ? 'Unlock your mrAI Vault' : 'Protect your mrAI Vault';
       const instruction = purpose === 'UNLOCK' ? 'Enter your six-number Vault PIN.' : 'Choose a six-number PIN. Do not use your bank card PIN or a PIN you use elsewhere.';
