@@ -2601,6 +2601,7 @@ export class WhatsAppSessionEngine {
       const base = this.env?.MRAI_PUBLIC_URL || 'https://mr-everything.busanigama.workers.dev';
       const link = new URL('/vault/pin', base);
       link.searchParams.set('token', challenge.token);
+      link.searchParams.set('purpose', purpose);
       return link.toString();
     };
     const vaultSetupCommand = /^(?:set up my pin|set my vault pin|create my vault pin)[.! ]*$/i.test(vaultText);
