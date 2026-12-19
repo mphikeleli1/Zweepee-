@@ -2090,14 +2090,16 @@ const worker = {
         // Account deletion is a two-step, actor-specific operation. The exact
         // confirmation is persisted as a durable encrypted job before we acknowledge it.
         const accountManagementTasks = frontDoorTasks.filter(task => task.intent === 'ACCOUNT_MANAGEMENT');
-        if (accountManagementTasks.length && !buttonPayload && !locationObj) {
+        const pendingAccountErasure = vaultSession.pendingAccountErasure;
+        const exactConfirmation = ['CONFIRM DELETE MY ACCOUNT', 'CONFIRM ACCOUNT DELETION']
+          .includes(String(messageText || '').trim().toUpperCase());
+        if ((accountManagementTasks.length || (pendingAccountErasure && exactConfirmation)) &&
+            !buttonPayload && !locationObj) {
           const task = accountManagementTasks[0];
-          const operation = String(Array.isArray(task.entities)
+          const operation = String(Array.isArray(task?.entities)
             ? task.entities.find(entity => entity?.type === 'operation')?.value || ''
-            : task.entities?.operation || '').toLowerCase();
-          const pending = vaultSession.pendingAccountErasure;
-          const exactConfirmation = ['CONFIRM DELETE MY ACCOUNT', 'CONFIRM ACCOUNT DELETION']
-            .includes(String(messageText || '').trim().toUpperCase());
+            : task?.entities?.operation || '').toLowerCase();
+          const pending = pendingAccountErasure;
           if (pending && Number(pending.expiresAt || 0) > Date.now()) {
             if (exactConfirmation) {
               const jobStore = createD1AccountErasureJobStore(env?.DB, {
