@@ -243,10 +243,8 @@ export async function failWhatsAppInboundEvent(db, provider, messageId, token, r
 }
 
 export async function verifyGreenApiWebhookAuthorization(expectedToken, authorization) {
-  // Backward compatibility: existing Green-API instances may have been configured
-  // before webhookUrlToken was enabled. Preserve that no-token mode only when no
-  // secret is configured; once a secret exists, require its Bearer credential.
-  if (expectedToken == null || expectedToken === '') return authorization == null || authorization === '';
+  // Fail closed: an absent or weak webhook secret must never enable anonymous delivery.
+  if (typeof expectedToken !== 'string' || expectedToken.length < 24) return false;
   const match = typeof authorization === 'string' ? authorization.match(/^Bearer\s+(.+)$/i) : null;
   if (!match) return false;
   return constantTimeSecretMatch(expectedToken, match[1]);
