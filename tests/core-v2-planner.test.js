@@ -171,3 +171,12 @@ test('registry rejects unknown or invalid availability overrides', () => {
   assert.throws(() => createCapabilityRegistry({ unknown: { availability: 'LIVE_VERIFIED' } }));
   assert.throws(() => createCapabilityRegistry({ 'employment.candidate': { availability: 'MAYBE_LIVE' } }));
 });
+
+
+test('planner preserves validator-checked confidence for deterministic adapters', () => {
+  const message = 'Remember that I moved to Sandton';
+  const envelope = validated(message, [task(message, 'memory-confidence', 'PERSONAL_MEMORY')]);
+  const plan = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.tasks[0].confidence, 0.99);
+});
