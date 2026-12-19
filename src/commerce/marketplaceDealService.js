@@ -2,15 +2,15 @@
  * Creates the one and only marketplace escrow through TradeSafe.
  * mrAI stores references and workflow evidence; it never holds customer funds.
  *
- * Marketplace economics: TradeSafe deducts a 2% commission from the seller's
- * sale proceeds only after successful completion. Courier charges are separate,
- * paid by the buyer, and are never funded or subsidised by mrAI.
+ * Marketplace economics: TradeSafe deducts the configured commission from the
+ * seller's sale proceeds only after successful completion. Courier charges are
+ * separate, paid by the buyer, and never funded or subsidised by mrAI.
  */
 const validActor = value => typeof value === 'string' && value.trim().length >= 5 && value.length <= 160;
 const validMoney = value => Number.isSafeInteger(value) && value > 0 && value <= 1000000000000;
 const validTransactionId = value => typeof value === 'string' && /^MPT-[A-Za-z0-9-]{12,80}$/.test(value);
 
-export function createMarketplaceDealService({ transactionStore, tradeSafe, agentTokenId } = {}) {
+export function createMarketplaceDealService({ transactionStore, tradeSafe, agentTokenId, commissionRateBps } = {}) {
   if (!transactionStore?.getTradeSafeDealPreparation ||
       !transactionStore?.getDealByInboundEvent ||
       !transactionStore?.reserveListingForDeal ||
@@ -34,6 +34,11 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
       }
       if (typeof agentTokenId !== 'string' || !agentTokenId.trim()) {
         return {ok:false,code:'TRADESAFE_MARKETPLACE_AGENT_TOKEN_NOT_CONFIGURED'};
+      }
+      // Configure as integer basis points (200 = 2.00%). No implicit default:
+      // an unset or invalid commercial rate must stop checkout, not guess.
+      if (!Number.isInteger(commissionRateBps) || commissionRateBps < 0 || commissionRateBps > 10000) {
+        return {ok:false,code:'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED'};
       }
       if (inboundEventId !== null) {
         const prior = await transactionStore.getDealByInboundEvent({buyerActorId,inboundEventId});
@@ -83,7 +88,7 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
           parties:{create:[
             {token:prepared.buyerTokenId,role:'BUYER'},
             {token:prepared.sellerTokenId,role:'SELLER'},
-            {token:agentTokenId,role:'AGENT',fee:2,
+            {token:agentTokenId,role:'AGENT',fee:commissionRateBps/100,
               feeType:'PERCENT',feeAllocation:'SELLER'}
           ]}
         });
