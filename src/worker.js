@@ -2093,7 +2093,7 @@ const worker = {
         const pendingAccountErasure = vaultSession.pendingAccountErasure;
         const exactConfirmation = ['CONFIRM DELETE MY ACCOUNT', 'CONFIRM ACCOUNT DELETION']
           .includes(String(messageText || '').trim().toUpperCase());
-        if ((accountManagementTasks.length || (pendingAccountErasure && exactConfirmation)) &&
+        if ((accountManagementTasks.length || (pendingAccountErasure && Number(pendingAccountErasure.expiresAt || 0) > Date.now())) &&
             !buttonPayload && !locationObj) {
           const task = accountManagementTasks[0];
           const operation = String(Array.isArray(task?.entities)
@@ -2101,7 +2101,11 @@ const worker = {
             : task?.entities?.operation || '').toLowerCase();
           const pending = pendingAccountErasure;
           if (pending && Number(pending.expiresAt || 0) > Date.now()) {
-            if (exactConfirmation) {
+            if (String(messageText || '').trim().toUpperCase() === 'CANCEL') {
+              delete vaultSession.pendingAccountErasure;
+              await sessionEngine.saveSession(sender, vaultSession);
+              await transportAdapter.sendMessage(sender, { text: 'Account deletion cancelled. No data has been deleted.' });
+            } else if (exactConfirmation) {
               const jobStore = createD1AccountErasureJobStore(env?.DB, {
                 encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY
               });
