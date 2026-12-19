@@ -67,7 +67,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/commerce/foodPricing.js', 'src/commerce/foodOrderOperations.js', 'src/commerce/foodPreferences.js', 'src/commerce/changeHandler.js', 'src/commerce/aggregator.js', 'src/commerce/adapters/interface.js', 'src/commerce/adapters/onecart.js', 'src/commerce/adapters/universal.js', 'src/transport/aggregator.js'],
     ['tests/foodCheckout.test.js', 'tests/foodPricing.test.js', 'tests/paystack-courier-retry.test.js']),
   entry('food.payments_refunds', 'Food payment settlement, refunds and reconciliation', ['FOOD_GROCERY_ORDER', 'MONEY_PAYMENTS'],
-    ['src/commerce/foodPaymentSettlement.js', 'src/commerce/foodRefunds.js', 'src/commerce/foodSettlementReconciliation.js', 'src/payments/paystack.js'],
+    ['src/core/payments/foodPaymentSettlement.js', 'src/commerce/foodPaymentSettlement.js', 'src/commerce/foodRefunds.js', 'src/commerce/foodSettlementReconciliation.js', 'src/payments/paystack.js'],
     ['tests/foodPaymentSettlement.test.js', 'tests/foodRefunds.test.js', 'tests/foodSettlementReconciliation.test.js']),
   entry('professional.practice_operations', 'Profession-adaptive practice and operating workflows', ['BUSINESS_HELP', 'WORK_ASSISTANT'],
     ['src/core/planning/professionalOperatingProfiles.js'],
