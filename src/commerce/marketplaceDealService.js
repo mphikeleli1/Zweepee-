@@ -12,7 +12,9 @@ const validTransactionId = value => typeof value === 'string' && /^MPT-[A-Za-z0-
 
 export function createMarketplaceDealService({ transactionStore, tradeSafe, agentTokenId } = {}) {
   if (!transactionStore?.getTradeSafeDealPreparation ||
+      !transactionStore?.getDealByInboundEvent ||
       !transactionStore?.reserveListingForDeal ||
+      !transactionStore?.recordTradeSafeReservation ||
       !transactionStore?.releaseListingReservation ||
       !transactionStore?.createDeal ||
       !tradeSafe?.createTransaction || !tradeSafe?.createCheckoutLink || !tradeSafe?.getTransaction) {
@@ -32,6 +34,11 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
       }
       if (typeof agentTokenId !== 'string' || !agentTokenId.trim()) {
         return {ok:false,code:'TRADESAFE_MARKETPLACE_AGENT_TOKEN_NOT_CONFIGURED'};
+      }
+      if (inboundEventId !== null) {
+        const prior = await transactionStore.getDealByInboundEvent({buyerActorId,inboundEventId});
+        if (prior.ok) return prior;
+        if (prior.code !== 'MARKETPLACE_DEAL_NOT_FOUND') return prior;
       }
 
       const prepared = await transactionStore.getTradeSafeDealPreparation({
@@ -72,6 +79,14 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
         // Keep the listing reserved; never risk a second escrow for the same item.
         return {ok:false,code:'TRADESAFE_CREATE_OUTCOME_UNCERTAIN',transactionId,
           listingReserved:true,manualReconciliationRequired:true};
+      }
+
+      const providerReferenceSaved = await transactionStore.recordTradeSafeReservation({
+        listingId,transactionId,providerTransactionId:providerTransaction.id
+      });
+      if (!providerReferenceSaved.ok) {
+        return {ok:false,code:'TRADESAFE_RESERVATION_RECONCILIATION_REQUIRED',transactionId,
+          providerTransactionId:providerTransaction.id,listingReserved:true,manualReconciliationRequired:true};
       }
 
       let paymentUrl, providerRecord;
