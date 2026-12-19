@@ -256,10 +256,10 @@ test('Core 2.0 default runtime exposes only its sixteen implemented capability d
   const expectedRegistered = [
     'business.administration',
     'business.registration',
+    'clarification',
     'commerce.food',
     'commerce.retail',
     'conversation',
-    'clarification',
     'education.applications',
     'employment.candidate',
     'employment.cv',
