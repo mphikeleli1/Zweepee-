@@ -1,0 +1,146 @@
+const EVENT_TYPES = new Set([
+  'AIRTIME_PURCHASE', 'DATA_PURCHASE', 'RENT_PAYMENT', 'UTILITY_PAYMENT',
+  'INCOME_RECEIVED', 'INVOICE_PAYMENT', 'STOKVEL_CONTRIBUTION',
+  'WORK_COMPLETED', 'BUSINESS_SALE', 'OTHER_PURCHASE'
+]);
+const SOURCE_TYPES = new Set(['USER_DECLARED', 'DOCUMENT_SUPPLIED', 'CONNECTED_PROVIDER', 'PAYMENT_PROVIDER']);
+const OBLIGATION_TYPES = new Set(['RENT_PAYMENT', 'UTILITY_PAYMENT', 'INVOICE_PAYMENT', 'STOKVEL_CONTRIBUTION']);
+const clean = value => typeof value === 'string' ? value.trim() : '';
+
+function validDate(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+export function normaliseEconomicEvent(input, { now = Date.now() } = {}) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, code: 'EVENT_INVALID' };
+  const eventType = clean(input.eventType).toUpperCase();
+  const sourceType = clean(input.sourceType).toUpperCase();
+  const currency = clean(input.currency || 'ZAR').toUpperCase();
+  const amountMinor = input.amountMinor;
+  const occurredAt = input.occurredAt;
+  if (!EVENT_TYPES.has(eventType) || !SOURCE_TYPES.has(sourceType) ||
+      !/^[A-Z]{3}$/.test(currency) || !Number.isSafeInteger(amountMinor) ||
+      amountMinor < 0 || amountMinor > 9_000_000_000_000 ||
+      !validDate(occurredAt) || occurredAt > now + 24 * 60 * 60 * 1000) {
+    return { ok: false, code: 'EVENT_INVALID' };
+  }
+  const dueAt = input.dueAt === undefined || input.dueAt === null ? null : input.dueAt;
+  const paidAt = input.paidAt === undefined || input.paidAt === null ? null : input.paidAt;
+  if ((dueAt !== null && !validDate(dueAt)) || (paidAt !== null && !validDate(paidAt))) {
+    return { ok: false, code: 'EVENT_DATES_INVALID' };
+  }
+  if ((dueAt !== null || paidAt !== null) && !OBLIGATION_TYPES.has(eventType)) {
+    return { ok: false, code: 'DATES_ONLY_FOR_PAYMENT_COMMITMENTS' };
+  }
+  if (paidAt !== null && dueAt === null) return { ok: false, code: 'DUE_DATE_REQUIRED' };
+  const evidenceStatus = sourceType === 'PAYMENT_PROVIDER' || sourceType === 'CONNECTED_PROVIDER'
+    ? 'PROVIDER_CONFIRMED'
+    : sourceType === 'DOCUMENT_SUPPLIED' ? 'DOCUMENT_SUPPLIED' : 'USER_DECLARED';
+  return {
+    ok: true,
+    event: {
+      eventType, amountMinor, currency, occurredAt,
+      counterparty: clean(input.counterparty).slice(0, 120) || null,
+      dueAt, paidAt, evidenceStatus,
+      sourceType,
+      sourceRef: clean(input.sourceRef).slice(0, 160) || null
+    }
+  };
+}
+
+function formatAmount(amountMinor, currency) {
+  return currency + ' ' + (amountMinor / 100).toFixed(2);
+}
+
+function eventStatement(event) {
+  const labels = {
+    AIRTIME_PURCHASE: 'Airtime purchase',
+    DATA_PURCHASE: 'Data purchase',
+    RENT_PAYMENT: 'Rent payment',
+    UTILITY_PAYMENT: 'Utility payment',
+    INCOME_RECEIVED: 'Income received',
+    INVOICE_PAYMENT: 'Invoice payment',
+    STOKVEL_CONTRIBUTION: 'Stokvel contribution',
+    WORK_COMPLETED: 'Work completed',
+    BUSINESS_SALE: 'Business sale',
+    OTHER_PURCHASE: 'Purchase'
+  };
+  return labels[event.eventType] + ': ' + formatAmount(event.amountMinor, event.currency) +
+    (event.counterparty ? ' — ' + event.counterparty : '');
+}
+
+/**
+ * Economic records are evidence, not a credit decision. Source type is supplied
+ * by a trusted integration, never copied from untrusted message text.
+ */
+export function createEconomicTrackRecord({ memoryStore, now = () => Date.now() } = {}) {
+  if (!memoryStore || typeof memoryStore.remember !== 'function' || typeof memoryStore.list !== 'function') {
+    throw new TypeError('MRAI_PERSONAL_MEMORY_STORE_REQUIRED');
+  }
+  return Object.freeze({
+    async record(actor, input) {
+      const parsed = normaliseEconomicEvent(input, { now: now() });
+      if (!parsed.ok) return parsed;
+      const event = parsed.event;
+      return memoryStore.remember(actor, {
+        category: 'economic_activity',
+        statement: eventStatement(event),
+        sourceType: event.sourceType === 'USER_DECLARED' ? 'WHATSAPP_MESSAGE'
+          : event.sourceType === 'DOCUMENT_SUPPLIED' ? 'USER_UPLOAD' : 'CONNECTED_SERVICE',
+        sourceRef: event.sourceRef,
+        status: event.evidenceStatus === 'PROVIDER_CONFIRMED' ? 'SYSTEM_VERIFIED'
+          : event.evidenceStatus === 'DOCUMENT_SUPPLIED' ? 'USER_PROVIDED' : 'USER_PROVIDED',
+        attributes: { economicEvent: event }
+      });
+    },
+    async profile(actor, limit = 100) {
+      const memories = await memoryStore.list(actor, limit);
+      return buildEconomicEvidenceProfile(memories);
+    }
+  });
+}
+
+/**
+ * A factual evidence summary only. It deliberately does not manufacture a
+ * credit score, rank a person, or infer income from purchases.
+ */
+export function buildEconomicEvidenceProfile(memories = []) {
+  const events = memories
+    .map(memory => memory?.attributes?.economicEvent)
+    .filter(event => event && EVENT_TYPES.has(event.eventType));
+  const counts = {};
+  const totals = {};
+  const verifiedObligations = [];
+  let providerConfirmedCount = 0;
+  let userDeclaredCount = 0;
+  for (const event of events) {
+    counts[event.eventType] = (counts[event.eventType] || 0) + 1;
+    const key = event.currency;
+    totals[key] = (totals[key] || 0) + event.amountMinor;
+    if (event.evidenceStatus === 'PROVIDER_CONFIRMED') providerConfirmedCount++;
+    if (event.evidenceStatus === 'USER_DECLARED') userDeclaredCount++;
+    if (event.evidenceStatus === 'PROVIDER_CONFIRMED' &&
+        OBLIGATION_TYPES.has(event.eventType) &&
+        validDate(event.dueAt) && validDate(event.paidAt)) {
+      verifiedObligations.push({
+        eventType: event.eventType,
+        dueAt: event.dueAt,
+        paidAt: event.paidAt,
+        onTime: event.paidAt <= event.dueAt
+      });
+    }
+  }
+  const onTimeCount = verifiedObligations.filter(item => item.onTime).length;
+  return {
+    eventCount: events.length,
+    counts,
+    totalsMinorByCurrency: totals,
+    providerConfirmedCount,
+    userDeclaredCount,
+    verifiedPaymentCommitments: verifiedObligations.length,
+    verifiedOnTimePayments: onTimeCount,
+    verifiedLatePayments: verifiedObligations.length - onTimeCount,
+    creditScore: null,
+    creditScoreStatus: 'NOT_CALCULATED'
+  };
+}
