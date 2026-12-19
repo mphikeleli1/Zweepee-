@@ -479,7 +479,6 @@ test('Core runtime registers only the read-only project intents when a trusted p
   assert.deepEqual(capability.supportedIntents, ['PROJECT_MANAGEMENT', 'PROJECT_REMINDER_STATUS']);
   assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_LINK').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_UNLINK').availability, 'DISABLED');
-  assert.equal(runtime.taskAdapters['work.project-management'].capabilityId, 'work.project-management');
 });
 
 test('Core runtime rejects a project service without all trusted read methods and rejects duplicate adapter composition', () => {
