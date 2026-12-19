@@ -407,6 +407,22 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         .bind(event.provider,event.eventId,dependencyId,actorDigest).first();
       if (dependency?.status !== "COMPLETED") throw new Error("CORE3_TASK_DEPENDENCIES_NOT_COMPLETED");
     }
+    if (["READY","EXECUTING","COMPLETED","RECOVERY_REQUIRED"].includes(task.status)) {
+      if (Number(task.requires_approval) === 1 && task.status === "READY") {
+        if (typeof approvalId !== "string" || !approvalId) throw new Error("CORE3_EXACT_APPROVAL_REQUIRED");
+        const approval = await db.prepare(`SELECT status,task_hash,expires_at FROM core_v3_approvals
+          WHERE actor_id=? AND approval_id=? AND provider=? AND message_id=? AND task_id=? LIMIT 1`)
+          .bind(actorDigest,approvalId,event.provider,event.eventId,taskId).first();
+        if (approval?.status !== "CONSUMED" || approval.task_hash !== task.task_hash ||
+            Number(approval.expires_at) <= now()) {
+          await db.prepare(`UPDATE core_v3_plan_tasks SET status='AWAITING_APPROVAL',updated_at=?
+            WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='READY'`)
+            .bind(now(),event.provider,event.eventId,taskId,actorDigest,task.task_hash).run();
+          return { taskId,status:"AWAITING_APPROVAL",code:"APPROVAL_EXPIRED_OR_REVOKED" };
+        }
+      }
+      return { taskId,status:task.status,duplicate:true };
+    }
     let result;
     if (Number(task.requires_approval) === 1) {
       if (typeof approvalId !== "string" || !approvalId) throw new Error("CORE3_EXACT_APPROVAL_REQUIRED");
