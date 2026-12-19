@@ -100,7 +100,7 @@ export class StitchPaymentExecutionAdapter {
       verified,
       evidence: verified ? {
         requestId: submission.requestId,
-        reference: submission.reference,
+        paymentRequestReference: submission.reference,
         amountCents: submission.amountCents,
         currency: 'ZAR',
         status: 'REQUEST_CREATED',
