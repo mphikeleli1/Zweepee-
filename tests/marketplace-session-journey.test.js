@@ -78,9 +78,10 @@ test('buyer can choose among live insured courier quotes before escrow is create
 
 
 test('buyer can cancel from the TradeSafe checkout prompt and waits for provider confirmation', () => {
-  assert.match(session,/AWAITING_P2P_TRADE_SAFE_PAYMENT[\\s\\S]*decision==='CANCEL'/);
-  assert.match(session,/cancelDeal\\(\\{[\\s\\S]*Buyer requested cancellation from TradeSafe checkout/);
-  assert.match(session,/AWAITING_P2P_CANCELLATION_CONFIRMATION/);
-  assert.match(session,/\\['CANCELLED','REFUNDED'\\]\\.includes\\(deal\\.transaction\\.status\\)/);
-  assert.match(session,/Do not pay the checkout link/);
+  assert.ok(session.includes("if (session.step === 'AWAITING_P2P_TRADE_SAFE_PAYMENT')"));
+  assert.ok(session.includes("if (decision==='CANCEL')"));
+  assert.ok(session.includes("Buyer requested cancellation from TradeSafe checkout"));
+  assert.ok(session.includes("AWAITING_P2P_CANCELLATION_CONFIRMATION"));
+  assert.ok(session.includes("['CANCELLED','REFUNDED'].includes(deal.transaction.status)"));
+  assert.ok(session.includes("Do not pay the checkout link"));
 });
