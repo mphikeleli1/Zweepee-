@@ -137,7 +137,7 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
       if (!deal.ok) return deal;
       if (deal.transaction.partyRole !== 'BUYER') return { ok:false,code:'MARKETPLACE_BUYER_ACTION_ONLY' };
-      if (!['DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
+      if (!['COURIER_BOOKING','DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
         return { ok:false,code:'MARKETPLACE_DISPUTE_WINDOW_NOT_OPEN' };
       }
       const allocationId = deal.transaction.record.tradesafeAllocationId;
