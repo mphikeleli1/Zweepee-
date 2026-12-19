@@ -7,7 +7,7 @@ function setup({createFails=false,agentTokenId='mrai-agent-token'}={}) {
   const transactionStore={
     async getDealByInboundEvent(){ return {ok:false,code:'MARKETPLACE_DEAL_NOT_FOUND'}; },
     async getTradeSafeDealPreparation(){ return {ok:true,
-      listing:{listingId:'MPL-listing1',title:'Laptop',salePriceCents:100000},
+      listing:{listingId:'MPL-listing1',title:'Laptop',salePriceCents:100000,pickupAddress:'12 Seller Street, Sandton'},
       buyerTokenId:'buyer-token',sellerTokenId:'seller-token',
       quote:{quoteId:'MPQ-1',providerId:'picup',providerName:'Picup',providerQuoteRef:'q1',
         basePriceCents:10000,markupCents:2000,customerPriceCents:12000,expiresAt:Date.now()+60000}
@@ -36,6 +36,8 @@ test('marketplace deal creates TradeSafe-only escrow and charges courier price a
   const {service,calls}=setup();
   const result=await service.createDeal(input);
   assert.equal(result.ok,true);
+  const savedDeal=calls.find(call=>call[0]==='saveDeal')[1];
+  assert.equal(savedDeal.fulfilmentDetails.pickupLocation,'12 Seller Street, Sandton');
   const create=calls.find(call=>call[0]==='createTransaction')[1];
   assert.equal(create.currency,'ZAR');
   assert.equal(create.workflow,'STANDARD');
