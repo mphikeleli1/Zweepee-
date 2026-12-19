@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node src/worker.js",
     "test": "node --test tests/*.test.js",
-    "validate:migrations": "bash scripts/validate-migrations.sh"
+    "validate:migrations": "bash scripts/validate-migrations.sh",
+    "audit:core3": "node scripts/audit-core3-boundary.mjs --enforce",
+    "test:core3": "node --test tests/core3-*.test.js"
   },
   "dependencies": {},
   "devDependencies": {},
