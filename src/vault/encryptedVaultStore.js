@@ -158,6 +158,19 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       return items;
     },
 
+    async eraseOwner(ownerActorId) {
+      const owner = cleanActor(ownerActorId);
+      if (!owner) return { ok: false, code: 'VAULT_OWNER_INVALID' };
+      const ownerKey = await ownerLookupKey(owner, encryptionSecret);
+      const rows = await db.prepare(
+        'SELECT object_key FROM mrai_vault_items WHERE owner_key = ?'
+      ).bind(ownerKey).all();
+      const objectKeys = (rows?.results || []).map(row => row.object_key).filter(Boolean);
+      for (const objectKey of objectKeys) await bucket.delete(objectKey);
+      await db.prepare('DELETE FROM mrai_vault_items WHERE owner_key = ?').bind(ownerKey).run();
+      return { ok: true, deleted: objectKeys.length };
+    },
+
     async delete(ownerActorId, itemId) {
       const owner = cleanActor(ownerActorId);
       const id = typeof itemId === 'string' ? itemId.trim().slice(0, 180) : '';
