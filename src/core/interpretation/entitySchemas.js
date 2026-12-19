@@ -22,7 +22,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   TAX_SARS: ['destination', 'service', 'tax_year', 'reference'],
   BUSINESS_HELP: ['operation', 'document_type', 'business_name', 'customer', 'amount', 'currency', 'trade', 'service'],
   BUSINESS_REGISTRATION: ['entity_type', 'business_name', 'service'],
-  WORK_ASSISTANT: ['operation', 'document_type', 'date', 'recipient'],
+  WORK_ASSISTANT: ['operation', 'document_type', 'date', 'recipient', 'project', 'goal', 'task', 'team', 'deadline', 'budget', 'stakeholders', 'workflow', 'business_name', 'location'],
   GOOGLE_ACCOUNT_STATUS: ['operation'],
   GOOGLE_ACCOUNT_CONNECT: ['operation'],
   GOOGLE_DRIVE: ['operation', 'query', 'file_name', 'folder_name'],
