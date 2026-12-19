@@ -90,15 +90,19 @@ test('marketplace courier booking uses the selected quote and starts delivery th
   assert.ok(calls.some(c=>c[0]==='startDelivery' && c[1]==='ts-allocation-1'));
 });
 
-test('courier tracking is reconciled through TradeSafe rather than releasing funds in mrAI', async () => {
+test('courier delivery opens buyer inspection without triggering TradeSafe auto-acceptance', async () => {
   const {service,calls}=setup();
   const result=await service.recordTracking({
     transactionId:'MPT-deal1',providerEventId:'evt-1',eventType:'delivered',
     details:{providerId:'picup',bookingId:'booking-1'}
   });
   assert.equal(result.ok,true);
-  assert.equal(result.inspectionManagedBy,'TRADESAFE');
-  assert.ok(calls.some(c=>c[0]==='completeDelivery'));
+  assert.equal(result.status,'INSPECTION');
+  assert.equal(result.inspectionManagedBy,'MRAI_BUYER_CONFIRMATION');
+  assert.equal(result.escrowManagedBy,'TRADESAFE');
+  assert.equal(result.automaticReleaseDisabled,true);
+  assert.equal(calls.some(c=>c[0]==='completeDelivery'),false);
+  assert.equal(calls.some(c=>c[0]==='inTransit'),false);
 });
 
 test('only the buyer can accept delivery through TradeSafe', async () => {
