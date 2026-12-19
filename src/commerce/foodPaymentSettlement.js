@@ -105,36 +105,36 @@ export async function settleVerifiedFoodOrder({
   // delays payment settlement or courier fulfilment.
   try {
     const owner = String(settledOrder.customer_phone || '').replace(/[^0-9]/g, '');
-    const memoryStore = createPersonalMemoryStore({
-      db: env.DB,
-      encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
-    });
-    const merchant = String(settledOrder.restaurant_name || 'a restaurant').slice(0, 160);
-    const item = String(settledOrder.item_name || 'food order').slice(0, 300);
-    const remembered = await memoryStore.remember(owner, {
-      category: 'PURCHASE',
-      statement: 'Paid order at ' + merchant + ': ' + item + '. Total ZAR ' + (amountCents / 100).toFixed(2) + '.',
-      sourceType: 'CONNECTED_SERVICE',
-      sourceRef: String(settledOrder.order_id),
-      status: 'SYSTEM_VERIFIED'
-    });
-    if (!remembered.ok) {
-      console.warn('[personal-memory] verified food purchase was not saved:', remembered.code);
-    }
-    const economicTrack = createEconomicTrackRecord({ memoryStore });
-    const economicRecord = await economicTrack.recordFromTrustedProvider(owner, {
-      eventType: 'OTHER_PURCHASE',
-      amountMinor: amountCents,
-      currency: 'ZAR',
-      occurredAt: Number(paymentData.paidAt) || Date.now(),
-      counterparty: merchant
-    }, {
-      sourceRef: 'food-order:' + String(settledOrder.order_id)
-    });
-    if (!economicRecord.ok) {
-      console.warn('[economic-track-record] verified food purchase was not saved:', economicRecord.code);
-    }
-  } catch (memoryError) {
+    const vaultNamespace = env?.USER_PASSPORT_DO;
+    if (!/^\d{8,15}$/.test(owner) || !vaultNamespace) throw new Error('PERSONAL_VAULT_NOT_AVAILABLE');
+    const vaultId = vaultNamespace.idFromName('whatsapp:' + owner);
+    const vaultResponse = await vaultNamespace.get(vaultId).fetch('https://user-passport-do/vault/status', { method: 'GET' });
+    if (!vaultResponse.ok) throw new Error('PERSONAL_VAULT_STATUS_UNAVAILABLE');
+    const vaultStatus = await vaultResponse.json();
+    if (vaultStatus?.enabled !== true) throw new Error('PERSONAL_MEMORY_DISABLED');
+    const savePurchase = vaultStatus.categories?.purchases_and_orders === true;
+    const saveEconomic = vaultStatus.categories?.economic_activity === true;
+    if (savePurchase || saveEconomic) {
+      const memoryStore = createPersonalMemoryStore({ db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY });
+      const merchant = String(settledOrder.restaurant_name || 'a restaurant').slice(0, 160);
+      const item = String(settledOrder.item_name || 'food order').slice(0, 300);
+      if (savePurchase) {
+        const remembered = await memoryStore.remember(owner, {
+          category: 'PURCHASE',
+          statement: 'Paid order at ' + merchant + ': ' + item + '. Total ZAR ' + (amountCents / 100).toFixed(2) + '.',
+          sourceType: 'CONNECTED_SERVICE', sourceRef: String(settledOrder.order_id), status: 'SYSTEM_VERIFIED'
+        });
+        if (!remembered.ok) console.warn('[personal-memory] verified food purchase was not saved:', remembered.code);
+      }
+      if (saveEconomic) {
+        const economicTrack = createEconomicTrackRecord({ memoryStore });
+        const economicRecord = await economicTrack.recordFromTrustedProvider(owner, {
+          eventType: 'OTHER_PURCHASE', amountMinor: amountCents, currency: 'ZAR',
+          occurredAt: Number(paymentData.paidAt) || Date.now(), counterparty: merchant
+        }, { sourceRef: 'food-order:' + String(settledOrder.order_id) });
+        if (!economicRecord.ok) console.warn('[economic-track-record] verified food purchase was not saved:', economicRecord.code);
+      }
+    }  } catch (memoryError) {
     console.warn('[personal-memory] verified food purchase capture failed:', memoryError?.message || 'unknown');
   }
   const fulfillment = await fulfillOrder(settledOrder, reference);
