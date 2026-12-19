@@ -2591,7 +2591,7 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const rawInboundText = String(incomingText || '').trim();
 
-    // Personal Vault commands are handled before ordinary journey routing.
+    // Personal Vault actions require the universal front-door classification below.
     // PINs are entered on a short-lived same-origin page, never in WhatsApp chat.
     const vaultText = rawInboundText;
     const vaultSession = await this.getSession(waId);
