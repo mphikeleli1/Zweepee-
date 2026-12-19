@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1ProjectWorkspaceAuthority } from '../src/core/projects/d1ProjectWorkspaceAuthority.js';
 
-function fakeDb({ permission = true, business = true, binding = null } = {}) {
+function fakeDb({ permission = true, business = true, binding = null, workspaceOwned = true } = {}) {
   const calls = [];
   return {
     calls,
@@ -12,6 +12,9 @@ function fakeDb({ permission = true, business = true, binding = null } = {}) {
           return {
             async first() {
               calls.push({ sql, values, kind: 'first' });
+              if (sql.includes('FROM core_v2_projects')) return workspaceOwned
+                ? { project_count: 2, owner_count: 1, owner_actor_id: 'actor-1' }
+                : { project_count: 1, owner_count: 2, owner_actor_id: 'someone-else' };
               if (sql.includes('FROM core_v2_businesses')) return business ? { business_id: values[0] } : null;
               if (sql.includes('FROM core_v2_project_workspace_authority')) {
                 if (!binding) return null;
@@ -82,4 +85,14 @@ test('invalid IDs fail closed without querying D1', async () => {
     actorId: 'actor-1', workspaceId: 'x'.repeat(129)
   }), null);
   assert.equal(db.calls.length, 0);
+});
+
+
+test('workspace binding rejects an unknown workspace or one shared with another owner', async () => {
+  const db = fakeDb({ workspaceOwned: false });
+  const result = await createD1ProjectWorkspaceAuthority(db).bindWorkspace({
+    actorId: 'actor-1', workspaceId: 'workspace-1', organizationId: 'org-1', now: 100
+  });
+  assert.equal(result.code, 'PROJECT_WORKSPACE_OWNER_MISMATCH');
+  assert.equal(db.calls.some((call) => call.kind === 'run'), false);
 });
