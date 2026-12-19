@@ -244,7 +244,7 @@ export class LeverApplicationAdapter {
       return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
     }
 
-    const candidateCvStore = candidate?.profile?.phone ? createCvVaultStorage(this.env, candidate.profile.phone) : null;
+    const candidateCvStore = candidate?.phone ? createCvVaultStorage(this.env, candidate.phone) : null;
     const applicationCvMap = isObject(candidate?.profile?.applicationCvDocuments)
       ? candidate.profile.applicationCvDocuments : {};
     const applicationCv = applicationCvMap[clean(vacancy?.application_ref)];
