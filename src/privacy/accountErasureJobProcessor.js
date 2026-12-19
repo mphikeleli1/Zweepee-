@@ -24,6 +24,7 @@ export function createAccountErasureJobProcessor({ jobStore, eraseAccount, notif
     try {
       const result = await notify({
         actorId: job.actorId,
+        provider: job.provider,
         jobId: job.jobId,
         outcome: job.outcome
       });
