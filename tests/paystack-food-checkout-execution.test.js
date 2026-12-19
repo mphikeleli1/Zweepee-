@@ -162,3 +162,14 @@ test('universal Core execution runtime registers food checkout only with Paystac
   });
   assert.ok(enabled.paystackFoodCheckout);
 });
+
+test('Paystack checkout link persistence failure is quarantined instead of returned as usable',async()=>{
+  const db=foodDb({gatewaySave:false}),gateway=gatewayFixture();
+  const adapter=new PaystackFoodCheckoutExecutionAdapter({db,gateway,courierSubaccount:'ACCT_COURIER123'});
+  const prepared=await adapter.prepare({orderId:'food-order-123',email:'customer@example.com'},
+    {userId:'27820000000',action:'food.checkout.initialize'});
+  await assert.rejects(adapter.execute(prepared.operation),/PAYSTACK_FOOD_LINK_PERSISTENCE_UNCERTAIN/);
+  assert.equal(db.order.payment_initialization_state,'UNCERTAIN');
+  assert.equal(db.order.payment_authorization_url,undefined);
+  assert.equal(gateway.calls.length,1);
+});
