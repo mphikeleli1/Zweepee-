@@ -514,3 +514,12 @@ test('AI reply: unfamiliar store names trigger clarification instead of a guesse
   assert.match(reply.text, /Please confirm the name/);
   assert.match(reply.text, /won't silently correct it/);
 });
+
+
+test('unqualified visa requests resolve to the existing Home Affairs preparation Rule Book', () => {
+  const route = resolveOrchestrationRoute('GOV_APPLICATION', 'I need a visa');
+  assert.equal(route?.handler, 'RULEBOOK_FLOW');
+  assert.equal(route?.ruleBookId, 'HOME_AFFAIRS');
+  assert.equal(route?.destinationId, 'HOME_AFFAIRS');
+  assert.equal(route?.availability, 'CONNECTED');
+});
