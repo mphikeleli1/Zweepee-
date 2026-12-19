@@ -2628,6 +2628,8 @@ export class WhatsAppSessionEngine {
     const vaultPendingControlAuthorized = !!vaultSession.pendingVaultRecordDeletion &&
       (vaultCancel || vaultDeleteConfirm);
     const vaultIntentRequested = vaultInterpretation?.ok === true &&
+      vaultInterpretation.interpretation?.active_journey_response?.is_answer !== true &&
+      vaultInterpretation.interpretation?.active_journey_response?.is_help_request !== true &&
       (vaultInterpretation.interpretation?.tasks || []).some(task =>
         task.intent === 'PERSONAL_VAULT' && task.confidence >= 0.82
       );
