@@ -32,7 +32,7 @@ INSERT OR IGNORE INTO pricing_config (key,value,description,updated_at) VALUES
 ('MARKETPLACE_LISTING_FEE_CENTS','0','cents; basic listings remain free',0),
 ('MARKETPLACE_SELLER_SUBSCRIPTION_CENTS','0','cents; disabled until offered',0),
 ('MARKETPLACE_BUSINESS_SUBSCRIPTION_CENTS','0','cents; disabled until offered',0),
-('MARKETPLACE_COURIER_MARKUP_BPS','0','basis_points; separate from seller commission and courier pass-through',0),
+('MARKETPLACE_COURIER_MARKUP_BPS','2000','basis_points; separate from seller commission and courier pass-through',0),
 ('PLATFORM_FIXED_SERVICE_FEE_CENTS','0','cents; disabled until deliberately enabled',0),
 ('PLATFORM_SERVICE_FEE_BPS','0','basis_points; disabled until deliberately enabled',0),
 ('MARKETPLACE_PROMOTION_BOOST_CENTS','0','cents; disabled until priced',0),
