@@ -8,6 +8,15 @@ function requireDb(db) {
   if (!db?.prepare || typeof db.batch !== "function") throw new Error("CORE3_D1_UNAVAILABLE");
 }
 
+async function hmacHex(value, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(String(value))));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function actorKey(actorId, secret) {
   const key = await crypto.subtle.importKey(
     "raw", new TextEncoder().encode(secret),
@@ -166,6 +175,213 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { planHash: persisted.plan_hash, status: persisted.status };
   }
 
+  async function markTaskReady(event, taskId, approvalId = null) {
+    await assertOwned(event);
+    if (typeof taskId !== "string" || !taskId) throw new Error("CORE3_TASK_ID_REQUIRED");
+    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const task = await db.prepare(`SELECT task_hash,requires_approval,status
+      FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
+      .bind(event.provider,event.eventId,taskId,actorDigest).first();
+    if (!task) throw new Error("CORE3_TASK_NOT_FOUND");
+    let result;
+    if (Number(task.requires_approval) === 1) {
+      if (typeof approvalId !== "string" || !approvalId) throw new Error("CORE3_EXACT_APPROVAL_REQUIRED");
+      result = await db.prepare(`UPDATE core_v3_plan_tasks SET status='READY',updated_at=?
+        WHERE provider=? AND message_id=? AND task_id=? AND actor_id=?
+          AND task_hash=? AND requires_approval=1
+          AND status IN ('PLANNED','AWAITING_APPROVAL')
+          AND EXISTS (
+            SELECT 1 FROM core_v3_approvals a
+            WHERE a.actor_id=? AND a.approval_id=? AND a.provider=?
+              AND a.message_id=? AND a.task_id=? AND a.task_hash=?
+              AND a.status='CONSUMED' AND a.expires_at>?
+          )`)
+        .bind(now(),event.provider,event.eventId,taskId,actorDigest,task.task_hash,
+          actorDigest,approvalId,event.provider,event.eventId,taskId,task.task_hash,now()).run();
+    } else {
+      if (approvalId != null) throw new Error("UNEXPECTED_APPROVAL_FOR_UNPROTECTED_TASK");
+      result = await db.prepare(`UPDATE core_v3_plan_tasks SET status='READY',updated_at=?
+        WHERE provider=? AND message_id=? AND task_id=? AND actor_id=?
+          AND requires_approval=0 AND status='PLANNED'`)
+        .bind(now(),event.provider,event.eventId,taskId,actorDigest).run();
+    }
+    if (Number(result?.meta?.changes || 0) !== 1) throw new Error("CORE3_TASK_NOT_READY_OR_APPROVAL_INVALID");
+    return { taskId, status: "READY" };
+  }
+
+  async function createOperation(event, { taskId, capabilityId, request, approvalId = null } = {}) {
+    await assertOwned(event);
+    if (typeof taskId !== "string" || !taskId || typeof capabilityId !== "string" || !capabilityId) {
+      throw new Error("CORE3_OPERATION_IDENTITY_INVALID");
+    }
+    const sealedRequest = await sealPlan({ request });
+    const requestHash = await hmacHex(sealedRequest.canonical, encryptionSecret);
+    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const task = await db.prepare(`SELECT task_hash,requires_approval,status
+      FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
+      .bind(event.provider,event.eventId,taskId,actorDigest).first();
+    if (!task || task.status !== "READY") throw new Error("CORE3_TASK_NOT_READY");
+    if (Number(task.requires_approval) === 1) {
+      if (typeof approvalId !== "string" || !approvalId) throw new Error("CORE3_EXACT_APPROVAL_REQUIRED");
+      const approval = await db.prepare(`SELECT status,task_hash,expires_at FROM core_v3_approvals
+        WHERE actor_id=? AND approval_id=? AND provider=? AND message_id=? AND task_id=? LIMIT 1`)
+        .bind(actorDigest,approvalId,event.provider,event.eventId,taskId).first();
+      if (approval?.status !== "CONSUMED" || approval.task_hash !== task.task_hash || Number(approval.expires_at) <= now()) {
+        throw new Error("CORE3_EXACT_APPROVAL_NOT_VALID");
+      }
+    } else if (approvalId != null) {
+      throw new Error("UNEXPECTED_APPROVAL_FOR_UNPROTECTED_TASK");
+    }
+    const operationKey = await hmacHex([
+      "core3-operation",event.provider,event.eventId,taskId,capabilityId,task.task_hash
+    ].join("|"),encryptionSecret);
+    const encryptedRequest = await encryptInboundPayload(request, encryptionSecret);
+    if (typeof encryptedRequest !== "string" || !encryptedRequest.startsWith("enc:v1:")) {
+      throw new Error("CORE3_OPERATION_REQUEST_ENCRYPTION_FAILED");
+    }
+    const timestamp = now();
+    const operationId = crypto.randomUUID();
+    await db.prepare(`INSERT OR IGNORE INTO core_v3_operations
+      (operation_id,provider,message_id,actor_id,task_id,capability_id,task_hash,
+       operation_key,request_hash,status,request_json,attempt_count,created_at,updated_at)
+      SELECT ?,?,?,?,?,?,?,?,?,'PREPARED',?,0,?,?
+      FROM core_v3_plan_tasks t
+      JOIN whatsapp_inbound_events e ON e.provider=t.provider AND e.message_id=t.message_id
+      WHERE t.provider=? AND t.message_id=? AND t.task_id=? AND t.actor_id=?
+        AND t.task_hash=? AND t.capability_id=? AND t.status='READY'
+        AND e.status='PROCESSING' AND e.processing_token=?
+        AND (
+          (t.requires_approval=0 AND ? IS NULL) OR
+          (t.requires_approval=1 AND EXISTS (
+            SELECT 1 FROM core_v3_approvals a
+            WHERE a.actor_id=? AND a.approval_id=? AND a.provider=?
+              AND a.message_id=? AND a.task_id=? AND a.task_hash=?
+              AND a.status='CONSUMED' AND a.expires_at>?
+          ))
+        )`)
+      .bind(operationId,event.provider,event.eventId,actorDigest,taskId,capabilityId,task.task_hash,
+        operationKey,requestHash,encryptedRequest,timestamp,timestamp,
+        event.provider,event.eventId,taskId,actorDigest,task.task_hash,capabilityId,event.claimToken,
+        approvalId,actorDigest,approvalId,event.provider,event.eventId,taskId,task.task_hash,now()).run();
+    const saved = await db.prepare(`SELECT operation_id,actor_id,task_id,capability_id,task_hash,
+        request_hash,status,attempt_count FROM core_v3_operations WHERE operation_key=? LIMIT 1`)
+      .bind(operationKey).first();
+    if (!saved || saved.actor_id !== actorDigest || saved.task_id !== taskId ||
+        saved.capability_id !== capabilityId || saved.task_hash !== task.task_hash ||
+        saved.request_hash !== requestHash) throw new Error("CORE3_OPERATION_IDENTITY_CONFLICT");
+    return { operationId: saved.operation_id, operationKey, status: saved.status, attemptCount: Number(saved.attempt_count) };
+  }
+
+  async function claimOperation(event, operationKey, leaseMs = 60000) {
+    await assertOwned(event);
+    if (typeof operationKey !== "string" || !/^[a-f0-9]{64}$/.test(operationKey) ||
+        !Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300000) {
+      throw new Error("CORE3_OPERATION_CLAIM_INVALID");
+    }
+    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const token = crypto.randomUUID();
+    const timestamp = now();
+    const claimed = await db.prepare(`UPDATE core_v3_operations
+      SET status='EXECUTING',lease_token=?,lease_expires_at=?,attempt_count=attempt_count+1,updated_at=?
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='PREPARED'`)
+      .bind(token,timestamp+leaseMs,timestamp,operationKey,event.provider,event.eventId,actorDigest).run();
+    if (Number(claimed?.meta?.changes || 0) === 1) {
+      const row = await db.prepare(`SELECT request_json,task_id,capability_id,task_hash,attempt_count
+        FROM core_v3_operations WHERE operation_key=? AND lease_token=? LIMIT 1`)
+        .bind(operationKey,token).first();
+      const request = row?.request_json?.startsWith("enc:v1:")
+        ? await decryptInboundPayload(row.request_json,encryptionSecret) : null;
+      if (!row || !request) {
+        await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',lease_token=NULL,
+          lease_expires_at=NULL,updated_at=? WHERE operation_key=? AND lease_token=? AND status='EXECUTING'`)
+          .bind(now(),operationKey,token).run();
+        throw new Error("CORE3_OPERATION_REQUEST_UNAVAILABLE");
+      }
+      return {
+        claimed: true, operationKey, leaseToken: token, request,
+        taskId: row.task_id, capabilityId: row.capability_id,
+        taskHash: row.task_hash, attemptCount: Number(row.attempt_count)
+      };
+    }
+    const row = await db.prepare(`SELECT status,lease_expires_at,attempt_count,provider_reference
+      FROM core_v3_operations WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? LIMIT 1`)
+      .bind(operationKey,event.provider,event.eventId,actorDigest).first();
+    if (!row) throw new Error("CORE3_OPERATION_NOT_FOUND");
+    if (row.status === "EXECUTING" && Number(row.lease_expires_at || 0) <= timestamp) {
+      await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
+        lease_token=NULL,lease_expires_at=NULL,updated_at=?
+        WHERE operation_key=? AND status='EXECUTING' AND lease_expires_at<=?`)
+        .bind(timestamp,operationKey,timestamp).run();
+      return { claimed: false, status: "RECOVERY_REQUIRED" };
+    }
+    return {
+      claimed: false, status: row.status,
+      duplicate: row.status === "COMPLETED",
+      providerReference: row.provider_reference || null,
+      attemptCount: Number(row.attempt_count)
+    };
+  }
+
+  async function completeOperation({ provider, eventId, actorId, operationKey, leaseToken, result, providerReference = null }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
+        !/^[a-f0-9]{64}$/.test(String(operationKey || "")) || !safeId(leaseToken)) {
+      throw new Error("CORE3_OPERATION_COMPLETION_IDENTITY_INVALID");
+    }
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const encryptedResult = await encryptInboundPayload(result ?? {},encryptionSecret);
+    if (typeof encryptedResult !== "string" || !encryptedResult.startsWith("enc:v1:")) {
+      throw new Error("CORE3_OPERATION_RESULT_ENCRYPTION_FAILED");
+    }
+    const timestamp = now();
+    const updated = await db.prepare(`UPDATE core_v3_operations SET status='COMPLETED',
+      result_json=?,provider_reference=?,lease_token=NULL,lease_expires_at=NULL,
+      completed_at=?,updated_at=?
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=?
+        AND status='EXECUTING' AND lease_token=?`)
+      .bind(encryptedResult,providerReference ? String(providerReference).slice(0,256) : null,
+        timestamp,timestamp,operationKey,provider,eventId,actorDigest,leaseToken).run();
+    if (Number(updated?.meta?.changes || 0) !== 1) throw new Error("CORE3_OPERATION_COMPLETION_NOT_RECORDED");
+    return { status: "COMPLETED" };
+  }
+
+  async function markOperationUncertain({ provider, eventId, actorId, operationKey, leaseToken, reason }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
+        !/^[a-f0-9]{64}$/.test(String(operationKey || "")) || !safeId(leaseToken)) {
+      throw new Error("CORE3_OPERATION_UNCERTAIN_IDENTITY_INVALID");
+    }
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const updated = await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
+      lease_token=NULL,lease_expires_at=NULL,result_json=NULL,updated_at=?
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=?
+        AND status='EXECUTING' AND lease_token=?`)
+      .bind(now(),operationKey,provider,eventId,actorDigest,leaseToken).run();
+    if (Number(updated?.meta?.changes || 0) !== 1) throw new Error("CORE3_OPERATION_UNCERTAIN_NOT_RECORDED");
+    return { status: "RECOVERY_REQUIRED", reason: String(reason || "PROVIDER_OUTCOME_UNKNOWN").slice(0,160) };
+  }
+
+  async function loadOperation({ provider, eventId, actorId, operationKey }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
+        !/^[a-f0-9]{64}$/.test(String(operationKey || ""))) throw new Error("CORE3_OPERATION_LOOKUP_INVALID");
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const row = await db.prepare(`SELECT * FROM core_v3_operations
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? LIMIT 1`)
+      .bind(operationKey,provider,eventId,actorDigest).first();
+    if (!row) return null;
+    const request = typeof row.request_json === "string" && row.request_json.startsWith("enc:v1:")
+      ? await decryptInboundPayload(row.request_json,encryptionSecret) : null;
+    const result = row.result_json == null ? null
+      : (typeof row.result_json === "string" && row.result_json.startsWith("enc:v1:")
+        ? await decryptInboundPayload(row.result_json,encryptionSecret) : null);
+    if (!request || (row.result_json != null && !result)) throw new Error("CORE3_OPERATION_DECRYPTION_FAILED");
+    return {
+      operationId: row.operation_id, operationKey: row.operation_key,
+      taskId: row.task_id, capabilityId: row.capability_id,
+      taskHash: row.task_hash, status: row.status,
+      request, result, providerReference: row.provider_reference || null,
+      attemptCount: Number(row.attempt_count)
+    };
+  }
+
   async function recordClarification(event, outcome) {
     await assertOwned(event);
     const status = String(outcome?.code || "");
@@ -199,5 +415,5 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { status: saved.status };
   }
 
-  return Object.freeze({ assertOwned, loadPlan, savePlan, recordClarification });
+  return Object.freeze({ assertOwned, loadPlan, savePlan, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, recordClarification });
 }
