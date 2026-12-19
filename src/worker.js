@@ -1046,10 +1046,16 @@ const worker = {
         status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       if (method === 'GET') {
-        const config = await getPricingConfig(env.DB);
-        return new Response(JSON.stringify({ config }), {
-          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
-        });
+        try {
+          const config = await getPricingConfig(env.DB);
+          return new Response(JSON.stringify({ config }), {
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        } catch {
+          return new Response(JSON.stringify({ error: 'PRICING_CONFIG_NOT_INITIALIZED' }), {
+            status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
       }
       const parsed = await readJsonBodyLimited(request, 8 * 1024);
       if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
@@ -1065,7 +1071,13 @@ const worker = {
         status: result.code === 'PRICING_DATABASE_UNAVAILABLE' ? 503 : 400,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
-      const config = await getPricingConfig(env.DB);
+      let config;
+      try { config = await getPricingConfig(env.DB); }
+      catch {
+        return new Response(JSON.stringify({ error: 'PRICING_CONFIG_NOT_INITIALIZED' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
       return new Response(JSON.stringify({ saved: true, auditId: result.auditId, config }), {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
