@@ -71,17 +71,17 @@ test('WhatsApp Core bridge supports the application-pack answer intent', async (
 });
 
 
-test('WhatsApp Core bridge canonicalises only exact grounded Google operation values', async () => {
+test('WhatsApp Core bridge preserves AI-grounded Google operation wording without phrase remapping', async () => {
   const message = 'Show my Drive files';
   const result = await interpretWhatsAppWithCore(
     { AI: aiFor(modelEnvelope(message, 'GOOGLE_DRIVE', [['operation', 'Show']])) },
     message
   );
   assert.equal(result.ok, true);
-  assert.equal(result.interpretation.tasks[0].entities.operation, 'LIST');
+  assert.equal(result.interpretation.tasks[0].entities.operation, 'Show');
 });
 
-test('WhatsApp Core bridge maps grounded CV operation and section to legacy enums', async () => {
+test('WhatsApp Core bridge preserves grounded CV operation and section wording', async () => {
   const message = 'Change my work experience';
   const envelope = modelEnvelope(message, 'CV_REQUEST', [
     ['operation', 'Change'],
@@ -89,8 +89,8 @@ test('WhatsApp Core bridge maps grounded CV operation and section to legacy enum
   ]);
   const result = await interpretWhatsAppWithCore({ AI: aiFor(envelope) }, message);
   assert.equal(result.ok, true);
-  assert.equal(result.interpretation.tasks[0].entities.operation, 'UPDATE_SECTION');
-  assert.equal(result.interpretation.tasks[0].entities.section, 'WORK_EXPERIENCE');
+  assert.equal(result.interpretation.tasks[0].entities.operation, 'Change');
+  assert.equal(result.interpretation.tasks[0].entities.section, 'work experience');
 });
 
 test('WhatsApp Core bridge preserves active-journey answer ownership and evidence', async () => {
@@ -139,7 +139,7 @@ test('WhatsApp Core bridge fails closed when Core interpretation is unavailable'
 });
 
 
-test('WhatsApp Core bridge normalizes repeated whitespace in exact operation evidence', async () => {
+test('WhatsApp Core bridge preserves exact AI-grounded operation evidence', async () => {
   const message = 'Show my Drive files';
   const operation = 'show   files';
   const source = 'Please show   files in my Drive';
@@ -148,7 +148,7 @@ test('WhatsApp Core bridge normalizes repeated whitespace in exact operation evi
     source
   );
   assert.equal(result.ok, true);
-  assert.equal(result.interpretation.tasks[0].entities.operation, 'LIST');
+  assert.equal(result.interpretation.tasks[0].entities.operation, 'show   files');
 });
 
 
