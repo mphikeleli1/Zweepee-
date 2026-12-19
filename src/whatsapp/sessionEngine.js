@@ -2615,6 +2615,18 @@ export class WhatsAppSessionEngine {
     const vaultDeleteConfirm = /^CONFIRM DELETE MY RECORDS[.! ]*$/i.test(vaultText);
     const vaultCancel = /^CANCEL[.! ]*$/i.test(vaultText);
     const vaultRecordMatch = vaultText.match(/^record (purchase|rent|income|bill|airtime|education|employment|other)\s+(.{2,200})$/i);
+    const vaultInterpretation = this._lastAiInterpretation?.text === vaultText
+      ? this._lastAiInterpretation.result : null;
+    const vaultTaskAuthorized = vaultInterpretation?.ok === true &&
+      vaultInterpretation.interpretation?.active_journey_response?.is_answer !== true &&
+      vaultInterpretation.interpretation?.active_journey_response?.is_help_request !== true &&
+      (vaultInterpretation.interpretation?.tasks || []).some(task =>
+        task.intent === 'PERSONAL_VAULT' && task.evidence === vaultText &&
+        task.confidence >= 0.82
+      );
+    // Exact confirmation/cancellation is state-bound to the pending deletion request.
+    const vaultPendingControlAuthorized = !!vaultSession.pendingVaultRecordDeletion &&
+      (vaultCancel || vaultDeleteConfirm);
 
     if (this.vaultPinGuard && !vaultSession.vaultPinOnboardingChecked &&
         !hasInterruptibleSessionJourney(vaultSession)) {
@@ -2633,9 +2645,9 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch ||
-        vaultExportCommand || vaultHistoryCommand || vaultCorrectMatch || vaultDeleteCommand ||
-        vaultDeleteConfirm || (vaultCancel && vaultSession.pendingVaultRecordDeletion)) {
+    if ((vaultTaskAuthorized && (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch ||
+        vaultExportCommand || vaultHistoryCommand || vaultCorrectMatch || vaultDeleteCommand || vaultDeleteConfirm)) ||
+        (vaultPendingControlAuthorized && vaultCancel)) {
       if (!this.vaultPinGuard || !this.personalRecordStore) {
         return { text: 'Your private Vault is not switched on yet. Your information has not been saved. Please try again later.' };
       }
