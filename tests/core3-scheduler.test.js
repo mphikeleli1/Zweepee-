@@ -68,3 +68,36 @@ test("Core 3 scheduler can restrict work to one actor and exact inbound event",a
   assert.deepEqual(calls,[["scan",7,{actorId:"actor-1",provider:"GREEN_API",eventId:"event-1"}]]);
   await assert.rejects(()=>scheduler.advance({limit:7,eventId:"event-1",assertOwned:async()=>true}),/SCOPE_INVALID/);
 });
+
+
+test("Core 3 scheduler preserves structured staging errors",async()=>{
+  const store={
+    listRunnableTasks:async()=>[{provider:"GREEN_API",eventId:"event-1",actorId:"actor-1",taskId:"task-x",requiresApproval:false,approvalStatus:"NONE",task:{},capabilityId:"commerce.food"}],
+    createApproval:async()=>null,
+    markTaskReady:async()=>{throw Object.assign(new Error("database constraint"),{code:"CORE3_TASK_STATE_CONFLICT"});},
+    createOperation:async()=>null
+  };
+  const scheduler=createCore3Scheduler({store,executor:{dispatchPending:async()=>({})}});
+  const result=await scheduler.advance({limit:1,actorId:"actor-1",assertOwned:async()=>true});
+  assert.equal(result.staged[0].status,"BLOCKED");
+  assert.equal(result.staged[0].code,"CORE3_TASK_STATE_CONFLICT");
+});
+
+test("Core 3 scheduler aborts the pass immediately when sender fencing is lost",async()=>{
+  let dispatched=false;
+  const store={
+    listRunnableTasks:async()=>[
+      {provider:"GREEN_API",eventId:"event-1",actorId:"actor-1",taskId:"task-x",requiresApproval:false,approvalStatus:"NONE",task:{},capabilityId:"commerce.food"},
+      {provider:"GREEN_API",eventId:"event-1",actorId:"actor-1",taskId:"task-y",requiresApproval:false,approvalStatus:"NONE",task:{},capabilityId:"commerce.food"}
+    ],
+    createApproval:async()=>null,
+    markTaskReady:async()=>{throw new Error("CORE3_SENDER_LOCK_FENCE_MISMATCH");},
+    createOperation:async()=>null
+  };
+  const scheduler=createCore3Scheduler({store,executor:{dispatchPending:async()=>{dispatched=true;return{};}}});
+  await assert.rejects(
+    ()=>scheduler.advance({limit:2,actorId:"actor-1",assertOwned:async()=>true}),
+    /CORE3_SENDER_LOCK_FENCE_MISMATCH/
+  );
+  assert.equal(dispatched,false);
+});
