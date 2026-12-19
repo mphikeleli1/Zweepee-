@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMarketplaceFulfillmentService } from '../src/commerce/marketplaceFulfillmentService.js';
 
-function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER') {
+function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER', disputeFails = false, existingBooking = true) {
   const calls = [];
   const quote = {
     quoteId:'MPQ-quote1',providerId:'picup',providerName:'Picup',
@@ -15,7 +15,7 @@ function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER') {
     transaction:{
       transactionId:'MPT-deal1',status,partyRole,courierQuoteId:quote.quoteId,
       record:{
-        courierProviderId:'picup',courierProviderQuoteRef:'provider-quote-1',courierBookingId:'booking-1',
+        courierProviderId:'picup',courierProviderQuoteRef:'provider-quote-1',courierBookingId:existingBooking ? 'booking-1' : null,
         tradesafeAllocationId:'ts-allocation-1',
         fulfilmentDetails:{pickupLocation:'A, Johannesburg',dropoffLocation:'B, Pretoria',items:[{name:'Laptop'}]}
       }
@@ -52,15 +52,19 @@ function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER') {
     async getTransactionForSystem() { return deal; },
     async getCourierQuote() { return {ok:true,quote}; },
     async recordCourierBooking(input) { calls.push(['recordBooking',input]); return {ok:true}; },
-    async recordCourierTrackingEvent(input) { calls.push(['tracking',input]); return {ok:true}; }
+    async recordCourierTrackingEvent(input) { calls.push(['tracking',input]); return {ok:true,status:'DISPATCHED'}; },
+    async recordProviderEvent(input) { calls.push(['providerEvent',input]); return {ok:true,status:'DISPUTED'}; }
   };
   const tradeSafe = {
     async startAllocationDelivery(id) { calls.push(['startDelivery',id]); return {id,state:'INITIATED'}; },
     async markAllocationInTransit(id) { calls.push(['inTransit',id]); return {id,state:'IN_TRANSIT'}; },
     async completeAllocationDelivery(id) { calls.push(['completeDelivery',id]); return {id,state:'DELIVERED'}; },
-    async disputeAllocationDelivery(id) { calls.push(['disputeDelivery',id]); return {id,state:'DISPUTED'}; }
+    async disputeAllocationDelivery(id) { calls.push(['disputeDelivery',id]); if(this.failDispute) throw new Error('provider unavailable'); this.disputed=true; return {id,state:'DISPUTED'}; },
+    failDispute:disputeFails,
+    disputed:false,
+    async getTransaction() { calls.push(['getTradeSafeTransaction']); const state=this.disputed?'DISPUTED':'CREATED'; return {state,allocations:[{id:'ts-allocation-1',state}]}; }
   };
-  return { service:createMarketplaceFulfillmentService({transport,marketplaceStore,transactionStore,tradeSafe}),calls };
+  return { service:createMarketplaceFulfillmentService({transport,marketplaceStore,transactionStore,tradeSafe}),calls,transactionStore,tradeSafe };
 }
 
 test('marketplace quote selection persists approved insured courier options and returns cheapest customer price', async () => {
@@ -76,29 +80,112 @@ test('marketplace quote selection persists approved insured courier options and 
 });
 
 test('marketplace courier booking is blocked until TradeSafe confirms funds received', async () => {
-  const {service,calls}=setup('AWAITING_PAYMENT');
+  const {service,calls}=setup('AWAITING_PAYMENT','SELLER');
   const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
   assert.equal(result.code,'MARKETPLACE_ESCROW_NOT_FUNDED');
   assert.equal(calls.some(c=>c[0]==='book'),false);
 });
 
+
+
+test('system books the already-approved courier automatically after TradeSafe funds clear', async () => {
+  const {service,calls}=setup('FUNDS_RECEIVED','BUYER',false,false);
+  const result=await service.bookDelivery({transactionId:'MPT-deal1',systemAuthorized:true});
+  assert.equal(result.ok,true);
+  assert.equal(result.bookingId,'booking-1');
+  assert.ok(calls.some(c=>c[0]==='book'));
+  assert.ok(calls.some(c=>c[0]==='startDelivery'));
+  assert.ok(calls.findIndex(c=>c[0]==='getTradeSafeTransaction') < calls.findIndex(c=>c[0]==='book'),
+    'TradeSafe delivery must be started/reconciled before courier booking');
+});
+
+test('buyer cannot initiate courier booking on the seller behalf', async () => {
+  const {service,calls}=setup('FUNDS_RECEIVED','BUYER');
+  const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
+  assert.equal(result.code,'MARKETPLACE_SELLER_ACTION_ONLY');
+  assert.equal(calls.some(c=>c[0]==='book'),false);
+});
+
 test('marketplace courier booking uses the selected quote and starts delivery through TradeSafe', async () => {
-  const {service,calls}=setup();
+  const {service,calls}=setup('FUNDS_RECEIVED','SELLER',false,false);
   const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
   assert.equal(result.ok,true);
   assert.equal(result.bookingId,'booking-1');
   assert.ok(calls.some(c=>c[0]==='startDelivery' && c[1]==='ts-allocation-1'));
 });
 
-test('courier tracking is reconciled through TradeSafe rather than releasing funds in mrAI', async () => {
+
+test('courier tracking is rejected unless both provider and booking identities match', async () => {
+  const {service,calls}=setup('DISPATCHED','BUYER');
+  const missing = await service.recordTracking({
+    transactionId:'MPT-deal1',providerEventId:'evt-no-booking',eventType:'delivered',
+    details:{providerId:'picup'}
+  });
+  assert.equal(missing.code,'MARKETPLACE_COURIER_BOOKING_MISMATCH');
+  const wrongProvider = await service.recordTracking({
+    transactionId:'MPT-deal1',providerEventId:'evt-wrong-provider',eventType:'delivered',
+    details:{providerId:'unapproved',bookingId:'booking-1'}
+  });
+  assert.equal(wrongProvider.code,'MARKETPLACE_COURIER_PROVIDER_MISMATCH');
+  assert.equal(calls.some(c=>c[0]==='tracking'),false);
+});
+
+test('courier delivery opens buyer inspection without triggering TradeSafe auto-acceptance', async () => {
   const {service,calls}=setup();
   const result=await service.recordTracking({
     transactionId:'MPT-deal1',providerEventId:'evt-1',eventType:'delivered',
     details:{providerId:'picup',bookingId:'booking-1'}
   });
   assert.equal(result.ok,true);
-  assert.equal(result.inspectionManagedBy,'TRADESAFE');
-  assert.ok(calls.some(c=>c[0]==='completeDelivery'));
+  assert.equal(result.status,'INSPECTION');
+  assert.equal(result.inspectionManagedBy,'MRAI_BUYER_CONFIRMATION');
+  assert.equal(result.escrowManagedBy,'TRADESAFE');
+  assert.equal(result.automaticReleaseDisabled,true);
+  assert.equal(calls.some(c=>c[0]==='completeDelivery'),false);
+  assert.equal(calls.some(c=>c[0]==='inTransit'),false);
+});
+
+
+test('courier damage is not marked disputed until TradeSafe confirms the dispute', async () => {
+  const {service,calls}=setup('DISPATCHED','BUYER');
+  const result=await service.recordTracking({
+    transactionId:'MPT-deal1',providerEventId:'evt-damaged-1',eventType:'damaged',
+    details:{providerId:'picup',bookingId:'booking-1'}
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.status,'DISPUTED');
+  assert.ok(calls.some(c=>c[0]==='disputeDelivery'));
+  assert.ok(calls.some(c=>c[0]==='providerEvent' && c[1].eventType==='DISPUTED'));
+});
+
+test('replayed LOST or DAMAGED courier events retry TradeSafe after a transient failure', async () => {
+  const {service,calls,transactionStore,tradeSafe}=setup('DISPATCHED','BUYER',true);
+  const input={
+    transactionId:'MPT-deal1',providerEventId:'evt-damaged-retry',eventType:'damaged',
+    details:{providerId:'picup',bookingId:'booking-1'}
+  };
+  const first=await service.recordTracking(input);
+  assert.equal(first.ok,false);
+  assert.equal(first.code,'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED');
+  tradeSafe.failDispute=false;
+  transactionStore.recordCourierTrackingEvent=async()=>({ok:true,replay:true,status:'DISPATCHED'});
+  const retry=await service.recordTracking(input);
+  assert.equal(retry.ok,true);
+  assert.equal(retry.status,'DISPUTED');
+  assert.equal(retry.replay,true);
+  assert.equal(calls.filter(call=>call[0]==='disputeDelivery').length,2);
+  assert.ok(calls.some(call=>call[0]==='providerEvent' && call[1].eventType==='DISPUTED'));
+});
+
+test('courier damage does not create a local dispute when TradeSafe is unavailable', async () => {
+  const {service,calls}=setup('DISPATCHED','BUYER',true);
+  const result=await service.recordTracking({
+    transactionId:'MPT-deal1',providerEventId:'evt-damaged-2',eventType:'damaged',
+    details:{providerId:'picup',bookingId:'booking-1'}
+  });
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED');
+  assert.equal(calls.some(c=>c[0]==='providerEvent'),false);
 });
 
 test('only the buyer can accept delivery through TradeSafe', async () => {

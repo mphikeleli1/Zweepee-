@@ -8,33 +8,38 @@ export const DEFAULT_PRICING_CONFIG = {
   P2P_GOODS_COMMISSION_PERCENT: 5,
   P2P_TRANSPORT_MARGIN_PERCENT: 20,
   TRANSPORT_ONLY_MARGIN_PERCENT: 20,
-  JOB_MATCHING_FLAT_FEE_CENTS: 50000, // R500.00 configurable flat rate
+  JOB_MATCHING_FLAT_FEE_CENTS: 0, // Employment matching remains free
   SERVICE_REFERRAL_COMMISSION_PERCENT: 5, // Default 5% affiliate referral commission
   NON_AFFILIATE_SERVICE_FEE_CENTS: 1000, // R10.00 transparent service fee for municipal bills/fines where no provider affiliate rebate exists
   CONCIERGE_FLIGHT_FEE_CENTS: 0, // Flight booking is free to travellers; provider commission is negotiated separately
   PAYMENT_PROCESSING_FEE_CENTS: 250,
-  PAYFAST_ZERO_FEE_THRESHOLD_CENTS: 300000 // R3,000.00 zero payment processing fee threshold for PayFast Instant EFT
+  PAYFAST_ZERO_FEE_THRESHOLD_CENTS: 300000, // R3,000.00 zero payment processing fee threshold for PayFast Instant EFT
+  PLATFORM_SERVICE_FEE_BPS: 500,
+  MARKETPLACE_COMMISSION_BPS: 200,
+  MARKETPLACE_COURIER_MARKUP_BPS: 2000,
+  MARKETPLACE_PROMOTION_BOOST_CENTS: 0,
+  MARKETPLACE_PROMOTION_FEATURED_CENTS: 0,
+  MARKETPLACE_PROMOTION_LOCAL_CENTS: 0,
+  MARKETPLACE_PROMOTION_CATEGORY_CENTS: 0,
+  MARKETPLACE_PROMOTION_BUSINESS_CENTS: 0,
 };
 
 export async function getPricingConfig(dbOrKv) {
-  if (!dbOrKv) return { ...DEFAULT_PRICING_CONFIG };
-
-  try {
-    if (typeof dbOrKv.prepare === 'function') {
-      const { results } = await dbOrKv.prepare('SELECT key, value FROM pricing_config').all();
-      if (results && results.length > 0) {
-        const config = { ...DEFAULT_PRICING_CONFIG };
-        for (const row of results) {
-          config[row.key] = Number(row.value);
-        }
-        return config;
-      }
-    }
-  } catch (err) {
-    // fallback
+  if (!dbOrKv || typeof dbOrKv.prepare !== 'function') {
+    throw new TypeError('PRICING_DATABASE_REQUIRED');
   }
-
-  return { ...DEFAULT_PRICING_CONFIG };
+  const { results } = await dbOrKv.prepare('SELECT key, value FROM pricing_config').all();
+  if (!Array.isArray(results) || results.length === 0) {
+    throw new Error('PRICING_CONFIG_NOT_INITIALIZED');
+  }
+  const config = { ...DEFAULT_PRICING_CONFIG };
+  for (const row of results) {
+    if (typeof row?.key !== 'string' || !row.key || !Number.isFinite(Number(row.value))) {
+      throw new Error('PRICING_CONFIG_RECORD_INVALID');
+    }
+    config[row.key] = Number(row.value);
+  }
+  return config;
 }
 
 /**
@@ -73,7 +78,7 @@ export function calculatePricing({
     transportMarginCents = 0;
   } else if (mode === 'FIVE_PERCENT_ON_TOP') {
     // 5% fee on top of third-party statutory cost
-    serviceConvenienceFeeCents = calculatePercentageCents(goodsSubtotalCents, 5);
+    serviceConvenienceFeeCents = calculatePercentageCents(goodsSubtotalCents, cfg.PLATFORM_SERVICE_FEE_BPS / 100);
   } else if (mode === 'BUY_PLUS_DELIVER') {
     // Physical store goods strictly 0% markup
     goodsMarkupCents = calculatePercentageCents(goodsSubtotalCents, cfg.STORE_GOODS_MARKUP_PERCENT);
@@ -143,3 +148,73 @@ export function calculatePricing({
     totalCustomerPaysCents
   };
 }
+
+export const PRICING_CONFIG_RULES = Object.freeze({
+  STORE_GOODS_MARKUP_PERCENT: { type: 'percent', min: 0, max: 100 },
+  STORE_TRANSPORT_MARGIN_LOW_PERCENT: { type: 'percent', min: 0, max: 100 },
+  STORE_TRANSPORT_MARGIN_HIGH_PERCENT: { type: 'percent', min: 0, max: 100 },
+  STORE_CART_THRESHOLD_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  P2P_GOODS_COMMISSION_PERCENT: { type: 'percent', min: 0, max: 100 },
+  P2P_TRANSPORT_MARGIN_PERCENT: { type: 'percent', min: 0, max: 100 },
+  TRANSPORT_ONLY_MARGIN_PERCENT: { type: 'percent', min: 0, max: 100 },
+  JOB_MATCHING_FLAT_FEE_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  SERVICE_REFERRAL_COMMISSION_PERCENT: { type: 'percent', min: 0, max: 100 },
+  NON_AFFILIATE_SERVICE_FEE_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  CONCIERGE_FLIGHT_FEE_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  PAYMENT_PROCESSING_FEE_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  PAYFAST_ZERO_FEE_THRESHOLD_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_COMMISSION_BPS: { type: 'basis_points', min: 0, max: 10000 },
+  MARKETPLACE_COURIER_MARKUP_BPS: { type: 'basis_points', min: 0, max: 10000 },
+  PLATFORM_SERVICE_FEE_BPS: { type: 'basis_points', min: 0, max: 10000 },
+  MARKETPLACE_PROMOTION_BOOST_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_PROMOTION_FEATURED_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_PROMOTION_LOCAL_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_PROMOTION_CATEGORY_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_PROMOTION_BUSINESS_CENTS: { type: 'cents', min: 0, max: 1000000000000 }
+});
+
+export function validatePricingUpdates(updates) {
+  if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+    return { ok: false, code: 'PRICING_UPDATES_INVALID' };
+  }
+  const entries = Object.entries(updates);
+  if (!entries.length || entries.length > 40) return { ok: false, code: 'PRICING_UPDATES_INVALID' };
+  const validated = {};
+  for (const [key, raw] of entries) {
+    const rule = Object.hasOwn(PRICING_CONFIG_RULES, key) ? PRICING_CONFIG_RULES[key] : null;
+    const value = typeof raw === 'number' ? raw
+      : typeof raw === 'string' && /^\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : NaN;
+    if (!rule || !Number.isFinite(value) || value < rule.min || value > rule.max ||
+        (rule.type !== 'percent' && !Number.isInteger(value))) {
+      return { ok: false, code: 'PRICING_VALUE_INVALID', key };
+    }
+    validated[key] = value;
+  }
+  return { ok: true, updates: validated };
+}
+
+export async function updatePricingConfig(db, { updates, actorId, reason, now = Date.now() } = {}) {
+  if (!db?.batch || !db?.prepare) return { ok: false, code: 'PRICING_DATABASE_UNAVAILABLE' };
+  if (typeof actorId !== 'string' || actorId.trim().length < 3 || actorId.length > 120 ||
+      typeof reason !== 'string' || reason.trim().length < 5 || reason.length > 500) {
+    return { ok: false, code: 'PRICING_AUDIT_DETAILS_REQUIRED' };
+  }
+  const checked = validatePricingUpdates(updates);
+  if (!checked.ok) return checked;
+  const auditId = crypto.randomUUID();
+  const statements = Object.entries(checked.updates).map(([key, value]) =>
+    db.prepare(`INSERT INTO pricing_config (key,value,description,updated_at)
+      VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`)
+      .bind(key, String(value), PRICING_CONFIG_RULES[key].type, now)
+  );
+  statements.push(db.prepare(`INSERT INTO pricing_config_audit
+    (audit_id,actor_id,reason,changes_json,created_at) VALUES (?,?,?,?,?)`)
+    .bind(auditId, actorId.trim(), reason.trim(), JSON.stringify(checked.updates), now));
+  try {
+    await db.batch(statements);
+    return { ok: true, auditId, updates: checked.updates };
+  } catch {
+    return { ok: false, code: 'PRICING_CONFIG_SAVE_FAILED' };
+  }
+}
+

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { randsToCents, centsToRandsFormatted, addCents } from '../src/lib/money.js';
-import { calculatePricing, DEFAULT_PRICING_CONFIG } from '../src/lib/pricing.js';
+import { calculatePricing, DEFAULT_PRICING_CONFIG, validatePricingUpdates } from '../src/lib/pricing.js';
 import { DoubleEntryLedger } from '../src/lib/ledger.js';
 import { TransactionStateMachine, TRANSACTION_STATES } from '../src/lib/stateMachine.js';
 import { IdempotencyManager } from '../src/lib/idempotency.js';
@@ -60,6 +60,25 @@ import { detectLanguage, translate, SUPPORTED_LANGUAGES } from '../src/lib/i18n.
 import { EmploymentReadinessEngine } from '../src/employment/readinessPack.js';
 import { SAJobAggregator } from '../src/employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
+
+test('Platform pricing settings accept valid configurable fees and reject unsafe values', () => {
+  assert.deepEqual(validatePricingUpdates({
+    MARKETPLACE_COMMISSION_BPS: 175,
+    MARKETPLACE_PROMOTION_BOOST_CENTS: 2500,
+    STORE_TRANSPORT_MARGIN_LOW_PERCENT: 12.5
+  }), {
+    ok: true,
+    updates: {
+      MARKETPLACE_COMMISSION_BPS: 175,
+      MARKETPLACE_PROMOTION_BOOST_CENTS: 2500,
+      STORE_TRANSPORT_MARGIN_LOW_PERCENT: 12.5
+    }
+  });
+  assert.equal(validatePricingUpdates({ UNKNOWN_PLATFORM_FEE: 10 }).ok, false);
+  assert.equal(validatePricingUpdates({ MARKETPLACE_COMMISSION_BPS: 10001 }).ok, false);
+  assert.equal(validatePricingUpdates({ PAYMENT_PROCESSING_FEE_CENTS: -1 }).ok, false);
+  assert.equal(validatePricingUpdates({ MARKETPLACE_PROMOTION_BOOST_CENTS: 2.5 }).ok, false);
+});
 
 test('1. Pricing Threshold Boundaries (R99.99, R100, R100.01)', () => {
   const rawTransport = 5000;

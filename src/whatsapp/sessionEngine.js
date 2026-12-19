@@ -20,8 +20,10 @@ import { A2ACommerceEngine } from '../trust/a2aCommerce.js';
 import { P2PCommerceEngine } from '../trust/p2pFeatures.js';
 import { createMarketplaceStore } from '../commerce/marketplaceStore.js';
 import { createMarketplaceTransactionStore } from '../commerce/marketplaceTransactionStore.js';
+import { containsMarketplaceContactDetails } from '../commerce/marketplaceTransactionStore.js';
 import { createTradeSafeClient } from '../commerce/tradesafeMarketplaceAdapter.js';
 import { createMarketplaceFulfillmentService } from '../commerce/marketplaceFulfillmentService.js';
+import { createMarketplaceDealService } from '../commerce/marketplaceDealService.js';
 import { WhatsAppTransportAdapter } from './transport.js';
 import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
@@ -148,6 +150,9 @@ export class WhatsAppSessionEngine {
     this.marketplaceFulfillment = this.marketplaceTransactions && this.marketplaceStore && this.tradeSafe
       ? createMarketplaceFulfillmentService({ transport: this.transport, marketplaceStore: this.marketplaceStore,
           transactionStore: this.marketplaceTransactions, tradeSafe: this.tradeSafe }) : null;
+    this.marketplaceDeals = this.marketplaceTransactions && this.tradeSafe
+      ? createMarketplaceDealService({ transactionStore:this.marketplaceTransactions,tradeSafe:this.tradeSafe,
+          agentTokenId:env?.TRADESAFE_MARKETPLACE_AGENT_TOKEN_ID,db }) : null;
     this.marketplaceTransport = new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API', env);
     this.agentFactory = new AgentFactory(db);
     this.discovery = new NetworkDiscovery();
@@ -188,6 +193,44 @@ export class WhatsAppSessionEngine {
     if (!session.ok) return null;
     const link = new URL('/marketplace/tradesafe/onboard/' + session.token,base).toString();
     return {url:link,expiresAt:session.expiresAt};
+  }
+
+  async continueMarketplaceBuyerSetup(waId, session) {
+    if (!this.marketplaceTransactions || !this.marketplaceStore || !session?.marketplacePurchaseDraft?.listingId) {
+      return {text:'I could not resume this marketplace purchase safely. Search for the item again; no payment has been taken.'};
+    }
+    const listing = await this.marketplaceTransactions.getListingFulfilmentForBuyer({
+      listingId:session.marketplacePurchaseDraft.listingId,buyerActorId:waId
+    });
+    if (!listing.ok) return {text:'That listing is no longer available or its courier collection details are incomplete. No purchase has been created.'};
+    const buyerToken = await this.marketplaceTransactions.getTradeSafePartyToken({actorId:waId,role:'BUYER'});
+    if (!buyerToken.ok) {
+      const link = await this.createMarketplaceTradeSafeOnboardingLink(waId,'BUYER');
+      if (!link?.url) return {text:'Your secure TradeSafe buyer setup is not available right now. No transaction has been created. Please try again shortly.'};
+      session.step='AWAITING_P2P_BUYER_SETUP';
+      await this.saveSession(waId,session);
+      return {text:'Before buying, complete your one-time secure TradeSafe buyer setup. Your ID details go directly to TradeSafe, not to the seller.\n\n'+link.url+'\n\nReturn here and send CONTINUE when finished.'};
+    }
+    const sellerToken = await this.marketplaceTransactions.getTradeSafePartyToken({
+      actorId:listing.listing.sellerActorId,role:'SELLER'
+    });
+    if (!sellerToken.ok) {
+      const link = await this.createMarketplaceTradeSafeOnboardingLink(listing.listing.sellerActorId,'SELLER');
+      if (!link?.url) return {text:'The seller must complete secure TradeSafe payout setup before this item can be purchased. No transaction has been created yet.'};
+      try {
+        await this.marketplaceTransport.sendMessage(listing.listing.sellerActorId,{
+          text:'A buyer wants to purchase your mrAI Marketplace listing '+listing.listing.listingId+
+            '. Complete your secure TradeSafe seller and payout setup to enable escrow checkout: '+link.url+
+            '\\n\\nThe buyer will not see your phone number or private pickup address.'
+        });
+      } catch {}
+      session.step='AWAITING_P2P_BUYER_SETUP';
+      await this.saveSession(waId,session);
+      return {text:'The seller needs to complete secure TradeSafe payout setup before checkout can proceed. I have sent them a private setup link. Your purchase has not been charged or created. Send CONTINUE later to check again.'};
+    }
+    session.step='AWAITING_P2P_BUYER_DELIVERY_ADDRESS';
+    await this.saveSession(waId,session);
+    return {text:'TradeSafe setup is ready. What is the full delivery address, including street or building, suburb and city? Only the approved courier receives the address; the seller does not.'};
   }
 
   async getSession(waId) {
@@ -5551,7 +5594,7 @@ export class WhatsAppSessionEngine {
 
     // First-party mrAI Marketplace seller and buyer journeys.
     if (['AWAITING_P2P_ITEM_TITLE','AWAITING_P2P_CATEGORY','AWAITING_P2P_CONDITION',
-      'AWAITING_P2P_PRICE','AWAITING_P2P_SUBURB','AWAITING_P2P_DESCRIPTION'].includes(session.step)) {
+      'AWAITING_P2P_PRICE','AWAITING_P2P_SUBURB','AWAITING_P2P_DESCRIPTION','AWAITING_P2P_PICKUP_ADDRESS'].includes(session.step)) {
       if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure storage is not configured. No listing was created.' };
       const draft = { ...(session.marketplaceDraft || {}) };
       const value = String(text || '').replace(/\s+/g, ' ').trim();
@@ -5562,7 +5605,8 @@ export class WhatsAppSessionEngine {
         AWAITING_P2P_CONDITION: ['condition','AWAITING_P2P_PRICE','What price are you asking in rand? (e.g. R2,500)'],
         AWAITING_P2P_PRICE: ['priceCents','AWAITING_P2P_SUBURB','Which town or suburb is the item in?'],
         AWAITING_P2P_SUBURB: ['suburb','AWAITING_P2P_DESCRIPTION','Describe the item, including faults, age, accessories and anything a buyer should know.'],
-        AWAITING_P2P_DESCRIPTION: ['description',null,null]
+        AWAITING_P2P_DESCRIPTION: ['description','AWAITING_P2P_PICKUP_ADDRESS','What is the exact street or building address where our approved courier must collect the item? This address is private and is not shown to buyers.'],
+        AWAITING_P2P_PICKUP_ADDRESS: ['pickupAddress',null,null]
       };
       const [field,next,question] = steps[session.step];
       if (field === 'priceCents') {
@@ -5581,7 +5625,7 @@ export class WhatsAppSessionEngine {
       const created = await this.marketplaceStore.createListing({
         actorId: waId, title: draft.title, category: draft.category, condition: draft.condition,
         priceCents: draft.priceCents, suburb: draft.suburb, description: draft.description,
-        sellerType:draft.sellerType || 'INDIVIDUAL'
+        pickupAddress:draft.pickupAddress,sellerType:draft.sellerType || 'INDIVIDUAL'
       });
       delete session.marketplaceDraft;
       session.step = 'STATE_IDLE';
@@ -5604,7 +5648,11 @@ export class WhatsAppSessionEngine {
       }
       session.step = 'AWAITING_P2P_ENQUIRY_TARGET';
       await this.saveSession(waId, session);
-      return { text: replyNotice + 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
+      const inboxNotice = conversations.length ? 'Your existing conversations (send CHAT followed by an enquiry ID to reply):\\n\\n' +
+        conversations.map(item => item.enquiryId + ' — ' + item.listingTitle + '\\n' +
+          (Array.isArray(item.messages) ? item.messages.slice(-2).map(message => message.sender + ': ' + message.text).join('\\n') : 'You: ' + item.message + (item.reply ? '\\nSELLER: ' + item.reply : ''))
+        ).join('\\n\\n') + '\\n\\n' : '';
+      return { text: inboxNotice + 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
         (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
         item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
         '\nListing: ' + item.listingId
@@ -5625,12 +5673,24 @@ export class WhatsAppSessionEngine {
       session.marketplaceManageListingId = value;
       session.step = 'AWAITING_P2P_LISTING_STATUS';
       await this.saveSession(waId, session);
-      return { text: 'What should happen to this listing? Reply SOLD, WITHDRAWN, or ACTIVE to republish it.' };
+      return { text: 'What should happen to this listing? Reply EDIT, SOLD, WITHDRAWN, ACTIVE to republish it, or PROMOTE for paid visibility.' };
     }
 
     if (session.step === 'AWAITING_P2P_LISTING_STATUS') {
       const status = String(text || '').trim().toUpperCase();
-      if (!['ACTIVE','SOLD','WITHDRAWN'].includes(status)) return { text: 'Choose one: ACTIVE, SOLD or WITHDRAWN.' };
+      if (status==='EDIT') {
+        session.step='AWAITING_P2P_LISTING_EDIT_FIELD';
+        await this.saveSession(waId,session);
+        return {text:'Which listing detail should I change? Reply TITLE, CATEGORY, CONDITION, PRICE, SUBURB, CITY, PROVINCE or DESCRIPTION.'};
+      }
+      if (status==='PROMOTE') {
+        session.marketplacePromotionListingId=session.marketplaceManageListingId;
+        delete session.marketplaceManageListingId;
+        session.step='AWAITING_P2P_PROMOTION_TYPE';
+        await this.saveSession(waId,session);
+        return {text:'Choose a paid promotion for this listing: BOOST, FEATURED, LOCAL or CATEGORY. Promotion prices are shown only when configured.'};
+      }
+      if (!['ACTIVE','SOLD','WITHDRAWN'].includes(status)) return { text: 'Choose ACTIVE, SOLD, WITHDRAWN or PROMOTE.' };
       const result = await this.marketplaceStore?.updateListingStatus({
         actorId: waId, listingId: session.marketplaceManageListingId, status
       });
@@ -5639,6 +5699,120 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       if (!result?.ok) return { text: 'I could not update that listing. Check that it belongs to you.' };
       return { text: 'Your listing status is now ' + status + '.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_LISTING_EDIT_FIELD') {
+      const field=String(text||'').trim().toUpperCase();
+      const fields={TITLE:'title',CATEGORY:'category',CONDITION:'condition',PRICE:'priceCents',
+        SUBURB:'suburb',CITY:'city',PROVINCE:'province',DESCRIPTION:'description'};
+      if (!fields[field]) return {text:'Choose TITLE, CATEGORY, CONDITION, PRICE, SUBURB, CITY, PROVINCE or DESCRIPTION.'};
+      session.marketplaceListingEditField=fields[field];
+      session.step='AWAITING_P2P_LISTING_EDIT_VALUE';
+      await this.saveSession(waId,session);
+      return {text:field==='PRICE'?'What is the new total item price in rand?': 'Send the new '+field.toLowerCase()+'. Do not include phone numbers, email addresses or external contact details.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_LISTING_EDIT_VALUE') {
+      const field=session.marketplaceListingEditField;
+      let value=text;
+      if (field==='priceCents') {
+        const amount=String(text||'').trim().replace(/^R\s*/i,'').replace(/,/g,'');
+        if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount)<=0 || !Number.isSafeInteger(Math.round(Number(amount)*100))) {
+          return {text:'Enter a valid price in rand, for example 1250 or 1250.50.'};
+        }
+        value=Math.round(Number(amount)*100);
+      }
+      const result=await this.marketplaceStore?.updateListingDetails({
+        actorId:waId,listingId:session.marketplaceManageListingId,field,value
+      });
+      delete session.marketplaceManageListingId;
+      delete session.marketplaceListingEditField;
+      session.step='STATE_IDLE';
+      await this.saveSession(waId,session);
+      if (!result?.ok) return {text:result?.code==='MARKETPLACE_CONTACT_DETAILS_BLOCKED'
+        ? 'That edit contains contact details. Keep all communication and payments inside mrAI.'
+        : 'I could not update that listing ('+(result?.code||'MARKETPLACE_UNAVAILABLE')+'). It has not been changed.'};
+      return {text:'Your listing '+field+' has been updated successfully.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_PROMOTION_TYPE') {
+      const type=String(text||'').trim().toUpperCase();
+      const configKey={
+        BOOST:'MARKETPLACE_PROMOTION_BOOST_CENTS',
+        FEATURED:'MARKETPLACE_PROMOTION_FEATURED_CENTS',
+        LOCAL:'MARKETPLACE_PROMOTION_LOCAL_CENTS',
+        CATEGORY:'MARKETPLACE_PROMOTION_CATEGORY_CENTS'
+      }[type];
+      if (!configKey) return {text:'Choose BOOST, FEATURED, LOCAL or CATEGORY.'};
+      const amountCents=Number(this.env?.[configKey]);
+      if (!Number.isSafeInteger(amountCents) || amountCents < 100) {
+        return {text:'That promotion package is not priced or enabled yet. No promotion or payment request has been created.'};
+      }
+      const promotion=await this.marketplaceStore.createPromotion({
+        actorId:waId,listingId:session.marketplacePromotionListingId,
+        promotionType:type,amountCents,durationDays:7
+      });
+      if (!promotion.ok) return {text:'I could not create that promotion ('+promotion.code+'). Your listing remains unchanged.'};
+      let payment;
+      try {
+        payment=await this.paystack.createPaymentRequest({
+          waId,sessionRef:promotion.promotionId,amountCents,
+          description:'mrAI Marketplace '+type+' promotion — 7 days'
+        });
+      } catch {
+        return {text:'The promotion was prepared, but Paystack did not confirm a payment link. No promotion has been activated. Reference: '+promotion.promotionId};
+      }
+      if (!payment?.authorizationUrl || !payment?.reference) {
+        return {text:'Paystack did not return a verified promotion checkout link. No promotion has been activated. Reference: '+promotion.promotionId};
+      }
+      const referenceSaved=await this.marketplaceStore.setPromotionPaymentReference({
+        actorId:waId,promotionId:promotion.promotionId,paymentReference:payment.reference
+      });
+      if (!referenceSaved.ok) {
+        return {text:'Paystack created a checkout link, but mrAI could not safely bind it to the promotion. Do not pay this link; support must reconcile reference '+promotion.promotionId};
+      }
+      session.marketplacePendingPromotionId=promotion.promotionId;
+      session.step='AWAITING_P2P_PROMOTION_PAYMENT';
+      await this.saveSession(waId,session);
+      return {text:'*Your '+type+' promotion is ready*\\nDuration: 7 days\\nPrice: R'+(amountCents/100).toFixed(2)+
+        '\\n\\nPay securely through Paystack: '+payment.authorizationUrl+
+        '\\n\\nThe promotion activates only after mrAI receives and verifies Paystack’s successful payment event. Reference: '+promotion.promotionId};
+    }
+
+    if (session.step === 'AWAITING_P2P_PROMOTION_PAYMENT') {
+      return {text:'Your promotion is not active until Paystack confirms cleared payment to mrAI. Promotion reference: '+session.marketplacePendingPromotionId+'.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_CHAT_TARGET') {
+      const enquiryId = String(text || '').trim().toUpperCase();
+      if (!/^MPE-[A-F0-9-]{20,60}$/.test(enquiryId)) return { text: 'Please send a valid marketplace enquiry reference.' };
+      session.marketplaceChatEnquiryId = enquiryId;
+      session.step = 'AWAITING_P2P_CHAT_MESSAGE';
+      await this.saveSession(waId, session);
+      return { text: 'Send your message. Keep payments and contact details off this chat; personal contact details are blocked.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_CHAT_MESSAGE') {
+      const enquiryId = session.marketplaceChatEnquiryId;
+      const result = await this.marketplaceStore?.appendEnquiryMessage({ actorId:waId, enquiryId, message:text });
+      delete session.marketplaceChatEnquiryId;
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!result?.ok) return { text: result?.code === 'MARKETPLACE_CONTACT_DETAILS_BLOCKED'
+        ? 'Contact details are blocked. Please rewrite your message without phone numbers, email addresses or external links.'
+        : 'I could not send that message. Check the enquiry reference and that you are part of this conversation.' };
+      let notified = false;
+      try {
+        if (result.recipientActorId) {
+          await this.marketplaceTransport.sendMessage(result.recipientActorId, {
+            text:'New message in mrAI Marketplace enquiry ' + enquiryId + '. Open your marketplace inbox and reply using this enquiry reference.'
+          });
+          notified = true;
+        }
+      } catch {}
+      return { text:'Your message has been saved to the encrypted marketplace conversation.' +
+        (notified ? ' The other party has been notified.' : ' The other party can see it in their marketplace inbox.') +
+        ' No payment or transaction was created.' };
     }
 
     if (session.step === 'AWAITING_P2P_SELLER_REPLY_TARGET') {
@@ -5675,11 +5849,333 @@ export class WhatsAppSessionEngine {
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
       const listingId = String(text || '').trim().toUpperCase();
-      if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Please send the listing ID shown in the search results.' };
-      session.marketplaceEnquiryListingId = listingId;
-      session.step = 'AWAITING_P2P_ENQUIRY_MESSAGE';
-      await this.saveSession(waId, session);
-      return { text: 'What would you like to ask the seller? Do not include phone numbers, email addresses, banking details, OTPs or passwords.' };
+      const chatMatch = String(text || '').trim().match(/^CHAT\\s+(MPE-[A-F0-9-]{20,60})$/i);
+      if (chatMatch) {
+        session.marketplaceChatEnquiryId = chatMatch[1].toUpperCase();
+        session.step = 'AWAITING_P2P_CHAT_MESSAGE';
+        await this.saveSession(waId, session);
+        return { text: 'Send your message in that conversation. Contact details and off-platform payment requests are blocked.' };
+      }
+      if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Send a listing ID to enquire, or CHAT followed by an enquiry ID to continue an existing conversation.' };
+      session.marketplaceEnquiryListingId=listingId;
+      session.step='AWAITING_P2P_ENQUIRY_MESSAGE';
+      await this.saveSession(waId,session);
+      return {text:'What would you like to ask the seller about this item? Keep the conversation on mrAI; phone numbers, email addresses and external contact details are blocked.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
+      const listingId=session.marketplaceEnquiryListingId;
+      const enquiry=await this.marketplaceStore?.createEnquiry({
+        actorId:waId,listingId,message:text,inboundEventId:this._currentInboundEventId || null
+      });
+      delete session.marketplaceEnquiryListingId;
+      session.step='STATE_IDLE';
+      await this.saveSession(waId,session);
+      if (!enquiry?.ok) return {text:enquiry?.code==='MARKETPLACE_CONTACT_DETAILS_BLOCKED'
+        ? 'Contact details are blocked. Please rewrite your question without phone numbers, email addresses or external links.'
+        : 'I could not send that enquiry ('+(enquiry?.code||'MARKETPLACE_UNAVAILABLE')+'). No transaction or payment was created.'};
+      let sellerNotified=false;
+      try {
+        if (enquiry.sellerActorId) {
+          await this.marketplaceTransport.sendMessage(enquiry.sellerActorId,{
+            text:'New buyer enquiry on your mrAI Marketplace listing.\nReference: '+enquiry.enquiryId+
+              '\nListing: '+listingId+'\nQuestion: '+String(text).trim()+
+              '\n\nOpen your seller inbox in mrAI and reply using the enquiry reference. Do not share contact details.'
+          });
+          sellerNotified=true;
+        }
+      } catch {}
+      return {text:'Your question has been sent to the seller. Enquiry reference: '+enquiry.enquiryId+
+        (sellerNotified?' The seller has been notified on WhatsApp.':' The seller can see it in their mrAI inbox.')+
+        ' No transaction or payment has been created. When the seller replies, mrAI will notify you.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_BUYER_SETUP') {
+      return await this.continueMarketplaceBuyerSetup(waId,session);
+    }
+
+    if (session.step === 'AWAITING_P2P_COURIER_SELECTION') {
+      const choice = String(text || '').trim().toUpperCase();
+      const options = Array.isArray(session.marketplaceCourierOptions) ? session.marketplaceCourierOptions : [];
+      const selectedIndex = choice === 'CHEAPEST' ? 0 : (/^\d+$/.test(choice) ? Number(choice)-1 : -1);
+      if (selectedIndex < 0 || selectedIndex >= options.length) {
+        return {text:'Please reply with the number of the courier option you prefer, or CHEAPEST.'};
+      }
+      const selected = options[selectedIndex];
+      const draft = session.marketplacePurchaseDraft || {};
+      const created = await this.marketplaceDeals.createDeal({
+        listingId:draft.listingId,buyerActorId:waId,salePriceCents:draft.salePriceCents,
+        quoteId:selected.quoteId,inspectionDays:3,transactionId:draft.transactionId,
+        inboundEventId:this._currentInboundEventId || null,
+        fulfilmentDetails:{dropoffLocation:draft.dropoffLocation,items:draft.items}
+      });
+      if (!created.ok) {
+        return {text:created.manualReconciliationRequired
+          ? 'TradeSafe may have created this escrow transaction, but I could not safely finish checkout. I have reserved the listing to prevent a duplicate sale. Support must reconcile transaction '+draft.transactionId+'. Do not pay or create another deal.'
+          : created.code === 'MARKETPLACE_COURIER_ESCROW_SPLIT_NOT_IMPLEMENTED'
+            ? 'Secure checkout is temporarily unavailable while we complete the TradeSafe courier-payment arrangement. No deal has been created and no money has been taken.'
+            : 'I could not create the TradeSafe escrow transaction. No payment link has been issued. Please try again later.'};
+      }
+      try {
+        await this.marketplaceTransport.sendMessage(draft.sellerActorId,{
+          text:'*A buyer has started a protected mrAI Marketplace deal*\\nDeal: '+created.transactionId+
+            '\\nItem: '+draft.itemTitle+
+            '\\nThe buyer is arranging TradeSafe escrow. No dispatch is allowed until TradeSafe confirms cleared funds. '+
+            'Reply *CHAT '+created.transactionId+'* to open the temporary private deal chat. No phone numbers or external links are shared.'
+        });
+      } catch {}
+      session.marketplacePendingTransactionId=created.transactionId;
+      delete session.marketplacePurchaseDraft;
+      delete session.marketplaceCourierOptions;
+      session.step='AWAITING_P2P_BUYER_PAYMENT_APPROVAL';
+      await this.saveSession(waId,session);
+      return {text:'*Your mrAI Marketplace deal is ready*\\n\\nItem: '+draft.itemTitle+
+        '\\nItem price: R'+(created.salePriceCents/100).toFixed(2)+
+        '\\nCourier: '+selected.providerName+
+        '\\nCourier charge (includes configured courier service margin): R'+(created.courierTotalCents/100).toFixed(2)+
+        '\\nTotal before TradeSafe payment processing fees: R'+((created.salePriceCents+created.courierTotalCents)/100).toFixed(2)+
+        '\\n\\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, *CHAT* to message the seller privately, or *CANCEL* to cancel this deal. Personal collection is not available.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_BUYER_DELIVERY_ADDRESS') {
+      const address = String(text || '').replace(/\s+/g,' ').trim();
+      if (address.length < 8 || address.length > 240 || containsMarketplaceContactDetails(address)) {
+        return {text:'Please send a valid street or building address, suburb and city. Do not include phone numbers, email addresses or links.'};
+      }
+      const draft = session.marketplacePurchaseDraft || {};
+      const listing = await this.marketplaceTransactions.getListingFulfilmentForBuyer({
+        listingId:draft.listingId,buyerActorId:waId
+      });
+      if (!listing.ok) return {text:'That listing is no longer available for purchase. Search again for an active listing.'};
+      const items = [{name:listing.listing.title,category:listing.listing.category,
+        condition:listing.listing.condition,description:listing.listing.description,quantity:1}];
+      const quotes = await this.marketplaceFulfillment.quoteDelivery({
+        pickupLocation:listing.listing.pickupAddress,dropoffLocation:address,items,
+        insuredValueCents:listing.listing.priceCents
+      });
+      if (!quotes.ok || !quotes.cheapestQuote) {
+        return {text:'I could not obtain a live, insured courier quote for this route. No escrow transaction or payment has been created. Please check the address or try again later.'};
+      }
+      const courierOptions = quotes.quotes.slice(0,5);
+      if (courierOptions.length > 1) {
+        session.marketplacePurchaseDraft = {
+          ...draft,dropoffLocation:address,items,salePriceCents:listing.listing.priceCents,
+          sellerActorId:listing.listing.sellerActorId,itemTitle:listing.listing.title
+        };
+        session.marketplaceCourierOptions = courierOptions.map(option=>({
+          quoteId:option.quoteId,providerName:option.providerName,customerPriceCents:option.customerPriceCents,
+          etaMinutes:option.etaMinutes
+        }));
+        session.step='AWAITING_P2P_COURIER_SELECTION';
+        await this.saveSession(waId,session);
+        const choices=courierOptions.map((option,index)=>
+          (index+1)+'. *'+option.providerName+'* — R'+(option.customerPriceCents/100).toFixed(2)+
+          (Number.isInteger(option.etaMinutes)?', about '+Math.round(option.etaMinutes/60)+' hr':'')+
+          (option.quoteId===quotes.cheapestQuote.quoteId?' (cheapest)':'')
+        ).join('\\n');
+        return {text:'Choose your delivery provider. All options shown are live and insured; prices include the configured courier service margin.\\n\\n'+choices+
+          '\\n\\nReply with a number, or CHEAPEST. No escrow has been created yet.'};
+      }
+      const created = await this.marketplaceDeals.createDeal({
+        listingId:draft.listingId,buyerActorId:waId,salePriceCents:listing.listing.priceCents,
+        quoteId:quotes.cheapestQuote.quoteId,inspectionDays:3,transactionId:draft.transactionId,
+        inboundEventId:this._currentInboundEventId || null,
+        fulfilmentDetails:{dropoffLocation:address,items}
+      });
+      if (!created.ok) {
+        return {text:created.manualReconciliationRequired
+          ? 'TradeSafe may have created this escrow transaction, but I could not safely finish checkout. I have reserved the listing to prevent a duplicate sale. Support must reconcile transaction '+draft.transactionId+'. Do not pay or create another deal.'
+          : created.code === 'MARKETPLACE_COURIER_ESCROW_SPLIT_NOT_IMPLEMENTED'
+            ? 'Secure checkout is temporarily unavailable while we complete the TradeSafe courier-payment arrangement. No deal has been created and no money has been taken.'
+            : 'I could not create the TradeSafe escrow transaction. No payment link has been issued. Please try again later.'};
+      }
+      try {
+        await this.marketplaceTransport.sendMessage(listing.listing.sellerActorId,{
+          text:'*A buyer has started a protected mrAI Marketplace deal*\\nDeal: '+created.transactionId+
+            '\\nItem: '+listing.listing.title+
+            '\\nThe buyer is arranging TradeSafe escrow. No dispatch is allowed until TradeSafe confirms cleared funds. '+
+            'Reply *CHAT '+created.transactionId+'* to open the temporary private deal chat. No phone numbers or external links are shared.'
+        });
+      } catch {}
+      session.marketplacePendingTransactionId=created.transactionId;
+      delete session.marketplacePurchaseDraft;
+      session.step='AWAITING_P2P_BUYER_PAYMENT_APPROVAL';
+      await this.saveSession(waId,session);
+      return {text:'*Your mrAI Marketplace deal is ready*\n\nItem: '+listing.listing.title+
+        '\nItem price: R'+(created.salePriceCents/100).toFixed(2)+
+        '\nCourier: '+quotes.cheapestQuote.providerName+
+        '\nCourier charge (includes configured courier service margin): R'+(created.courierTotalCents/100).toFixed(2)+
+        '\nTotal before TradeSafe payment processing fees: R'+((created.salePriceCents+created.courierTotalCents)/100).toFixed(2)+
+        '\n\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, *CHAT* to message the seller privately, or *CANCEL* to cancel this deal. Personal collection is not available.'};
+    }
+
+    const marketplaceChatCommand = String(text || '').trim().match(/^CHAT\s+(MPT-[A-Za-z0-9-]{12,80})$/i);
+    if (marketplaceChatCommand && this.marketplaceTransactions) {
+      const transactionId=marketplaceChatCommand[1].toUpperCase();
+      const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+      if (!deal.ok) return {text:'I cannot find an active mrAI deal chat for that reference.'};
+      const history=await this.marketplaceTransactions.listChatMessages({transactionId,actorId:waId,limit:30});
+      if (!history.ok || history.chatStatus==='CLOSED' || history.chatStatus==='PURGED') {
+        return {text:'This deal chat has closed. Transaction records remain available for support and dispute handling.'};
+      }
+      session.marketplaceActiveChatTransactionId=transactionId;
+      session.marketplaceChatReturnStep=deal.transaction.partyRole==='BUYER' &&
+        session.marketplacePendingTransactionId===transactionId
+        ? 'AWAITING_P2P_BUYER_PAYMENT_APPROVAL' : 'STATE_IDLE';
+      session.step='AWAITING_P2P_TRANSACTION_CHAT';
+      await this.saveSession(waId,session);
+      const messages=(history.messages||[]).map(item=>(item.fromMe?'You: ':'Other party: ')+item.text).join('\\n');
+      return {text:'*Private deal chat — '+transactionId+'*\\n\\n'+(messages||'No messages yet.')+
+        '\\n\\nSend a message to the other party. Phone numbers, email addresses and external links are blocked. Reply *END CHAT* to leave.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_TRANSACTION_CHAT') {
+      const transactionId=session.marketplaceActiveChatTransactionId;
+      if (/^END CHAT[.! ]*$/i.test(String(text||'').trim())) {
+        session.step=session.marketplaceChatReturnStep || 'STATE_IDLE';
+        delete session.marketplaceActiveChatTransactionId;
+        delete session.marketplaceChatReturnStep;
+        await this.saveSession(waId,session);
+        return {text:'You have left the temporary deal chat. The conversation remains available to the parties until the deal closes or its retention period expires.'};
+      }
+      const saved=await this.marketplaceTransactions.appendChatMessage({
+        transactionId,actorId:waId,message:text,inboundEventId:this._currentInboundEventId || null
+      });
+      if (!saved.ok) {
+        if (saved.code==='MARKETPLACE_CONTACT_DETAILS_BLOCKED') {
+          return {text:'Contact details and external links are blocked. Keep all deal communication inside mrAI.'};
+        }
+        return {text:'This deal chat is closed or unavailable. Your message was not sent.'};
+      }
+      if (!saved.replay) {
+        const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+        if (deal.ok) {
+          const otherParty=deal.transaction.partyRole==='BUYER'
+            ? deal.transaction.record.sellerActorId : deal.transaction.record.buyerActorId;
+          try {
+            await this.marketplaceTransport.sendMessage(otherParty,{
+              text:'*New message in your private mrAI deal chat*\\nDeal: '+transactionId+
+                '\\n\\n'+String(text).slice(0,1800)+'\\n\\nReply *CHAT '+transactionId+'* to respond. Reply *END CHAT* to leave.'
+            });
+          } catch {}
+        }
+      }
+      return {text:'Message sent in your private deal chat. No contact details were shared.'};
+    }
+
+    // Delivery decisions must work from any normal WhatsApp session state.
+    // The buyer may have left the payment prompt before the courier arrives.
+    if (this.marketplaceTransactions && this.marketplaceFulfillment) {
+      const decisionText = String(text || '').trim().toUpperCase();
+      const explicitDecision = decisionText.match(/^(ACCEPT|DISPUTE)\s+(MPT-[A-Z0-9-]{12,80})$/);
+      const pendingDecision = session.step !== 'AWAITING_P2P_TRANSACTION_CHAT' && /^(ACCEPT|DISPUTE)$/.test(decisionText)
+        ? decisionText : null;
+      const transactionId = explicitDecision?.[2] || (pendingDecision ? session.marketplacePendingTransactionId : null);
+      const decision = explicitDecision?.[1] || pendingDecision;
+      if (transactionId && decision) {
+        const deal = await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+        if (!deal.ok || deal.transaction.partyRole !== 'BUYER') {
+          return {text:'I cannot find that active buyer transaction. Check the deal reference and try again.'};
+        }
+        if (decision === 'ACCEPT') {
+          if (!['DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
+            return {text:'The courier has not yet confirmed delivery, so inspection acceptance is not available.'};
+          }
+          const accepted = await this.marketplaceFulfillment.acceptDelivery({transactionId,actorId:waId});
+          if (!accepted.ok) return {text:'TradeSafe could not confirm your acceptance. Your escrow funds remain under TradeSafe control.'};
+          return {text:'Your acceptance has been submitted to TradeSafe. TradeSafe controls release of the funds; mrAI will confirm completion only after TradeSafe confirms it.'};
+        }
+        if (!['DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
+          return {text:'The TradeSafe dispute window is not currently open for this transaction.'};
+        }
+        const disputed = await this.marketplaceFulfillment.disputeDelivery({transactionId,actorId:waId});
+        if (!disputed.ok) return {text:'TradeSafe could not confirm the dispute request. Your escrow state has not been changed by mrAI.'};
+        return {text:'Your dispute has been submitted to TradeSafe. TradeSafe retains control of the funds. It may require further dispute steps through its own process.'};
+      }
+    }
+
+    if (session.step === 'AWAITING_P2P_BUYER_PAYMENT_APPROVAL') {
+      const decision=String(text||'').trim().toUpperCase();
+      const transactionId=session.marketplacePendingTransactionId;
+      if (decision==='CHAT') {
+        session.marketplaceActiveChatTransactionId=transactionId;
+        session.marketplaceChatReturnStep='AWAITING_P2P_BUYER_PAYMENT_APPROVAL';
+        session.step='AWAITING_P2P_TRANSACTION_CHAT';
+        await this.saveSession(waId,session);
+        return {text:'Private deal chat opened. Send your message to the seller, or reply END CHAT to leave. Phone numbers and external links are blocked.'};
+      }
+      if (decision==='CANCEL') {
+        const cancelled=await this.marketplaceFulfillment.cancelDeal({
+          transactionId,actorId:waId,reason:'Buyer cancelled before payment'
+        });
+        if (!cancelled.ok) return {text:'I could not confirm cancellation with TradeSafe. The transaction remains unchanged; please do not pay its checkout link.'};
+        session.step='AWAITING_P2P_CANCELLATION_CONFIRMATION';
+        await this.saveSession(waId,session);
+        return {text:'The TradeSafe cancellation request was submitted. I will keep this deal reference active until TradeSafe confirms cancellation or refund. Reply CHECK to check again; do not pay the checkout link.'};
+      }
+      if (decision!=='PAY') return {text:'Reply PAY to open TradeSafe checkout, CHAT to message the seller privately, or CANCEL to cancel this deal.'};
+      const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+      if (!deal.ok || deal.transaction.partyRole!=='BUYER' || !deal.transaction.record.paymentUrl) {
+        return {text:'I cannot verify this checkout. No payment link has been sent.'};
+      }
+      session.step='AWAITING_P2P_TRADE_SAFE_PAYMENT';
+      await this.saveSession(waId,session);
+      return {text:'Complete payment securely through TradeSafe here:\n'+deal.transaction.record.paymentUrl+
+        '\n\nTradeSafe, not mrAI, holds the escrow funds. Do not send money directly to the seller.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_TRADE_SAFE_PAYMENT') {
+      const decision=String(text||'').trim().toUpperCase();
+      const transactionId=session.marketplacePendingTransactionId;
+      if (decision==='CANCEL') {
+        const cancelled=await this.marketplaceFulfillment.cancelDeal({
+          transactionId,actorId:waId,reason:'Buyer requested cancellation from TradeSafe checkout'
+        });
+        if (!cancelled.ok) return {text:'TradeSafe could not confirm cancellation. Do not assume the deal is cancelled, and do not make another payment. Your funds remain under TradeSafe control.'};
+        session.step='AWAITING_P2P_CANCELLATION_CONFIRMATION';
+        await this.saveSession(waId,session);
+        return {text:'Your cancellation request has been sent to TradeSafe. If you already paid, TradeSafe controls the refund. I will not mark the deal cancelled until TradeSafe confirms it. Do not pay the checkout link.'};
+      }
+      if (decision==='CHAT') {
+        session.marketplaceActiveChatTransactionId=transactionId;
+        session.marketplaceChatReturnStep='AWAITING_P2P_TRADE_SAFE_PAYMENT';
+        session.step='AWAITING_P2P_TRANSACTION_CHAT';
+        await this.saveSession(waId,session);
+        return {text:'Private deal chat opened. Send your message to the seller, or reply END CHAT to leave.'};
+      }
+      if (decision==='ACCEPT') {
+        const accepted=await this.marketplaceFulfillment.acceptDelivery({transactionId,actorId:waId});
+        if (!accepted.ok) return {text:accepted.code==='MARKETPLACE_INSPECTION_NOT_STARTED'
+          ? 'The courier has not yet marked the item delivered. You cannot accept it yet.'
+          : 'TradeSafe could not confirm your acceptance. No funds have been released by mrAI.'};
+        return {text:'Your acceptance has been submitted to TradeSafe. TradeSafe controls the release of funds; I will confirm completion only after its callback.'};
+      }
+      if (decision==='DISPUTE') {
+        const disputed=await this.marketplaceFulfillment.disputeDelivery({transactionId,actorId:waId});
+        if (!disputed.ok) return {text:'TradeSafe could not confirm the dispute request. Your escrow state has not been changed by mrAI.'};
+        return {text:'Your dispute has been raised with TradeSafe. TradeSafe currently requires the parties to continue the dispute in its own app. Your funds remain under TradeSafe control; mrAI has not released them.'};
+      }
+      return {text:'Your payment status is confirmed only when TradeSafe reports cleared funds to mrAI. Do not send a payment screenshot or pay the seller directly. After delivery, reply ACCEPT or DISPUTE. Reply CHAT to message the seller privately. Deal: '+transactionId+'.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_CANCELLATION_CONFIRMATION') {
+      const transactionId=session.marketplacePendingTransactionId;
+      const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+      if (deal.ok && ['CANCELLED','REFUNDED'].includes(deal.transaction.status)) {
+        session.step='STATE_IDLE';
+        delete session.marketplacePendingTransactionId;
+        await this.saveSession(waId,session);
+        return {text:deal.transaction.status==='REFUNDED'
+          ? 'TradeSafe has confirmed the refund state for deal '+transactionId+'. Any payment return is handled by TradeSafe and your payment provider.'
+          : 'TradeSafe has confirmed cancellation of deal '+transactionId+'.'};
+      }
+      if (deal.ok && ['COMPLETED','DISPUTED'].includes(deal.transaction.status)) {
+        session.step='STATE_IDLE';
+        delete session.marketplacePendingTransactionId;
+        await this.saveSession(waId,session);
+        return {text:'TradeSafe reports this deal as '+deal.transaction.status+'. It cannot be cancelled through this checkout flow; follow TradeSafe’s dispute or resolution process.'};
+      }
+      return {text:'Cancellation is still awaiting TradeSafe confirmation. Do not pay the checkout link. Reply CHECK to check again later.'};
     }
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
@@ -6649,11 +7145,14 @@ export class WhatsAppSessionEngine {
     if (intentMode === INTENT_MODES.A2A_SELL) {
       if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured. No listing was created.' };
       const inbox = await this.marketplaceStore.listSellerEnquiries({ actorId: waId });
-      const pending = inbox.ok ? inbox.enquiries.filter(item => item.status === 'NEW') : [];
-      if (pending.length) {
-        session.step = 'AWAITING_P2P_SELLER_REPLY_TARGET';
+      const enquiries = inbox.ok ? inbox.enquiries : [];
+      if (enquiries.length) {
+        session.step = 'AWAITING_P2P_CHAT_TARGET';
         await this.saveSession(waId, session);
-        return { text: 'You have new buyer enquiries:\n\n' + pending.map(item => item.enquiryId + ' — ' + item.listingTitle + ': ' + item.message).join('\n\n') + '\n\nSend the enquiry ID you want to answer.' };
+        return { text: 'Your buyer conversations (new and previously answered):\\n\\n' + enquiries.map(item =>
+          item.enquiryId + ' — ' + item.listingTitle + ' [' + (item.status === 'NEW' ? 'NEW' : 'REPLIED') + ']\\n' +
+          (Array.isArray(item.messages) ? item.messages.slice(-3).map(message => message.sender + ': ' + message.text).join('\\n') : 'Buyer: ' + item.message + (item.reply ? '\\nSELLER: ' + item.reply : ''))
+        ).join('\\n\\n') + '\\n\\nSend an enquiry ID to continue that private conversation.' };
       }
       const ownListings = await this.marketplaceStore.listSellerListings({ actorId: waId, includeInactive: true });
       if (ownListings.ok && ownListings.listings.length) {
@@ -6679,9 +7178,7 @@ export class WhatsAppSessionEngine {
       const buyTask = groundedIntents.find(task => task.intent === 'BUY_USED_ITEM');
       const query = buyTask?.entities?.item || buyTask?.entities?.product || text;
       const buyerInbox = await this.marketplaceStore.listBuyerEnquiries({ actorId: waId });
-      const replies = buyerInbox.ok ? buyerInbox.enquiries.filter(item => item.status === 'RESPONDED' && item.reply) : [];
-      const replyNotice = replies.length ? 'Seller replies to your enquiries:\n\n' +
-        replies.map(item => item.listingTitle + ': ' + item.reply).join('\n\n') + '\n\n' : '';
+      const conversations = buyerInbox.ok ? buyerInbox.enquiries : [];
       const results = await this.marketplaceStore.searchListings({ query, limit: 8 });
       if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
       if (!results.listings.length) {

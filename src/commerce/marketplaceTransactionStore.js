@@ -17,6 +17,29 @@ const OPEN_CHAT_STATES = new Set([
   'REFUND_PENDING'
 ]);
 
+export function resolveTradeSafeMarketplaceState({ transactionState, allocationStates = [], localStatus } = {}) {
+  const normalizedState = clean(transactionState,60).toUpperCase();
+  const states = Array.isArray(allocationStates)
+    ? allocationStates.slice(0,30).map(value => clean(value?.state ?? value,40).toUpperCase()) : [];
+  const allocationState = states.includes('DISPUTED') ? 'DISPUTED'
+    : states.includes('DELIVERED') ? 'DELIVERED'
+    : states.includes('IN_TRANSIT') ? 'IN_TRANSIT'
+    : states.includes('ACCEPTED') ? 'ACCEPTED'
+    : states.includes('INITIATED') ? 'INITIATED' : null;
+
+  // TradeSafe can report FUNDS_RECEIVED while its allocation is still INITIATED.
+  // On the first cleared-funds callback, payment must win so the courier can be
+  // booked. On later callbacks, allocation progress may advance the local deal.
+  if (['FUNDS_RELEASED','REFUNDED','CANCELLED','DISPUTED'].includes(normalizedState)) {
+    return normalizedState;
+  }
+  if (allocationState === 'DISPUTED') return allocationState;
+  if (localStatus === 'AWAITING_PAYMENT' && normalizedState === 'FUNDS_RECEIVED') {
+    return normalizedState;
+  }
+  return allocationState || normalizedState;
+}
+
 export function containsMarketplaceContactDetails(value) {
   const text = String(value || '');
   if (/@[a-z0-9_.-]{2,}/i.test(text) ||
@@ -70,11 +93,11 @@ export function createMarketplaceTransactionStore(db, {
     const eventJson = await seal(details, encryptionSecret, 'marketplace:event:' + eventId);
     if (!eventJson) return fail('MARKETPLACE_EVENT_ENCRYPTION_FAILED');
     try {
-      await db.prepare(`INSERT OR IGNORE INTO marketplace_transaction_events
+      const saved = await db.prepare(`INSERT OR IGNORE INTO marketplace_transaction_events
         (event_id,transaction_id,event_type,source,source_event_id,actor_hash,event_json,created_at)
         VALUES (?,?,?,?,?,?,?,?)`)
         .bind(eventId,transactionId,eventType,source,sourceEventId,actorHashValue,eventJson,now()).run();
-      return { ok: true, eventId };
+      return { ok: true, eventId, replay:(saved.meta?.changes || 0) === 0 };
     } catch { return fail('MARKETPLACE_EVENT_SAVE_FAILED'); }
   }
 
@@ -214,10 +237,19 @@ export function createMarketplaceTransactionStore(db, {
           !Number.isSafeInteger(quoteDetails?.insuranceCoverageCents) || quoteDetails.insuranceCoverageCents < insuredValueCents) {
         return fail('MARKETPLACE_COURIER_QUOTE_INVALID');
       }
-      const markupCents = Math.round(basePriceCents * 0.20);
+      let courierMarkupRateBps;
+      try {
+        const pricingRow = await db.prepare('SELECT value FROM pricing_config WHERE key=? LIMIT 1')
+          .bind('MARKETPLACE_COURIER_MARKUP_BPS').first();
+        courierMarkupRateBps = Number(pricingRow?.value);
+      } catch { return fail('MARKETPLACE_COURIER_PRICING_UNAVAILABLE'); }
+      if (!Number.isInteger(courierMarkupRateBps) || courierMarkupRateBps < 0 || courierMarkupRateBps > 10000) {
+        return fail('MARKETPLACE_COURIER_PRICING_NOT_CONFIGURED');
+      }
+      const markupCents = Math.round(basePriceCents * courierMarkupRateBps / 10000);
       const customerPriceCents = basePriceCents + markupCents;
       const quoteId = 'MPQ-' + crypto.randomUUID();
-      const quoteJson = await seal(quoteDetails, encryptionSecret, 'marketplace:quote:' + quoteId);
+      const quoteJson = await seal({ ...quoteDetails, pricingRateBps:courierMarkupRateBps }, encryptionSecret, 'marketplace:quote:' + quoteId);
       if (!quoteJson) return fail('MARKETPLACE_QUOTE_ENCRYPTION_FAILED');
       try {
         await db.prepare(`INSERT INTO marketplace_courier_quotes
@@ -232,9 +264,156 @@ export function createMarketplaceTransactionStore(db, {
       } catch { return fail('MARKETPLACE_COURIER_QUOTE_SAVE_FAILED'); }
     },
 
+    async getDealByInboundEvent({ buyerActorId, inboundEventId } = {}) {
+      if (!validActor(buyerActorId) || typeof inboundEventId !== 'string' ||
+          !inboundEventId.trim() || inboundEventId.length > 200) {
+        return fail('MARKETPLACE_DEAL_IDEMPOTENCY_KEY_INVALID');
+      }
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT transaction_id,status,tradesafe_payment_url,chat_expires_at,sale_price_cents,courier_total_cents
+          FROM marketplace_transactions WHERE buyer_hash=? AND inbound_event_id=? LIMIT 1`)
+          .bind(buyerHash,inboundEventId).first();
+        if (!row) return fail('MARKETPLACE_DEAL_NOT_FOUND');
+        const chat = await db.prepare('SELECT chat_id FROM marketplace_transaction_chats WHERE transaction_id=?')
+          .bind(row.transaction_id).first();
+        return {ok:true,transactionId:row.transaction_id,chatId:chat?.chat_id || null,
+          status:row.status,paymentUrl:row.tradesafe_payment_url,chatExpiresAt:row.chat_expires_at,
+          salePriceCents:row.sale_price_cents,courierTotalCents:row.courier_total_cents,replay:true};
+      } catch { return fail('MARKETPLACE_DEAL_IDEMPOTENCY_LOOKUP_FAILED'); }
+    },
+
+    async getListingFulfilmentForBuyer({ listingId, buyerActorId } = {}) {
+      if (!validActor(buyerActorId) || typeof listingId !== 'string') {
+        return fail('MARKETPLACE_LISTING_LOOKUP_INVALID');
+      }
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT listing_id,seller_hash,title,category,condition_label,
+          price_cents,suburb,description,seller_type,city,province,media_json,record_json
+          FROM marketplace_listings WHERE listing_id=? AND status='ACTIVE' AND expires_at>? LIMIT 1`)
+          .bind(listingId,now()).first();
+        if (!row) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
+        if (row.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_BUY_OWN_LISTING');
+        const seller = await unseal(row.record_json,encryptionSecret,'marketplace:list:'+listingId);
+        if (!validActor(seller?.actorId) || typeof seller.pickupAddress !== 'string' ||
+            seller.pickupAddress.trim().length < 8) return fail('MARKETPLACE_SELLER_PICKUP_ADDRESS_UNAVAILABLE');
+        return {ok:true,listing:{listingId:row.listing_id,title:row.title,category:row.category,
+          condition:row.condition_label,priceCents:row.price_cents,suburb:row.suburb,
+          city:row.city || '',province:row.province || '',description:row.description,
+          sellerType:row.seller_type || 'INDIVIDUAL',media:(()=>{try{return JSON.parse(row.media_json||'[]')}catch{return[]}})()},
+          sellerActorId:seller.actorId,pickupAddress:seller.pickupAddress}};
+      } catch { return fail('MARKETPLACE_LISTING_LOOKUP_FAILED'); }
+    },
+
+    async getTradeSafeDealPreparation({ listingId, buyerActorId, salePriceCents, quoteId } = {}) {
+      if (!validActor(buyerActorId) || typeof listingId !== 'string' ||
+          !validMoney(salePriceCents) || typeof quoteId !== 'string') {
+        return fail('MARKETPLACE_DEAL_PREPARATION_INPUT_INVALID');
+      }
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      try {
+        const listing = await db.prepare(`SELECT listing_id,seller_hash,title,price_cents,record_json
+          FROM marketplace_listings WHERE listing_id=? AND status='ACTIVE' AND expires_at>? LIMIT 1`)
+          .bind(listingId,now()).first();
+        if (!listing) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
+        if (listing.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_BUY_OWN_LISTING');
+        if (listing.price_cents !== salePriceCents) return fail('MARKETPLACE_PRICE_CHANGED');
+        const quote = await db.prepare('SELECT * FROM marketplace_courier_quotes WHERE quote_id=? AND expires_at>? LIMIT 1')
+          .bind(quoteId,now()).first();
+        if (!quote) return fail('MARKETPLACE_COURIER_QUOTE_EXPIRED');
+        const quoteDetails = await unseal(quote.quote_json,encryptionSecret,'marketplace:quote:'+quoteId);
+        if (!quoteDetails || quoteDetails.insuranceIncluded !== true ||
+            !Number.isSafeInteger(quoteDetails.insuranceCoverageCents) ||
+            quoteDetails.insuranceCoverageCents < salePriceCents) {
+          return fail('MARKETPLACE_COURIER_INSURANCE_INSUFFICIENT');
+        }
+        const buyerParty = await db.prepare(`SELECT tradesafe_token_id FROM marketplace_tradesafe_party_tokens
+          WHERE actor_hash=? AND party_role='BUYER' AND status='ACTIVE' LIMIT 1`).bind(buyerHash).first();
+        const sellerParty = await db.prepare(`SELECT tradesafe_token_id FROM marketplace_tradesafe_party_tokens
+          WHERE actor_hash=? AND party_role='SELLER' AND status='ACTIVE' LIMIT 1`).bind(listing.seller_hash).first();
+        if (!buyerParty?.tradesafe_token_id || !sellerParty?.tradesafe_token_id) {
+          return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_NOT_REGISTERED');
+        }
+        const sellerRecord = await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+listingId);
+        if (!validActor(sellerRecord?.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
+        const quotedMarkupRateBps = quoteDetails.pricingRateBps;
+        if (!Number.isInteger(quotedMarkupRateBps) || quotedMarkupRateBps < 0 || quotedMarkupRateBps > 10000) {
+          return fail('MARKETPLACE_COURIER_PRICE_INVALID');
+        }
+        const expectedMarkup = Math.round(quote.base_price_cents * quotedMarkupRateBps / 10000);
+        if (quote.markup_cents !== expectedMarkup ||
+            quote.customer_price_cents !== quote.base_price_cents + expectedMarkup) {
+          return fail('MARKETPLACE_COURIER_PRICE_INVALID');
+        }
+        return { ok:true,listing:{listingId:listing.listing_id,title:listing.title,
+          sellerActorId:sellerRecord.actorId,pickupAddress:sellerRecord.pickupAddress || null,salePriceCents:listing.price_cents},
+          buyerTokenId:buyerParty.tradesafe_token_id,sellerTokenId:sellerParty.tradesafe_token_id,
+          quote:{quoteId,providerId:quote.provider_id,providerName:quote.provider_name,
+            providerQuoteRef:quote.provider_quote_ref,basePriceCents:quote.base_price_cents,
+            markupCents:quote.markup_cents,customerPriceCents:quote.customer_price_cents,
+            expiresAt:quote.expires_at,insuranceCoverageCents:quoteDetails.insuranceCoverageCents} };
+      } catch { return fail('MARKETPLACE_DEAL_PREPARATION_FAILED'); }
+    },
+
+    async reserveListingForDeal({ listingId, buyerActorId, transactionId, ttlMs = 24 * 60 * 60 * 1000 } = {}) {
+      if (!validActor(buyerActorId) || typeof listingId !== 'string' ||
+          typeof transactionId !== 'string' || !/^MPT-[A-Za-z0-9-]{12,80}$/.test(transactionId) ||
+          !Number.isSafeInteger(ttlMs) || ttlMs < 5 * 60 * 1000 || ttlMs > 7 * 86400000) {
+        return fail('MARKETPLACE_LISTING_RESERVATION_INPUT_INVALID');
+      }
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      const timestamp = now();
+      try {
+        const listing = await db.prepare(`SELECT seller_hash FROM marketplace_listings
+          WHERE listing_id=? AND status='ACTIVE' AND expires_at>? LIMIT 1`)
+          .bind(listingId,timestamp).first();
+        if (!listing) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
+        if (listing.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_BUY_OWN_LISTING');
+        const inserted = await db.prepare(`INSERT OR IGNORE INTO marketplace_listing_reservations
+          (listing_id,transaction_id,buyer_hash,expires_at,created_at,updated_at)
+          VALUES (?,?,?,?,?,?)`)
+          .bind(listingId,transactionId,buyerHash,timestamp+ttlMs,timestamp,timestamp).run();
+        if (!inserted.meta?.changes) {
+          const existing = await db.prepare('SELECT transaction_id,buyer_hash,expires_at,tradesafe_transaction_id FROM marketplace_listing_reservations WHERE listing_id=?')
+            .bind(listingId).first();
+          if (existing?.transaction_id === transactionId && existing?.buyer_hash === buyerHash) {
+            return { ok:true,transactionId,expiresAt:existing.expires_at,providerTransactionId:existing.tradesafe_transaction_id || null,replay:true };
+          }
+          if (existing?.expires_at <= timestamp) return fail('MARKETPLACE_LISTING_RESERVATION_REQUIRES_RECONCILIATION');
+          return fail('MARKETPLACE_LISTING_RESERVED');
+        }
+        return { ok:true,transactionId,expiresAt:timestamp+ttlMs };
+      } catch { return fail('MARKETPLACE_LISTING_RESERVATION_FAILED'); }
+    },
+
+    async recordTradeSafeReservation({ listingId, transactionId, providerTransactionId } = {}) {
+      if (typeof listingId !== 'string' || typeof transactionId !== 'string' ||
+          typeof providerTransactionId !== 'string' || !providerTransactionId.trim() ||
+          providerTransactionId.length > 128) return fail('MARKETPLACE_TRADESAFE_RESERVATION_REFERENCE_INVALID');
+      try {
+        const result = await db.prepare(`UPDATE marketplace_listing_reservations
+          SET tradesafe_transaction_id=?,updated_at=? WHERE listing_id=? AND transaction_id=?
+          AND (tradesafe_transaction_id IS NULL OR tradesafe_transaction_id=?)`)
+          .bind(providerTransactionId,now(),listingId,transactionId,providerTransactionId).run();
+        return result.meta?.changes ? {ok:true} : fail('MARKETPLACE_TRADESAFE_RESERVATION_REFERENCE_CONFLICT');
+      } catch { return fail('MARKETPLACE_TRADESAFE_RESERVATION_REFERENCE_SAVE_FAILED'); }
+    },
+
+    async releaseListingReservation({ listingId, transactionId } = {}) {
+      if (typeof listingId !== 'string' || typeof transactionId !== 'string') {
+        return fail('MARKETPLACE_LISTING_RESERVATION_INPUT_INVALID');
+      }
+      try {
+        const result = await db.prepare('DELETE FROM marketplace_listing_reservations WHERE listing_id=? AND transaction_id=?')
+          .bind(listingId,transactionId).run();
+        return { ok:true,released:(result.meta?.changes || 0) > 0 };
+      } catch { return fail('MARKETPLACE_LISTING_RESERVATION_RELEASE_FAILED'); }
+    },
+
     async createDeal({ listingId, buyerActorId, salePriceCents, quoteId, inspectionDays = 3,
       tradesafeTransactionId, tradesafeAllocationId, tradesafeReference = null, paymentUrl,
-      fulfilmentDetails = {}, inboundEventId = null } = {}) {
+      fulfilmentDetails = {}, inboundEventId = null, transactionId:requestedTransactionId = null } = {}) {
       if (!validActor(buyerActorId) || typeof listingId !== 'string' || !validMoney(salePriceCents) ||
           typeof quoteId !== 'string' || !Number.isInteger(inspectionDays) ||
           inspectionDays < 1 || inspectionDays > 30 ||
@@ -257,7 +436,10 @@ export function createMarketplaceTransactionStore(db, {
             status:prior.status, paymentUrl:prior.tradesafe_payment_url, chatExpiresAt:prior.chat_expires_at, replay:true };
         }
       }
-      const transactionId = 'MPT-' + crypto.randomUUID();
+      const transactionId = requestedTransactionId || ('MPT-' + crypto.randomUUID());
+      if (typeof transactionId !== 'string' || !/^MPT-[A-Za-z0-9-]{12,80}$/.test(transactionId)) {
+        return fail('MARKETPLACE_TRANSACTION_ID_INVALID');
+      }
       const createdAt = now();
       const chatExpiresAt = createdAt + 30 * 86400000;
       try {
@@ -283,20 +465,36 @@ export function createMarketplaceTransactionStore(db, {
         if (!buyerParty?.tradesafe_token_id || !sellerParty?.tradesafe_token_id) {
           return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_NOT_REGISTERED');
         }
-        const expectedMarkup = Math.round(quote.base_price_cents * 0.20);
+        const quotedMarkupRateBps = quoteDetails.pricingRateBps;
+        if (!Number.isInteger(quotedMarkupRateBps) || quotedMarkupRateBps < 0 || quotedMarkupRateBps > 10000) {
+          return fail('MARKETPLACE_COURIER_PRICE_INVALID');
+        }
+        const expectedMarkup = Math.round(quote.base_price_cents * quotedMarkupRateBps / 10000);
         if (quote.markup_cents !== expectedMarkup ||
             quote.customer_price_cents !== quote.base_price_cents + expectedMarkup) {
           return fail('MARKETPLACE_COURIER_PRICE_INVALID');
         }
         const sellerRecord = await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+listingId);
         if (!validActor(sellerRecord?.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
+        if (typeof sellerRecord.pickupAddress !== 'string' || sellerRecord.pickupAddress.trim().length < 8 ||
+            fulfilmentDetails.pickupLocation !== sellerRecord.pickupAddress) {
+          return fail('MARKETPLACE_SELLER_PICKUP_ADDRESS_UNAVAILABLE');
+        }
+        const reservation = await this.reserveListingForDeal({
+          listingId,buyerActorId,transactionId,ttlMs:7*86400000
+        });
+        if (!reservation.ok) return reservation;
         const record = await seal({
           buyerActorId, sellerActorId:sellerRecord.actorId, listingTitle:listing.title,
           paymentUrl, tradesafeReference, tradesafeAllocationId,
           fulfilmentDetails, courierProviderId:quote.provider_id,
           courierProviderName:quote.provider_name, courierProviderQuoteRef:quote.provider_quote_ref
         },encryptionSecret,'marketplace:transaction:'+transactionId);
-        if (!record) return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
+        if (!record) {
+          // TradeSafe already has a transaction at this point. Keep the listing
+          // reserved until reconciliation proves cancellation/refund.
+          return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
+        }
         const chatId = 'MPC-' + crypto.randomUUID();
         const eventId = 'MPEV-' + crypto.randomUUID();
         const eventJson = await seal({ listingId, salePriceCents, courierTotalCents:quote.customer_price_cents },
@@ -323,7 +521,12 @@ export function createMarketplaceTransactionStore(db, {
           salePriceCents, courierBaseCents:quote.base_price_cents,
           courierMarkupCents:quote.markup_cents, courierTotalCents:quote.customer_price_cents,
           inspectionDays, paymentUrl, chatExpiresAt, chatPurgeAt };
-      } catch { return fail('MARKETPLACE_DEAL_SAVE_FAILED'); }
+      } catch {
+        // The provider escrow exists. Never free the listing on local persistence
+        // uncertainty; a support reconciliation or TradeSafe terminal callback
+        // must release the reservation.
+        return fail('MARKETPLACE_DEAL_SAVE_FAILED');
+      }
     },
 
     async getCourierQuote({ quoteId } = {}) {
@@ -369,7 +572,8 @@ export function createMarketplaceTransactionStore(db, {
         const record = await unseal(row.record_json,encryptionSecret,'marketplace:transaction:'+transactionId);
         if (!record) return fail('MARKETPLACE_TRANSACTION_DECRYPTION_FAILED');
         return { ok:true, transaction:{ transactionId:row.transaction_id,status:row.status,
-          tradesafeTransactionId:row.tradesafe_transaction_id,record } };
+          tradesafeTransactionId:row.tradesafe_transaction_id,courierQuoteId:row.courier_quote_id,
+          salePriceCents:row.sale_price_cents,courierTotalCents:row.courier_total_cents,record } };
       } catch { return fail('MARKETPLACE_TRANSACTION_READ_FAILED'); }
     },
 
@@ -390,7 +594,7 @@ export function createMarketplaceTransactionStore(db, {
         if (!next) return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
         await db.prepare(`UPDATE marketplace_transactions SET courier_booking_id=?,courier_tracking_url=?,
           status='COURIER_BOOKING',record_json=?,updated_at=? WHERE transaction_id=? AND status IN ('FUNDS_RECEIVED','COURIER_BOOKING')`)
-          .bind(bookingId,null,next,now(),transactionId).run();
+          .bind(bookingId,trackingUrl || null,next,now(),transactionId).run();
         return appendEvent({ transactionId,eventType:'COURIER_BOOKED',source:'COURIER',
           sourceEventId:bookingId,details:{bookingId,trackingUrl:trackingUrl || null,etaMinutes} });
       } catch { return fail('MARKETPLACE_COURIER_BOOKING_SAVE_FAILED'); }
@@ -401,7 +605,28 @@ export function createMarketplaceTransactionStore(db, {
           !/^(PICKED_UP|IN_TRANSIT|DELIVERED|DELIVERY_FAILED|LOST|DAMAGED)$/.test(String(eventType || ''))) {
         return fail('MARKETPLACE_COURIER_EVENT_INVALID');
       }
-      return appendEvent({ transactionId,eventType,source:'COURIER',sourceEventId:providerEventId,details });
+      const current = await db.prepare('SELECT status FROM marketplace_transactions WHERE transaction_id=? LIMIT 1')
+        .bind(transactionId).first();
+      if (!current) return fail('MARKETPLACE_TRANSACTION_NOT_FOUND');
+      const event = await appendEvent({ transactionId,eventType,source:'COURIER',sourceEventId:providerEventId,details });
+      if (!event.ok) return event;
+      // Delivery evidence can open inspection locally. Loss/damage must not
+      // mark a deal disputed until TradeSafe confirms the dispute transition.
+      const nextStatus = eventType === 'DELIVERED' ? 'INSPECTION' : null;
+      if (!nextStatus) return { ok:true,eventId:event.eventId,status:current.status,replay:event.replay===true };
+      const allowed = {
+        DISPATCHED:['INSPECTION','DISPUTED'],
+        COURIER_BOOKING:['INSPECTION','DISPUTED'],
+        DELIVERED:['INSPECTION','DISPUTED'],
+        INSPECTION:['DISPUTED'],
+        DISPUTED:[]
+      };
+      if (!(allowed[current.status] || []).includes(nextStatus)) {
+        return { ok:true,eventId:event.eventId,status:current.status,statusUnchanged:true,replay:event.replay===true };
+      }
+      await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
+        .bind(nextStatus,now(),transactionId,current.status).run();
+      return { ok:true,eventId:event.eventId,status:nextStatus,replay:event.replay===true };
     },
 
     async appendChatMessage({ transactionId, actorId, message, inboundEventId = null } = {}) {
@@ -517,22 +742,16 @@ export function createMarketplaceTransactionStore(db, {
         return fail('MARKETPLACE_TRADESAFE_CALLBACK_INVALID');
       }
       try {
-        const row = await db.prepare(`SELECT transaction_id FROM marketplace_transactions
+        const row = await db.prepare(`SELECT transaction_id,status FROM marketplace_transactions
           WHERE tradesafe_transaction_id=? OR (? <> '' AND tradesafe_reference=?)
           LIMIT 1`).bind(providerId,providerReference,providerReference).first();
         if (!row) return fail('MARKETPLACE_TRADESAFE_TRANSACTION_NOT_FOUND');
         const eventTime = clean(updatedAt,80) || 'unknown';
-        const allocationStates = Array.isArray(allocations)
-          ? allocations.slice(0,30).map(item=>clean(item?.state,40).toUpperCase()) : [];
-        const allocationState = allocationStates.includes('DISPUTED') ? 'DISPUTED'
-          : allocationStates.includes('DELIVERED') ? 'DELIVERED'
-          : allocationStates.includes('IN_TRANSIT') ? 'IN_TRANSIT'
-          : allocationStates.includes('ACCEPTED') ? 'ACCEPTED'
-          : allocationStates.includes('INITIATED') ? 'INITIATED' : null;
-        const effectiveState = ['FUNDS_RELEASED','REFUNDED','CANCELLED','DISPUTED'].includes(normalizedState)
-          ? normalizedState : (allocationState || normalizedState);
+        const effectiveState = resolveTradeSafeMarketplaceState({
+          transactionState:normalizedState,allocationStates:allocations,localStatus:row.status
+        });
         const providerEventId = ('tradesafe:' + providerId + ':' + effectiveState + ':' + eventTime).slice(0,240);
-        return this.recordProviderEvent({
+        const recorded = await this.recordProviderEvent({
           transactionId:row.transaction_id,
           providerEventId,
           eventType:effectiveState,
@@ -540,6 +759,7 @@ export function createMarketplaceTransactionStore(db, {
             state:normalizedState, effectiveState, updatedAt:eventTime,
             allocations:Array.isArray(allocations) ? allocations.slice(0,30) : [] }
         });
+        return recorded.ok ? { ...recorded,transactionId:row.transaction_id } : recorded;
       } catch { return fail('MARKETPLACE_TRADESAFE_CALLBACK_PROCESSING_FAILED'); }
     },
 
@@ -556,7 +776,7 @@ export function createMarketplaceTransactionStore(db, {
       if (!event.ok) return event;
       const statusMap = {
         FUNDS_RECEIVED:'FUNDS_RECEIVED',
-        INITIATED:'DISPATCHED',
+        INITIATED:'COURIER_BOOKING',
         DELIVERY_STARTED:'DISPATCHED',
         IN_TRANSIT:'DISPATCHED',
         DELIVERED:'INSPECTION',
@@ -582,12 +802,27 @@ export function createMarketplaceTransactionStore(db, {
         AWAITING_ACCEPTANCE:['ESCROW_SETUP','CANCELLED']
       };
       if (!(allowed[transaction.status] || []).includes(nextStatus)) {
-        return { ok:true, recorded:true, statusUnchanged:true, invalidTransition:true };
+        return { ok:true, recorded:true, replay:event.replay===true,
+          statusUnchanged:true, invalidTransition:true, status:transaction.status, statusChanged:false };
       }
-      await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
+      const transition = await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
         .bind(nextStatus,now(),transactionId,transaction.status).run();
+      const statusChanged = Number(transition.meta?.changes || 0) === 1;
+      if (nextStatus === 'COMPLETED') {
+        await db.prepare(`UPDATE marketplace_listings SET status='SOLD',updated_at=?
+          WHERE listing_id=(SELECT listing_id FROM marketplace_transactions WHERE transaction_id=?) AND status='ACTIVE'`)
+          .bind(now(),transactionId).run();
+        await db.prepare('DELETE FROM marketplace_listing_reservations WHERE transaction_id=?')
+          .bind(transactionId).run();
+      } else if (['CANCELLED','REFUNDED','EXPIRED'].includes(nextStatus)) {
+        await db.prepare('DELETE FROM marketplace_listing_reservations WHERE transaction_id=?')
+          .bind(transactionId).run();
+      } else if (nextStatus === 'FUNDS_RECEIVED') {
+        await db.prepare('UPDATE marketplace_listing_reservations SET expires_at=?,updated_at=? WHERE transaction_id=?')
+          .bind(now()+30*86400000,now(),transactionId).run();
+      }
       if (TERMINAL.has(nextStatus)) await this.closeDealChat(transactionId,nextStatus);
-      return { ok:true, recorded:true, status:nextStatus };
+      return { ok:true, recorded:true, replay:event.replay===true, status:nextStatus, statusChanged };
     }
   });
 }

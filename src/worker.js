@@ -12,7 +12,7 @@ import { createD1ProjectReminderStore } from './core/projects/d1ProjectReminderS
 import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
-import { calculatePricing, getPricingConfig } from './lib/pricing.js';
+import { calculatePricing, getPricingConfig, updatePricingConfig } from './lib/pricing.js';
 import { DoubleEntryLedger } from './lib/ledger.js';
 import { TransactionStateMachine, TRANSACTION_STATES } from './lib/stateMachine.js';
 import { IdempotencyManager } from './lib/idempotency.js';
@@ -544,8 +544,9 @@ const worker = {
     // TradeSafe is the only marketplace escrow authority. This endpoint mirrors
     // signed-by-secret provider state into the marketplace transaction record;
     // it never receives, stores or moves customer funds.
-    if (path === '/api/v1/marketplace/tradesafe/callback' && method === 'POST') {
-      const suppliedSecret = url.searchParams.get('secret') || request.headers.get('x-tradesafe-webhook-secret') || '';
+    const tradeSafeCallbackPath = path.match(/^\/api\/v1\/marketplace\/tradesafe\/callback(?:\/([^/]+))?$/);
+    if (tradeSafeCallbackPath && method === 'POST') {
+      const suppliedSecret = request.headers.get('x-tradesafe-webhook-secret') || tradeSafeCallbackPath[1] || '';
       if (!verifyTradeSafeCallbackSecret(env?.TRADESAFE_WEBHOOK_SECRET, suppliedSecret)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
@@ -576,10 +577,15 @@ const worker = {
           status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
         });
       }
+      if (typeof providerTransaction?.state !== 'string' || !providerTransaction.state) {
+        return new Response(JSON.stringify({ error:'TradeSafe authoritative transaction state is missing.' }), {
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
+        });
+      }
       const result = await store.recordTradeSafeCallback({
         providerTransactionId: payload.id,
         reference: payload.reference,
-        state: payload.state,
+        state: providerTransaction.state,
         updatedAt: payload.updated_at,
         allocations: Array.isArray(providerTransaction.allocations) ? providerTransaction.allocations : []
       });
@@ -587,6 +593,86 @@ const worker = {
         return new Response(JSON.stringify({ error:'TradeSafe callback is not reconciled yet.',code:result.code }), {
           status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
         });
+      }
+      // Once TradeSafe confirms cleared funds, book the already-approved insured
+      // courier quote automatically. The courier adapter uses the transaction ID
+      // as its idempotency key, and the persisted booking is reused on retries.
+      if (result.transactionId) {
+        const current = await store.getTransactionForSystem({transactionId:result.transactionId});
+        if (current.ok && ['FUNDS_RECEIVED','COURIER_BOOKING'].includes(current.transaction.status)) {
+          const fulfillment = createMarketplaceFulfillmentService({
+            transport:new TransportAggregator({env}),
+            marketplaceStore:createMarketplaceStore(env.DB,{encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY}),
+            transactionStore:store,
+            tradeSafe:createTradeSafeClient(env)
+          });
+          const booking = await fulfillment.bookDelivery({
+            transactionId:result.transactionId,systemAuthorized:true
+          });
+          if (!booking.ok) {
+            return new Response(JSON.stringify({error:'Escrow is funded, but courier booking is not yet reconciled.',code:booking.code}),{
+              status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'60'}
+            });
+          }
+          const bookedDeal=await store.getTransactionForSystem({transactionId:result.transactionId});
+          const sellerActorId=bookedDeal.ok ? bookedDeal.transaction.record.sellerActorId : null;
+          if (sellerActorId && booking.replay !== true) {
+            try {
+              const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
+              await whatsapp.sendMessage(sellerActorId,{
+                text:'*TradeSafe funds cleared — courier booked*\\nDeal: '+result.transactionId+
+                  '\\nCourier booking: '+booking.bookingId+
+                  (booking.trackingUrl ? '\\nTracking: '+booking.trackingUrl : '')+
+                  '\\n\\nPlease have the item securely packaged and ready for the approved courier. Do not arrange personal collection or share contact details with the buyer.'
+              });
+            } catch {}
+          }
+        }
+      }
+      // Notify both parties only for a newly recorded authoritative provider
+      // transition. Replayed callbacks must not send duplicate WhatsApp notices.
+      if (result.statusChanged === true && result.status && result.transactionId &&
+          ['COMPLETED','REFUNDED','CANCELLED','DISPUTED'].includes(result.status)) {
+        const finalDeal=await store.getTransactionForSystem({transactionId:result.transactionId});
+        if (finalDeal.ok) {
+          const notices={
+            COMPLETED:{
+              buyer:'*Your mrAI Marketplace purchase is complete*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed release of the escrow funds following acceptance. Thank you for using mrAI Marketplace.',
+              seller:'*Your mrAI Marketplace sale is complete*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed release of the escrow funds. The listing has been marked sold.'
+            },
+            REFUNDED:{
+              buyer:'*TradeSafe has confirmed a refund state*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe and your payment provider control the return of any money. Check their payment status for the actual refund timing.',
+              seller:'*This mrAI Marketplace deal was refunded*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed the refund state. The listing reservation has been released; check your seller account for any further instructions.'
+            },
+            CANCELLED:{
+              buyer:'*Your mrAI Marketplace deal was cancelled*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed cancellation. If you paid, check TradeSafe and your payment provider for the refund status.',
+              seller:'*Your mrAI Marketplace deal was cancelled*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed cancellation. The listing reservation has been released.'
+            },
+            DISPUTED:{
+              buyer:'*Your mrAI Marketplace deal is under dispute*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe retains control of the escrow funds. Follow its instructions to continue the dispute.',
+              seller:'*A dispute has been recorded for your mrAI Marketplace deal*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe retains control of the escrow funds. Follow its instructions to respond.'
+            }
+          };
+          const notice=notices[result.status];
+          if (notice) {
+            const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
+            for (const [actorId,message] of [
+              [finalDeal.transaction.record.buyerActorId,notice.buyer],
+              [finalDeal.transaction.record.sellerActorId,notice.seller]
+            ]) {
+              if (!actorId || !message) continue;
+              try { await whatsapp.sendMessage(actorId,{text:message}); } catch {}
+            }
+          }
+        }
       }
       return new Response(JSON.stringify({ success:true,recorded:result.recorded === true }), {
         status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
@@ -739,6 +825,49 @@ const worker = {
         eventType:payload.eventType,
         details:payload.details && typeof payload.details === 'object' ? payload.details : {}
       });
+      if (result.ok && result.replay !== true) {
+        const eventType=String(payload.eventType).toUpperCase();
+        const deal=await transactionStore.getTransactionForSystem({transactionId:payload.transactionId});
+        if (deal.ok) {
+          const buyerActorId=deal.transaction.record.buyerActorId;
+          const sellerActorId=deal.transaction.record.sellerActorId;
+          const messages={
+            PICKED_UP:{
+              buyer:'*Your mrAI Marketplace item has been collected by the courier*\\nDeal: '+payload.transactionId+'\\nYour parcel is on its way.',
+              seller:'*The courier has collected your mrAI Marketplace parcel*\\nDeal: '+payload.transactionId+'\\nThe parcel is now in the courier network.'
+            },
+            IN_TRANSIT:{
+              buyer:'*Your mrAI Marketplace parcel is in transit*\\nDeal: '+payload.transactionId+'\\nWe will notify you when delivery is confirmed.',
+              seller:'*Your mrAI Marketplace parcel is in transit*\\nDeal: '+payload.transactionId
+            },
+            DELIVERED:{
+              buyer:'*Your mrAI Marketplace delivery has arrived*\\nDeal: '+payload.transactionId+
+                '\\n\\nPlease inspect the item against the listing and seller evidence. Reply *ACCEPT '+payload.transactionId+'* if it is correct, or *DISPUTE '+payload.transactionId+'* if there is a problem. You can also reply *CHAT '+payload.transactionId+'* to message the seller privately. TradeSafe continues to hold the sale funds until acceptance or its dispute process.',
+              seller:'*The courier has marked your mrAI Marketplace parcel delivered*\\nDeal: '+payload.transactionId+'\\nThe buyer has been asked to inspect the item. TradeSafe still controls release of the sale funds.'
+            },
+            DELIVERY_FAILED:{
+              buyer:'*Delivery needs attention*\\nDeal: '+payload.transactionId+'\\nThe courier could not complete delivery. mrAI is checking the next step; TradeSafe continues to control the funds.',
+              seller:'*Courier delivery was unsuccessful*\\nDeal: '+payload.transactionId+'\\nPlease keep the item and deal records available while the delivery issue is resolved.'
+            },
+            LOST:{
+              buyer:'*Courier reported a lost parcel*\\nDeal: '+payload.transactionId+'\\nmrAI has raised this with TradeSafe. Do not make any further payment.',
+              seller:'*Courier reported a lost parcel*\\nDeal: '+payload.transactionId+'\\nThe issue has been referred to TradeSafe for dispute handling.'
+            },
+            DAMAGED:{
+              buyer:'*Courier reported parcel damage*\\nDeal: '+payload.transactionId+'\\nmrAI has raised this with TradeSafe. Follow its dispute instructions.',
+              seller:'*Courier reported parcel damage*\\nDeal: '+payload.transactionId+'\\nThe issue has been referred to TradeSafe for dispute handling.'
+            }
+          };
+          const notice=messages[eventType];
+          if (notice) {
+            const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
+            for (const [actorId,message] of [[buyerActorId,notice.buyer],[sellerActorId,notice.seller]]) {
+              if (!actorId || !message) continue;
+              try { await whatsapp.sendMessage(actorId,{text:message}); } catch {}
+            }
+          }
+        }
+      }
       return new Response(JSON.stringify({ success:result.ok === true, code:result.code || null }), {
         status:result.ok ? 200 : 503,
         headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
@@ -903,6 +1032,53 @@ const worker = {
         message: 'Employer recruitment services are not available in Phase 1.'
       }), {
         status: 404,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/admin/pricing/config' && ['GET','PUT'].includes(method)) {
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'PRICING_DATABASE_UNAVAILABLE' }), {
+        status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      if (method === 'GET') {
+        try {
+          const config = await getPricingConfig(env.DB);
+          return new Response(JSON.stringify({ config }), {
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        } catch {
+          return new Response(JSON.stringify({ error: 'PRICING_CONFIG_NOT_INITIALIZED' }), {
+            status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+      }
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const result = await updatePricingConfig(env.DB, {
+        updates: parsed.value?.updates,
+        actorId: parsed.value?.actorId,
+        reason: parsed.value?.reason
+      });
+      if (!result.ok) return new Response(JSON.stringify({ error: result.code, key: result.key || undefined }), {
+        status: result.code === 'PRICING_DATABASE_UNAVAILABLE' ? 503 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      let config;
+      try { config = await getPricingConfig(env.DB); }
+      catch {
+        return new Response(JSON.stringify({ error: 'PRICING_CONFIG_NOT_INITIALIZED' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      return new Response(JSON.stringify({ saved: true, auditId: result.auditId, config }), {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
     }

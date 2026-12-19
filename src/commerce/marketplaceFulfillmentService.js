@@ -42,37 +42,80 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       return { ok:true, cheapestQuote:saved[0], quotes:saved };
     },
 
-    async bookDelivery({ transactionId, actorId, quoteId } = {}) {
-      const deal = await transactionStore.getTransactionForSystem({transactionId});
+    async bookDelivery({ transactionId, actorId, quoteId, systemAuthorized = false } = {}) {
+      const deal = systemAuthorized
+        ? await transactionStore.getTransactionForSystem({transactionId})
+        : await transactionStore.getTransactionForActor({transactionId,actorId});
       if (!deal.ok) return deal;
-      if (deal.transaction.status !== 'FUNDS_RECEIVED') return { ok:false, code:'MARKETPLACE_ESCROW_NOT_FUNDED' };
-      const quoteResult = await transactionStore.getCourierQuote({quoteId});
+      if (!systemAuthorized && deal.transaction.partyRole !== 'SELLER') {
+        return { ok:false,code:'MARKETPLACE_SELLER_ACTION_ONLY' };
+      }
+      if (!['FUNDS_RECEIVED','COURIER_BOOKING'].includes(deal.transaction.status)) {
+        return { ok:false, code:'MARKETPLACE_ESCROW_NOT_FUNDED' };
+      }
+      const selectedQuoteId = quoteId || deal.transaction.courierQuoteId;
+      const quoteResult = await transactionStore.getCourierQuote({quoteId:selectedQuoteId});
       if (!quoteResult.ok || quoteResult.quote.expired) return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_EXPIRED' };
       const quote = quoteResult.quote;
-      if (quoteId !== deal.transaction.courierQuoteId ||
+      if (selectedQuoteId !== deal.transaction.courierQuoteId ||
           quote.providerId !== deal.transaction.record.courierProviderId ||
           quote.providerQuoteRef !== deal.transaction.record.courierProviderQuoteRef) {
         return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_MISMATCH' };
       }
-      const details = deal.transaction.record.fulfilmentDetails;
-      const booking = await transport.bookLiveDelivery({
-        orderId:transactionId,providerId:quote.providerId,providerQuoteId:quote.providerQuoteRef,
-        pickupLocation:details.pickupLocation,dropoffLocation:details.dropoffLocation,items:details.items
-      });
-      if (!booking?.success) return { ok:false, code:booking?.errorCode || 'MARKETPLACE_COURIER_BOOKING_FAILED' };
-      const saved = await transactionStore.recordCourierBooking({
-        transactionId,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl,etaMinutes:booking.etaMinutes
-      });
-      if (!saved.ok) return { ok:false, code:'MARKETPLACE_COURIER_BOOKING_RECONCILIATION_REQUIRED' };
       const allocationId = deal.transaction.record.tradesafeAllocationId;
-      if (!allocationId) return { ok:false, code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING', bookingRecorded:true };
+      if (!allocationId) return { ok:false, code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
+
+      // Start the TradeSafe allocation before releasing the parcel to a courier.
+      // This guarantees the dispute path is available even if a courier webhook
+      // arrives immediately after booking. It does not call either 24-hour
+      // auto-accept mutation (allocationInTransit / allocationCompleteDelivery).
+      let deliveryState;
       try {
-        const started = await tradeSafe.startAllocationDelivery(allocationId);
-        return { ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
-          etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:started.state };
+        const providerTransaction = await tradeSafe.getTransaction(deal.transaction.tradesafeTransactionId);
+        const allocation = providerTransaction?.allocations?.find(item=>item.id===allocationId);
+        const currentState=String(allocation?.state || '').toUpperCase();
+        if (currentState === 'INITIATED') {
+          deliveryState=allocation.state;
+        } else if (currentState === 'CREATED') {
+          const started=await tradeSafe.startAllocationDelivery(allocationId);
+          deliveryState=started.state;
+        } else {
+          return {ok:false,code:'TRADESAFE_ALLOCATION_NOT_READY_FOR_DELIVERY',providerState:currentState || null};
+        }
       } catch {
-        return { ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED',bookingRecorded:true };
+        // Resolve an ambiguous start response before deciding whether to stop.
+        try {
+          const current=await tradeSafe.getTransaction(deal.transaction.tradesafeTransactionId);
+          const allocation=current?.allocations?.find(item=>item.id===allocationId);
+          if (String(allocation?.state || '').toUpperCase() !== 'INITIATED') {
+            return {ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED'};
+          }
+          deliveryState=allocation.state;
+        } catch {
+          return {ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED'};
+        }
       }
+
+      const details = deal.transaction.record.fulfilmentDetails;
+      let booking = deal.transaction.record.courierBookingId
+        ? {success:true,bookingId:deal.transaction.record.courierBookingId,
+            trackingUrl:deal.transaction.record.courierTrackingUrl || null,
+            etaMinutes:deal.transaction.record.courierEtaMinutes || null,replay:true}
+        : await transport.bookLiveDelivery({
+            orderId:transactionId,providerId:quote.providerId,providerQuoteId:quote.providerQuoteRef,
+            pickupLocation:details.pickupLocation,dropoffLocation:details.dropoffLocation,items:details.items
+          });
+      if (!booking?.success) return { ok:false, code:booking?.errorCode || 'MARKETPLACE_COURIER_BOOKING_FAILED',
+        tradeSafeDeliveryStarted:true,tradeSafeDeliveryState:deliveryState };
+      if (!booking.replay) {
+        const saved = await transactionStore.recordCourierBooking({
+          transactionId,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl,etaMinutes:booking.etaMinutes
+        });
+        if (!saved.ok) return { ok:false, code:'MARKETPLACE_COURIER_BOOKING_RECONCILIATION_REQUIRED',
+          bookingRecordedByProvider:true,tradeSafeDeliveryStarted:true };
+      }
+      return { ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
+        etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:deliveryState,replay:booking.replay===true };
     },
 
     async acceptDelivery({ transactionId, actorId } = {}) {
@@ -94,7 +137,7 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
       if (!deal.ok) return deal;
       if (deal.transaction.partyRole !== 'BUYER') return { ok:false,code:'MARKETPLACE_BUYER_ACTION_ONLY' };
-      if (!['DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
+      if (!['COURIER_BOOKING','DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
         return { ok:false,code:'MARKETPLACE_DISPUTE_WINDOW_NOT_OPEN' };
       }
       const allocationId = deal.transaction.record.tradesafeAllocationId;
@@ -125,38 +168,71 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       const normalizedEventType = String(eventType || '').trim().toUpperCase();
       const deal = await transactionStore.getTransactionForSystem({transactionId});
       if (!deal.ok) return deal;
-      if (details.providerId && details.providerId !== deal.transaction.record.courierProviderId) {
+      if (typeof details.providerId !== 'string' ||
+          details.providerId !== deal.transaction.record.courierProviderId) {
         return { ok:false,code:'MARKETPLACE_COURIER_PROVIDER_MISMATCH' };
       }
-      if (details.bookingId && details.bookingId !== deal.transaction.record.courierBookingId) {
+      if (typeof details.bookingId !== 'string' ||
+          details.bookingId !== deal.transaction.record.courierBookingId) {
         return { ok:false,code:'MARKETPLACE_COURIER_BOOKING_MISMATCH' };
       }
       const event = await transactionStore.recordCourierTrackingEvent({
         transactionId,providerEventId,eventType:normalizedEventType,details
       });
       if (!event.ok) return event;
-      const allocationId = deal.transaction.record.tradesafeAllocationId;
-      if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
-      try {
-        if (normalizedEventType === 'IN_TRANSIT' || normalizedEventType === 'PICKED_UP') {
-          const result = await tradeSafe.markAllocationInTransit(allocationId);
-          return { ok:true,providerState:result.state };
-        }
-        if (normalizedEventType === 'DELIVERED') {
-          const result = await tradeSafe.completeAllocationDelivery(allocationId);
-          return { ok:true,providerState:result.state,inspectionManagedBy:'TRADESAFE' };
-        }
-        if (normalizedEventType === 'DELIVERY_FAILED') {
-          return { ok:true,recorded:true,nextAction:'COURIER_FAILURE_REQUIRES_RECONCILIATION' };
-        }
-        if (['LOST','DAMAGED'].includes(normalizedEventType)) {
-          const result = await tradeSafe.disputeAllocationDelivery(allocationId);
-          return { ok:true,providerState:result.state,disputeManagedBy:'TRADESAFE' };
-        }
-        return { ok:true,recorded:true };
-      } catch {
-        return { ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED' };
+      // A repeated LOST/DAMAGED webhook must retry TradeSafe reconciliation:
+      // the event may have been persisted before a transient provider failure.
+      if (event.replay && !['LOST','DAMAGED'].includes(normalizedEventType)) {
+        return {ok:true,status:deal.transaction.status,replay:true};
       }
+      if (normalizedEventType === 'DELIVERED') {
+        // Do not call allocationInTransit/allocationCompleteDelivery here:
+        // TradeSafe's documented versions of those mutations can auto-accept
+        // and release funds after a 24-hour response window. The buyer must
+        // explicitly accept or dispute after inspection in mrAI.
+        return { ok:true,status:event.status || 'INSPECTION',inspectionManagedBy:'MRAI_BUYER_CONFIRMATION',
+          escrowManagedBy:'TRADESAFE',automaticReleaseDisabled:true };
+      }
+      if (normalizedEventType === 'DELIVERY_FAILED') {
+        return { ok:true,recorded:true,nextAction:'COURIER_FAILURE_REQUIRES_RECONCILIATION' };
+      }
+      if (['LOST','DAMAGED'].includes(normalizedEventType)) {
+        const allocationId = deal.transaction.record.tradesafeAllocationId;
+        if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
+        try {
+          let providerState;
+          try {
+            const result = await tradeSafe.disputeAllocationDelivery(allocationId);
+            providerState=result.state;
+          } catch {
+            // The provider may have accepted the mutation but the response was
+            // lost. Re-read its authoritative allocation state before retrying.
+            const current = await tradeSafe.getTransaction(deal.transaction.tradesafeTransactionId);
+            const allocation = current?.allocations?.find(item=>item.id===allocationId);
+            providerState=allocation?.state;
+            if (String(providerState || '').toUpperCase() !== 'DISPUTED') {
+              return {ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED',replay:event.replay===true};
+            }
+          }
+          if (String(providerState || '').toUpperCase() !== 'DISPUTED') {
+            return {ok:false,code:'TRADESAFE_COURIER_DISPUTE_NOT_CONFIRMED',replay:event.replay===true};
+          }
+          if (!transactionStore.recordProviderEvent) {
+            return { ok:false,code:'MARKETPLACE_DISPUTE_STATE_RECONCILIATION_UNAVAILABLE' };
+          }
+          const reconciled = await transactionStore.recordProviderEvent({
+            transactionId,providerEventId:('courier-dispute:'+providerEventId).slice(0,240),
+            eventType:'DISPUTED',details:{courierEventType:normalizedEventType,providerState}
+          });
+          if (!reconciled.ok) return { ok:false,code:'MARKETPLACE_DISPUTE_STATE_RECONCILIATION_FAILED' };
+          return { ok:true,status:reconciled.status || 'DISPUTED',providerState,disputeManagedBy:'TRADESAFE',
+            replay:event.replay===true };
+        } catch {
+          return { ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED',replay:event.replay===true };
+        }
+      }
+      return { ok:true,recorded:true,status:event.status || deal.transaction.status,
+        escrowManagedBy:'TRADESAFE' };
     }
   });
 }

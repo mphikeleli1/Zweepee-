@@ -13,6 +13,21 @@ test('food delivery adds 20 percent to the real courier quote', () => {
   assert.equal(price.platformSettlementCents, 800);
 });
 
+test('food delivery margins can be changed through the shared pricing config', () => {
+  const price = calculateFoodDeliveryPrice({
+    foodSubtotalCents: 15000,
+    courierQuoteCents: 4000,
+    config: {
+      STORE_CART_THRESHOLD_CENTS: 20000,
+      STORE_TRANSPORT_MARGIN_LOW_PERCENT: 7,
+      STORE_TRANSPORT_MARGIN_HIGH_PERCENT: 13
+    }
+  });
+  assert.equal(price.marginRatePercent, 7);
+  assert.equal(price.courierMarginCents, 280);
+  assert.equal(price.customerTotalCents, 19280);
+});
+
 test('food pricing rejects missing or invalid supplier and courier prices', () => {
   assert.throws(() => calculateFoodDeliveryPrice({
     foodSubtotalCents: 0,
