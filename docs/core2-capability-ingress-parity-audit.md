@@ -519,3 +519,24 @@ The manifest records the target contract; it does not pretend the entire target 
 - Tool Connections and Stub must be treated as separate connection/adapter contracts, with least-privilege scopes and per-action approval. A connection is not blanket authority to write.
 
 The migration sequence remains: preserve and inventory each source journey; bind every natural-language request and follow-up to Core; compile a typed task; apply Constitution and Sentinel checks; prepare an immutable action-specific preview; obtain the matching one-tap approval; execute only deterministic validated code; reconcile provider outcomes; then update user-scoped memory. No legacy source, Rule Book or state may be removed until parity, continuity, authorization, idempotency and recovery are independently tested.
+
+## Production ingress cutover — verified remaining blocker (19 December 2026)
+
+A source inspection of the exact PR head confirms that production ingress is not yet Core-owned:
+
+- `src/worker.js` imports `interpretWhatsAppWithCore` and invokes it as the front-door classifier.
+- The production Worker does not import or instantiate `createCoreV2Runtime`, and does not call the runtime's `coordinateInbound` or `coordinateInboundEnvelope` methods.
+- The only Worker-to-Core coordinator invocation is behind the explicitly test-only dependency `internalDeps.coordinateCoreInboundForTest`. Its comment confirms production does not supply this dependency.
+- After classification, `src/worker.js` continues to consume `frontDoorTasks` through Worker-local memory, Google, employment, session and other legacy handlers. This means classification is shared, but task ownership and execution are not yet universally owned by Core.
+- The Core coordinator currently has a deliberate `handoffToWorker` path for unavailable capabilities and legacy journey context. That path is useful during migration rehearsal but cannot remain as the final architecture for in-scope requests.
+
+### Required migration work before cutover
+
+1. Compose Core runtime in the authenticated production Worker using the real D1, AI, encryption and sender-ownership dependencies.
+2. Connect the already-claimed WhatsApp event to Core's durable inbound-event lifecycle without weakening deduplication, sender-lock fencing, replay or uncertain-outcome recovery.
+3. Define a deterministic result renderer for Core task outcomes, including questions, prepared read views, prepared drafts, multi-intent tasks, queued work and safe failures.
+4. Migrate every in-scope legacy handler to a Core task/journey adapter or an explicitly typed modality/connection adapter. Preserve the existing service implementations behind those adapters; do not create a second intent gate.
+5. Exercise active legacy journey continuation and interruption before any ownership transfer. A legacy journey must be imported or deliberately continued by its existing owner until parity is proven; it must not be silently treated as absent.
+6. Remove production legacy natural-language execution fallback only after every in-scope intent and modality has a registered adapter and the full replay, recovery, authorization and regression matrix passes.
+
+**Cutover status: NOT READY.** No production route has been changed by this audit update. No tests, merge or deployment are claimed.
