@@ -1,9 +1,10 @@
 /**
  * Core 2.0 runtime composition root.
  *
- * This creates isolated D1 stores and registers the first candidate-facing
- * employment task/journey adapter. It is not imported by the production Worker;
- * deployment and webhook cutover remain separate, owner-approved steps.
+ * The production WhatsApp bridge conditionally constructs this runtime for
+ * actors enabled by CORE_V2_EXECUTION_ACTORS, after checking its D1 schema,
+ * provider-event claim and sender-lock ownership. Unmigrated capabilities are
+ * handed back to the preserved Worker routes; this is not a full cutover.
  */
 import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
 import { createD1TaskStore } from './tasks/d1TaskStore.js';
