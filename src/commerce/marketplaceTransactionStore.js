@@ -75,6 +75,37 @@ export function createMarketplaceTransactionStore(db, {
   }
 
   return Object.freeze({
+    async saveTradeSafePartyToken({ actorId, role, tokenId } = {}) {
+      if (!validActor(actorId) || !['BUYER','SELLER'].includes(role) ||
+          typeof tokenId !== 'string' || !/^[A-Za-z0-9_-]{12,100}$/.test(tokenId)) {
+        return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_INVALID');
+      }
+      const actor = await actorHash(actorId,encryptionSecret);
+      try {
+        await db.prepare(`INSERT INTO marketplace_tradesafe_party_tokens
+          (actor_hash,party_role,tradesafe_token_id,status,created_at,updated_at)
+          VALUES (?,?,?,'ACTIVE',?,?)
+          ON CONFLICT(actor_hash,party_role) DO UPDATE SET
+            tradesafe_token_id=excluded.tradesafe_token_id,status='ACTIVE',updated_at=excluded.updated_at`)
+          .bind(actor,role,tokenId,now(),now()).run();
+        return { ok:true, role, saved:true };
+      } catch { return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_SAVE_FAILED'); }
+    },
+
+    async getTradeSafePartyToken({ actorId, role } = {}) {
+      if (!validActor(actorId) || !['BUYER','SELLER'].includes(role)) {
+        return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_LOOKUP_INVALID');
+      }
+      const actor = await actorHash(actorId,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT tradesafe_token_id FROM marketplace_tradesafe_party_tokens
+          WHERE actor_hash=? AND party_role=? AND status='ACTIVE' LIMIT 1`).bind(actor,role).first();
+        return row?.tradesafe_token_id
+          ? { ok:true, tokenId:row.tradesafe_token_id }
+          : fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_NOT_REGISTERED');
+      } catch { return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_LOOKUP_FAILED'); }
+    },
+
     async saveCourierQuote({ providerId, providerName, providerQuoteRef, basePriceCents, serviceLevel,
       etaMinutes = null, expiresAt, quoteDetails = {} } = {}) {
       const provider = clean(providerId,100), name = clean(providerName,120), ref = clean(providerQuoteRef,180);
@@ -110,6 +141,20 @@ export function createMarketplaceTransactionStore(db, {
           typeof tradesafeTransactionId !== 'string' || !tradesafeTransactionId.trim() ||
           !safeTradeSafeUrl(paymentUrl)) return fail('MARKETPLACE_DEAL_INPUT_INVALID');
       const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      if (inboundEventId !== null && (typeof inboundEventId !== 'string' || !inboundEventId.trim() || inboundEventId.length > 200)) {
+        return fail('MARKETPLACE_DEAL_IDEMPOTENCY_KEY_INVALID');
+      }
+      if (inboundEventId) {
+        const prior = await db.prepare(`SELECT transaction_id,status,tradesafe_payment_url,chat_expires_at
+          FROM marketplace_transactions WHERE buyer_hash=? AND inbound_event_id=? LIMIT 1`)
+          .bind(buyerHash,inboundEventId).first();
+        if (prior) {
+          const chat = await db.prepare('SELECT chat_id FROM marketplace_transaction_chats WHERE transaction_id=?')
+            .bind(prior.transaction_id).first();
+          return { ok:true, transactionId:prior.transaction_id, chatId:chat?.chat_id || null,
+            status:prior.status, paymentUrl:prior.tradesafe_payment_url, chatExpiresAt:prior.chat_expires_at, replay:true };
+        }
+      }
       const transactionId = 'MPT-' + crypto.randomUUID();
       const createdAt = now();
       const chatExpiresAt = createdAt + 30 * 86400000;
@@ -143,12 +188,12 @@ export function createMarketplaceTransactionStore(db, {
         const chatPurgeAt = chatExpiresAt + chatRetentionMs;
         const statements = [
           db.prepare(`INSERT INTO marketplace_transactions
-            (transaction_id,listing_id,buyer_hash,seller_hash,status,tradesafe_transaction_id,tradesafe_reference,
+            (transaction_id,listing_id,buyer_hash,seller_hash,status,tradesafe_transaction_id,tradesafe_reference,inbound_event_id,
              tradesafe_payment_url,courier_quote_id,sale_price_cents,courier_base_cents,courier_markup_cents,
              courier_total_cents,inspection_days,chat_expires_at,record_json,created_at,updated_at)
-            VALUES (?,?,?,?,'AWAITING_PAYMENT',?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+            VALUES (?,?,?,?,'AWAITING_PAYMENT',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
             .bind(transactionId,listingId,buyerHash,listing.seller_hash,tradesafeTransactionId,
-              tradesafeReference,paymentUrl,quoteId,salePriceCents,quote.base_price_cents,
+              tradesafeReference,inboundEventId,paymentUrl,quoteId,salePriceCents,quote.base_price_cents,
               quote.markup_cents,quote.customer_price_cents,inspectionDays,chatExpiresAt,record,createdAt,createdAt),
           db.prepare(`INSERT INTO marketplace_transaction_chats
             (chat_id,transaction_id,status,expires_at,created_at,updated_at)
@@ -207,6 +252,7 @@ export function createMarketplaceTransactionStore(db, {
           .bind(transactionId).first();
         if (!row || ![row.buyer_hash,row.seller_hash].includes(actor)) return fail('MARKETPLACE_CHAT_NOT_FOUND');
         if (row.status === 'PURGED') return { ok:true, messages:[] };
+        if (row.status !== 'OPEN') return { ok:true, messages:[], chatStatus:row.status };
         const rows = await db.prepare(`SELECT message_id,sender_hash,message_json,created_at
           FROM marketplace_chat_messages WHERE chat_id=? ORDER BY created_at DESC LIMIT ?`)
           .bind(row.chat_id,safeLimit).all();
@@ -234,6 +280,8 @@ export function createMarketplaceTransactionStore(db, {
     async purgeExpiredChatMessages(limit = 500) {
       const safeLimit = Number.isInteger(limit) ? Math.min(2000,Math.max(1,limit)) : 500;
       try {
+        await db.prepare(`UPDATE marketplace_transaction_chats SET status='CLOSED',closed_at=expires_at,updated_at=?
+          WHERE status='OPEN' AND expires_at<=?`).bind(now(),now()).run();
         const rows = await db.prepare(`SELECT chat_id,transaction_id FROM marketplace_transaction_chats
           WHERE status='CLOSED' AND purged_at IS NULL AND expires_at + ? <= ? LIMIT ?`)
           .bind(chatRetentionMs,now(),safeLimit).all();
