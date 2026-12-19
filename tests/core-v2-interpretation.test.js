@@ -310,3 +310,40 @@ test('personal memory requires a grounded self-reference and a supported non-sen
   assert.equal(rejected.ok, false);
   assert.equal(rejected.code, 'PERSONAL_MEMORY_NOT_ABOUT_USER');
 });
+
+
+test('personal memory controls are first-class intent-gated requests', () => {
+  const request = 'Show my saved memories';
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'memory-control-1', language: 'en',
+    tasks: [{
+      taskId: 'memory-control-task', intent: 'PERSONAL_MEMORY_MANAGEMENT',
+      evidence: [{ start: 0, end: request.length, text: request }],
+      entities: [{
+        type: 'operation', value: 'Show', evidence: { start: 0, end: 4, text: 'Show' }
+      }],
+      missing: [], confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, request, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, true);
+});
+
+test('personal memory controls reject an invented operation without exact evidence', () => {
+  const request = 'Show my saved memories';
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'memory-control-2', language: 'en',
+    tasks: [{
+      taskId: 'memory-control-task', intent: 'PERSONAL_MEMORY_MANAGEMENT',
+      evidence: [{ start: 0, end: request.length, text: request }],
+      entities: [{
+        type: 'operation', value: 'delete everything',
+        evidence: { start: 0, end: 4, text: 'Show' }
+      }],
+      missing: [], confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, request, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ENTITY_VALUE_NOT_EXACT_EVIDENCE');
+});
