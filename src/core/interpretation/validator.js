@@ -1,5 +1,4 @@
 import {
-  CORE_INTENTS,
   INTERPRETATION_SCHEMA_VERSION,
   JOURNEY_DISPOSITIONS,
   MAX_ENTITIES_PER_TASK,
@@ -8,7 +7,6 @@ import {
   MAX_TASKS_PER_MESSAGE
 } from './schema.js';
 
-const INTENTS = new Set(CORE_INTENTS);
 const DISPOSITIONS = new Set(JOURNEY_DISPOSITIONS);
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isText = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
@@ -90,8 +88,8 @@ function validateJourney(journey, activeJourney, tasks, message) {
  * Validate an untrusted model interpretation against the exact inbound message.
  * No routing decision should be made from the returned object unless ok === true.
  *
- * options.entitySchemas: { INTENT: ['entity_type', ...] }
- * options.confidenceThresholds: { INTENT: 0.75 }
+ * options.capabilityIds: IDs from the trusted runtime registry
+ * options.capabilityEntityTypes: { capabilityId: ['entity_type', ...] }
  * options.activeJourney: { journeyId, questionId, stateVersion, answerSchema }
  */
 export function validateInterpretationEnvelope(input, message, options = {}) {
@@ -117,7 +115,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
     if (!isRecord(rawTask)) return failure('INVALID_TASK');
     if (!isText(rawTask.taskId, 128) || taskIds.has(rawTask.taskId)) return failure('INVALID_OR_DUPLICATE_TASK_ID');
     taskIds.add(rawTask.taskId);
-    if (!INTENTS.has(rawTask.intent)) return failure('UNSUPPORTED_INTENT', rawTask.intent);
+    if (!isText(rawTask.capabilityId, 128) || !options.capabilityIds?.has(rawTask.capabilityId)) return failure('UNREGISTERED_CAPABILITY', rawTask.capabilityId);
     if (!Array.isArray(rawTask.evidence) || rawTask.evidence.length < 1 || rawTask.evidence.length > MAX_EVIDENCE_SPANS_PER_TASK) {
       return failure('INVALID_TASK_EVIDENCE');
     }
@@ -127,16 +125,16 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
     if (typeof rawTask.confidence !== 'number' || !Number.isFinite(rawTask.confidence) || rawTask.confidence < 0 || rawTask.confidence > 1) {
       return failure('INVALID_CONFIDENCE');
     }
-    const threshold = options.confidenceThresholds?.[rawTask.intent] ?? 0.75;
-    if (rawTask.confidence < threshold) return failure('LOW_CONFIDENCE', rawTask.intent);
+    if (rawTask.confidence < (options.minimumConfidence ?? 0.70)) return failure('LOW_CONFIDENCE', rawTask.capabilityId);
 
-    const allowedEntityTypes = options.entitySchemas?.[rawTask.intent];
+    const allowedEntityTypes = options.capabilityEntityTypes?.[rawTask.capabilityId] || [];
     const entities = [];
     for (const entity of rawTask.entities) {
       if (!isRecord(entity) || !isText(entity.type, 80) || !isText(entity.value, 500)) return failure('INVALID_ENTITY');
-      if (!Array.isArray(allowedEntityTypes) || !allowedEntityTypes.includes(entity.type)) {
-        return failure('ENTITY_NOT_ALLOWED_FOR_INTENT', { intent: rawTask.intent, type: entity.type });
+      if (allowedEntityTypes.length && !allowedEntityTypes.includes(entity.type)) {
+        return failure('ENTITY_NOT_ALLOWED_FOR_CAPABILITY', { capabilityId: rawTask.capabilityId, type: entity.type });
       }
+      if (!/^[a-z][a-z0-9_]{0,79}$/.test(entity.type)) return failure('INVALID_ENTITY_TYPE');
       if (!validateSpan(entity.evidence, message)) {
         const span = isRecord(entity.evidence) ? entity.evidence : null;
         const offsetsValid = !!span && isInteger(span.start) && isInteger(span.end) &&
@@ -164,7 +162,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
 
     tasks.push(Object.freeze({
       taskId: rawTask.taskId,
-      intent: rawTask.intent,
+      capabilityId: rawTask.capabilityId,
       evidence: Object.freeze(rawTask.evidence.map((span) => Object.freeze({ ...span }))),
       entities: Object.freeze(entities),
       missing: Object.freeze([...rawTask.missing]),
