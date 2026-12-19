@@ -68,7 +68,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['tests/foodCheckout.test.js', 'tests/foodPricing.test.js', 'tests/paystack-courier-retry.test.js']),
   entry('commerce.delivery', 'Recipient deliveries with encrypted request preparation; live courier quotes, payment, booking and tracking await an authorised provider connection', ['GIFT_OR_DELIVERY_TO_OTHER'],
     ['src/lib/heavyweightGuides.js', 'src/core/adapters/guidedPublicServiceTaskAdapter.js', 'src/core/runtime.js', 'src/transport/aggregator.js'],
-    ['tests/core-v2-runtime.test.js', 'tests/core-v2-guided-public-service-task-adapter.test.js']),
+    ['tests/core-v2-runtime.test.js']),
   entry('food.payments_refunds', 'Food payment settlement, refunds and reconciliation', ['FOOD_GROCERY_ORDER', 'MONEY_PAYMENTS'],
     ['src/core/payments/foodPaymentSettlement.js', 'src/core/payments/foodRefunds.js', 'src/core/payments/foodSettlementReconciliation.js', 'src/core/payments/foodSplitEvidence.js', 'src/commerce/foodPaymentSettlement.js', 'src/commerce/foodRefunds.js', 'src/commerce/foodSettlementReconciliation.js', 'src/payments/paystack.js'],
     ['tests/foodPaymentSettlement.test.js', 'tests/foodRefunds.test.js', 'tests/foodSettlementReconciliation.test.js']),
