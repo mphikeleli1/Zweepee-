@@ -150,14 +150,47 @@ function makeDb() {
                 Object.assign(row, { status: 'COMPLETED', processing_token: null, completed_at: completedAt, updated_at: updatedAt });
                 return { success: true, meta: { changes: 1 } };
               }
-              if (query.includes('SET processing_phase=CASE') && query.includes('whatsapp_inbound_events')) {
-                const [phase, updatedAt, provider, messageId, token] = args;
+              if (query.startsWith('UPDATE whatsapp_inbound_events') && query.includes("SET status = 'COMPLETED'")) {
+                const [resultCiphertext, completedAt, updatedAt, coreUpdatedAt, provider, messageId,
+                  actorId, messageHash, token, actionProvider, actionMessageId] = args;
+                const row = inboundEvents.get(provider + ':' + messageId);
+                const unresolved = [...inboundActions.values()].some(action =>
+                  action.provider === actionProvider && action.messageId === actionMessageId &&
+                  ['PROCESSING', 'UNCERTAIN'].includes(action.status)
+                );
+                if (!row || row.actor_id !== actorId || row.core_message_hash !== messageHash ||
+                    row.status !== 'PROCESSING' || row.processing_token !== token || unresolved) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                Object.assign(row, { status: 'COMPLETED', core_result_json: resultCiphertext,
+                  core_prepared_result_json: null, processing_token: null, completed_at: completedAt,
+                  updated_at: updatedAt, core_updated_at: coreUpdatedAt });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('UPDATE whatsapp_inbound_events') && query.includes('SET processing_phase=CASE')) {
+                const [phase, timestamp, provider, messageId, token] = args;
                 const row = inboundEvents.get(provider + ':' + messageId);
                 if (!row || row.status !== 'PROCESSING' || row.processing_token !== token) {
                   return { success: true, meta: { changes: 0 } };
                 }
                 if (row.processing_phase !== 'SIDE_EFFECT') row.processing_phase = phase;
-                row.updated_at = updatedAt;
+                row.updated_at = timestamp;
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (query.startsWith('UPDATE whatsapp_inbound_events') && query.includes('SET processing_phase = CASE')) {
+                const [phase, phaseAgain, phaseValue, sideEffectPhase, sideEffectAt, timestamp,
+                  coreUpdatedAt, provider, messageId, actorId, messageHash, token] = args;
+                const row = inboundEvents.get(provider + ':' + messageId);
+                if (!row || row.actor_id !== actorId || row.core_message_hash !== messageHash ||
+                    row.status !== 'PROCESSING' || row.processing_token !== token) {
+                  return { success: true, meta: { changes: 0 } };
+                }
+                if (row.processing_phase !== 'SIDE_EFFECT') row.processing_phase = phaseValue;
+                if (sideEffectPhase === 'SIDE_EFFECT' && row.side_effect_started_at == null) {
+                  row.side_effect_started_at = sideEffectAt;
+                }
+                row.updated_at = timestamp;
+                row.core_updated_at = coreUpdatedAt;
                 return { success: true, meta: { changes: 1 } };
               }
               if (query.startsWith('INSERT OR IGNORE INTO whatsapp_inbound_rejections')) {
@@ -3039,8 +3072,8 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
 });
 
 
-test('real Worker claim hands an unsupported Core NSFAS request back to the legacy Rule Book without a second claim', async () => {
-  const message = 'My NSFAS application was rejected';
+test('real Worker claim hands a genuinely disabled Core insurance capability back without a second claim', async () => {
+  const message = 'Help me compare insurance options';
   const db = makeDb();
   const coreCalls = { bind: 0, complete: 0, recovery: 0, prepared: 0, interpreter: 0 };
   let coreResult = null;
@@ -3048,8 +3081,8 @@ test('real Worker claim hands an unsupported Core NSFAS request back to the lega
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: completedState(),
-    aiResults: [coreEnvelope(message, 'NSFAS')],
-    messageId: 'worker-core-nsfas-handoff-001',
+    aiResults: [coreEnvelope(message, 'INSURANCE')],
+    messageId: 'worker-core-insurance-handoff-001',
     db,
     useCoreInterpreter: true,
     coordinateCoreInboundForTest: async ({
@@ -3104,6 +3137,7 @@ test('real Worker claim hands an unsupported Core NSFAS request back to the lega
         legacyJourneyContextPresent
       });
       assert.equal(coreResult.code, 'CAPABILITY_UNAVAILABLE');
+      assert.equal(coreResult.intent, 'INSURANCE');
       assert.equal(coreResult.handoffToWorker, true);
       return coreResult;
     }
@@ -3117,7 +3151,7 @@ test('real Worker claim hands an unsupported Core NSFAS request back to the lega
   assert.equal(coreCalls.interpreter, 0, 'the Worker bridge envelope must be reused exactly');
   assert.equal(coreResult.handoffToWorker, true);
 
-  const inbound = db.inboundEvents.get('GREEN_API:worker-core-nsfas-handoff-001');
+  const inbound = db.inboundEvents.get('GREEN_API:worker-core-insurance-handoff-001');
   assert.equal(inbound.status, 'COMPLETED', 'the existing Worker route must perform the final acknowledgement');
   assert.ok(inbound.core_message_hash, 'Core hash must be attached to the original Worker event');
   assert.equal(inbound.core_result_json, undefined);
