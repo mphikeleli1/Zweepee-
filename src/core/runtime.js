@@ -100,9 +100,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
   const conversation = createConversationAdapter({ taskStore, journeyStore });
   const clarification = createClarificationAdapter({ taskStore });
-  // Compose the existing encrypted D1 project application service when the
-  // host supplies its trusted workspace-to-organisation authority resolver.
-  // The resolver is server configuration, never a user/message-selected value.
+  // Compose the existing encrypted D1 project application service only when
+  // the host supplies a trusted workspace authority source: either the D1
+  // binding service or an explicit resolver. Messages never define authority.
   const suppliedWorkspaceAuthorityResolver = projectWorkspaceAuthority
     ? projectWorkspaceAuthority.resolveWorkspaceAuthorityContext
     : resolveWorkspaceAuthorityContext;
