@@ -114,18 +114,37 @@ export function createCore3D1Ports(db, { leaseMs = 120000, clock = () => Date.no
         ? { ok: true } : fail('APPROVAL_ALREADY_EXISTS');
     },
 
-    async consumeExact({ actorId, approvalId, taskHash, now = clock() }) {
-      if (!actorId || !approvalId || !/^[a-f0-9]{64}$/.test(taskHash || '')) {
-        return fail('APPROVAL_IDENTITY_INVALID');
+    async consumeExactBatch(requests) {
+      if (!Array.isArray(requests) || requests.length < 1 || requests.length > 12) {
+        return fail('APPROVAL_BATCH_INVALID');
       }
-      const result = await db.prepare(`
+      const now = requests[0]?.now ?? clock();
+      const seen = new Set();
+      for (const item of requests) {
+        const key = String(item?.actorId) + '\\u0000' + String(item?.approvalId);
+        if (!item?.actorId || !item?.approvalId ||
+            !/^[a-f0-9]{64}$/.test(item?.taskHash || '') ||
+            item.now !== now || seen.has(key)) return fail('APPROVAL_BATCH_INVALID');
+        seen.add(key);
+      }
+      const tuple = '(actor_id=? AND approval_id=? AND task_hash=? AND expires_at>?)';
+      const disjunction = requests.map(() => tuple).join(' OR ');
+      const values = [];
+      for (const item of requests) values.push(item.actorId,item.approvalId,item.taskHash,now);
+      const statement = `
         UPDATE core_v3_approvals
         SET status='CONSUMED',consumed_at=?
-        WHERE actor_id=? AND approval_id=? AND task_hash=?
-          AND status='PENDING' AND expires_at>?
-      `).bind(now,actorId,approvalId,taskHash,now).run();
-      return Number(result?.meta?.changes || 0) === 1
-        ? { ok: true } : fail('APPROVAL_NOT_VALID_FOR_EXACT_ACTION');
+        WHERE status='PENDING' AND (${disjunction})
+          AND (
+            SELECT COUNT(*) FROM core_v3_approvals
+            WHERE status='PENDING' AND (${disjunction})
+          )=?
+      `;
+      const result = await db.prepare(statement)
+        .bind(now,...values,...values,requests.length).run();
+      return Number(result?.meta?.changes || 0) === requests.length
+        ? { ok: true }
+        : fail('APPROVAL_NOT_VALID_FOR_EXACT_PLAN');
     }
   });
 
