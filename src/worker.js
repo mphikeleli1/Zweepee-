@@ -4755,29 +4755,26 @@ const worker = {
           headers: { 'Content-Type': 'application/json' } });
       }
 
-      // Do not create generic ledger entries here: the old 70/30 split was
-      // unrelated to actual order terms and could fabricate settlement records.
-      if (txId.includes('concierge')) {
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
-        const flightScreen = await sessionEngine.processConciergePaymentWebhook({
-          reference: txId,
-          amountCents,
-          gateway: 'PAYSTACK',
-          isSuccess: true
-        });
-
-        await idempotency.complete(`paystack_${eventId}`, { processed: true, flightScreen });
-        return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
-      }
+      // The legacy flight-screen callback is intentionally isolated. A
+      // payment reference containing "concierge" is not sufficient authority
+      // to advance a flight journey, and this webhook no longer calls
+      // WhatsAppSessionEngine.processConciergePaymentWebhook(). Until flight
+      // checkout has its own Core action and verified payment contract, keep
+      // such charges quarantined for reconciliation rather than silently
+      // falling back to the legacy session engine.
+      const legacyFlightReference = /concierge/i.test(txId);
+      const reconciliationNote = legacyFlightReference
+        ? 'Legacy flight-screen Paystack callback is disabled pending a Core-owned flight checkout and verified payment contract.'
+        : 'Verified Paystack payment has no matching internal order or supported payment route.';
 
       // A genuine successful charge with no matching internal order is not
       // silently discarded. Persist a minimal reconciliation record before
       // acknowledging Paystack; never call it an internally recorded payment.
       await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-        (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at)
-        VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?)
+        (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+        VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
         ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-        .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now()).run();
+        .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(), reconciliationNote).run();
       await idempotency.complete(`paystack_${eventId}`, {
         processed: true, paymentRecorded: false, reconciliationRequired: true
       });
