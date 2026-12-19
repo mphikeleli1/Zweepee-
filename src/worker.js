@@ -544,8 +544,9 @@ const worker = {
     // TradeSafe is the only marketplace escrow authority. This endpoint mirrors
     // signed-by-secret provider state into the marketplace transaction record;
     // it never receives, stores or moves customer funds.
-    if (path === '/api/v1/marketplace/tradesafe/callback' && method === 'POST') {
-      const suppliedSecret = request.headers.get('x-tradesafe-webhook-secret') || '';
+    const tradeSafeCallbackPath = path.match(/^\\/api\\/v1\\/marketplace\\/tradesafe\\/callback(?:\\/([^/]+))?$/);
+    if (tradeSafeCallbackPath && method === 'POST') {
+      const suppliedSecret = request.headers.get('x-tradesafe-webhook-secret') || tradeSafeCallbackPath[1] || '';
       if (!verifyTradeSafeCallbackSecret(env?.TRADESAFE_WEBHOOK_SECRET, suppliedSecret)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
@@ -576,10 +577,15 @@ const worker = {
           status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
         });
       }
+      if (typeof providerTransaction?.state !== 'string' || !providerTransaction.state) {
+        return new Response(JSON.stringify({ error:'TradeSafe authoritative transaction state is missing.' }), {
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
+        });
+      }
       const result = await store.recordTradeSafeCallback({
         providerTransactionId: payload.id,
         reference: payload.reference,
-        state: payload.state,
+        state: providerTransaction.state,
         updatedAt: payload.updated_at,
         allocations: Array.isArray(providerTransaction.allocations) ? providerTransaction.allocations : []
       });
