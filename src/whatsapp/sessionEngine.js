@@ -5898,7 +5898,7 @@ export class WhatsAppSessionEngine {
     if (this.marketplaceTransactions && this.marketplaceFulfillment &&
         session.step !== 'AWAITING_P2P_TRANSACTION_CHAT') {
       const decisionText = String(text || '').trim().toUpperCase();
-      const explicitDecision = decisionText.match(/^(ACCEPT|DISPUTE)\\s+(MPT-[A-Z0-9-]{12,80})$/);
+      const explicitDecision = decisionText.match(/^(ACCEPT|DISPUTE)\s+(MPT-[A-Z0-9-]{12,80})$/);
       const pendingDecision = /^(ACCEPT|DISPUTE)$/.test(decisionText)
         ? decisionText : null;
       const transactionId = explicitDecision?.[2] || (pendingDecision ? session.marketplacePendingTransactionId : null);
