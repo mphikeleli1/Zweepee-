@@ -43,7 +43,7 @@ test('airtime activity is not misrepresented as income or repayment behaviour', 
   const profile = buildEconomicEvidenceProfile([{ attributes: { economicEvent: event } }]);
   assert.equal(profile.eventCount, 1);
   assert.equal(profile.counts.AIRTIME_PURCHASE, 1);
-  assert.equal(profile.totalsMinorByCurrency.ZAR, 2500);
+  assert.equal(profile.totalsMinorByTypeAndCurrency['AIRTIME_PURCHASE:ZAR'], 2500);
   assert.equal(profile.verifiedPaymentCommitments, 0);
   assert.equal(profile.creditScore, null);
 });
