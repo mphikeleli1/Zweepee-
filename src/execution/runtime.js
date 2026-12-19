@@ -66,6 +66,7 @@ export function createUniversalExecutionRuntime(env) {
       ? new ExecutionService({ registry, store: new D1ExecutionStore(env.DB, env.EXECUTION_DATA_ENCRYPTION_KEY) })
       : null,
     googleOAuth,
-    stitchPayments
+    stitchPayments,
+    paystackFoodCheckout
   };
 }
