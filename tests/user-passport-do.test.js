@@ -122,6 +122,7 @@ test('personal vault PIN verification rate-limits repeated failures', async () =
   const state = makeVaultState();
   const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789', DB: makeMemoryDb() });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'accept_memory_consent' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719', ownerId: '27820000000' });
 
@@ -140,3 +141,20 @@ test('personal vault PIN verification rate-limits repeated failures', async () =
 
 
 
+
+
+test('declining personal memory keeps records off while allowing PIN protection', async () => {
+  const state = makeVaultState();
+  const db = makeMemoryDb();
+  const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789', DB: db });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  const declined = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'decline_memory_consent' });
+  assert.equal((await declined.json()).memoryEnabled, false);
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
+  const confirmed = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719', ownerId: '27820000000' });
+  const result = await confirmed.json();
+  assert.equal(result.success, true);
+  assert.equal(result.enabled, false);
+  assert.equal(db.writes.some(item => item.sql.includes('INSERT INTO mrai_memory_consents')), false);
+  assert.ok(state.values.get('vault_security').pinHash);
+});
