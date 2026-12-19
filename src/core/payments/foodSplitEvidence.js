@@ -51,3 +51,13 @@ export function getFoodPaymentSettlementEvidence(order, paymentData) {
     paystackFeeCents: fee
   };
 }
+
+export function isValidPaystackSuccessEvent(payload) {
+  return payload?.event === 'charge.success' &&
+    typeof payload?.data?.reference === 'string' && payload.data.reference.trim().length > 0 &&
+    Number.isSafeInteger(payload?.data?.amount) && payload.data.amount > 0 &&
+    String(payload?.data?.currency || '').toUpperCase() === 'ZAR' &&
+    payload?.data?.status === 'success' &&
+    ((Number.isSafeInteger(payload?.data?.id) && payload.data.id > 0) ||
+      (typeof payload?.data?.id === 'string' && /^[1-9][0-9]{0,19}$/.test(payload.data.id)));
+}
