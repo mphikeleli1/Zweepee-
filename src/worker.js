@@ -1232,7 +1232,7 @@ const worker = {
         }
         // Core 3 canary actors remain isolated before transcription, media handling,
         // interpretation, session access or any legacy domain dispatch. Keep the inbound
-        // claim RETRYABLE: inboundResponse() would incorrectly mark this 503 as completed.
+        // claim RETRYABLE: the normal completion wrapper would mark this 503 as completed.
         if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS)) {
           console.error('[core3-rollout] canary actor blocked: production runtime is not yet wired');
           await failWhatsAppInboundEvent(
