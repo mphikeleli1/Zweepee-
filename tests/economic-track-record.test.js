@@ -60,11 +60,13 @@ test('only provider-confirmed rent payments with due and paid dates contribute t
   assert.equal(profile.creditScoreStatus, 'NOT_CALCULATED');
 });
 
-test('economic record rejects a source type that could falsely claim verification', async () => {
+test('user-supplied text cannot promote an event to provider-confirmed evidence', async () => {
+  const saved = [];
   const track = createEconomicTrackRecord({
-    memoryStore: { async remember() { throw new Error('should not write'); }, async list() { return []; } },
+    memoryStore: { async remember(actor, fact) { saved.push(fact); return { ok: true }; }, async list() { return []; } },
     now: () => NOW
   });
-  const result = await track.record('27820000000', payment({ sourceType: 'SYSTEM_VERIFIED' }));
-  assert.equal(result.ok, false);
+  await track.record('27820000000', payment({ sourceType: 'PAYMENT_PROVIDER' }));
+  assert.equal(saved[0].attributes.economicEvent.evidenceStatus, 'USER_DECLARED');
+  assert.equal(saved[0].status, 'USER_PROVIDED');
 });
