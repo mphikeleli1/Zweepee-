@@ -465,6 +465,49 @@ test('a clear personal life event is saved to the encrypted user-owned memory va
   assert.match(result.outbound.at(-1)?.body?.message || '', /remember that/i);
 });
 
+test('a user-declared rent payment is saved as structured economic evidence, not provider-verified proof', async () => {
+  const db = makeDb();
+  const senderNamespace = makeSenderNamespace({ vaultReady: true, db });
+  const message = 'I paid R6,500 rent';
+  const span = value => {
+    const start = message.indexOf(value);
+    assert.notEqual(start, -1);
+    return { start, end: start + value.length, text: value };
+  };
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: {},
+    senderNamespace,
+    db,
+    useCoreInterpreter: true,
+    aiResults: [{
+      schemaVersion: '2.0',
+      interpretationId: 'worker-economic-memory',
+      language: 'en',
+      tasks: [{
+        taskId: 'economic-memory-1',
+        intent: 'PERSONAL_MEMORY',
+        evidence: [span(message)],
+        entities: [
+          { type: 'subject', value: 'I', evidence: span('I') },
+          { type: 'category', value: 'ECONOMIC_ACTIVITY', evidence: span('rent') },
+          { type: 'event_type', value: 'rent', evidence: span('rent') },
+          { type: 'amount', value: 'R6,500', evidence: span('R6,500') }
+        ],
+        missing: [],
+        confidence: 0.97
+      }],
+      journey: { disposition: 'NONE' }
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.result.success, true);
+  assert.equal(db.memoryRows.size, 1);
+  const memory = [...db.memoryRows.values()][0];
+  assert.match(memory.payload_ciphertext, /^mem:v1:/);
+  assert.equal(memory.payload_ciphertext.includes('6500'), false);
+});
+
 test('Google connection confirmation reports every selected service and any missing grants', () => {
   const allGranted = buildGoogleConnectionResultMessage({
     email: 'owner@example.com',
