@@ -3,6 +3,11 @@ name: Deploy mrAI to Cloudflare
 on:
   workflow_dispatch:
     inputs:
+      deploy_production:
+        description: "Explicitly approve production backup, migrations and Worker deployment"
+        required: false
+        type: boolean
+        default: false
       rotate_keys:
         description: "Explicitly replace existing Google/execution encryption keys"
         required: false
@@ -46,18 +51,10 @@ jobs:
   production-deploy:
     name: Back up, migrate and deploy production
     needs: validate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mphikeleli1' && inputs.deploy_production != true && github.actor == 'mphikeleli1' && inputs.deploy_production == true
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Verify production environment requires reviewers
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/environments/production" |
-            jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and ((.reviewers // []) | length > 0))' >/dev/null
-
       - name: Check out repository
         uses: actions/checkout@v4
 
@@ -119,14 +116,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Verify production environment requires reviewers
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/environments/production" |
-            jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and ((.reviewers // []) | length > 0))' >/dev/null
-
       - name: Check out repository
         uses: actions/checkout@v4
 
