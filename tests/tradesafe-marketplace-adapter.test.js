@@ -66,7 +66,7 @@ test('TradeSafe transaction and hosted checkout use the sandbox provider', async
     parties:{ create:[{ token:'buyer-token', role:'BUYER' },{ token:'seller-token', role:'SELLER' }] }
   });
   assert.equal(tx.id,'ts-tx-1');
-  const url = await client.createCheckoutLink(tx.id,{ paymentMethods:['EFT','OZOW'] });
+  const url = await client.createCheckoutLink(tx.id);
   assert.equal(url,'https://pay-sandbox.tradesafe.dev/checkout/test-link');
   assert.equal(calls.filter(c=>c.url.includes('/oauth/token')).length,1);
 });
