@@ -14,6 +14,30 @@ test('renders a durable onboarding question without exposing internal task data'
   assert.equal(reply.text.includes('27820000000'), false);
 });
 
+test('renders the durable Core greeting adapter response', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true,
+    outcome: 'CORE_GREETING_PREPARED',
+    startedTask: {
+      response: { kind: 'CORE_GREETING_RESPONSE', text: 'Hello from mrAI.' }
+    }
+  });
+  assert.equal(reply.text, 'Hello from mrAI.');
+  assert.equal(reply.outcome, 'CORE_GREETING_PREPARED');
+});
+
+test('renders the durable Core clarification adapter response', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true,
+    outcome: 'CORE_CLARIFICATION_PREPARED',
+    startedTask: {
+      response: { kind: 'CORE_CLARIFICATION_PROMPT', text: 'What would you like to achieve?' }
+    }
+  });
+  assert.equal(reply.text, 'What would you like to achieve?');
+  assert.equal(reply.outcome, 'CORE_CLARIFICATION_PREPARED');
+});
+
 test('fails safely when a recognised capability has no deterministic adapter', () => {
   const reply = renderWhatsAppCoreOutcome({
     ok: false, code: 'CAPABILITY_ADAPTER_UNAVAILABLE'
