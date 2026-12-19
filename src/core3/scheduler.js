@@ -70,8 +70,16 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
             throw new Error("CORE3_SCHEDULER_OPERATION_KEY_INVALID");
           }
           staged.push({taskId:item.taskId,status:"PREPARED",operationKey:operation.operationKey});
-        } catch (_) {
-          staged.push({taskId:item.taskId,status:"BLOCKED",code:"TASK_STAGING_FAILED"});
+        } catch (error) {
+          const failureCode = typeof error?.code === "string" && /^CORE3_[A-Z0-9_]+$/.test(error.code)
+            ? error.code
+            : typeof error?.message === "string" && /^CORE3_[A-Z0-9_]+$/.test(error.message)
+              ? error.message
+              : "TASK_STAGING_FAILED";
+          // Losing the actor's lease/fence is not a task-local failure. Stop the
+          // whole pass immediately so no later task can run under stale ownership.
+          if (/SENDER_LOCK|SENDER_FENCE|OWNERSHIP|FENCE_MISMATCH/.test(failureCode)) throw error;
+          staged.push({taskId:item.taskId,status:"BLOCKED",code:failureCode});
         }
       }
       await assertOwned();
