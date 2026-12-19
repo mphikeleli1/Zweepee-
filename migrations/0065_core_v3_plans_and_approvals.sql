@@ -90,12 +90,14 @@ CREATE TABLE IF NOT EXISTS core_v3_operations (
   task_hash TEXT NOT NULL CHECK (length(task_hash) = 64),
   operation_key TEXT NOT NULL UNIQUE,
   request_hash TEXT NOT NULL CHECK (length(request_hash) = 64),
+  approval_id TEXT,
   status TEXT NOT NULL CHECK (status IN (
     'PREPARED', 'EXECUTING', 'COMPLETED', 'FAILED_FINAL', 'RECOVERY_REQUIRED'
   )),
   request_json TEXT NOT NULL,
   result_json TEXT,
   provider_reference TEXT,
+  last_error_code TEXT,
   attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
   lease_token TEXT,
   lease_expires_at INTEGER,
