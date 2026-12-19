@@ -39,6 +39,10 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
     'button and location messages must not bypass the Core failure gate');
   assert.equal(report.intentGateChecks.sessionHasNoRetiredRawEscrowRelease, true,
     'retired escrow release must not be reachable from raw text or stale buttons');
+  assert.equal(report.intentGateChecks.sessionHasNoUnscopedEmployerCvIngestion, true,
+    'employer CV ingestion must not bypass the candidate-first service boundary');
+  assert.equal(report.intentGateChecks.sessionHasNoFabricatedCameraEvidenceRoute, true,
+    'photo evidence must never be represented as stored or court-ready without a real pipeline');
   assert.equal(report.intentGateChecks.workerDoesNotPersistSessionOrCandidateStateBeforeCore, true);
   assert.equal(report.intentGateChecks.workerCandidateHydrationIsNotPhraseGated, true);
   assert.equal(report.intentGateChecks.workerDocumentIntakeAfterCoreGate, true);
