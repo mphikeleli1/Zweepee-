@@ -135,3 +135,6 @@ The Core 3 branch now contains:
 The new source audit and package scripts are release gates, not evidence of a successful audit. The audit must remain failing until the production Worker is wired to the Core 3 runtime and all legacy decision paths are removed. No service adapter parity, production migration, live D1 validation, CI result, canary or deployment is claimed.
 
 - The durable operation ledger now exposes bounded prepared-operation and recovery queues. Recovery handlers must prove either provider-confirmed completion or provider-confirmed non-execution before changing the durable state. Unknown outcomes remain quarantined; retries are not triggered by a timeout alone.
+
+- A mandatory sender-lock verifier now calls the existing `USER_PASSPORT_DO` lease-verification endpoint and checks the exact token and monotonic fence before interpretation and again before plan persistence. Core 3 cannot rely on a D1 event claim alone while another Worker isolate owns the sender's conversation.
+- A bounded recovery dispatcher now calls only the pinned capability's reconciliation adapter. It may mark an operation completed only with a provider-confirmed result, or requeue only when the provider explicitly confirms no effect occurred. Unknown remains `RECOVERY_REQUIRED`.
