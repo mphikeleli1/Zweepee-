@@ -186,7 +186,7 @@ export class UserPassportDO {
         }
         const suppliedHash = await hashVaultPin(String(body.pin), setup.pendingSalt);
         if (!constantTimeHexEqual(suppliedHash, setup.pendingHash)) {
-          await this.state.storage.put('vault_setup', { step: 'CREATE_PIN', expiresAt: setup.expiresAt });
+          await this.state.storage.put('vault_setup', { step: 'CREATE_PIN', memoryConsent: setup.memoryConsent === true, expiresAt: setup.expiresAt });
           return new Response(JSON.stringify({ success: false, code: 'PIN_DOES_NOT_MATCH' }), { status: 400 });
         }
         const ownerId = String(body.ownerId || '').replace(/[^0-9]/g, '');
