@@ -1,0 +1,252 @@
+/**
+ * Core 3.0 — single-authority inbound orchestration boundary.
+ *
+ * This module has no provider, Worker, database, or AI SDK dependencies.
+ * Interpretation is untrusted input. Only validated plans reach deterministic
+ * capability handlers. A complete multi-intent plan is validated before any
+ * handler is called. Side effects require an approval bound to the exact task.
+ */
+const text = (value, max = 4000) =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+
+const isRecord = value =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+async function sha256(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)]
+    .map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function validateIdentity(event) {
+  if (!isRecord(event) ||
+      !text(event.actorId, 256) ||
+      !text(event.provider, 64) ||
+      !text(event.eventId, 256) ||
+      !Number.isFinite(event.receivedAt) ||
+      event.receivedAt <= 0 ||
+      !isRecord(event.message)) return false;
+  const kind = event.message.kind;
+  if (!['TEXT', 'VOICE_TRANSCRIPT', 'IMAGE', 'DOCUMENT', 'LOCATION', 'BUTTON', 'INTERACTIVE'].includes(kind)) return false;
+  return true;
+}
+
+function validateInterpretation(result, messageText, registry, minimumConfidence) {
+  if (!isRecord(result) || !Array.isArray(result.tasks) || result.tasks.length > 12) {
+    return fail('INTERPRETATION_SCHEMA_INVALID');
+  }
+  const disposition = result.journey?.disposition ?? 'NONE';
+  if (!['NONE', 'ANSWER', 'HELP', 'UNCLEAR'].includes(disposition)) {
+    return fail('JOURNEY_DISPOSITION_INVALID');
+  }
+  if (disposition === 'ANSWER' && result.tasks.length !== 0) {
+    return fail('JOURNEY_ANSWER_MUST_NOT_MIX_WITH_NEW_TASKS');
+  }
+  if (disposition === 'HELP' && result.tasks.length !== 0) {
+    return fail('JOURNEY_HELP_MUST_NOT_ADVANCE_OR_DISPATCH_TASKS');
+  }
+  if (disposition === 'UNCLEAR') {
+    return { ok: true, disposition, tasks: [], clarification: text(result.clarifyingQuestion, 500) };
+  }
+
+  const tasks = [];
+  for (let index = 0; index < result.tasks.length; index += 1) {
+    const proposed = result.tasks[index];
+    if (!isRecord(proposed)) return fail('TASK_SCHEMA_INVALID', { index });
+    const intent = text(proposed.intent, 100);
+    const evidence = text(proposed.evidence, 1000);
+    const confidence = Number(proposed.confidence);
+    if (!intent || !evidence || !messageText.includes(evidence) ||
+        !Number.isFinite(confidence) || confidence < minimumConfidence ||
+        !isRecord(proposed.entities ?? {})) {
+      return fail('TASK_EVIDENCE_OR_CONFIDENCE_INVALID', { index, intent: intent || null });
+    }
+    const capability = registry.getByIntent(intent);
+    if (!capability || capability.availability === 'DISABLED' ||
+        !capability.supportedIntents.includes(intent)) {
+      return fail('CAPABILITY_NOT_AVAILABLE', { index, intent });
+    }
+    const handler = registry.getHandler(intent);
+    if (!handler || typeof handler.prepare !== 'function' ||
+        typeof handler.execute !== 'function') {
+      return fail('DETERMINISTIC_HANDLER_MISSING', { index, intent });
+    }
+    tasks.push(Object.freeze({
+      index, intent, evidence, confidence,
+      entities: Object.freeze({ ...(proposed.entities ?? {}) }),
+      capabilityId: capability.capabilityId,
+      requiresApproval: capability.requiresApproval === true,
+      handler
+    }));
+  }
+  return { ok: true, disposition, tasks,
+    clarification: text(result.clarifyingQuestion, 500) };
+}
+
+/**
+ * Required ports:
+ * - interpreter.interpret(event, context): structured proposal only
+ * - registry.getByIntent(intent), registry.getHandler(intent)
+ * - ledger.claim(identity), ledger.savePlan(identity, plan), ledger.finish(identity, result)
+ * - approvals.consumeExact({actorId, approvalId, taskHash, now}) for side effects
+ *
+ * Handler contract:
+ * - prepare({actorId, task, context}) is side-effect free
+ * - execute({actorId, task, prepared, context}) is deterministic and idempotent
+ */
+export function createCore3Runtime({
+  interpreter,
+  registry,
+  ledger,
+  approvals,
+  clock = () => Date.now(),
+  minimumConfidence = 0.78
+} = {}) {
+  if (!interpreter || typeof interpreter.interpret !== 'function' ||
+      !registry || typeof registry.getByIntent !== 'function' ||
+      typeof registry.getHandler !== 'function' ||
+      !ledger || typeof ledger.claim !== 'function' ||
+      typeof ledger.savePlan !== 'function' ||
+      typeof ledger.finish !== 'function' ||
+      !approvals || typeof approvals.consumeExact !== 'function') {
+    throw new TypeError('Core 3.0 requires interpreter, registry, durable ledger and exact-approval ports');
+  }
+  if (!Number.isFinite(minimumConfidence) || minimumConfidence < 0 || minimumConfidence > 1) {
+    throw new TypeError('minimumConfidence must be between 0 and 1');
+  }
+
+  async function handle(event, context = {}) {
+    if (!validateIdentity(event)) return fail('INBOUND_EVENT_INVALID');
+    const identity = Object.freeze({
+      actorId: text(event.actorId, 256),
+      provider: text(event.provider, 64),
+      eventId: text(event.eventId, 256)
+    });
+    const claim = await ledger.claim(identity);
+    if (!claim?.ok) {
+      if (claim?.duplicate && claim.result) return { ...claim.result, duplicate: true };
+      return fail(claim?.code || 'INBOUND_CLAIM_UNAVAILABLE', { retrySafe: true });
+    }
+
+    const messageText = text(event.message.text, 12000);
+    const interpretation = await interpreter.interpret(event, {
+      actorId: identity.actorId,
+      activeJourney: context.activeJourney ?? null,
+      messageIsUntrustedData: true,
+      instruction: 'Classify and extract only. Never answer, execute, approve, or invent.'
+    });
+    if (!interpretation?.ok) {
+      const result = fail('INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
+      await ledger.finish(identity, result);
+      return result;
+    }
+
+    const validated = validateInterpretation(
+      interpretation.value, messageText, registry, minimumConfidence
+    );
+    if (!validated.ok) {
+      await ledger.finish(identity, validated);
+      return validated;
+    }
+    if (validated.disposition === 'UNCLEAR') {
+      const result = { ok: true, outcome: 'CLARIFICATION_REQUIRED',
+        question: validated.clarification || 'Could you clarify what you would like me to do?' };
+      await ledger.finish(identity, result);
+      return result;
+    }
+    if (validated.disposition === 'HELP' || validated.disposition === 'ANSWER') {
+      if (!context.journeyPort || typeof context.journeyPort[validated.disposition.toLowerCase()] !== 'function') {
+        const result = fail('JOURNEY_PORT_UNAVAILABLE', { retrySafe: true });
+        await ledger.finish(identity, result);
+        return result;
+      }
+      const result = await context.journeyPort[validated.disposition.toLowerCase()]({
+        actorId: identity.actorId, journey: context.activeJourney,
+        answer: interpretation.value.journey?.answer ?? null, event
+      });
+      await ledger.finish(identity, result);
+      return result;
+    }
+
+    // Prepare every task first. No execute() call is allowed until the entire
+    // multi-intent plan has been validated, prepared and durably recorded.
+    const preparedTasks = [];
+    for (const task of validated.tasks) {
+      const prepared = await task.handler.prepare({
+        actorId: identity.actorId, task, context
+      });
+      if (!prepared?.ok) {
+        const result = fail(prepared?.code || 'TASK_PREPARATION_FAILED', {
+          taskIndex: task.index, retrySafe: prepared?.retrySafe === true
+        });
+        await ledger.finish(identity, result);
+        return result;
+      }
+      const taskHash = await sha256(JSON.stringify({
+        actorId: identity.actorId, intent: task.intent,
+        entities: task.entities, prepared: prepared.value ?? null
+      }));
+      preparedTasks.push({ task, prepared: prepared.value ?? null, taskHash });
+    }
+
+    const plan = {
+      version: 1,
+      actorId: identity.actorId,
+      provider: identity.provider,
+      eventId: identity.eventId,
+      createdAt: clock(),
+      tasks: preparedTasks.map(({ task, prepared, taskHash }) => ({
+        index: task.index, intent: task.intent, capabilityId: task.capabilityId,
+        evidence: task.evidence, entities: task.entities,
+        prepared, taskHash, requiresApproval: task.requiresApproval
+      }))
+    };
+    const saved = await ledger.savePlan(identity, plan);
+    if (!saved?.ok) {
+      const result = fail('DURABLE_PLAN_SAVE_FAILED', { retrySafe: true });
+      await ledger.finish(identity, result);
+      return result;
+    }
+
+    const outcomes = [];
+    for (const item of preparedTasks) {
+      if (item.task.requiresApproval) {
+        const approvalId = text(context.approvalIds?.[item.task.index], 256);
+        if (!approvalId) {
+          outcomes.push({ index: item.task.index, intent: item.task.intent,
+            status: 'AWAITING_EXACT_APPROVAL', taskHash: item.taskHash });
+          continue;
+        }
+        const approved = await approvals.consumeExact({
+          actorId: identity.actorId, approvalId,
+          taskHash: item.taskHash, now: clock()
+        });
+        if (!approved?.ok) {
+          outcomes.push({ index: item.task.index, intent: item.task.intent,
+            status: 'APPROVAL_REJECTED' });
+          continue;
+        }
+      }
+      const executed = await item.task.handler.execute({
+        actorId: identity.actorId, task: item.task,
+        prepared: item.prepared, context, idempotencyKey: item.taskHash
+      });
+      outcomes.push({
+        index: item.task.index, intent: item.task.intent,
+        status: executed?.ok ? 'COMPLETED' : 'OUTCOME_UNCERTAIN',
+        result: executed?.ok ? (executed.value ?? null) : null,
+        code: executed?.ok ? null : (executed?.code || 'EXECUTION_OUTCOME_UNCERTAIN')
+      });
+      if (!executed?.ok && executed?.retrySafe !== true) break;
+    }
+    const result = { ok: true, outcome: 'PLAN_PROCESSED',
+      planId: saved.planId ?? null, tasks: outcomes };
+    await ledger.finish(identity, result);
+    return result;
+  }
+
+  return Object.freeze({ handle });
+}
