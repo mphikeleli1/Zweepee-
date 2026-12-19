@@ -2598,7 +2598,8 @@ export class WhatsAppSessionEngine {
     // First-contact PIN prompt. Users may defer setup, but private records remain
     // inaccessible until they create and verify their own PIN.
     if (this.vaultPinGuard && !vaultSession.vaultPinOnboardingChecked &&
-        !vaultSession.vaultPinSetupPending && !vaultSession.vaultPinVerifyPending) {
+        !vaultSession.vaultPinSetupPending && !vaultSession.vaultPinVerifyPending &&
+        !hasInterruptibleSessionJourney(vaultSession)) {
       const isSetupRequest = /^(?:set up my pin|set my vault pin|create my vault pin)[.! ]*$/i.test(vaultText);
       const isDeferral = /^(?:later|not now|skip for now)[.! ]*$/i.test(vaultText);
       if (isDeferral) {
