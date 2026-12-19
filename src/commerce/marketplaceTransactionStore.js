@@ -462,8 +462,9 @@ export function createMarketplaceTransactionStore(db, {
       if (!current) return fail('MARKETPLACE_TRANSACTION_NOT_FOUND');
       const event = await appendEvent({ transactionId,eventType,source:'COURIER',sourceEventId:providerEventId,details });
       if (!event.ok) return event;
-      const nextStatus = eventType === 'DELIVERED' ? 'INSPECTION'
-        : ['LOST','DAMAGED'].includes(eventType) ? 'DISPUTED' : null;
+      // Delivery evidence can open inspection locally. Loss/damage must not
+      // mark a deal disputed until TradeSafe confirms the dispute transition.
+      const nextStatus = eventType === 'DELIVERED' ? 'INSPECTION' : null;
       if (!nextStatus) return { ok:true,eventId:event.eventId,status:current.status };
       const allowed = {
         DISPATCHED:['INSPECTION','DISPUTED'],
