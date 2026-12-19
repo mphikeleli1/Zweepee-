@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createCore3Orchestrator } from "../src/core3/orchestrator.js";
 import { validateInterpretationEnvelope } from "../src/core/interpretation/validator.js";
 
-function fixture({ journeyAdapters } = {}) {
+function fixture({ journeyAdapters, replayedAdvance = null } = {}) {
   const event = {
     provider:"GREEN_API",eventId:"evt-1",actorId:"actor-1",claimToken:"claim-1",
     senderLock:{token:"lock-1",fence:1},message:{kind:"TEXT",text:"Busani"}
@@ -30,7 +30,7 @@ function fixture({ journeyAdapters } = {}) {
     senderLocks:{assertOwned:async()=>true},
     journeys:{
       load:async()=>summary,
-      findAdvance:async()=>null,
+      findAdvance:async()=>replayedAdvance,
       get:async()=>record,
       advance:async(input)=>{calls.advances.push(input);return {status:"ACTIVE",version:5,questionId:"location"};}
     },
@@ -72,4 +72,17 @@ test("Core 3 fails closed when no journey adapter is registered",async()=>{
   assert.equal(result.code,"JOURNEY_ADAPTER_NOT_REGISTERED");
   assert.equal(calls.advances.length,0);
   assert.equal(calls.clarifications[0].code,"JOURNEY_ADAPTER_NOT_REGISTERED");
+});
+
+
+test("Core 3 returns the persisted journey response on replay without reinterpreting or advancing again",async()=>{
+  const replayedAdvance={
+    status:"JOURNEY_ADVANCED",journeyId:"journey-1",version:5,
+    questionId:"location",response:"Where are you based?",replay:true
+  };
+  const {event,orchestrator,calls}=fixture({replayedAdvance});
+  const result=await orchestrator.plan(event);
+  assert.deepEqual(result,replayedAdvance);
+  assert.equal(calls.advances.length,0);
+  assert.equal(calls.clarifications.length,0);
 });
