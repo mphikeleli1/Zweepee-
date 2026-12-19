@@ -38,6 +38,16 @@ function fakeDb() {
             Object.assign(row,{status,version,question_id,journey_json,updated_at});
             return { meta: { changes: 1 } };
           }
+          if (sql.includes("UPDATE core_v3_journeys") && sql.includes("SET status='ACTIVE'")) {
+            const [version,journey_json,updated_at,actor_id,journey_id,expectedVersion] = values;
+            const row = rows.get(actor_id + ":" + journey_id);
+            if (!row || row.status !== "PARKED" || row.version !== expectedVersion ||
+                [...rows.values()].some(other => other.actor_id === actor_id && other.status === "ACTIVE")) {
+              return { meta: { changes: 0 } };
+            }
+            Object.assign(row,{status:"ACTIVE",version,journey_json,updated_at});
+            return { meta: { changes: 1 } };
+          }
           if (sql.includes("UPDATE core_v3_journeys")) {
             const [status,version,journey_json,updated_at,actor_id,journey_id,expectedVersion] = values;
             const row = rows.get(actor_id + ":" + journey_id);
@@ -115,4 +125,15 @@ test("Core 3 prevents a second active journey for the same actor", async () => {
   const store = createCore3D1JourneyStore(db,{encryptionSecret:secret});
   assert.equal(await store.create(journey()),true);
   assert.equal(await store.create({...journey(),"journeyId":"journey-2"}),false);
+});
+
+test("Core 3 parks and resumes a journey only with the exact current version", async () => {
+  const db = fakeDb();
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,now:()=>500});
+  await store.create(journey());
+  const parked = await store.setStatus({actorId:"actor-1",journeyId:"journey-1",expectedVersion:1,status:"PARKED"});
+  assert.deepEqual(parked,{status:"PARKED",version:2});
+  const resumed = await store.resume({actorId:"actor-1",journeyId:"journey-1",expectedVersion:2});
+  assert.deepEqual(resumed,{status:"ACTIVE",version:3,questionId:"q-1"});
+  await assert.rejects(() => store.resume({actorId:"actor-1",journeyId:"journey-1",expectedVersion:2}),/RESUME_VERSION_CONFLICT/);
 });
