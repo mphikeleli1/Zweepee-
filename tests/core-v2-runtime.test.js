@@ -248,7 +248,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its sixteen implemented capability domains', () => {
+test('Core 2.0 default runtime exposes only its seventeen implemented capability domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
@@ -269,7 +269,8 @@ test('Core 2.0 default runtime exposes only its sixteen implemented capability d
     'services.insurance_navigation',
     'services.legal_navigation',
     'services.sa_administration',
-    'travel.booking'
+    'travel.booking',
+    'trust.disputes'
   ];
   const defaultDomains = DEFAULT_CAPABILITY_REGISTRY.list().map((item) => item.capabilityId).sort();
   const runtimeDomains = runtime.capabilityRegistry.list();
@@ -289,7 +290,9 @@ test('Core 2.0 default runtime exposes only its sixteen implemented capability d
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('SMALL_TALK_GREETING').supportedIntents, ['SMALL_TALK_GREETING', 'RESUME_SAVED_TASK']);
   assert.equal(runtime.capabilityRegistry.getByIntent('OTHER').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('OTHER').supportedIntents, ['OTHER']);
-  assert.equal(disabled.length, 10);
+  assert.equal(disabled.length, 9);
+  assert.equal(runtime.capabilityRegistry.getByIntent('COMPLAINT_DISPUTE').supportedIntents.includes('COMPLAINT_DISPUTE'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('SAFETY_SECURITY').supportedIntents.includes('SAFETY_SECURITY'), false);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
