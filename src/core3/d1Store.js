@@ -184,7 +184,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
   }
 
   async function markTaskReady(event, taskId, approvalId = null) {
-    await assertOwned(event);
+    requireOperationEvent(event);
     if (typeof taskId !== "string" || !taskId) throw new Error("CORE3_TASK_ID_REQUIRED");
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
     const task = await db.prepare(`SELECT task_hash,requires_approval,status
@@ -218,7 +218,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
   }
 
   async function createOperation(event, { taskId, capabilityId, request, approvalId = null } = {}) {
-    await assertOwned(event);
+    requireOperationEvent(event);
     if (typeof taskId !== "string" || !taskId || typeof capabilityId !== "string" || !capabilityId) {
       throw new Error("CORE3_OPERATION_IDENTITY_INVALID");
     }
@@ -255,10 +255,8 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
        operation_key,request_hash,approval_id,status,request_json,attempt_count,created_at,updated_at)
       SELECT ?,?,?,?,?,?,?,?,?,?,'PREPARED',?,0,?,?
       FROM core_v3_plan_tasks t
-      JOIN whatsapp_inbound_events e ON e.provider=t.provider AND e.message_id=t.message_id
       WHERE t.provider=? AND t.message_id=? AND t.task_id=? AND t.actor_id=?
         AND t.task_hash=? AND t.capability_id=? AND t.status='READY'
-        AND e.status='PROCESSING' AND e.processing_token=?
         AND (
           (t.requires_approval=0 AND ? IS NULL) OR
           (t.requires_approval=1 AND EXISTS (
@@ -270,7 +268,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         )`)
       .bind(operationId,event.provider,event.eventId,actorDigest,taskId,capabilityId,task.task_hash,
         operationKey,requestHash,approvalId,encryptedRequest,timestamp,timestamp,
-        event.provider,event.eventId,taskId,actorDigest,task.task_hash,capabilityId,event.claimToken,
+        event.provider,event.eventId,taskId,actorDigest,task.task_hash,capabilityId,
         approvalId,actorDigest,approvalId,event.provider,event.eventId,taskId,task.task_hash,now()).run();
     const saved = await db.prepare(`SELECT operation_id,actor_id,task_id,capability_id,task_hash,
         request_hash,approval_id,status,attempt_count FROM core_v3_operations WHERE operation_key=? LIMIT 1`)
