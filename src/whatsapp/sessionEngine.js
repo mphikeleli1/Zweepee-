@@ -6000,10 +6000,9 @@ export class WhatsAppSessionEngine {
           transactionId,actorId:waId,reason:'Buyer cancelled before payment'
         });
         if (!cancelled.ok) return {text:'I could not confirm cancellation with TradeSafe. The transaction remains unchanged; please do not pay its checkout link.'};
-        session.step='STATE_IDLE';
-        delete session.marketplacePendingTransactionId;
+        session.step='AWAITING_P2P_CANCELLATION_CONFIRMATION';
         await this.saveSession(waId,session);
-        return {text:'The TradeSafe transaction cancellation was submitted. Wait for TradeSafe confirmation before treating the deal as cancelled.'};
+        return {text:'The TradeSafe cancellation request was submitted. I will keep this deal reference active until TradeSafe confirms cancellation or refund. Reply CHECK to check again; do not pay the checkout link.'};
       }
       if (decision!=='PAY') return {text:'Reply PAY to open TradeSafe checkout, CHAT to message the seller privately, or CANCEL to cancel this deal.'};
       const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
