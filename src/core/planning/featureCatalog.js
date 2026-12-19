@@ -93,7 +93,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
   entry('google.calendar', 'Google Calendar and scheduling workflows', ['WORK_ASSISTANT', 'GOOGLE_ACCOUNT_STATUS', 'GOOGLE_ACCOUNT_CONNECT', 'GOOGLE_CALENDAR'],
     ['src/integrations/googleWorkspace.js', 'src/commerce/tripManagement.js', 'src/lib/accommodationRuleBook.js'],
     ['tests/google-workspace.test.js', 'tests/scheduled-jobs.test.js']),
-  entry('payments.rails', 'Paystack, PayFast and PayShap payment workflows', ['MONEY_PAYMENTS'],
+  entry('payments.rails', 'Payment and bill preparation with Paystack, PayFast and PayShap provider handoff; generic transfers and settlement are not enabled', ['MONEY_PAYMENTS'],
     ['src/payments/paystack.js', 'src/payments/payfast.js', 'src/payments/payshap.js'],
     ['tests/payshap.test.js', 'tests/paystack-courier-retry.test.js', 'tests/execution.test.js']),
   entry('transport.ground', 'Transport discovery, multi-stop trips and provider aggregation', ['MOVING_TRANSPORT', 'TRAVEL_BOOKING'],
