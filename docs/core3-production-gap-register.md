@@ -26,6 +26,7 @@ Status: OPEN. This register is a release blocker list, not a claim of production
 - Branch is based directly on production `main` at `21bf80b5bd3bb4198c113835b77d9fa35abf38c4`.
 - Core 3 foundation modules, migration, focused tests, and static release audit exist on the branch.
 - Production Worker has not been switched to Core 3; no PR has been merged and no deployment is claimed.
+- A fail-closed Worker rollout guard now blocks exact allowlisted Core 3 canary actors before `WhatsAppSessionEngine` construction and returns retryable `CORE3_RUNTIME_NOT_READY`; it prevents those actors from falling through to the legacy interpreter while the production runtime is incomplete. This is an isolation guard, **not** the Core 3 ingress integration. The Worker still uses the legacy path for non-canary actors.
 - Expired execution-lease promotion is now scoped to the actor whose sender fence is held; the executor rejects unscoped recovery requests. Focused regression coverage was added, but has not been executed.
 - The first runtime-assembly inspection exposed a missing `dispatchPending()` executor method, which made scheduler construction fail. The durable outbox dispatcher is now implemented; sender-fence callbacks are required and rechecked before operation claims, provider execution, reconciliation and scheduler staging. Regression tests were added but not executed.
 - Automated tests and migration validation have not been executed in this environment.
