@@ -495,6 +495,58 @@ test('explicit resume restores the saved session journey without treating the co
 });
 
 
+test('resuming with multiple saved session journeys asks for a choice without changing either checkpoint', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    parkedSessionJourneys: [
+      { fields: { restaurantMenuStep: 'ITEMS', restaurantMenuDraft: { restaurantName: 'First Restaurant' } }, pausedAt: 100, taskSummary: 'Food order at First Restaurant' },
+      { fields: { googleDocDraft: { step: 'body', title: 'Second document' } }, pausedAt: 200, taskSummary: 'Google document: Second document' }
+    ]
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  const resumeText = 'resume previous task';
+  cacheTask(engine, resumeText, 'RESUME_SAVED_TASK');
+  const result = await engine.handleIncomingMessage('27820000000', resumeText);
+  assert.match(result.text, /more than one saved task/i);
+  assert.match(result.text, /1\. Food order at First Restaurant/);
+  assert.match(result.text, /2\. Google document: Second document/);
+  assert.equal(session.parkedSessionJourneys.length, 2);
+  assert.equal(session.restaurantMenuStep, undefined);
+  assert.equal(session.googleDocDraft, undefined);
+  assert.equal(session.pendingSessionJourneySelection.choices.length, 2);
+});
+
+test('Core-authorised numbered selection restores only the chosen saved session journey', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    pendingSessionJourneySelection: { createdAt: 300, choices: [
+      { value: '1', index: 0, pausedAt: 100, taskSummary: 'Food order at First Restaurant' },
+      { value: '2', index: 1, pausedAt: 200, taskSummary: 'Google document: Second document' }
+    ] },
+    parkedSessionJourneys: [
+      { fields: { restaurantMenuStep: 'ITEMS', restaurantMenuDraft: { restaurantName: 'First Restaurant' } }, pausedAt: 100, taskSummary: 'Food order at First Restaurant' },
+      { fields: { googleDocDraft: { step: 'body', title: 'Second document' } }, pausedAt: 200, taskSummary: 'Google document: Second document' }
+    ]
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  const choiceText = '2';
+  engine._lastAiInterpretation = { text: choiceText, result: { ok: true, interpretation: {
+    tasks: [],
+    active_journey_response: { is_answer: true, is_help_request: false, evidence: choiceText,
+      answer_value: '2', journey_type: 'saved-session-resume-selection' },
+    clarifying_question: null
+  } } };
+  const result = await engine.handleIncomingMessage('27820000000', choiceText);
+  assert.match(result.text, /previous task has been restored/i);
+  assert.equal(session.googleDocDraft.title, 'Second document');
+  assert.equal(session.restaurantMenuStep, undefined);
+  assert.equal(session.parkedSessionJourneys.length, 1);
+  assert.equal(session.parkedSessionJourneys[0].taskSummary, 'Food order at First Restaurant');
+  assert.equal(session.pendingSessionJourneySelection, undefined);
+});
+
 test('raw resume wording cannot restore a saved journey without Core authorization', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {

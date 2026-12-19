@@ -2661,15 +2661,48 @@ export class WhatsAppSessionEngine {
       task.intent === 'JOB_SEEKING' &&
       typeof task.evidence === 'string' && task.evidence.trim()
     );
+    const activeResponseForResume = gateInterpretation?.interpretation?.active_journey_response || {};
     const isCoreAuthorizedSavedTaskResume = gateTasks.some(task =>
       task.intent === 'RESUME_SAVED_TASK' && task.evidence === gateText
-    ) && gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true &&
-      gateInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
-    if (!buttonPayload && isCoreAuthorizedSavedTaskResume &&
+    ) && activeResponseForResume.is_answer !== true && activeResponseForResume.is_help_request !== true;
+    const isCoreAuthorizedSavedTaskSelection = activeResponseForResume.is_answer === true &&
+      activeResponseForResume.journey_type === 'saved-session-resume-selection';
+    if (!buttonPayload && (isCoreAuthorizedSavedTaskResume || isCoreAuthorizedSavedTaskSelection) &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
-      const parked = gateSession.parkedSessionJourneys.pop();
+      const checkpoints = gateSession.parkedSessionJourneys;
+      let selectedIndex = -1;
+      if (isCoreAuthorizedSavedTaskSelection) {
+        const selection = String(activeResponseForResume.answer_value || '').trim();
+        const expected = gateSession.pendingSessionJourneySelection;
+        const choice = Array.isArray(expected?.choices)
+          ? expected.choices.find(item => String(item.value) === selection)
+          : null;
+        if (choice && Number.isInteger(choice.index) && choice.index >= 0 && choice.index < checkpoints.length) {
+          const candidate = checkpoints[choice.index];
+          if ((Number(candidate?.pausedAt) || null) === choice.pausedAt &&
+              String(candidate?.taskSummary || 'Saved task') === choice.taskSummary) selectedIndex = choice.index;
+        }
+        if (selectedIndex < 0) {
+          return { text: 'I could not match that choice to your saved tasks. Your saved work is unchanged. Please send *resume previous task* again to see the current list.' };
+        }
+      } else if (checkpoints.length > 1) {
+        const choices = checkpoints.map((checkpoint, index) => ({
+          value: String(index + 1), index,
+          pausedAt: Number(checkpoint?.pausedAt) || null,
+          taskSummary: String(checkpoint?.taskSummary || 'Saved task').slice(0, 160)
+        }));
+        gateSession.pendingSessionJourneySelection = { createdAt: Date.now(), choices };
+        await this.saveSession(waId, gateSession);
+        return { text: 'I found more than one saved task. Which one should I restore?\n' +
+          choices.map(choice => `${choice.value}. ${choice.taskSummary}`).join('\n') +
+          '\nReply with the number. Nothing has been changed yet.' };
+      } else {
+        selectedIndex = 0;
+      }
+      const [parked] = checkpoints.splice(selectedIndex, 1);
+      delete gateSession.pendingSessionJourneySelection;
       // If another journey is currently active, checkpoint it before restoring
-      // the older one. Resume is a switch, never a destructive overwrite.
+      // the selected older journey. Resume is a switch, never a destructive overwrite.
       if (hasInterruptibleSessionJourney(gateSession)) {
         const currentFields = {};
         for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {

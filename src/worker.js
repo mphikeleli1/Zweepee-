@@ -1710,6 +1710,17 @@ const worker = {
           delete s.pendingBusinessOperationClarification;
         }
         const activeJourneyContexts = [];
+        if (Array.isArray(s.pendingSessionJourneySelection?.choices) && s.pendingSessionJourneySelection.choices.length) {
+          activeJourneyContexts.push({
+            type: 'saved-session-resume-selection',
+            journeyLabel: 'saved WhatsApp task selection',
+            currentQuestion: 'The user was shown a numbered list of saved tasks and asked which one to restore. Treat the latest message as a selection only if it identifies exactly one listed number. Do not change any saved task until one exact choice is selected.',
+            answerContract: {
+              type: 'choice',
+              values: s.pendingSessionJourneySelection.choices.map(choice => String(choice.value))
+            }
+          });
+        }
         if (s.pendingGoogleCapabilitySelection === true) {
           activeJourneyContexts.push({
             type: 'google-workspace-capability-selection',
@@ -2714,10 +2725,12 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
-        const isCoreAuthorizedSavedTaskResume = frontDoorTasks.some(task =>
+        const resumeJourneyResponse = frontDoorInterpretation?.interpretation?.active_journey_response || {};
+        const isCoreAuthorizedSavedTaskResume = (frontDoorTasks.some(task =>
           task.intent === 'RESUME_SAVED_TASK' && task.evidence === incomingForIntent
-        ) && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true &&
-          frontDoorInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
+        ) && resumeJourneyResponse.is_answer !== true && resumeJourneyResponse.is_help_request !== true) ||
+          (resumeJourneyResponse.is_answer === true &&
+            resumeJourneyResponse.journey_type === 'saved-session-resume-selection');
         if (!buttonPayload && !locationObj && isCoreAuthorizedSavedTaskResume &&
             Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
           if (frontDoorInterpretation?.ok) {
