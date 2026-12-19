@@ -53,6 +53,9 @@ export function renderWhatsAppCoreOutcome(result) {
 
   const detail = questionText(result);
   if (result.ok === true) {
+    if (outcome === 'CLARIFICATION_REQUIRED' && detail) {
+      return { text: detail, handled: true, outcome, retrySafe: false };
+    }
     if (outcome === 'EXPLAIN_PENDING_QUESTION' && detail) {
       return { text: OUTCOME_MESSAGES[outcome] + "\n" + detail, handled: true, outcome, retrySafe: false };
     }
