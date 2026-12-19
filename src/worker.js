@@ -2121,17 +2121,19 @@ const worker = {
                 const dueText = String(entityValue('due_date') || '');
                 const parsedDate = dateText ? Date.parse(dateText) : NaN;
                 const parsedDueDate = dueText ? Date.parse(dueText) : NaN;
-                const occurredAt = Number.isFinite(parsedDate) ? parsedDate : Date.now();
-                const obligationTypes = new Set(['RENT_PAYMENT', 'UTILITY_PAYMENT', 'INVOICE_PAYMENT', 'STOKVEL_CONTRIBUTION']);
+                // An unknown event date stays unknown; the capture date is not
+                // evidence that the purchase, payment or income happened today.
+                const occurredAt = Number.isFinite(parsedDate) ? parsedDate : null;
                 const currencyText = String(entityValue('currency') || '').trim().toUpperCase();
                 const currency = currencyText === 'R' || currencyText === 'RAND' ? 'ZAR' : currencyText || 'ZAR';
                 const economicTrack = createEconomicTrackRecord({ memoryStore });
                 remembered = await economicTrack.record(owner, {
                   eventType, amountMinor, currency, occurredAt,
                   dueAt: Number.isFinite(parsedDueDate) ? parsedDueDate : null,
-                  paidAt: obligationTypes.has(eventType) && Number.isFinite(parsedDueDate) ? occurredAt : null,
+                  // A due date does not prove that a payment was made.
+                  paidAt: null,
                   counterparty: String(entityValue('counterparty') || '').slice(0, 120)
-                }, { sourceType: 'USER_DECLARED', sourceRef: inboundMessageId });
+                }, { sourceRef: inboundMessageId });
               } else {
                 remembered = await memoryStore.remember(owner, {
                   category,
