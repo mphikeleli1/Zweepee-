@@ -41,6 +41,14 @@ test('TradeSafe funding callback automatically books the previously approved cou
   assert.match(dealService,/feeType:'FIXED'/);
 });
 
+test('buyer can accept or dispute from an ordinary WhatsApp session after delivery', () => {
+  assert.match(session,/Delivery decisions must work from any normal WhatsApp session state/);
+  assert.match(session,/explicitDecision = decisionText\.match\(\/\^\(ACCEPT\|DISPUTE\)/);
+  assert.match(session,/getTransactionForActor\(\{transactionId,actorId:waId\}\)/);
+  assert.match(session,/marketplaceFulfillment\.acceptDelivery\(\{transactionId,actorId:waId\}\)/);
+  assert.match(session,/marketplaceFulfillment\.disputeDelivery\(\{transactionId,actorId:waId\}\)/);
+});
+
 test('buyer inspection acceptance and disputes are sent to TradeSafe, never settled by mrAI', () => {
   assert.match(session,/marketplaceFulfillment\.acceptDelivery/);
   assert.match(session,/marketplaceFulfillment\.disputeDelivery/);
