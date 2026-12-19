@@ -22,6 +22,7 @@ import { createD1OrganizationAuthorityStore } from './organizations/d1Organizati
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
+import { createBusinessTradesQuoteJourneyAdapter } from './adapters/businessTradesQuoteJourney.js';
 import { createPersonalProfileReadAdapter } from './adapters/personalProfileReadAdapter.js';
 import { createConversationAdapter } from './adapters/conversationAdapter.js';
 import { createClarificationAdapter } from './adapters/clarificationAdapter.js';
@@ -92,7 +93,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
     taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
   });
-  const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
+  const businessBackOfficeRead = createBusinessBackOfficeReadAdapter({ taskStore, env });
+  const businessBackOffice = createBusinessTradesQuoteJourneyAdapter({ taskStore, journeyStore, readAdapter: businessBackOfficeRead });
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
   const conversation = createConversationAdapter({ taskStore, journeyStore });
   const clarification = createClarificationAdapter({ taskStore });
