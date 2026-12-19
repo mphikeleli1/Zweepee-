@@ -80,12 +80,23 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
           await store.recordClarification(event, { code: "CAPABILITY_UNAVAILABLE", taskIndex: index, intent: task.intent });
           return { status: "NEEDS_CLARIFICATION", code: "CAPABILITY_UNAVAILABLE", taskIndex: index };
         }
-        const preparedResult = await capability.prepare(Object.freeze({
+        const capabilityContext = Object.freeze({
           actorId: event.actorId,
           task: Object.freeze({ ...task }),
           message: Object.freeze({ kind: event.message.kind, text: event.message.text }),
           journey
-        }));
+        });
+        const authorized = await capability.authorize(capabilityContext);
+        if (authorized !== true) {
+          await store.recordClarification(event, { code: "ACTOR_NOT_AUTHORIZED", taskIndex: index });
+          return { status: "NEEDS_CLARIFICATION", code: "ACTOR_NOT_AUTHORIZED", taskIndex: index };
+        }
+        const policyDecision = await capability.policy(capabilityContext);
+        if (!isRecord(policyDecision) || policyDecision.allowed !== true) {
+          await store.recordClarification(event, { code: policyDecision?.code || "POLICY_BLOCKED", taskIndex: index });
+          return { status: "NEEDS_CLARIFICATION", code: policyDecision?.code || "POLICY_BLOCKED", taskIndex: index };
+        }
+        const preparedResult = await capability.prepare(capabilityContext);
         if (!isRecord(preparedResult) || preparedResult.ok !== true || !isRecord(preparedResult.payload)) {
           await store.recordClarification(event, { code: preparedResult?.code || "TASK_PREPARATION_REJECTED", taskIndex: index });
           return { status: "NEEDS_CLARIFICATION", code: preparedResult?.code || "TASK_PREPARATION_REJECTED", taskIndex: index };
