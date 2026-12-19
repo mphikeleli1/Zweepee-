@@ -19,6 +19,8 @@ import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
 import { A2ACommerceEngine } from '../trust/a2aCommerce.js';
 import { P2PCommerceEngine } from '../trust/p2pFeatures.js';
 import { createMarketplaceStore } from '../commerce/marketplaceStore.js';
+import { createMarketplaceTransactionStore } from '../commerce/marketplaceTransactionStore.js';
+import { createTradeSafeClient } from '../commerce/tradesafeMarketplaceAdapter.js';
 import { WhatsAppTransportAdapter } from './transport.js';
 import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
@@ -139,6 +141,9 @@ export class WhatsAppSessionEngine {
     this.p2pEngine = new P2PCommerceEngine(db);
     this.marketplaceStore = db?.prepare && typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string' && env.EXECUTION_DATA_ENCRYPTION_KEY.length >= 32
       ? createMarketplaceStore(db, { encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY }) : null;
+    this.marketplaceTransactions = db?.prepare && typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string' && env.EXECUTION_DATA_ENCRYPTION_KEY.length >= 32
+      ? createMarketplaceTransactionStore(db, { encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY }) : null;
+    this.tradeSafe = createTradeSafeClient(env);
     this.marketplaceTransport = new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API', env);
     this.agentFactory = new AgentFactory(db);
     this.discovery = new NetworkDiscovery();
