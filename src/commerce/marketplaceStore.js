@@ -4,6 +4,7 @@
  * are encrypted at rest and bound to their D1 row identity.
  */
 import { encryptCoreRecord, decryptCoreRecord } from '../core/persistence/encryptedRecord.js';
+import { containsMarketplaceContactDetails } from './marketplaceTransactionStore.js';
 
 const clean = (value, max) => typeof value === 'string'
   ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -38,7 +39,11 @@ function publicListing(row) {
     suburb: row.suburb,
     description: row.description,
     createdAt: row.created_at,
-    expiresAt: row.expires_at
+    expiresAt: row.expires_at,
+    sellerType: row.seller_type || 'INDIVIDUAL',
+    province: row.province || '',
+    city: row.city || '',
+    media: (() => { try { return JSON.parse(row.media_json || '[]'); } catch { return []; } })()
   };
 }
 
@@ -52,13 +57,24 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
   }
 
   return Object.freeze({
-    async createListing({ actorId, title, category, condition, priceCents, suburb, description } = {}) {
+    async createListing({ actorId, title, category, condition, priceCents, suburb, description, sellerType = 'INDIVIDUAL', province = '', city = '', media = [] } = {}) {
       if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
       const fields = {
         title: clean(title, 160), category: clean(category, 80),
         condition: clean(condition, 60), suburb: clean(suburb, 100),
-        description: clean(description, 1000)
+        description: clean(description, 1000),
+        sellerType: sellerType === 'BUSINESS' ? 'BUSINESS' : 'INDIVIDUAL',
+        province: clean(province, 80), city: clean(city, 80)
       };
+      const safeMedia = Array.isArray(media) ? media.slice(0,8).filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(id)) : [];
+      if (Array.isArray(media) && media.length > 8) return fail('MARKETPLACE_MEDIA_LIMIT_EXCEEDED');
+      if (containsMarketplaceContactDetails(fields.title) || containsMarketplaceContactDetails(fields.description) ||
+          containsMarketplaceContactDetails(fields.suburb)) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
+      if (fields.sellerType === 'BUSINESS') {
+        const profile = await db.prepare("SELECT status FROM marketplace_seller_profiles WHERE seller_hash=? AND seller_type='BUSINESS'")
+          .bind(await actorHash(actorId,encryptionSecret)).first();
+        if (profile?.status !== 'ACTIVE') return fail('MARKETPLACE_BUSINESS_PROFILE_REQUIRED');
+      }
       if (!fields.title || !fields.category || !fields.condition || !fields.suburb ||
           !fields.description || !validPrice(priceCents)) return fail('MARKETPLACE_LISTING_INVALID');
       const listingId = 'MPL-' + crypto.randomUUID();
@@ -69,20 +85,23 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       if (!recordJson) return fail('MARKETPLACE_ENCRYPTION_FAILED');
       try {
         await db.prepare(`INSERT INTO marketplace_listings
-          (listing_id,seller_hash,status,title,category,condition_label,price_cents,suburb,description,record_json,created_at,updated_at,expires_at)
-          VALUES (?,?, 'ACTIVE', ?,?,?,?,?,?,?,?,?,?)`)
+          (listing_id,seller_hash,status,title,category,condition_label,price_cents,suburb,description,record_json,created_at,updated_at,expires_at,seller_type,province,city,media_json)
+          VALUES (?,?, 'ACTIVE', ?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
           .bind(listingId,sellerHash,fields.title,fields.category,fields.condition,priceCents,
-            fields.suburb,fields.description,recordJson,createdAt,createdAt,createdAt+listingLifetimeMs).run();
+            fields.suburb,fields.description,recordJson,createdAt,createdAt,createdAt+listingLifetimeMs,
+            fields.sellerType,fields.province,fields.city,JSON.stringify(safeMedia)).run();
         return { ok: true, listing: { listingId, ...fields, priceCents, status: 'ACTIVE', createdAt, expiresAt: createdAt+listingLifetimeMs } };
       } catch {
         return fail('MARKETPLACE_LISTING_SAVE_FAILED');
       }
     },
 
-    async searchListings({ query = '', suburb = '', category = '', maxPriceCents, limit = 8 } = {}) {
+    async searchListings({ query = '', suburb = '', city = '', province = '', category = '', maxPriceCents, limit = 8 } = {}) {
       const q = clean(query, 160).toLowerCase();
       const area = clean(suburb, 100).toLowerCase();
       const categoryFilter = clean(category, 80).toLowerCase();
+      const cityFilter = clean(city,80).toLowerCase();
+      const provinceFilter = clean(province,80).toLowerCase();
       if (maxPriceCents !== undefined && !validPrice(maxPriceCents)) return fail('MARKETPLACE_PRICE_FILTER_INVALID');
       const safeLimit = Number.isInteger(limit) ? Math.min(20, Math.max(1, limit)) : 8;
       const ignored = new Set(['looking','searching','find','buy','used','second','hand','me','for','a','an','the','please','want','need','get','show','some','any','item']);
@@ -96,10 +115,12 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       }
       if (area) { clauses.push('lower(suburb) LIKE ?'); values.push('%' + area.replace(/[\\%_]/g, '') + '%'); }
       if (categoryFilter) { clauses.push('lower(category) = ?'); values.push(categoryFilter); }
+      if (cityFilter) { clauses.push('lower(city) LIKE ?'); values.push('%' + cityFilter.replace(/[\\%_]/g, '') + '%'); }
+      if (provinceFilter) { clauses.push('lower(province) LIKE ?'); values.push('%' + provinceFilter.replace(/[\\%_]/g, '') + '%'); }
       if (maxPriceCents !== undefined) { clauses.push('price_cents <= ?'); values.push(maxPriceCents); }
       values.push(safeLimit);
       try {
-        const result = await db.prepare(`SELECT listing_id,title,category,condition_label,price_cents,suburb,description,created_at,expires_at
+        const result = await db.prepare(`SELECT listing_id,title,category,condition_label,price_cents,suburb,description,created_at,expires_at,seller_type,province,city,media_json
           FROM marketplace_listings WHERE ${clauses.join(' AND ')}
           ORDER BY created_at DESC LIMIT ?`).bind(...values).all();
         return { ok: true, listings: (result.results || []).map(publicListing) };
@@ -112,7 +133,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
       const hash = await actorHash(actorId, encryptionSecret);
       try {
-        const result = await db.prepare(`SELECT listing_id,title,category,condition_label,price_cents,suburb,description,status,created_at,expires_at
+        const result = await db.prepare(`SELECT listing_id,title,category,condition_label,price_cents,suburb,description,status,created_at,expires_at,seller_type,province,city,media_json
           FROM marketplace_listings WHERE seller_hash=? ${includeInactive ? '' : "AND status='ACTIVE'"}
           ORDER BY updated_at DESC LIMIT 50`).bind(hash).all();
         return { ok: true, listings: (result.results || []).map(row => ({ ...publicListing(row), status: row.status })) };
@@ -140,6 +161,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       if (!validActor(actorId) || typeof listingId !== 'string' || listingId.length > 128) return fail('MARKETPLACE_ENQUIRY_INVALID');
       const body = clean(message, 1000);
       if (!body) return fail('MARKETPLACE_ENQUIRY_MESSAGE_REQUIRED');
+      if (containsMarketplaceContactDetails(body)) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
       const buyerHash = await actorHash(actorId, encryptionSecret);
       try {
         if (typeof inboundEventId === 'string' && inboundEventId.length > 0 && inboundEventId.length <= 200) {
@@ -190,6 +212,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       if (!validActor(actorId) || typeof enquiryId !== 'string') return fail('MARKETPLACE_REPLY_INVALID');
       const text = clean(reply,1000);
       if (!text) return fail('MARKETPLACE_REPLY_REQUIRED');
+      if (containsMarketplaceContactDetails(text)) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
       const hash = await actorHash(actorId, encryptionSecret);
       try {
         const row = await db.prepare(`SELECT record_json,status FROM marketplace_enquiries
