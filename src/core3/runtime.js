@@ -58,6 +58,19 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
   });
   const executor = createCore3Executor({ registry,store,now });
   const scheduler = createCore3Scheduler({ store,executor,now });
+  async function handleInbound(input) {
+    const event=normalizeCore3InboundEvent(input);
+    const plan=await orchestrator.plan(event);
+    if (!["PLANNED","PLAN_ALREADY_RECORDED"].includes(plan.status)) return {plan};
+    await senderLockPort.assertOwned(event);
+    const scheduled=await scheduler.advance({
+      limit:25,actorId:event.actorId,provider:event.provider,eventId:event.eventId
+    });
+    return {plan,scheduled};
+  }
 
-  return Object.freeze({ registry,store,journeys,claims,orchestrator,executor,scheduler,normalizeInbound:normalizeCore3InboundEvent });
+  return Object.freeze({
+    registry,store,journeys,claims,orchestrator,executor,scheduler,
+    normalizeInbound:normalizeCore3InboundEvent,handleInbound
+  });
 }
