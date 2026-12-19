@@ -28,6 +28,7 @@ import { createPersonalProfileReadAdapter } from './adapters/personalProfileRead
 import { createConversationAdapter } from './adapters/conversationAdapter.js';
 import { createClarificationAdapter } from './adapters/clarificationAdapter.js';
 import { createProjectManagementReadAdapter } from './adapters/projectManagementReadAdapter.js';
+import { createD1ProjectApplicationService } from './projects/d1ProjectApplicationService.js';
 
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { createGuidedDisputeTaskAdapter } from './adapters/guidedDisputeTaskAdapter.js';
@@ -41,7 +42,7 @@ import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.j
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { MRAI_CONSTITUTION_MANIFEST } from './planning/constitutionManifest.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, projectService = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, projectService = null, resolveWorkspaceAuthorityContext = null } = {}) {
   // Compose the shared encrypted execution service at the Core boundary by default.
   // Tests and controlled integrations may still inject an explicit service.
   const universalExecutionRuntime = executionService ? null : createUniversalExecutionRuntime(env);
@@ -99,10 +100,24 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
   const conversation = createConversationAdapter({ taskStore, journeyStore });
   const clarification = createClarificationAdapter({ taskStore });
-  // Project read capability is composed only when a trusted project service
-  // with its own workspace/organisation authority checks is supplied.
-  const projectManagementRead = projectService
-    ? createProjectManagementReadAdapter({ taskStore, projectService })
+  // Compose the existing encrypted D1 project application service when the
+  // host supplies its trusted workspace-to-organisation authority resolver.
+  // The resolver is server configuration, never a user/message-selected value.
+  if (projectService && resolveWorkspaceAuthorityContext) {
+    throw new TypeError('Supply projectService or resolveWorkspaceAuthorityContext, not both');
+  }
+  if (resolveWorkspaceAuthorityContext !== null && typeof resolveWorkspaceAuthorityContext !== 'function') {
+    throw new TypeError('Core 2.0 workspace authority resolver must be a trusted function');
+  }
+  const resolvedProjectService = projectService || (resolveWorkspaceAuthorityContext
+    ? createD1ProjectApplicationService({
+        db,
+        encryptionSecret: coreRecordEncryptionSecret,
+        resolveWorkspaceAuthorityContext
+      })
+    : null);
+  const projectManagementRead = resolvedProjectService
+    ? createProjectManagementReadAdapter({ taskStore, projectService: resolvedProjectService })
     : null;
 
 
