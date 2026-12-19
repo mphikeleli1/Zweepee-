@@ -39,6 +39,17 @@ test('Stitch connector prepares an exact ZAR hosted-payment-request preview with
   assert.equal(prepared.operation.kind, 'stitch.payment_request');
 });
 
+test('Stitch idempotency reference is stable per payer and invoice without storing bank details', async () => {
+  const adapter = new StitchPaymentExecutionAdapter({ gateway:configuredGateway() });
+  const input = { amountCents:5000, reference:'invoice-2026-010', description:'Invoice 010' };
+  const first = await adapter.prepare(input, { userId:'27820000000', action:'payment.request' });
+  const replay = await adapter.prepare(input, { userId:'27820000000', action:'payment.request' });
+  const otherPayer = await adapter.prepare(input, { userId:'27820000001', action:'payment.request' });
+  assert.equal(first.operation.sessionRef, replay.operation.sessionRef);
+  assert.notEqual(first.operation.sessionRef, otherPayer.operation.sessionRef);
+  assert.equal(Object.hasOwn(first.operation, 'userBank'), false);
+});
+
 test('Stitch connector rejects unsupported actions, invalid amounts and unsafe references before provider calls', async () => {
   const gateway = configuredGateway();
   const adapter = new StitchPaymentExecutionAdapter({ gateway });
