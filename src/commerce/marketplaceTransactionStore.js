@@ -390,7 +390,7 @@ export function createMarketplaceTransactionStore(db, {
         if (!next) return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
         await db.prepare(`UPDATE marketplace_transactions SET courier_booking_id=?,courier_tracking_url=?,
           status='COURIER_BOOKING',record_json=?,updated_at=? WHERE transaction_id=? AND status IN ('FUNDS_RECEIVED','COURIER_BOOKING')`)
-          .bind(bookingId,trackingUrl || null,next,now(),transactionId).run();
+          .bind(bookingId,null,next,now(),transactionId).run();
         return appendEvent({ transactionId,eventType:'COURIER_BOOKED',source:'COURIER',
           sourceEventId:bookingId,details:{bookingId,trackingUrl:trackingUrl || null,etaMinutes} });
       } catch { return fail('MARKETPLACE_COURIER_BOOKING_SAVE_FAILED'); }
@@ -427,11 +427,19 @@ export function createMarketplaceTransactionStore(db, {
         const messageId = 'MPM-' + crypto.randomUUID();
         const messageJson = await seal({ body },encryptionSecret,'marketplace:chat:'+messageId);
         if (!messageJson) return fail('MARKETPLACE_CHAT_ENCRYPTION_FAILED');
-        await db.prepare(`INSERT INTO marketplace_chat_messages
-          (message_id,chat_id,sender_hash,inbound_event_id,message_json,created_at,purge_at)
-          VALUES (?,?,?,?,?,?,?)`)
-          .bind(messageId,row.chat_id,senderHash,inboundEventId,messageJson,now(),row.expires_at+chatRetentionMs).run();
-        return { ok:true, messageId, createdAt:now() };
+        const createdAt = now();
+        const newExpiresAt = createdAt + 30 * 86400000;
+        await db.batch([
+          db.prepare(`INSERT INTO marketplace_chat_messages
+            (message_id,chat_id,sender_hash,inbound_event_id,message_json,created_at,purge_at)
+            VALUES (?,?,?,?,?,?,?)`)
+            .bind(messageId,row.chat_id,senderHash,inboundEventId,messageJson,createdAt,newExpiresAt+chatRetentionMs),
+          db.prepare(`UPDATE marketplace_transaction_chats SET expires_at=?,updated_at=?
+            WHERE chat_id=? AND status='OPEN'`).bind(newExpiresAt,createdAt,row.chat_id),
+          db.prepare('UPDATE marketplace_transactions SET chat_expires_at=?,updated_at=? WHERE transaction_id=?')
+            .bind(newExpiresAt,createdAt,transactionId)
+        ]);
+        return { ok:true, messageId, createdAt };
       } catch { return fail('MARKETPLACE_CHAT_MESSAGE_SAVE_FAILED'); }
     },
 
