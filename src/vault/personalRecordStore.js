@@ -91,9 +91,9 @@ export function createPersonalRecordStore({ db, encryptionSecret, now = () => Da
         occurredAt: Number.isSafeInteger(input.occurredAt) ? input.occurredAt : createdAt,
         source: cleanText(input.source, 100) || null, createdAt, updatedAt: createdAt };
       const ciphertext = await seal(payload, aes, owner, recordId);
-      await db.prepare(`INSERT INTO mrai_personal_records (owner_key, record_id, record_type, evidence_level, payload_ciphertext, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .bind(owner, recordId, type, evidence, ciphertext, createdAt, createdAt).run();
+      await db.prepare(`INSERT INTO mrai_personal_records (owner_key, record_id, payload_ciphertext, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?)`)
+        .bind(owner, recordId, ciphertext, createdAt, createdAt).run();
       return { ok: true, record: { recordId, ...payload } };
     },
     async list(actorId, limit = 100) {
@@ -129,8 +129,8 @@ export function createPersonalRecordStore({ db, encryptionSecret, now = () => Da
         return { ok: false, code: 'EVIDENCE_CANNOT_BE_USER_EDITED' };
       }
       payload.updatedAt = now();
-      await db.prepare('UPDATE mrai_personal_records SET evidence_level = ?, payload_ciphertext = ?, updated_at = ? WHERE owner_key = ? AND record_id = ?')
-        .bind(payload.evidence, await seal(payload, aes, owner, recordId), payload.updatedAt, owner, recordId).run();
+      await db.prepare('UPDATE mrai_personal_records SET payload_ciphertext = ?, updated_at = ? WHERE owner_key = ? AND record_id = ?')
+        .bind(await seal(payload, aes, owner, recordId), payload.updatedAt, owner, recordId).run();
       return { ok: true, record: { recordId, ...payload } };
     },
     async delete(actorId, recordId) {
