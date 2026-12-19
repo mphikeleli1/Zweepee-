@@ -282,6 +282,19 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Education pathway, institution and intended grade/course', 'Province or town and intended intake year/term', 'Current entry requirements and closing dates checked directly with the institution or provincial education department', 'Relevant results and prior qualifications, kept ready for the official application channel', 'Application acknowledgement and any response, with personal identifiers removed', 'Funding needs checked separately through the official funding provider; NSFAS is a separate process'],
     nextStep: 'Application routes differ. School placement is handled through the relevant provincial education department or school. University applicants must verify the institution’s own requirements and apply through its official channel; some KwaZulu-Natal institutions use the Central Applications Office (CAO). TVET applicants should confirm the route directly with the college. Check current dates, fees, entry requirements and programme availability on the official provider site. International applicants must verify study-permit and qualification-evaluation requirements. This guide does not decide admission or funding eligibility, submit an application, or guarantee a place.'
   },
+,
+  GOVERNMENT_NAVIGATION: {
+    steps: [
+      { key: 'serviceNeed', question: 'What are you trying to get done with government? Describe the problem or outcome in your own words. You do not need to know the department.' },
+      { key: 'location', question: 'Which town, province or municipality is involved? If it is a national service, say national.' },
+      { key: 'requestType', question: 'What do you need: a new application, information, a status check, a correction, a complaint, an appointment or something else?' },
+      { key: 'history', question: 'Have you already contacted a department or received a notice? Summarise what happened without sharing ID numbers, account numbers, OTPs or reference numbers.' }
+    ],
+    officialUrl: 'https://www.gov.za/services',
+    prompt: 'Tell me what you need to get done with government in your own words. You do not need to know which department is responsible. Do not share ID numbers, account numbers, passwords, OTPs or reference numbers.',
+    checklist: ['Plain-language description of the service or problem', 'Town, province or municipality, where relevant', 'Type of request and any important date', 'Any notice or previous response summarised without personal identifiers', 'Correct official department and application channel confirmed before sharing documents or making payment'],
+    nextStep: 'The South African Government Services directory is the official starting point for finding services. If the description clearly matches a supported destination, mrAI will suggest that destination; otherwise use the official services directory and government contact directory to identify the responsible department. Confirm current requirements and deadlines with the department. This preparation does not access an account, submit an application, make a complaint, determine eligibility or guarantee a response.'
+  },
 
 });
 

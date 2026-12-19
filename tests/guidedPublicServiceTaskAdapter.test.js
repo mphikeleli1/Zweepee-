@@ -254,3 +254,71 @@ test('education applications prepare a distinct school, university and TVET path
   assert.match(result.preparation.nextStep, /TVET applicants should confirm the route directly with the college/i);
   assert.match(result.preparation.nextStep, /some KwaZulu-Natal institutions use the Central Applications Office/i);
 });
+
+
+test('generic government requests identify the service without requiring the user to know the department', async () => {
+  const task = { actorId: 'wa:+27000000000', taskId: 'gov-task-1', intent: 'GOV_APPLICATION', capabilityId: 'services.sa_administration', status: 'PLANNED', version: 1, entities: [] };
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore: makeTaskStore(task), journeyStore: makeJourneyStore(),
+    capabilityId: 'services.sa_administration',
+    intentGuideMap: { GOV_APPLICATION: 'GOVERNMENT_NAVIGATION', PUBLIC_SERVICE_GOVERNMENT: 'GOVERNMENT_NAVIGATION' }
+  });
+  const started = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  assert.equal(started.ok, true);
+  assert.match(started.journey.currentQuestion.text, /do not need to know the department/i);
+  const answers = ['My municipal water bill is wrong and I need it corrected', 'Johannesburg, Gauteng', 'A correction', 'I have not contacted the municipality yet'];
+  let journey = started.journey, result;
+  for (let index = 0; index < answers.length; index++) {
+    result = await adapter.advance({ actorId: task.actorId, journey, answer: answers[index], inboundEventId: 'GREEN_API:gov-answer-' + index, now: 2000 + index });
+    assert.equal(result.ok, true);
+    if (index < answers.length - 1) journey = result.journey;
+  }
+  assert.equal(result.task.status, 'PREPARED');
+  assert.equal(result.preparation.guideId, 'GOVERNMENT_NAVIGATION');
+  assert.equal(result.preparation.destinationResolution.status, 'SUGGESTED');
+  assert.equal(result.preparation.suggestedDestination.id, 'MUNICIPAL');
+  assert.equal(result.preparation.officialUrl, 'https://www.gov.za/services');
+  assert.match(result.preparation.nextStep, /Suggested official route: Municipal services and bills/i);
+  assert.equal(result.preparation.externalSubmissionEnabled, false);
+});
+
+test('generic government routing fails safely when more than one department matches', async () => {
+  const task = { actorId: 'wa:+27000000000', taskId: 'gov-ambiguous-1', intent: 'PUBLIC_SERVICE_GOVERNMENT', capabilityId: 'services.sa_administration', status: 'PLANNED', version: 1, entities: [] };
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore: makeTaskStore(task), journeyStore: makeJourneyStore(),
+    capabilityId: 'services.sa_administration',
+    intentGuideMap: { GOV_APPLICATION: 'GOVERNMENT_NAVIGATION', PUBLIC_SERVICE_GOVERNMENT: 'GOVERNMENT_NAVIGATION' }
+  });
+  const started = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  const answers = ['I need help with a birth certificate and a municipal water bill', 'Johannesburg', 'Information', 'No'];
+  let journey = started.journey, result;
+  for (let index = 0; index < answers.length; index++) {
+    result = await adapter.advance({ actorId: task.actorId, journey, answer: answers[index], inboundEventId: 'GREEN_API:gov-ambiguous-' + index, now: 2000 + index });
+    assert.equal(result.ok, true);
+    if (index < answers.length - 1) journey = result.journey;
+  }
+  assert.equal(result.preparation.destinationResolution.status, 'AMBIGUOUS');
+  assert.equal(result.preparation.suggestedDestination, null);
+  assert.match(result.preparation.nextStep, /More than one government destination may fit/i);
+  assert.equal(result.preparation.officialUrl, 'https://www.gov.za/services');
+});
+
+test('generic government requests with no known destination use the official government directory', async () => {
+  const task = { actorId: 'wa:+27000000000', taskId: 'gov-general-1', intent: 'GOV_APPLICATION', capabilityId: 'services.sa_administration', status: 'PLANNED', version: 1, entities: [] };
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore: makeTaskStore(task), journeyStore: makeJourneyStore(),
+    capabilityId: 'services.sa_administration',
+    intentGuideMap: { GOV_APPLICATION: 'GOVERNMENT_NAVIGATION' }
+  });
+  const started = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  const answers = ['I need help with an unfamiliar national department service', 'National', 'Information', 'No'];
+  let journey = started.journey, result;
+  for (let index = 0; index < answers.length; index++) {
+    result = await adapter.advance({ actorId: task.actorId, journey, answer: answers[index], inboundEventId: 'GREEN_API:gov-general-' + index, now: 2000 + index });
+    assert.equal(result.ok, true);
+    if (index < answers.length - 1) journey = result.journey;
+  }
+  assert.equal(result.preparation.destinationResolution.status, 'GENERAL_DIRECTORY');
+  assert.equal(result.preparation.officialUrl, 'https://www.gov.za/services');
+  assert.equal(result.preparation.suggestedDestination, null);
+});

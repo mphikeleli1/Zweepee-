@@ -103,7 +103,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       TAX_SARS: 'SARS',
       PROPERTY_MUNICIPAL: 'MUNICIPAL',
       IMMIGRATION_DIASPORA: 'HOME_AFFAIRS',
-      FAMILY_LIFE_EVENTS: 'HOME_AFFAIRS'
+      FAMILY_LIFE_EVENTS: 'HOME_AFFAIRS',
+      GOV_APPLICATION: 'GOVERNMENT_NAVIGATION',
+      PUBLIC_SERVICE_GOVERNMENT: 'GOVERNMENT_NAVIGATION'
     }
   });
   const publicLegalNavigation = createGuidedPublicServiceTaskAdapter({

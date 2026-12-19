@@ -32,7 +32,7 @@ test('all 18 product Rule Books are preserved independently of the 18 heavyweigh
 });
 
 test('manifest records all existing guide assets and does not mislabel guides as executable flows', () => {
-  assert.equal(Object.keys(HEAVYWEIGHT_GUIDES).length, 20);
+  assert.equal(Object.keys(HEAVYWEIGHT_GUIDES).length, 21);
   assert.equal(MRAI_RULE_BOOK_REGISTRY_EVIDENCE.executableDeterministicFlowIds.length, 5);
   assert.deepEqual(
     [...Object.keys(RULEBOOK_FLOW_REGISTRY)].sort(),

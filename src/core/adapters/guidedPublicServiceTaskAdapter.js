@@ -7,6 +7,7 @@
  * accesses a government account or claims a filing has been lodged.
  */
 import { getHeavyweightGuide } from '../../lib/heavyweightGuides.js';
+import { resolveDestination } from '../../lib/destinationRegistry.js';
 import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 
@@ -35,14 +36,39 @@ function validGuide(guide) {
 }
 
 function preparedReference(guideId, guide, answers, now, adapterId = ADAPTER, preparationKind = 'GUIDED_PUBLIC_SERVICE_PREPARATION') {
+  const governmentRoute = guideId === 'GOVERNMENT_NAVIGATION'
+    ? resolveDestination(answers?.serviceNeed || '') : null;
+  const governmentGuideIds = { HOME_AFFAIRS: 'HOME_AFFAIRS', SASSA: 'SASSA', SARS: 'SARS', MUNICIPAL: 'MUNICIPAL' };
+  const suggestedGuideId = governmentRoute && governmentRoute.category === 'GOVERNMENT' && !governmentRoute.ambiguous
+    ? governmentGuideIds[governmentRoute.id] : null;
+  const suggestedGuide = suggestedGuideId ? getHeavyweightGuide(suggestedGuideId) : null;
+  const suggestedDestination = suggestedGuide ? {
+    id: governmentRoute.id, label: governmentRoute.label,
+    category: governmentRoute.category, providerStatus: governmentRoute.providerStatus
+  } : null;
+  const destinationResolution = governmentRoute?.category === 'GOVERNMENT'
+    ? governmentRoute.ambiguous
+      ? { status: 'AMBIGUOUS', alternatives: governmentRoute.alternatives }
+      : suggestedDestination
+        ? { status: 'SUGGESTED', destination: suggestedDestination }
+        : { status: 'NOT_MAPPED', destination: { id: governmentRoute.id, label: governmentRoute.label } }
+    : (guideId === 'GOVERNMENT_NAVIGATION' ? { status: 'GENERAL_DIRECTORY' } : null);
+  const nextStep = guideId !== 'GOVERNMENT_NAVIGATION' ? guide.nextStep
+    : suggestedDestination
+      ? guide.nextStep + ' Suggested official route: ' + suggestedDestination.label + '. Confirm that this is the correct service before proceeding.'
+      : destinationResolution?.status === 'AMBIGUOUS'
+        ? guide.nextStep + ' More than one government destination may fit: ' + destinationResolution.alternatives.map((item) => item.label).join(' or ') + '. Do not choose one until the service is clarified.'
+        : guide.nextStep;
   return {
     kind: preparationKind,
     adapter: adapterId,
     guideId,
-    officialUrl: guide.officialUrl,
+    officialUrl: suggestedGuide?.officialUrl || guide.officialUrl,
+    suggestedDestination,
+    destinationResolution,
     answers: { ...answers },
     checklist: [...guide.checklist],
-    nextStep: guide.nextStep,
+    nextStep,
     preparationOnly: true,
     externalSubmissionEnabled: false,
     professionalAdviceProvided: false,
