@@ -27,7 +27,7 @@ test('economic track record saves structured evidence in the encrypted personal 
     async list() { return saved.map(item => ({ attributes: item.fact.attributes })); }
   };
   const track = createEconomicTrackRecord({ memoryStore, now: () => NOW });
-  const result = await track.record('27820000000', payment());
+  const result = await track.record('27820000000', payment(), { sourceType: 'PAYMENT_PROVIDER' });
   assert.equal(result.ok, true);
   assert.equal(saved[0].actor, '27820000000');
   assert.equal(saved[0].fact.category, 'economic_activity');
