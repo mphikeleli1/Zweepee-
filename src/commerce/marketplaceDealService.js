@@ -54,6 +54,15 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
       });
       if (!reservation.ok) return reservation;
       if (reservation.replay) {
+        const existing=await transactionStore.getTransactionForSystem({transactionId});
+        if (existing.ok && reservation.providerTransactionId &&
+            existing.transaction.tradesafeTransactionId===reservation.providerTransactionId &&
+            existing.transaction.record?.paymentUrl) {
+          return {ok:true,transactionId,status:existing.transaction.status,
+            salePriceCents:existing.transaction.salePriceCents,
+            courierTotalCents:existing.transaction.courierTotalCents,
+            paymentUrl:existing.transaction.record.paymentUrl,replay:true};
+        }
         return {ok:false,code:'MARKETPLACE_DEAL_SETUP_REQUIRES_RECONCILIATION',
           transactionId,providerTransactionId:reservation.providerTransactionId || null};
       }
