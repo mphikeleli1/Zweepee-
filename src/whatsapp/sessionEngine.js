@@ -2599,10 +2599,19 @@ export class WhatsAppSessionEngine {
     const vaultSetupCommand = /^(?:set up my pin|set my vault pin|create my vault pin)[.! ]*$/i.test(vaultText);
     const vaultConsentOn = /^(?:turn on my memory|enable my memory|start saving my records)[.! ]*$/i.test(vaultText);
     const vaultConsentOff = /^(?:stop remembering me|turn off my memory|pause my memory)[.! ]*$/i.test(vaultText);
-    const vaultRecordMatch = vaultText.match(/^record (purchase|rent|income|bill|airtime|education|employment|other)\\s+(.{2,200})$/i);
-    if (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch || vaultSession.vaultPinSetupPending || vaultSession.vaultPinVerifyPending) {
+    const vaultExportCommand = /^export my records[.! ]*$/i.test(vaultText);
+    const vaultDeleteCommand = /^delete all my records[.! ]*$/i.test(vaultText);
+    const vaultDeleteConfirm = /^CONFIRM DELETE MY RECORDS[.! ]*$/i.test(vaultText);
+    const vaultCancel = /^CANCEL[.! ]*$/i.test(vaultText);
+    const vaultRecordMatch = vaultText.match(/^record (purchase|rent|income|bill|airtime|education|employment|other)\s+(.{2,200})$/i);
+    if (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch || vaultExportCommand || vaultDeleteCommand || vaultDeleteConfirm || vaultCancel || vaultSession.vaultPinSetupPending || vaultSession.vaultPinVerifyPending) {
       if (!this.vaultPinGuard || !this.personalRecordStore) {
         return { text: 'Your private Vault is not switched on yet. Your information has not been saved. Please try again later.' };
+      }
+      if (vaultCancel && (vaultSession.vaultPinSetupPending || vaultSession.vaultPinVerifyPending || vaultSession.pendingVaultRecordDeletion)) {
+        delete vaultSession.vaultPinSetupPending; delete vaultSession.vaultPinVerifyPending; delete vaultSession.pendingVaultRecordDeletion;
+        await this.saveSession(waId, vaultSession);
+        return { text: 'Cancelled. Your saved records have not changed.' };
       }
       if (vaultConsentOn) {
         const saved = await this.personalRecordStore.setConsent(waId, { memoryEnabled: true, economicRecordsEnabled: true });
@@ -2613,7 +2622,7 @@ export class WhatsAppSessionEngine {
         return { text: saved.ok ? 'Your personal memory and activity recording are paused. Your existing records remain private and are not deleted. Say “my records” to review or delete them.' : 'I could not update your memory settings. Nothing was changed.' };
       }
       if (vaultSession.vaultPinSetupPending) {
-        if (!/^\\d{6}$/.test(vaultText)) return { text: 'Please send exactly six numbers for your private Vault PIN, or say CANCEL.' };
+        if (!/^\d{6}$/.test(vaultText)) return { text: 'Please send exactly six numbers for your private Vault PIN, or say CANCEL.' };
         const setup = await this.vaultPinGuard.setup(waId, vaultText);
         delete vaultSession.vaultPinSetupPending;
         if (!setup.ok) { await this.saveSession(waId, vaultSession); return { text: setup.code === 'PIN_ALREADY_SET' ? 'A Vault PIN already exists. Say “my records” and enter it to continue.' : 'That PIN could not be saved. Please try again.' }; }
@@ -2622,7 +2631,7 @@ export class WhatsAppSessionEngine {
         return { text: 'Your private Vault PIN is set. Your records are protected. You can now say “my records”.' };
       }
       if (vaultSession.vaultPinVerifyPending) {
-        if (!/^\\d{6}$/.test(vaultText)) return { text: 'Please enter your six-number Vault PIN, or say CANCEL.' };
+        if (!/^\d{6}$/.test(vaultText)) return { text: 'Please enter your six-number Vault PIN, or say CANCEL.' };
         const checked = await this.vaultPinGuard.verify(waId, vaultText);
         delete vaultSession.vaultPinVerifyPending;
         if (!checked.ok) {
@@ -2635,7 +2644,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, vaultSession);
         const records = await this.personalRecordStore.list(waId, 30);
         if (!records.length) return { text: 'Your Vault is empty. You can say “turn on my memory” to allow activity records, then “record rent R8500” or “record purchase R120”. These are saved as information you reported, not verified payments.' };
-        return { text: '🔐 *Your private records*\\n' + records.map((item, index) => `${index + 1}. ${item.type}: ${item.description} — ${item.evidence.replace(/_/g, ' ').toLowerCase()}`).join('\\n') + '\\n\\nSay “export my records” to prepare an export.' };
+        return { text: '🔐 *Your private records*\n' + records.map((item, index) => `${index + 1}. ${item.type}: ${item.description} [ID ${item.recordId}] — ${item.evidence.replace(/_/g, ' ').toLowerCase()}`).join('\n') + '\n\nSay “export my records” to prepare an export, or “delete all my records” to erase these entries.' };
       }
       if (vaultSetupCommand || vaultCommand) {
         const configured = await this.vaultPinGuard.isConfigured(waId);
@@ -2648,11 +2657,29 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, vaultSession);
         return { text: 'Enter your six-number Vault PIN to open your private records.' };
       }
+      if (vaultExportCommand || vaultDeleteCommand || vaultDeleteConfirm) {
+        if (Number(vaultSession.vaultUnlockedUntil || 0) < Date.now()) {
+          vaultSession.vaultPinVerifyPending = true; await this.saveSession(waId, vaultSession);
+          return { text: 'Enter your six-number Vault PIN first.' };
+        }
+        if (vaultDeleteCommand) {
+          vaultSession.pendingVaultRecordDeletion = true; await this.saveSession(waId, vaultSession);
+          return { text: 'This will permanently delete all your personal activity records. Your documents and mrAI account will remain. To confirm, reply exactly: CONFIRM DELETE MY RECORDS. Reply CANCEL to keep them.' };
+        }
+        if (vaultDeleteConfirm) {
+          if (!vaultSession.pendingVaultRecordDeletion) return { text: 'There is no pending records deletion. Nothing was deleted.' };
+          await this.personalRecordStore.erase(waId); delete vaultSession.pendingVaultRecordDeletion;
+          await this.saveSession(waId, vaultSession);
+          return { text: 'Your personal activity records and memory settings have been deleted. Your private documents and mrAI account remain.' };
+        }
+        const exported = await this.personalRecordStore.export(waId);
+        return { text: 'Your records export is ready below. These entries are not proof of payment unless marked provider confirmed.\\n' + JSON.stringify(exported.records, null, 2).slice(0, 12000) };
+      }
       if (vaultRecordMatch) {
         if (Number(vaultSession.vaultUnlockedUntil || 0) < Date.now()) return { text: 'Please open your private records first by saying “my records” and entering your PIN.' };
         const type = vaultRecordMatch[1].toUpperCase();
         const description = vaultRecordMatch[2].trim();
-        const amountMatch = description.match(/(?:^|\\s)R\\s?([0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s|$)/i);
+        const amountMatch = description.match(/(?:^|\s)R\s?([0-9,]+(?:\.[0-9]{1,2})?)(?:\s|$)/i);
         const amountCents = amountMatch ? Math.round(Number(amountMatch[1].replace(/,/g, '')) * 100) : null;
         const result = await this.personalRecordStore.add(waId, { type, description, amountCents, currency: 'ZAR', evidence: 'USER_REPORTED', source: 'WhatsApp user message' });
         return { text: result.ok ? 'Saved as *information you reported*. This is not proof that a payment happened.' : result.code === 'RECORDING_NOT_ENABLED' ? 'Activity recording is off. Say “turn on my memory” if you want me to save these records.' : 'I could not save that record. Please check the wording and try again.' };
