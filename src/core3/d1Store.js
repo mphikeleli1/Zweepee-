@@ -875,14 +875,9 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='RECOVERY_REQUIRED' LIMIT 1`)
       .bind(provider,eventId,operation.task_id,actorDigest,operation.task_hash).first();
     if (!task) throw new Error("CORE3_RECOVERY_TASK_NOT_FOUND");
-    let approvalValid = Number(task.requires_approval) === 0;
-    if (Number(task.requires_approval) === 1 && operation.approval_id) {
-      const approval = await db.prepare(`SELECT status,task_hash,expires_at FROM core_v3_approvals
-        WHERE actor_id=? AND approval_id=? AND provider=? AND message_id=? AND task_id=? LIMIT 1`)
-        .bind(actorDigest,operation.approval_id,provider,eventId,operation.task_id).first();
-      approvalValid = approval?.status === "CONSUMED" &&
-        approval.task_hash === operation.task_hash && Number(approval.expires_at) > now();
-    }
+    // Any execution attempt consumes its approval. Even after a confirmed
+    // no-effect result, consequential work must receive a fresh approval.
+    const approvalValid = Number(task.requires_approval) === 0;
     const nextTaskStatus = approvalValid ? "READY" : "AWAITING_APPROVAL";
     const timestamp = now();
     const updated = await db.prepare(`UPDATE core_v3_operations SET status='PREPARED',
