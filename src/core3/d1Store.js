@@ -930,18 +930,33 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return {promoted:Number(results?.[0]?.meta?.changes||0)};
   }
 
-  async function listRecoveryRequiredOperations(limit = 20) {
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+  async function listRecoveryRequiredOperations(limit = 20, scope = {}) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25 || !isRecord(scope)) {
       throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_INVALID");
     }
-    const rows = await db.prepare(`SELECT o.provider,o.message_id,o.actor_id,o.task_id,o.operation_key,
+    let query=`SELECT o.provider,o.message_id,o.actor_id,o.task_id,o.operation_key,
         o.task_hash,o.capability_id,o.capability_version,p.plan_hash,p.plan_json,t.task_json
       FROM core_v3_operations o
       JOIN core_v3_plans p ON p.provider=o.provider AND p.message_id=o.message_id
       JOIN core_v3_plan_tasks t ON t.provider=o.provider AND t.message_id=o.message_id
         AND t.task_id=o.task_id AND t.actor_id=o.actor_id
-      WHERE o.status='RECOVERY_REQUIRED'
-      ORDER BY o.updated_at ASC LIMIT ?`).bind(limit).all();
+      WHERE o.status='RECOVERY_REQUIRED'`;
+    const bindings=[];
+    if (scope.actorId!=null) {
+      if (!safeId(scope.actorId)) throw new Error("CORE3_RECOVERY_ACTOR_INVALID");
+      query+=" AND o.actor_id=?";
+      bindings.push(await actorKey(scope.actorId,identitySecret));
+    }
+    if (scope.provider!=null || scope.eventId!=null) {
+      if (!PROVIDERS.has(scope.provider) || !safeId(scope.eventId)) {
+        throw new Error("CORE3_RECOVERY_EVENT_SCOPE_INVALID");
+      }
+      query+=" AND o.provider=? AND o.message_id=?";
+      bindings.push(scope.provider,scope.eventId);
+    }
+    query+=" ORDER BY o.updated_at ASC LIMIT ?";
+    bindings.push(limit);
+    const rows = await db.prepare(query).bind(...bindings).all();
     const pending = [];
     for (const row of rows.results || []) {
       if (typeof row.plan_json !== "string" || !row.plan_json.startsWith("enc:v1:") ||
