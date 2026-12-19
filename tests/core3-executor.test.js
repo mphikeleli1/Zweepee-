@@ -66,6 +66,19 @@ test("Core 3 executor passes stable idempotency identity and persists completion
   assert.deepEqual(calls,["claim","complete"]);
 });
 
+test("Core 3 executor stops before provider side effects if the sender fence is lost after claim",async()=>{
+  let checks=0;
+  let executed=false;
+  const {executor,calls}=setup({execute:async()=>{executed=true;return {ok:true};}});
+  const result=await executor.execute(identity,{assertOwned:async()=>{
+    checks++;
+    if(checks===3) throw new Error("SENDER_FENCE_LOST");
+  }});
+  assert.equal(result.status,"RECOVERY_REQUIRED");
+  assert.equal(executed,false);
+  assert.ok(calls.includes("uncertain"));
+});
+
 test("Core 3 executor records uncertain provider outcomes and does not retry",async()=>{
   const {executor,calls}=setup({execute:async()=>{throw new Error("network timeout");}});
   const result=await executor.execute(identity,{assertOwned:async()=>true});
