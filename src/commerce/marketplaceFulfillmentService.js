@@ -75,22 +75,25 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
     },
 
     async recordTracking({ transactionId, providerEventId, eventType, details = {} } = {}) {
-      const event = await transactionStore.recordCourierTrackingEvent({transactionId,providerEventId,eventType,details});
+      const normalizedEventType = String(eventType || '').trim().toUpperCase();
+      const event = await transactionStore.recordCourierTrackingEvent({
+        transactionId,providerEventId,eventType:normalizedEventType,details
+      });
       if (!event.ok) return event;
-      const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
+      const deal = await transactionStore.getTransactionForSystem({transactionId});
       if (!deal.ok) return deal;
       const allocationId = deal.transaction.record.tradesafeAllocationId;
       if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
       try {
-        if (eventType === 'IN_TRANSIT' || eventType === 'PICKED_UP') {
+        if (normalizedEventType === 'IN_TRANSIT' || normalizedEventType === 'PICKED_UP') {
           const result = await tradeSafe.markAllocationInTransit(allocationId);
           return { ok:true,providerState:result.state };
         }
-        if (eventType === 'DELIVERED') {
+        if (normalizedEventType === 'DELIVERED') {
           const result = await tradeSafe.completeAllocationDelivery(allocationId);
           return { ok:true,providerState:result.state,inspectionManagedBy:'TRADESAFE' };
         }
-        if (['DELIVERY_FAILED','LOST','DAMAGED'].includes(eventType)) {
+        if (['DELIVERY_FAILED','LOST','DAMAGED'].includes(normalizedEventType)) {
           const result = await tradeSafe.disputeAllocationDelivery(allocationId);
           return { ok:true,providerState:result.state,disputeManagedBy:'TRADESAFE' };
         }
