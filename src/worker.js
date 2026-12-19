@@ -1296,7 +1296,7 @@ const worker = {
               provider:providerType,eventId:inboundMessageId,actorId:sender,
               recipient:sender,message:{text:reply}
             });
-            await core3.outbound.quarantineExpiredClaims();
+            await core3.outbound.quarantineExpiredClaims({provider:providerType,eventId:inboundMessageId,actorId:sender});
             const outboundClaim = await core3.outbound.claim({
               provider:providerType,eventId:inboundMessageId,actorId:sender
             });
