@@ -733,6 +733,115 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return ready;
   }
 
+  async function listRecoveryRequiredOperations(limit = 20) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+      throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_INVALID");
+    }
+    const rows = await db.prepare(`SELECT o.provider,o.message_id,o.actor_id,o.task_id,o.operation_key,
+        o.task_hash,o.capability_id,o.capability_version,p.plan_hash,p.plan_json,t.task_json
+      FROM core_v3_operations o
+      JOIN core_v3_plans p ON p.provider=o.provider AND p.message_id=o.message_id
+      JOIN core_v3_plan_tasks t ON t.provider=o.provider AND t.message_id=o.message_id
+        AND t.task_id=o.task_id AND t.actor_id=o.actor_id
+      WHERE o.status='RECOVERY_REQUIRED'
+      ORDER BY o.updated_at ASC LIMIT ?`).bind(limit).all();
+    const pending = [];
+    for (const row of rows.results || []) {
+      if (typeof row.plan_json !== "string" || !row.plan_json.startsWith("enc:v1:") ||
+          typeof row.task_json !== "string" || !row.task_json.startsWith("enc:v1:")) continue;
+      const plan = await decryptInboundPayload(row.plan_json,encryptionSecret);
+      const task = await decryptInboundPayload(row.task_json,encryptionSecret);
+      if (!plan || !task || plan.provider !== row.provider || plan.eventId !== row.message_id ||
+          await sealPlan(plan).then(value => value.hash) !== row.plan_hash ||
+          await actorKey(plan.actorId,encryptionSecret) !== row.actor_id ||
+          task.taskId !== row.task_id || await sha256Hex(task) !== row.task_hash ||
+          task.capability?.id !== row.capability_id || task.capability?.version !== row.capability_version) continue;
+      pending.push({
+        provider:row.provider,eventId:row.message_id,actorId:plan.actorId,
+        taskId:row.task_id,operationKey:row.operation_key
+      });
+    }
+    return pending;
+  }
+
+  async function reconcileCompletedOperation({ provider,eventId,actorId,operationKey,result,providerReference=null }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
+        !/^[a-f0-9]{64}$/.test(String(operationKey || "")) || !isRecord(result)) {
+      throw new Error("CORE3_RECONCILED_COMPLETION_INVALID");
+    }
+    if (providerReference != null && (typeof providerReference !== "string" || providerReference.length > 256)) {
+      throw new Error("CORE3_PROVIDER_REFERENCE_INVALID");
+    }
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const operation = await db.prepare(`SELECT task_id,task_hash FROM core_v3_operations
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='RECOVERY_REQUIRED' LIMIT 1`)
+      .bind(operationKey,provider,eventId,actorDigest).first();
+    if (!operation) throw new Error("CORE3_RECOVERY_OPERATION_NOT_FOUND");
+    const encryptedResult = await encryptInboundPayload(result,encryptionSecret);
+    if (!encryptedResult) throw new Error("CORE3_RECOVERY_RESULT_ENCRYPTION_FAILED");
+    const timestamp = now();
+    const updated = await db.prepare(`UPDATE core_v3_operations SET status='COMPLETED',
+      result_json=?,provider_reference=?,last_error_code=NULL,completed_at=?,updated_at=?
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='RECOVERY_REQUIRED'`)
+      .bind(encryptedResult,providerReference,timestamp,timestamp,operationKey,provider,eventId,actorDigest).run();
+    if (Number(updated?.meta?.changes || 0) !== 1) throw new Error("CORE3_RECOVERY_COMPLETION_CONFLICT");
+    const taskUpdated = await db.prepare(`UPDATE core_v3_plan_tasks SET status='COMPLETED',updated_at=?
+      WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='RECOVERY_REQUIRED'`)
+      .bind(timestamp,provider,eventId,operation.task_id,actorDigest,operation.task_hash).run();
+    if (Number(taskUpdated?.meta?.changes || 0) !== 1) {
+      await db.prepare(`UPDATE core_v3_plans SET status='RECOVERY_REQUIRED',updated_at=?
+        WHERE provider=? AND message_id=? AND actor_id=?`).bind(timestamp,provider,eventId,actorDigest).run();
+      return { status:"COMPLETED",taskState:"RECOVERY_REQUIRED" };
+    }
+    const remaining = await db.prepare(`SELECT COUNT(*) AS count FROM core_v3_plan_tasks
+      WHERE provider=? AND message_id=? AND actor_id=? AND status<>'COMPLETED'`)
+      .bind(provider,eventId,actorDigest).first();
+    await db.prepare(`UPDATE core_v3_plans SET status=?,updated_at=?
+      WHERE provider=? AND message_id=? AND actor_id=?`)
+      .bind(Number(remaining?.count || 0)===0 ? "COMPLETED" : "EXECUTING",
+        timestamp,provider,eventId,actorDigest).run();
+    return { status:"COMPLETED",taskState:"COMPLETED" };
+  }
+
+  async function requeueOperationAfterConfirmedNoEffect({ provider,eventId,actorId,operationKey }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
+        !/^[a-f0-9]{64}$/.test(String(operationKey || ""))) {
+      throw new Error("CORE3_REQUEUE_IDENTITY_INVALID");
+    }
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const operation = await db.prepare(`SELECT task_id,task_hash,approval_id FROM core_v3_operations
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='RECOVERY_REQUIRED' LIMIT 1`)
+      .bind(operationKey,provider,eventId,actorDigest).first();
+    if (!operation) throw new Error("CORE3_RECOVERY_OPERATION_NOT_FOUND");
+    const task = await db.prepare(`SELECT requires_approval FROM core_v3_plan_tasks
+      WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='RECOVERY_REQUIRED' LIMIT 1`)
+      .bind(provider,eventId,operation.task_id,actorDigest,operation.task_hash).first();
+    if (!task) throw new Error("CORE3_RECOVERY_TASK_NOT_FOUND");
+    let approvalValid = Number(task.requires_approval) === 0;
+    if (Number(task.requires_approval) === 1 && operation.approval_id) {
+      const approval = await db.prepare(`SELECT status,task_hash,expires_at FROM core_v3_approvals
+        WHERE actor_id=? AND approval_id=? AND provider=? AND message_id=? AND task_id=? LIMIT 1`)
+        .bind(actorDigest,operation.approval_id,provider,eventId,operation.task_id).first();
+      approvalValid = approval?.status === "CONSUMED" &&
+        approval.task_hash === operation.task_hash && Number(approval.expires_at) > now();
+    }
+    const nextTaskStatus = approvalValid ? "READY" : "AWAITING_APPROVAL";
+    const timestamp = now();
+    const updated = await db.prepare(`UPDATE core_v3_operations SET status='PREPARED',
+      approval_id=?,lease_token=NULL,lease_expires_at=NULL,result_json=NULL,
+      last_error_code='RECONCILED_NOT_EXECUTED',updated_at=?
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='RECOVERY_REQUIRED'`)
+      .bind(approvalValid ? operation.approval_id : null,timestamp,operationKey,provider,eventId,actorDigest).run();
+    if (Number(updated?.meta?.changes || 0) !== 1) throw new Error("CORE3_REQUEUE_CONFLICT");
+    await db.prepare(`UPDATE core_v3_plan_tasks SET status=?,updated_at=?
+      WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='RECOVERY_REQUIRED'`)
+      .bind(nextTaskStatus,timestamp,provider,eventId,operation.task_id,actorDigest,operation.task_hash).run();
+    await db.prepare(`UPDATE core_v3_plans SET status=?,updated_at=?
+      WHERE provider=? AND message_id=? AND actor_id=? AND status='RECOVERY_REQUIRED'`)
+      .bind(approvalValid ? "PLANNED" : "AWAITING_APPROVAL",timestamp,provider,eventId,actorDigest).run();
+    return { status:"PREPARED",taskStatus:nextTaskStatus };
+  }
+
   async function recordClarification(event, outcome) {
     await assertOwned(event);
     const status = String(outcome?.code || "");
@@ -766,5 +875,5 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { status: saved.status };
   }
 
-  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, listPreparedOperations, recordClarification });
+  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, listPreparedOperations, listRecoveryRequiredOperations, reconcileCompletedOperation, requeueOperationAfterConfirmedNoEffect, recordClarification });
 }
