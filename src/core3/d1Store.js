@@ -451,7 +451,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         event.provider,event.eventId,taskId,actorDigest,task.task_hash,capabilityId,
         approvalId,actorDigest,approvalId,event.provider,event.eventId,taskId,task.task_hash,now()).run();
     const saved = await db.prepare(`SELECT operation_id,actor_id,task_id,capability_id,capability_version,task_hash,
-        request_hash,approval_id,status,attempt_count FROM core_v3_operations WHERE operation_key=? LIMIT 1`)
+        request_hash,approval_id,status,attempt_count,last_error_code FROM core_v3_operations WHERE operation_key=? LIMIT 1`)
       .bind(operationKey).first();
     if (!saved || saved.actor_id !== actorDigest || saved.task_id !== taskId ||
         saved.capability_id !== capabilityId || saved.capability_version !== task.capability_version ||
@@ -460,12 +460,14 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
     if (saved.approval_id !== approvalId) {
       if (Number(task.requires_approval) !== 1 || typeof approvalId !== "string" ||
-          saved.status !== "PREPARED" || Number(saved.attempt_count) !== 0) {
+          saved.status !== "PREPARED" ||
+          (Number(saved.attempt_count) !== 0 && saved.last_error_code !== "RECONCILED_NOT_EXECUTED")) {
         throw new Error("CORE3_OPERATION_APPROVAL_REBIND_NOT_ALLOWED");
       }
-      const rebound = await db.prepare(`UPDATE core_v3_operations SET approval_id=?,updated_at=?
+      const rebound = await db.prepare(`UPDATE core_v3_operations SET approval_id=?,last_error_code=NULL,updated_at=?
         WHERE operation_key=? AND actor_id=? AND status='PREPARED'
-          AND attempt_count=0 AND task_hash=? AND request_hash=?`)
+          AND (attempt_count=0 OR last_error_code='RECONCILED_NOT_EXECUTED')
+          AND task_hash=? AND request_hash=?`)
         .bind(approvalId,timestamp,operationKey,actorDigest,task.task_hash,requestHash).run();
       if (Number(rebound?.meta?.changes || 0) !== 1) throw new Error("CORE3_OPERATION_APPROVAL_REBIND_CONFLICT");
     }
