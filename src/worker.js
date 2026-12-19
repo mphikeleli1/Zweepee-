@@ -1287,6 +1287,8 @@ const worker = {
               reply = 'I understood the request, but that service is not connected to Core 3 yet. I have not taken action.';
             } else if (plan.status === 'NEEDS_CLARIFICATION') {
               reply = 'I’m not confident I understood that request, so I have not taken action. Please rephrase it or tell me the outcome you want.';
+            } else if (['PLANNED','PLAN_ALREADY_RECORDED'].includes(plan.status)) {
+              reply = 'I have received and recorded your request. I have not yet confirmed that it is complete.';
             } else if (['JOURNEY_ADVANCED','JOURNEY_COMPLETED','JOURNEY_UNCHANGED'].includes(plan.status) && typeof plan.response === 'string' && plan.response.trim()) {
               reply = plan.response.trim();
             }
