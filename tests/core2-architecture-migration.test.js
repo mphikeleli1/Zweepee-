@@ -35,6 +35,8 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
   assert.equal(report.intentGateStatus, 'KNOWN_INTENT_GATE_BOUNDARIES_PASS', JSON.stringify(report.intentGateChecks, null, 2));
   assert.equal(report.intentGateChecks.workerClassifiesEveryInboundInteractionBeforeDispatch, true);
   assert.equal(report.intentGateChecks.workerFailsClosedOnCoreFailure, true);
+  assert.equal(report.intentGateChecks.workerTypedInteractionsFailClosedOnCoreFailure, true,
+    'button and location messages must not bypass the Core failure gate');
   assert.equal(report.intentGateChecks.workerDoesNotPersistSessionOrCandidateStateBeforeCore, true);
   assert.equal(report.intentGateChecks.workerCandidateHydrationIsNotPhraseGated, true);
   assert.equal(report.intentGateChecks.workerDocumentIntakeAfterCoreGate, true);
