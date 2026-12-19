@@ -854,19 +854,32 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return runnable;
   }
 
-  async function listPreparedOperations(limit = 20) {
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+  async function listPreparedOperations(limit = 20, scope = {}) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25 || !isRecord(scope)) {
       throw new Error("CORE3_OPERATION_DISPATCH_LIMIT_INVALID");
     }
-    const rows = await db.prepare(`SELECT o.provider,o.message_id,o.actor_id,o.task_id,o.operation_key,
+    let query = `SELECT o.provider,o.message_id,o.actor_id,o.task_id,o.operation_key,
         o.task_hash,o.approval_id,o.capability_id,o.capability_version,
         p.plan_hash,p.plan_json,t.task_json,t.status AS task_status,t.requires_approval
       FROM core_v3_operations o
       JOIN core_v3_plans p ON p.provider=o.provider AND p.message_id=o.message_id
       JOIN core_v3_plan_tasks t ON t.provider=o.provider AND t.message_id=o.message_id
         AND t.task_id=o.task_id AND t.actor_id=o.actor_id
-      WHERE o.status='PREPARED' AND t.status='READY'
-      ORDER BY o.created_at ASC LIMIT ?`).bind(limit).all();
+      WHERE o.status='PREPARED' AND t.status='READY'`;
+    const bindings=[];
+    if (scope.actorId != null) {
+      if (!safeId(scope.actorId)) throw new Error("CORE3_DISPATCH_ACTOR_INVALID");
+      query += " AND o.actor_id=?";
+      bindings.push(await actorKey(scope.actorId,encryptionSecret));
+    }
+    if (scope.provider != null || scope.eventId != null) {
+      if (!PROVIDERS.has(scope.provider) || !safeId(scope.eventId)) throw new Error("CORE3_DISPATCH_EVENT_SCOPE_INVALID");
+      query += " AND o.provider=? AND o.message_id=?";
+      bindings.push(scope.provider,scope.eventId);
+    }
+    query += " ORDER BY o.created_at ASC LIMIT ?";
+    bindings.push(limit);
+    const rows = await db.prepare(query).bind(...bindings).all();
     const ready = [];
     for (const row of rows.results || []) {
       if (typeof row.plan_json !== "string" || !row.plan_json.startsWith("enc:v1:") ||
