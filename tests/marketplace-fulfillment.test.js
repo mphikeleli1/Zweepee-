@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMarketplaceFulfillmentService } from '../src/commerce/marketplaceFulfillmentService.js';
+
+function setup(status = 'FUNDS_RECEIVED') {
+  const calls = [];
+  const quote = {
+    quoteId:'MPQ-quote1',providerId:'picup',providerName:'Picup',
+    providerQuoteRef:'provider-quote-1',basePriceCents:10000,markupCents:2000,
+    customerPriceCents:12000,expired:false,
+    details:{insuranceIncluded:true,insuranceCoverageCents:50000}
+  };
+  const deal = {
+    ok:true,
+    transaction:{
+      transactionId:'MPT-deal1',status,courierQuoteId:quote.quoteId,
+      record:{
+        courierProviderId:'picup',courierProviderQuoteRef:'provider-quote-1',
+        tradesafeAllocationId:'ts-allocation-1',
+        fulfilmentDetails:{pickupLocation:'A, Johannesburg',dropoffLocation:'B, Pretoria',items:[{name:'Laptop'}]}
+      }
+    }
+  };
+  const transport = {
+    async getMarketplaceLiveQuotes(input) {
+      calls.push(['quote',input]);
+      return {quotes:[
+        {providerId:'picup',providerName:'Picup',providerQuoteId:'q1',rawQuoteCents:10000,
+          etaMinutes:90,expiresAt:new Date(Date.now()+60000).toISOString(),insuranceIncluded:true,
+          insuranceCoverageCents:50000,serviceLevel:'STANDARD'},
+        {providerId:'ram',providerName:'RAM',providerQuoteId:'q2',rawQuoteCents:12000,
+          etaMinutes:70,expiresAt:new Date(Date.now()+60000).toISOString(),insuranceIncluded:true,
+          insuranceCoverageCents:50000,serviceLevel:'EXPRESS'}
+      ]};
+    },
+    async bookLiveDelivery(input) {
+      calls.push(['book',input]);
+      return {success:true,bookingId:'booking-1',trackingUrl:'https://courier.example/track/1',etaMinutes:90};
+    }
+  };
+  const marketplaceStore = {
+    async saveCourierQuote(input) {
+      calls.push(['saveQuote',input]);
+      return {ok:true,quote:{quoteId:input.providerQuoteRef,providerId:input.providerId,
+        providerName:input.providerName,providerQuoteRef:input.providerQuoteRef,
+        basePriceCents:input.basePriceCents,markupCents:2000,
+        customerPriceCents:input.basePriceCents+2000,expiresAt:input.expiresAt}};
+    }
+  };
+  const transactionStore = {
+    async getTransactionForActor() { return deal; },
+    async getTransactionForSystem() { return deal; },
+    async getCourierQuote() { return {ok:true,quote}; },
+    async recordCourierBooking(input) { calls.push(['recordBooking',input]); return {ok:true}; },
+    async recordCourierTrackingEvent(input) { calls.push(['tracking',input]); return {ok:true}; }
+  };
+  const tradeSafe = {
+    async startAllocationDelivery(id) { calls.push(['startDelivery',id]); return {id,state:'INITIATED'}; },
+    async markAllocationInTransit(id) { calls.push(['inTransit',id]); return {id,state:'IN_TRANSIT'}; },
+    async completeAllocationDelivery(id) { calls.push(['completeDelivery',id]); return {id,state:'DELIVERED'}; },
+    async disputeAllocationDelivery(id) { calls.push(['disputeDelivery',id]); return {id,state:'DISPUTED'}; }
+  };
+  return { service:createMarketplaceFulfillmentService({transport,marketplaceStore,transactionStore,tradeSafe}),calls };
+}
+
+test('marketplace quote selection persists approved insured courier options and returns cheapest customer price', async () => {
+  const {service,calls}=setup();
+  const result=await service.quoteDelivery({
+    pickupLocation:'A, Johannesburg',dropoffLocation:'B, Pretoria',items:[{name:'Laptop'}],
+    insuredValueCents:40000,totalWeightKg:2
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.cheapestQuote.providerName,'Picup');
+  assert.equal(result.cheapestQuote.customerPriceCents,12000);
+  assert.equal(calls.filter(c=>c[0]==='saveQuote').length,2);
+});
+
+test('marketplace courier booking is blocked until TradeSafe confirms funds received', async () => {
+  const {service,calls}=setup('AWAITING_PAYMENT');
+  const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
+  assert.equal(result.code,'MARKETPLACE_ESCROW_NOT_FUNDED');
+  assert.equal(calls.some(c=>c[0]==='book'),false);
+});
+
+test('marketplace courier booking uses the selected quote and starts delivery through TradeSafe', async () => {
+  const {service,calls}=setup();
+  const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
+  assert.equal(result.ok,true);
+  assert.equal(result.bookingId,'booking-1');
+  assert.ok(calls.some(c=>c[0]==='startDelivery' && c[1]==='ts-allocation-1'));
+});
+
+test('courier tracking is reconciled through TradeSafe rather than releasing funds in mrAI', async () => {
+  const {service,calls}=setup();
+  const result=await service.recordTracking({
+    transactionId:'MPT-deal1',providerEventId:'evt-1',eventType:'delivered',
+    details:{providerId:'picup',bookingId:'booking-1'}
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.inspectionManagedBy,'TRADESAFE');
+  assert.ok(calls.some(c=>c[0]==='completeDelivery'));
+});
