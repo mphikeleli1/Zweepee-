@@ -290,10 +290,10 @@ export class UserPassportDO {
         await this.state.storage.put('vault_settings', { ...settings, categories, updatedAt: now });
         return jsonNoStore({ success: true, action, category, enabled: categories[category] });
       }
-      if (!['list', 'export', 'forget'].includes(action)) {
+      if (!['list', 'export', 'forget', 'forget_all'].includes(action)) {
         return jsonNoStore({ success: false, code: 'MEMORY_ACTION_INVALID' }, 400);
       }
-      if ((action === 'export' || action === 'forget') && body.confirm !== true) {
+      if (['export', 'forget', 'forget_all'].includes(action) && body.confirm !== true) {
         return jsonNoStore({ success: false, code: 'EXPLICIT_CONFIRMATION_REQUIRED' }, 409);
       }
       if (settings.enabled !== true) return jsonNoStore({ success: false, code: 'MEMORY_DISABLED' }, 409);
@@ -302,6 +302,17 @@ export class UserPassportDO {
           db: this.env?.DB,
           encryptionSecret: this.env?.EXECUTION_DATA_ENCRYPTION_KEY
         });
+        if (action === 'forget_all') {
+          const result = await memoryStore.forgetAll(ownerId);
+          if (result.ok) {
+            await this.state.storage.put('vault_settings', {
+              ...settings, enabled: false,
+              categories: Object.fromEntries(VAULT_MEMORY_CATEGORIES.map(category => [category, false])),
+              updatedAt: now
+            });
+          }
+          return jsonNoStore({ success: result.ok === true, deletedAll: result.ok === true });
+        }
         if (action === 'forget') {
           const memoryId = String(body.memoryId || '').trim();
           if (!memoryId) return jsonNoStore({ success: false, code: 'MEMORY_ID_REQUIRED' }, 400);
