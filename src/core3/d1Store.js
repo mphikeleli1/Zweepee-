@@ -35,16 +35,16 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
   }
 
   async function loadPlan(event) {
-    requireEvent(event);
+    await assertOwned(event);
     const row = await db.prepare(`SELECT p.actor_id,p.plan_hash,p.plan_json,p.status,
         COUNT(t.task_id) AS task_count
       FROM core_v3_plans p
       JOIN whatsapp_inbound_events e ON e.provider=p.provider AND e.message_id=p.message_id
       LEFT JOIN core_v3_plan_tasks t ON t.provider=p.provider AND t.message_id=p.message_id
       WHERE p.provider=? AND p.message_id=?
-        AND e.status='PROCESSING' AND e.processing_token=?
+        AND e.status='PROCESSING'
       GROUP BY p.provider,p.message_id LIMIT 1`)
-      .bind(event.provider,event.eventId,event.claimToken).first();
+      .bind(event.provider,event.eventId).first();
     if (!row) return null;
     if (row.actor_id !== event.actorId) throw new Error("CORE3_PLAN_ACTOR_CONFLICT");
     return {
