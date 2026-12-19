@@ -350,6 +350,10 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         !/^[a-f0-9]{64}$/.test(String(operationKey || "")) || !safeId(leaseToken)) {
       throw new Error("CORE3_OPERATION_COMPLETION_IDENTITY_INVALID");
     }
+    if (!isRecord(result ?? {})) throw new Error("CORE3_OPERATION_RESULT_MUST_BE_OBJECT");
+    if (providerReference != null && (typeof providerReference !== "string" || providerReference.length > 256)) {
+      throw new Error("CORE3_PROVIDER_REFERENCE_INVALID");
+    }
     const actorDigest = await actorKey(actorId,encryptionSecret);
     const encryptedResult = await encryptInboundPayload(result ?? {},encryptionSecret);
     if (typeof encryptedResult !== "string" || !encryptedResult.startsWith("enc:v1:")) {
@@ -373,13 +377,15 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_OPERATION_UNCERTAIN_IDENTITY_INVALID");
     }
     const actorDigest = await actorKey(actorId,encryptionSecret);
+    const reasonCode = typeof reason === "string" && /^[A-Z0-9_]{1,80}$/.test(reason)
+      ? reason : "PROVIDER_OUTCOME_UNKNOWN";
     const updated = await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
       lease_token=NULL,lease_expires_at=NULL,result_json=NULL,last_error_code=?,updated_at=?
       WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=?
         AND status='EXECUTING' AND lease_token=?`)
-      .bind(String(reason || "PROVIDER_OUTCOME_UNKNOWN").slice(0,160),now(),operationKey,provider,eventId,actorDigest,leaseToken).run();
+      .bind(reasonCode,now(),operationKey,provider,eventId,actorDigest,leaseToken).run();
     if (Number(updated?.meta?.changes || 0) !== 1) throw new Error("CORE3_OPERATION_UNCERTAIN_NOT_RECORDED");
-    return { status: "RECOVERY_REQUIRED", reason: String(reason || "PROVIDER_OUTCOME_UNKNOWN").slice(0,160) };
+    return { status: "RECOVERY_REQUIRED", reason: reasonCode };
   }
 
   async function loadOperation({ provider, eventId, actorId, operationKey }) {
