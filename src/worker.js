@@ -2147,7 +2147,8 @@ const worker = {
             : /show|list|view|see|check/.test(operationText) ? 'list' : null;
           const categoryText = String(entityValue('category') || '').toLowerCase();
           const categoryAliases = [
-            ['home_and_property', /home|house|property|rent|apartment/],
+            ['economic_activity', /economic|airtime|data|income|rent|utility|utilities|payment|payments|stokvel/],
+            ['home_and_property', /home|house|property|apartment/],
             ['purchases_and_orders', /purchase|purchases|order|orders|shopping/],
             ['work_and_career', /work|career|job|employment/],
             ['education_and_skills', /education|study|studies|school|skills/],
@@ -2155,8 +2156,7 @@ const worker = {
             ['travel', /travel|trip|holiday/],
             ['preferences', /preference/],
             ['goals_and_opportunities', /goal|goals|opportunit/],
-            ['family_and_household', /family|household/],
-            ['economic_activity', /economic|airtime|data|income|payment|payments|stokvel/]
+            ['family_and_household', /family|household/]
           ];
           const category = categoryText
             ? categoryAliases.find(([, pattern]) => pattern.test(categoryText))?.[0] || null
