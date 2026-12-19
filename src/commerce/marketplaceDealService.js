@@ -10,8 +10,8 @@ const validActor = value => typeof value === 'string' && value.trim().length >= 
 const validMoney = value => Number.isSafeInteger(value) && value > 0 && value <= 1000000000000;
 const validTransactionId = value => typeof value === 'string' && /^MPT-[A-Za-z0-9-]{12,80}$/.test(value);
 
-export function createMarketplaceDealService({ transactionStore, tradeSafe, agentTokenId, commissionRateBps, env } = {}) {
-  const rawCommissionRate = commissionRateBps ?? env?.MARKETPLACE_COMMISSION_BPS;
+export function createMarketplaceDealService({ transactionStore, tradeSafe, agentTokenId, commissionRateBps, pricingConfig, env } = {}) {
+  const rawCommissionRate = commissionRateBps ?? pricingConfig?.MARKETPLACE_COMMISSION_BPS ?? env?.MARKETPLACE_COMMISSION_BPS;
   const configuredCommissionRateBps = typeof rawCommissionRate === 'number'
     ? rawCommissionRate
     : typeof rawCommissionRate === 'string' && /^\\d+$/.test(rawCommissionRate)
