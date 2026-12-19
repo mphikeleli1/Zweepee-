@@ -28,6 +28,7 @@ function capability(overrides = {}) {
   return {
     id: "general.other", version: "1.0.0", intents: ["OTHER"],
     risk: "LOW", requiresApproval: false, enabled: true,
+    prepareSideEffectFree: true, idempotencyMode: "PROVIDER_KEY",
     health: async () => ({ ready: true }),
     authorize: async () => true,
     policy: async () => ({ allowed: true }),
