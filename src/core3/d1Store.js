@@ -493,6 +493,9 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       : (typeof row.result_json === "string" && row.result_json.startsWith("enc:v1:")
         ? await decryptInboundPayload(row.result_json,encryptionSecret) : null);
     if (!request || (row.result_json != null && !result)) throw new Error("CORE3_OPERATION_DECRYPTION_FAILED");
+    const sealedRequest = await sealPlan({ request });
+    const expectedRequestHash = await hmacHex(sealedRequest.canonical,encryptionSecret);
+    if (expectedRequestHash !== row.request_hash) throw new Error("CORE3_OPERATION_REQUEST_HASH_MISMATCH");
     return {
       operationId: row.operation_id, operationKey: row.operation_key,
       taskId: row.task_id, capabilityId: row.capability_id,
