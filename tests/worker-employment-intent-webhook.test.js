@@ -459,7 +459,6 @@ test('a clear personal life event is saved to the encrypted user-owned memory va
   assert.equal(result.response.status, 200);
   assert.equal(result.result.success, true);
   assert.equal(db.memoryRows.size, 1, JSON.stringify({ aiCalls: result.aiCalls, response: result.result, outbound: result.outbound }));
-  assert.match(String(result.outbound.at(-1)?.body?.message || ''), /not been independently verified/i);
   const memory = [...db.memoryRows.values()][0];
   assert.match(memory.payload_ciphertext, /^mem:v1:/);
   assert.equal(memory.payload_ciphertext.includes('new apartment'), false);
@@ -504,6 +503,7 @@ test('a user-declared rent payment is saved as structured economic evidence, not
   assert.equal(result.response.status, 200);
   assert.equal(result.result.success, true);
   assert.equal(db.memoryRows.size, 1, JSON.stringify({ aiCalls: result.aiCalls, response: result.result, outbound: result.outbound }));
+  assert.match(String(result.outbound.at(-1)?.body?.message || ''), /not been independently verified/i);
   const memory = [...db.memoryRows.values()][0];
   assert.match(memory.payload_ciphertext, /^mem:v1:/);
   assert.equal(memory.payload_ciphertext.includes('6500'), false);
