@@ -181,7 +181,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     adapterId: 'core.guided-payment-preparation.v1',
     preparationKind: 'GUIDED_PAYMENT_PREPARATION'
-  })
+  });
   // Core-owned work intake; external writes still require connected services,
   // explicit permissions and action-specific approvals.
   const workAssistantPreparation = createGuidedPublicServiceTaskAdapter({
@@ -189,7 +189,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     intentGuideMap: { WORK_ASSISTANT: 'WORK_ASSISTANT' },
     adapterId: 'core.guided-work-assistant.v1',
     preparationKind: 'GUIDED_WORK_ASSISTANT_PREPARATION'
-  });;
+  });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
