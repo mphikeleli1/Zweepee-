@@ -3072,8 +3072,8 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
 });
 
 
-test('real Worker claim hands a genuinely disabled Core insurance capability back without a second claim', async () => {
-  const message = 'Help me compare insurance options';
+test('real Worker claim hands a genuinely disabled Core marketplace capability back without a second claim', async () => {
+  const message = 'I want to sell a used phone';
   const db = makeDb();
   const coreCalls = { bind: 0, complete: 0, recovery: 0, prepared: 0, interpreter: 0 };
   let coreResult = null;
@@ -3081,8 +3081,8 @@ test('real Worker claim hands a genuinely disabled Core insurance capability bac
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: completedState(),
-    aiResults: [coreEnvelope(message, 'INSURANCE')],
-    messageId: 'worker-core-insurance-handoff-001',
+    aiResults: [coreEnvelope(message, 'SELL_ITEM')],
+    messageId: 'worker-core-marketplace-handoff-001',
     db,
     useCoreInterpreter: true,
     coordinateCoreInboundForTest: async ({
@@ -3137,6 +3137,7 @@ test('real Worker claim hands a genuinely disabled Core insurance capability bac
         legacyJourneyContextPresent
       });
       assert.equal(coreResult.code, 'CAPABILITY_UNAVAILABLE');
+      assert.equal(coreResult.intent, 'SELL_ITEM');
       assert.equal(coreResult.intent, 'INSURANCE');
       assert.equal(coreResult.handoffToWorker, true);
       return coreResult;
@@ -3151,7 +3152,7 @@ test('real Worker claim hands a genuinely disabled Core insurance capability bac
   assert.equal(coreCalls.interpreter, 0, 'the Worker bridge envelope must be reused exactly');
   assert.equal(coreResult.handoffToWorker, true);
 
-  const inbound = db.inboundEvents.get('GREEN_API:worker-core-insurance-handoff-001');
+  const inbound = db.inboundEvents.get('GREEN_API:worker-core-marketplace-handoff-001');
   assert.equal(inbound.status, 'COMPLETED', 'the existing Worker route must perform the final acknowledgement');
   assert.ok(inbound.core_message_hash, 'Core hash must be attached to the original Worker event');
   assert.equal(inbound.core_result_json, undefined);

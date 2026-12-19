@@ -22,7 +22,7 @@ import { createD1OrganizationAuthorityStore } from './organizations/d1Organizati
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
-import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
+import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -122,6 +122,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     taskStore, journeyStore, capabilityId: 'travel.booking',
     intentGuideMap: { ACCOMMODATION: 'ACCOMMODATION_BOOKING' }
   });
+  const financialReferralPreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'services.insurance_navigation',
+    intentGuideMap: { INSURANCE: 'FINANCIAL_REFERRALS' },
+    adapterId: 'core.guided-financial-referral.v1',
+    preparationKind: 'GUIDED_FINANCIAL_REFERRAL_PREPARATION'
+  });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -146,7 +152,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.legal_navigation': publicLegalNavigation,
     'services.health_navigation': publicHealthNavigation,
     'business.registration': businessRegistration,
-    'travel.booking': accommodationPreparation
+    'travel.booking': accommodationPreparation,
+    'services.insurance_navigation': financialReferralPreparation
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
@@ -158,7 +165,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.legal_navigation': publicLegalNavigation,
     'services.health_navigation': publicHealthNavigation,
     'business.registration': businessRegistration,
-    'travel.booking': accommodationPreparation
+    'travel.booking': accommodationPreparation,
+    'services.insurance_navigation': financialReferralPreparation
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
@@ -523,7 +531,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters,
         journeyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, now } = {}) {
@@ -556,7 +564,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             resolveApplicationPackAnswerSchema(journey) ||
             resolveEmploymentOnboardingAnswerSchema(journey) ||
             resolvePublicClickCollectAnswerSchema(journey) ||
-            resolveGuidedPublicServiceAnswerSchema(journey)
+            resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey)
         },
         now
       });

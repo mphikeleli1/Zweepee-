@@ -9,7 +9,7 @@ Audit basis: repository source at the current Core 2.0 integration head.
 
 - The canonical interpretation schema contains 53 intents.
 - The deterministic intent-to-capability registry maps those intents to 26 capability domains.
-- The runtime now has eleven built-in capability adapter registrations:
+- The runtime now has twelve built-in capability domain registrations (eleven distinct adapter instances because candidate CV and employment share one adapter):
   - `employment.candidate` and `employment.cv` → candidate-facing employment task adapter
   - `commerce.food` and `commerce.retail` → public click-and-collect discovery adapters
   - `business.administration` → read-only back-office adapter
@@ -19,7 +19,8 @@ Audit basis: repository source at the current Core 2.0 integration head.
   - `services.health_navigation` → health-regulator navigation/intake guide only
   - `business.registration` → CIPC preparation guide
   - `travel.booking` → accommodation preparation guide only
-- Therefore, 11 of 26 capability domains have a built-in adapter registration. The remaining 15 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
+  - `services.insurance_navigation` → FSCA financial-services provider verification and complaint-preparation guide only
+- Therefore, 12 of 26 capability domains have a built-in adapter registration. The remaining 14 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
 - The new public-service adapters use the existing source-backed `heavyweightGuides` catalogue and Core's encrypted D1 task/journey stores. They ask one bounded question at a time and prepare an information/checklist record with the official destination. They do not determine eligibility, give legal/medical/tax advice, access government accounts, submit applications or claim that a filing has been lodged.
 - Adapter registration is not proof that every feature within a domain is production-complete. Food and retail adapters still cover discovery/preparation, not full legacy ordering, delivery, payment and fulfilment. Employment adapters do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
 - Runtime availability is derived from the adapter's exact `supportedIntents` allowlist. Domains without a registered adapter are marked `DISABLED`; a catalogue entry alone never makes a capability executable.
@@ -90,7 +91,7 @@ The `BUSINESS_HELP` intent is mapped by `src/core/planning/capabilityRegistry.js
 
 Required next work:
 1. Implement real deterministic adapters for the 19 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
-2. Complete end-to-end parity for all eleven registered adapter domains, especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
+2. Complete end-to-end parity for all twelve registered adapter domains, especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
 3. Implement and test modality adapters for buttons, locations, audio, documents and images while retaining provider event identity, sender fencing, idempotency and recovery.
 4. Reconcile legacy KV, D1, Durable Object, queue and provider state before ownership changes.
 5. Wire the authenticated production Worker to Core runtime only after every preserved feature has a tested adapter and no legacy orchestration fallback remains.
@@ -466,7 +467,7 @@ The same evidence rule applies platform-wide to every destination and service fa
 - Added `public.procurement` as its own capability domain and `public.tenders` as a source-backed feature catalogue entry, referencing the existing eTenders declaration, destination catalogue, heavyweight guide and regression suites.
 - Added explicit interpretation guidance to preserve buyer/tender/date/category/supplier facts only when stated or evidenced, and to avoid invented eligibility, returnables, prices, declarations or submission receipts.
 - The Core runtime intentionally has **no tender adapter**. The new capability is therefore `DISABLED` in the runtime and planning fails closed. The existing legacy eTenders guide remains preparation-only behind the current Core interpretation bridge; it is not a Core task-runtime migration or a connected eTenders integration.
-- The canonical schema now contains **53 intents mapped to 26 capability domains**. The default runtime has eleven registered capability domains, including preparation-only adapters for public tenders, Home Affairs/SASSA/SARS/municipal services, legal and health navigation, CIPC and accommodation. Education applications and generic government applications remain unsupported by these adapters; their intents must not be treated as executable merely because they share a capability domain with supported public-service routes. The remaining 15 capability domains stay disabled until their deterministic adapters exist and pass parity tests.
+- The canonical schema now contains **53 intents mapped to 26 capability domains**. The default runtime has twelve registered capability domains, including preparation-only adapters for public tenders, Home Affairs/SASSA/SARS/municipal services, legal and health navigation, CIPC, accommodation and FSCA financial-services navigation. Education applications and generic government applications remain unsupported by these adapters; their intents must not be treated as executable merely because they share a capability domain with supported public-service routes. The remaining 14 capability domains stay disabled until their deterministic adapters exist and pass parity tests.
 - This addition does not change the platform-wide rule: one Core ingress and task owner for every service, with capability-specific deterministic adapters and no independent natural-language gates.
 
 ### Tender destination crosswalk correction (18 December 2026)

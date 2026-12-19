@@ -11,6 +11,7 @@ import { createJourney, getJourney, advanceJourney } from '../journeys/journeyMa
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 
 const ADAPTER = 'core.guided-public-service.v1';
+const FINANCIAL_ADAPTER = 'core.guided-financial-referral.v1';
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const clean = (value, max = 500) => typeof value === 'string'
   ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -32,10 +33,10 @@ function validGuide(guide) {
     Array.isArray(guide.checklist) && typeof guide.nextStep === 'string';
 }
 
-function preparedReference(guideId, guide, answers, now) {
+function preparedReference(guideId, guide, answers, now, adapterId = ADAPTER, preparationKind = 'GUIDED_PUBLIC_SERVICE_PREPARATION') {
   return {
-    kind: 'GUIDED_PUBLIC_SERVICE_PREPARATION',
-    adapter: ADAPTER,
+    kind: preparationKind,
+    adapter: adapterId,
     guideId,
     officialUrl: guide.officialUrl,
     answers: { ...answers },
@@ -48,8 +49,8 @@ function preparedReference(guideId, guide, answers, now) {
   };
 }
 
-export function resolveGuidedPublicServiceAnswerSchema(journey) {
-  if (!journey || journey.data?.adapter !== ADAPTER ||
+export function resolveGuidedPublicServiceAnswerSchema(journey, expectedAdapter = ADAPTER) {
+  if (!journey || journey.data?.adapter !== expectedAdapter ||
       typeof journey.data?.guideId !== 'string' ||
       !Number.isInteger(journey.data?.stepIndex) ||
       !['ACTIVE', 'PARKED'].includes(journey.status)) return null;
@@ -66,13 +67,15 @@ export function resolveGuidedPublicServiceAnswerSchema(journey) {
 }
 
 export function createGuidedPublicServiceTaskAdapter({
-  taskStore, journeyStore, capabilityId, intentGuideMap
+  taskStore, journeyStore, capabilityId, intentGuideMap,
+  adapterId = ADAPTER, preparationKind = 'GUIDED_PUBLIC_SERVICE_PREPARATION'
 } = {}) {
   if (!taskStore || !journeyStore || typeof capabilityId !== 'string' ||
       !capabilityId.trim() || !intentGuideMap || typeof intentGuideMap !== 'object' ||
       Array.isArray(intentGuideMap) || !Object.keys(intentGuideMap).length) {
     throw new TypeError('Task/journey stores, capability ID and explicit intent-to-guide map are required');
   }
+  if (typeof adapterId !== 'string' || !adapterId.trim() || typeof preparationKind !== 'string' || !preparationKind.trim()) throw new TypeError('A stable adapter ID and preparation kind are required');
   const supportedIntents = Object.freeze(Object.keys(intentGuideMap));
   for (const [intent, guideId] of Object.entries(intentGuideMap)) {
     if (typeof intent !== 'string' || typeof guideId !== 'string' || !validGuide(getHeavyweightGuide(guideId))) {
@@ -86,7 +89,7 @@ export function createGuidedPublicServiceTaskAdapter({
     if (!task || task.actorId !== actorId || task.capabilityId !== capabilityId ||
         !supportedIntents.includes(task.intent) || !journey ||
         journey.actorId !== actorId || journey.taskId !== task.taskId ||
-        journey.capability !== capabilityId || journey.data?.adapter !== ADAPTER) {
+        journey.capability !== capabilityId || journey.data?.adapter !== adapterId) {
       return fail('PUBLIC_SERVICE_RECONCILIATION_IDENTITY_MISMATCH');
     }
     const guide = getHeavyweightGuide(journey.data.guideId);
@@ -97,7 +100,7 @@ export function createGuidedPublicServiceTaskAdapter({
     if (!found.ok) return found;
     if (found.task.status === 'PREPARED') {
       const ref = found.task.preparedActionRef;
-      if (ref?.kind !== 'GUIDED_PUBLIC_SERVICE_PREPARATION' || ref?.adapter !== ADAPTER) {
+      if (ref?.kind !== preparationKind || ref?.adapter !== adapterId) {
         return fail('PUBLIC_SERVICE_PREPARATION_RECONCILIATION_CONFLICT');
       }
       return { ok: true, outcome: 'PUBLIC_SERVICE_PREPARATION_READY', task: found.task, preparation: ref, replay: true };
@@ -124,7 +127,7 @@ export function createGuidedPublicServiceTaskAdapter({
     }
     const answers = journey.data?.answers && typeof journey.data.answers === 'object'
       ? journey.data.answers : {};
-    const ref = preparedReference(journey.data.guideId, guide, answers, now);
+    const ref = preparedReference(journey.data.guideId, guide, answers, now, adapterId, preparationKind);
     const saved = await transitionTask(taskStore, {
       actorId, taskId: task.taskId, expectedVersion: found.task.version,
       nextStatus: 'PREPARED', patch: { preparedActionRef: ref }
@@ -150,7 +153,7 @@ export function createGuidedPublicServiceTaskAdapter({
           found.task.intent !== task.intent) return fail('GUIDED_PUBLIC_SERVICE_DURABLE_TASK_MISMATCH');
       if (found.task.status === 'PREPARED') {
         const ref = found.task.preparedActionRef;
-        if (ref?.kind !== 'GUIDED_PUBLIC_SERVICE_PREPARATION' || ref?.adapter !== ADAPTER) {
+        if (ref?.kind !== preparationKind || ref?.adapter !== adapterId) {
           return fail('PUBLIC_SERVICE_PREPARATION_RECONCILIATION_CONFLICT');
         }
         return { ok: true, outcome: 'PUBLIC_SERVICE_PREPARATION_READY', task: found.task, preparation: ref, replay: true };
@@ -169,7 +172,7 @@ export function createGuidedPublicServiceTaskAdapter({
       journey = await createJourney(journeyStore, {
         actorId, journeyId, taskId: found.task.taskId, capability: capabilityId,
         currentQuestion: firstQuestion,
-        data: { adapter: ADAPTER, guideId, stepIndex: 0, answers: {} }
+        data: { adapter: adapterId, guideId, stepIndex: 0, answers: {} }
       }, now);
       if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') {
         journey = await getJourney(journeyStore, actorId, journeyId);
@@ -180,7 +183,7 @@ export function createGuidedPublicServiceTaskAdapter({
 
     async advance({ actorId, journey, answer, inboundEventId, now = Date.now() } = {}) {
       if (!journey || journey.actorId !== actorId || journey.capability !== capabilityId ||
-          journey.data?.adapter !== ADAPTER || journey.status !== 'ACTIVE' ||
+          journey.data?.adapter !== adapterId || journey.status !== 'ACTIVE' ||
           !supportedIntents.some((intent) => intentGuideMap[intent] === journey.data?.guideId)) {
         return fail('GUIDED_PUBLIC_SERVICE_JOURNEY_NOT_OWNED');
       }
@@ -193,7 +196,7 @@ export function createGuidedPublicServiceTaskAdapter({
         return fail('PUBLIC_SERVICE_QUESTION_STALE', { retrySafe: true });
       }
       const value = clean(answer, 500);
-      const schema = resolveGuidedPublicServiceAnswerSchema(current);
+      const schema = resolveGuidedPublicServiceAnswerSchema(current, adapterId);
       if (!schema?.validate(value)) return fail('PUBLIC_SERVICE_ANSWER_REJECTED');
       const index = current.data.stepIndex;
       const step = guide.steps[index];
@@ -239,3 +242,5 @@ export function createGuidedPublicServiceTaskAdapter({
     }
   });
 }
+
+export function resolveGuidedFinancialReferralAnswerSchema(journey) { return resolveGuidedPublicServiceAnswerSchema(journey, FINANCIAL_ADAPTER); }

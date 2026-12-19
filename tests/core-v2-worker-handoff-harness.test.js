@@ -166,7 +166,7 @@ test('Worker handoff returns a legacy active journey without completing or quara
 });
 
 test('Worker handoff does not consume an intent whose Core capability is disabled', async () => {
-  const message = 'Help me compare insurance options';
+  const message = 'I want to sell a used phone';
   const calls = { bind: 0, complete: 0, recovery: [], prepared: 0, interpreter: 0 };
   const workerIdentity = {
     provider: 'GREEN_API',
@@ -192,8 +192,8 @@ test('Worker handoff does not consume an intent whose Core capability is disable
           interpretationId: 'unsupported-capability-envelope',
           language: 'en',
           tasks: [{
-            taskId: 'nsfas-task-1',
-            intent: 'INSURANCE',
+            taskId: 'marketplace-task-1',
+            intent: 'SELL_ITEM',
             evidence: [{ start: 0, end: message.length, text: message }],
             entities: [],
             missing: [],
@@ -229,7 +229,7 @@ test('Worker handoff does not consume an intent whose Core capability is disable
 
   assert.equal(result.ok, false);
   assert.equal(result.code, 'CAPABILITY_UNAVAILABLE');
-  assert.equal(result.intent, 'INSURANCE');
+  assert.equal(result.intent, 'SELL_ITEM');
   // The bridge may make multiple model attempts to obtain one validated envelope.
   // The runtime interpreter is a separate throwing callback, so CAPABILITY_UNAVAILABLE
   // proves the exact bridge envelope was reused rather than interpreted again.

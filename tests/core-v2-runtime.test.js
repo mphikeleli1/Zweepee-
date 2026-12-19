@@ -16,6 +16,7 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
   });
   assert.equal(typeof runtime.coordinateInbound, 'function');
   assert.equal(typeof runtime.cancelTask, 'function');
+  assert.equal(typeof runtime.cancelTask, 'function');
   assert.equal(typeof runtime.journeyStore.listByActor, 'function');
   assert.equal(typeof runtime.taskStore.createBatch, 'function');
   assert.equal(typeof runtime.approvalStore.insert, 'function');
@@ -127,6 +128,8 @@ test('Core 2.0 exposes only implemented capabilities and keeps unsupported inten
   assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').availability, 'PREPARATION_ONLY');
   assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').supportedIntents.includes('PUBLIC_TENDERS'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('SASSA').supportedIntents.includes('SASSA'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('INSURANCE').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('INSURANCE').supportedIntents, ['INSURANCE']);
   assert.equal(runtime.capabilityRegistry.getByIntent('NSFAS').supportedIntents.includes('NSFAS'), true,
     'NSFAS must be routed only to its dedicated source-backed preparation guide');
   assert.equal(runtime.capabilityRegistry.getByIntent('GOV_APPLICATION').supportedIntents.includes('GOV_APPLICATION'), false,
@@ -240,7 +243,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its eleven implemented capability adapter registrations', () => {
+test('Core 2.0 default runtime exposes only its twelve implemented capability domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
@@ -254,6 +257,7 @@ test('Core 2.0 default runtime exposes only its eleven implemented capability ad
     'employment.cv',
     'public.procurement',
     'services.health_navigation',
+    'services.insurance_navigation',
     'services.legal_navigation',
     'services.sa_administration',
     'travel.booking'
@@ -272,7 +276,7 @@ test('Core 2.0 default runtime exposes only its eleven implemented capability ad
   assert.equal(defaultDomains.length, 26);
   assert.equal(runtimeDomains.length, 26);
   assert.deepEqual(registered, expectedRegistered);
-  assert.equal(disabled.length, 15);
+  assert.equal(disabled.length, 14);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');

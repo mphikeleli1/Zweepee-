@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createGuidedPublicServiceTaskAdapter,
-  resolveGuidedPublicServiceAnswerSchema
+  resolveGuidedPublicServiceAnswerSchema,
+  resolveGuidedFinancialReferralAnswerSchema
 } from '../src/core/adapters/guidedPublicServiceTaskAdapter.js';
 
 function makeTaskStore(task) {
@@ -190,4 +191,29 @@ test('public-service adapter rejects cross-capability and unsupported task execu
   });
   assert.equal(rejected.ok, false);
   assert.equal(rejected.code, 'INVALID_GUIDED_PUBLIC_SERVICE_TASK');
+});
+
+
+test('insurance navigation prepares a source-backed financial-services referral without advice or transactions', async () => {
+  const task = { actorId: 'wa:+27000000000', taskId: 'insurance-task-1', intent: 'INSURANCE', capabilityId: 'services.insurance_navigation', status: 'PLANNED', version: 1, entities: [] };
+  const taskStore = makeTaskStore(task), journeyStore = makeJourneyStore();
+  const adapter = createGuidedPublicServiceTaskAdapter({ taskStore, journeyStore, capabilityId: 'services.insurance_navigation', intentGuideMap: { INSURANCE: 'FINANCIAL_REFERRALS' }, adapterId: 'core.guided-financial-referral.v1', preparationKind: 'GUIDED_FINANCIAL_REFERRAL_PREPARATION' });
+  const started = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  assert.equal(started.ok, true); assert.equal(started.task.status, 'WAITING_FOR_USER_INPUT');
+  assert.match(started.journey.currentQuestion.text, /insurance, funeral cover, credit/i);
+  assert.equal(resolveGuidedFinancialReferralAnswerSchema(started.journey).validate('Insurance policy complaint'), true);
+  assert.equal(resolveGuidedPublicServiceAnswerSchema(started.journey), null);
+  const answers = ['Insurance policy complaint','Example Insurer public brand name','FSP 12345','Prepare a complaint pack','I contacted the provider and received a written response','A complaint evidence pack'];
+  let journey = started.journey, result;
+  for (let index = 0; index < answers.length; index++) {
+    result = await adapter.advance({ actorId: task.actorId, journey, answer: answers[index], inboundEventId: 'GREEN_API:insurance-answer-' + index, now: 2000 + index });
+    assert.equal(result.ok, true);
+    if (index < answers.length - 1) { assert.equal(result.task.status, 'WAITING_FOR_USER_INPUT'); journey = result.journey; }
+  }
+  assert.equal(result.outcome, 'PUBLIC_SERVICE_PREPARATION_READY'); assert.equal(result.task.status, 'PREPARED');
+  assert.equal(result.preparation.kind, 'GUIDED_FINANCIAL_REFERRAL_PREPARATION');
+  assert.equal(result.preparation.adapter, 'core.guided-financial-referral.v1');
+  assert.equal(result.preparation.officialUrl, 'https://www.fsca.co.za/');
+  assert.equal(result.preparation.preparationOnly, true); assert.equal(result.preparation.externalSubmissionEnabled, false);
+  assert.equal(result.preparation.professionalAdviceProvided, false); assert.match(result.preparation.nextStep, /FSCA official channels/i);
 });
