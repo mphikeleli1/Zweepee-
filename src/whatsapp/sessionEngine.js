@@ -5484,6 +5484,56 @@ export class WhatsAppSessionEngine {
       });
     }
 
+    // Seller identity is declared once; no buyer/seller contact details are published.
+    if (session.step === 'AWAITING_P2P_SELLER_TYPE') {
+      const choice = String(text || '').trim().toUpperCase();
+      if (!['INDIVIDUAL','BUSINESS','1','2'].includes(choice)) {
+        return { text:'Are you selling as an INDIVIDUAL or a BUSINESS? Reply 1 for Individual or 2 for Business.' };
+      }
+      session.marketplaceDraft = { ...(session.marketplaceDraft || {}), sellerType:choice === '2' ? 'BUSINESS' : choice };
+      session.step = 'AWAITING_P2P_SELLER_DISPLAY_NAME';
+      await this.saveSession(waId,session);
+      return { text:choice === '2' || choice === 'BUSINESS'
+        ? 'What business or trading name should buyers see?'
+        : 'What name should buyers see on your listings? You do not need to share your phone number.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_SELLER_DISPLAY_NAME') {
+      const draft = { ...(session.marketplaceDraft || {}) };
+      const displayName = String(text || '').replace(/\\s+/g,' ').trim();
+      if (!displayName || displayName.length > 120) return { text:'Please send a display name of up to 120 characters.' };
+      draft.displayName = displayName;
+      if (draft.sellerType === 'BUSINESS') {
+        session.marketplaceDraft = draft;
+        session.step = 'AWAITING_P2P_BUSINESS_REGISTRATION';
+        await this.saveSession(waId,session);
+        return { text:'What is the business registration number? If the business is not registered, reply NOT REGISTERED.' };
+      }
+      const saved = await this.marketplaceStore?.saveSellerProfile({
+        actorId:waId,sellerType:'INDIVIDUAL',displayName,profile:{}
+      });
+      if (!saved?.ok) return { text:'I could not save your seller profile. No listing has been created.' };
+      session.marketplaceDraft = { sellerType:'INDIVIDUAL',displayName };
+      session.step = 'AWAITING_P2P_ITEM_TITLE';
+      await this.saveSession(waId,session);
+      return { text:'Seller profile saved. What is the exact item you are selling? Include the make and model if relevant.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_BUSINESS_REGISTRATION') {
+      const draft = { ...(session.marketplaceDraft || {}) };
+      const registrationNumber = String(text || '').trim().slice(0,100);
+      if (!registrationNumber) return { text:'Please provide the registration number or reply NOT REGISTERED.' };
+      const saved = await this.marketplaceStore?.saveSellerProfile({
+        actorId:waId,sellerType:'BUSINESS',displayName:draft.displayName,
+        profile:{ businessRegistrationNumber:registrationNumber, registrationStatus:'SELLER_DECLARED' }
+      });
+      if (!saved?.ok) return { text:'I could not save your business seller profile. No listing has been created.' };
+      session.marketplaceDraft = { sellerType:'BUSINESS',displayName:draft.displayName };
+      session.step = 'AWAITING_P2P_ITEM_TITLE';
+      await this.saveSession(waId,session);
+      return { text:'Business seller profile saved as seller-declared information. What product are you listing first?' };
+    }
+
     // First-party mrAI Marketplace seller and buyer journeys.
     if (['AWAITING_P2P_ITEM_TITLE','AWAITING_P2P_CATEGORY','AWAITING_P2P_CONDITION',
       'AWAITING_P2P_PRICE','AWAITING_P2P_SUBURB','AWAITING_P2P_DESCRIPTION'].includes(session.step)) {
@@ -5511,9 +5561,12 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: question };
       }
+      const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
+      if (!velocityCheck.allowed) return { text:velocityCheck.message };
       const created = await this.marketplaceStore.createListing({
         actorId: waId, title: draft.title, category: draft.category, condition: draft.condition,
-        priceCents: draft.priceCents, suburb: draft.suburb, description: draft.description
+        priceCents: draft.priceCents, suburb: draft.suburb, description: draft.description,
+        sellerType:draft.sellerType || 'INDIVIDUAL'
       });
       delete session.marketplaceDraft;
       session.step = 'STATE_IDLE';
@@ -5546,7 +5599,9 @@ export class WhatsAppSessionEngine {
     if (session.step === 'AWAITING_P2P_LISTING_MANAGEMENT_ID') {
       const value = String(text || '').trim().toUpperCase();
       if (value === 'NEW') {
-        session.marketplaceDraft = {};
+        const profile = await this.marketplaceStore.getSellerProfile({ actorId:waId });
+        if (!profile.ok) { session.marketplaceDraft = {}; session.step = 'AWAITING_P2P_SELLER_TYPE'; await this.saveSession(waId,session); return { text:'Are you selling as an INDIVIDUAL or a BUSINESS? Reply 1 for Individual or 2 for Business.' }; }
+        session.marketplaceDraft = { sellerType:profile.sellerType, displayName:profile.displayName };
         session.step = 'AWAITING_P2P_ITEM_TITLE';
         await this.saveSession(waId, session);
         return { text: 'What is the exact item you are selling? Include the make and model if relevant.' };
@@ -5637,6 +5692,9 @@ export class WhatsAppSessionEngine {
     }
 
     if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
+      const profile = await this.marketplaceStore?.getSellerProfile({ actorId:waId });
+      if (!profile?.ok) { session.marketplaceDraft = {}; session.step = 'AWAITING_P2P_SELLER_TYPE'; await this.saveSession(waId,session); return { text:'Are you selling as an INDIVIDUAL or a BUSINESS? Reply 1 for Individual or 2 for Business.' }; }
+      session.marketplaceDraft = { sellerType:profile.sellerType, displayName:profile.displayName };
       session.step = 'AWAITING_P2P_ITEM_TITLE';
       await this.saveSession(waId, session);
       return { text: 'What is the exact item you are selling? Include the make and model if relevant.' };
@@ -6566,8 +6624,6 @@ export class WhatsAppSessionEngine {
 
     if (intentMode === INTENT_MODES.A2A_SELL) {
       if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured. No listing was created.' };
-      const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
-      if (!velocityCheck.allowed) return { text: velocityCheck.message };
       const inbox = await this.marketplaceStore.listSellerEnquiries({ actorId: waId });
       const pending = inbox.ok ? inbox.enquiries.filter(item => item.status === 'NEW') : [];
       if (pending.length) {
@@ -6581,7 +6637,14 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'Your active mrAI listings:\n\n' + ownListings.listings.map(item => item.listingId + ' — ' + item.title + ' (R' + (item.priceCents/100).toFixed(2) + ')').join('\n') + '\n\nSend a listing ID to manage it, or reply NEW to create another listing.' };
       }
-      session.marketplaceDraft = {};
+      const sellerProfile = await this.marketplaceStore.getSellerProfile({ actorId:waId });
+      if (!sellerProfile.ok) {
+        session.marketplaceDraft = {};
+        session.step = 'AWAITING_P2P_SELLER_TYPE';
+        await this.saveSession(waId,session);
+        return { text:'Sell on mrAI Marketplace\n\nAre you selling as an INDIVIDUAL or a BUSINESS? Reply 1 for Individual or 2 for Business.' };
+      }
+      session.marketplaceDraft = { sellerType:sellerProfile.sellerType, displayName:sellerProfile.displayName };
       session.step = 'AWAITING_P2P_ITEM_TITLE';
       await this.saveSession(waId, session);
       return { text: 'Sell on mrAI Marketplace\n\nWhat is the exact item you are selling? Include the make and model if relevant.' };
@@ -6608,7 +6671,7 @@ export class WhatsAppSessionEngine {
         (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
         item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
         '\nListing: ' + item.listingId
-      ).join('\n\n') + '\n\nSend the listing ID you want to enquire about. No payment is taken by mrAI.' };
+      ).join('\n\n') + '\n\nSend the listing ID you want to enquire about. Every purchase uses TradeSafe escrow and approved courier delivery; personal collection is not supported.' };
     }
 
     // Catalog access is available only to grounded commerce tasks. Unsupported
