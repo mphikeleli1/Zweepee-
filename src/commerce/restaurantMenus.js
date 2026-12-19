@@ -562,6 +562,27 @@ export class RestaurantMenuService {
       Number.isSafeInteger(item?.priceCents) && item.priceCents > 0 &&
       (item?.quantity === undefined || item.quantity === 1));
     const itemSubtotalCents = validItems ? items.reduce((sum, item) => sum + item.priceCents, 0) : 0;
+    let deliveryPricing;
+    try {
+      const { results } = await this.db.prepare(`SELECT key,value FROM pricing_config
+        WHERE key IN ('STORE_CART_THRESHOLD_CENTS','STORE_TRANSPORT_MARGIN_LOW_PERCENT','STORE_TRANSPORT_MARGIN_HIGH_PERCENT')`).all();
+      const values = Object.fromEntries((results || []).map(row => [row.key, Number(row.value)]));
+      deliveryPricing = {
+        thresholdCents:values.STORE_CART_THRESHOLD_CENTS,
+        lowRatePercent:values.STORE_TRANSPORT_MARGIN_LOW_PERCENT,
+        highRatePercent:values.STORE_TRANSPORT_MARGIN_HIGH_PERCENT
+      };
+    } catch {
+      throw new Error('Configured food delivery pricing is unavailable.');
+    }
+    if (!Number.isSafeInteger(deliveryPricing?.thresholdCents) || deliveryPricing.thresholdCents < 0 ||
+        !Number.isFinite(deliveryPricing.lowRatePercent) || deliveryPricing.lowRatePercent < 0 || deliveryPricing.lowRatePercent > 100 ||
+        !Number.isFinite(deliveryPricing.highRatePercent) || deliveryPricing.highRatePercent < 0 || deliveryPricing.highRatePercent > 100) {
+      throw new Error('Configured food delivery pricing is invalid.');
+    }
+    const deliveryMarginRatePercent = itemSubtotalCents < deliveryPricing.thresholdCents
+      ? deliveryPricing.lowRatePercent : deliveryPricing.highRatePercent;
+    const expectedDeliveryMarginCents = Math.round(order.courierAmountCents * deliveryMarginRatePercent / 100);
     if (!String(order?.orderId || '').trim() || !String(order?.transactionId || '').trim() ||
         !String(order?.customerPhone || '').trim() || !String(order?.restaurantId || '').trim() ||
         !String(order?.deliveryAddress || '').trim() || !String(order?.pickupAddress || '').trim() ||
@@ -571,7 +592,7 @@ export class RestaurantMenuService {
         !Number.isSafeInteger(order.courierAmountCents) || order.courierAmountCents <= 0 ||
         !Number.isSafeInteger(order.customerTotalCents) ||
         order.customerTotalCents !== itemSubtotalCents + order.courierAmountCents +
-          Math.round(order.courierAmountCents * (itemSubtotalCents < 10000 ? 10 : 20) / 100) ||
+          expectedDeliveryMarginCents ||
         !Number.isFinite(Number(order.quoteExpiresAt)) || Number(order.quoteExpiresAt) <= Date.now()) {
       throw new TypeError('A complete one-restaurant basket and unexpired live courier quote are required.');
     }
