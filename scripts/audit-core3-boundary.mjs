@@ -50,6 +50,8 @@ export async function collectCore3BoundaryAudit() {
     runtimeRequiresCompleteIntentCoverage: runtime.includes("assertCore3CapabilityCoverage(registry)"),
     runtimeUsesExistingSenderLock: runtime.includes("createCore3SenderLockPort(env.USER_PASSPORT_DO)"),
     senderLockChecksDurableFence: senderLock.includes("grant?.fence !== fence"),
+    senderLockMatchesExistingVerifyContract: senderLock.includes('grant?.status !== "VERIFIED"') &&
+      !senderLock.includes("grant?.success"),
     inboundNormalizerPreservesTypedModalities: ["VOICE_TRANSCRIPT","IMAGE_TEXT","DOCUMENT_TEXT","BUTTON","LOCATION"].every(kind => inboundEvent.includes(kind)),
     inboundNormalizerRequiresMediaProvenance: inboundEvent.includes("CORE3_MEDIA_PROVENANCE_REQUIRED"),
     runtimeUsesProductionEncryptionKey: runtime.includes("env.EXECUTION_DATA_ENCRYPTION_KEY"),
@@ -62,6 +64,8 @@ export async function collectCore3BoundaryAudit() {
     journeyUsesVersionCompareAndSwap: journeyStore.includes("expectedVersion") && journeyStore.includes("CORE3_JOURNEY_CONCURRENT_ADVANCE"),
     executorPinsCapabilityVersion: executor.includes("capability.version !== operation.capabilityVersion"),
     executorNeverInterpretsMessages: !executor.includes("interpretInboundMessage"),
+    executorHasSingleRecoveryImplementation: count(executor,/async reconcilePending\\(/g) === 1,
+    executorRequiresExplicitNoSideEffectProof: executor.includes("outcome.noSideEffectConfirmed === true"),
     schedulerRequiresExactApprovalForProtectedTasks: scheduler.includes("item.requiresApproval && item.approvalStatus!==\"CONSUMED\""),
     schedulerUsesDurableOutbox: scheduler.includes("executor.dispatchPending"),
     schedulerScopesLiveRequests: scheduler.includes("store.listRunnableTasks(limit,scope)") &&
