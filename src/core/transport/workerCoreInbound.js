@@ -34,6 +34,19 @@ export async function coordinateCoreWhatsAppInbound({
     return fail('CORE_V2_PRODUCTION_HANDOFF_PREREQUISITES_MISSING');
   }
 
+  // Do not activate the new execution path until its D1 schema is present.
+  // The current Worker claim remains the safe fallback while migrations are pending.
+  try {
+    await env.DB.prepare(`
+      SELECT core_message_hash, core_prepared_result_json, core_result_json, core_updated_at
+      FROM whatsapp_inbound_events LIMIT 0
+    `).all();
+    await env.DB.prepare('SELECT task_id FROM core_v2_tasks LIMIT 0').all();
+    await env.DB.prepare('SELECT journey_id FROM core_v2_journeys LIMIT 0').all();
+  } catch (_) {
+    return { handled: false, handoffToWorker: true, reason: 'CORE_V2_SCHEMA_NOT_READY' };
+  }
+
   const identity = { provider, eventId, actorId, token: eventClaim.token };
   // These existing high-volume flows have real production behaviour beyond
   // the current Core adapter's parity. Core has already validated their intent;
