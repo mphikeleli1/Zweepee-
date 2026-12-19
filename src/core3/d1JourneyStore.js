@@ -56,7 +56,8 @@ function validateRecord(record) {
   if (record.answers != null && !isRecord(record.answers)) throw new Error("CORE3_JOURNEY_ANSWERS_INVALID");
   if (record.lastAdvance != null && (!isRecord(record.lastAdvance) ||
       !safeId(record.lastAdvance.inboundEventId) || !/^[a-f0-9]{64}$/.test(record.lastAdvance.answerHash) ||
-      !Number.isSafeInteger(record.lastAdvance.version) || record.lastAdvance.version < 2)) {
+      !Number.isSafeInteger(record.lastAdvance.version) || record.lastAdvance.version < 2 ||
+      (record.lastAdvance.response != null && (typeof record.lastAdvance.response !== "string" || record.lastAdvance.response.length > 2000)))) {
     throw new Error("CORE3_JOURNEY_LAST_ADVANCE_INVALID");
   }
 }
@@ -133,9 +134,10 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
     return Number(result?.meta?.changes || 0) === 1;
   }
 
-  async function advance({ actorId, journeyId, questionId, expectedVersion, answer, nextQuestion = null, nextData = undefined, complete = false, inboundEventId = null }) {
+  async function advance({ actorId, journeyId, questionId, expectedVersion, answer, nextQuestion = null, nextData = undefined, complete = false, inboundEventId = null, response = null }) {
     if (!safeId(actorId) || !safeId(journeyId) || !safeId(questionId) ||
         (inboundEventId != null && !safeId(inboundEventId)) ||
+        (response != null && (typeof response !== "string" || response.length > 2000)) ||
         !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
         (complete !== true && complete !== false) ||
         (nextData !== undefined && !isRecord(nextData)) ||
@@ -150,7 +152,8 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
     })();
     if (inboundEventId != null && current.lastAdvance?.inboundEventId === inboundEventId) {
       if (current.lastAdvance.answerHash !== answerHash) throw new Error("CORE3_JOURNEY_EVENT_IDEMPOTENCY_CONFLICT");
-      return { status: current.status, version: current.version, questionId: current.question?.id ?? null, replay: true };
+      return { status: current.status, version: current.version, questionId: current.question?.id ?? null,
+        response: current.lastAdvance.response ?? null, replay: true };
     }
     if (current.status !== "ACTIVE" || current.version !== expectedVersion ||
         current.question?.id !== questionId) throw new Error("CORE3_JOURNEY_VERSION_OR_QUESTION_CONFLICT");
@@ -165,7 +168,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
       question: complete ? null : nextQuestion,
       answers: { ...(current.answers || {}), [questionId]: answer },
       ...(nextData !== undefined ? { data: nextData } : {}),
-      ...(inboundEventId != null ? { lastAdvance: { inboundEventId, answerHash, version: expectedVersion + 1 } } : {}),
+      ...(inboundEventId != null ? { lastAdvance: { inboundEventId, answerHash, version: expectedVersion + 1, response } } : {}),
       updatedAt: timestamp
     };
     validateRecord(next);
@@ -181,6 +184,27 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
         digest,journeyId,expectedVersion,questionId).run();
     if (Number(result?.meta?.changes || 0) !== 1) throw new Error("CORE3_JOURNEY_CONCURRENT_ADVANCE");
     return { status: next.status, version: next.version, questionId: next.question?.id ?? null };
+  }
+
+  async function findAdvance(actorId, inboundEventId) {
+    if (!safeId(actorId) || !safeId(inboundEventId)) throw new Error("CORE3_JOURNEY_REPLAY_LOOKUP_INVALID");
+    const digest = await actorKey(actorId,identitySecret);
+    const result = await db.prepare(`SELECT actor_id,journey_id,task_id,status,version,question_id,journey_json
+      FROM core_v3_journeys WHERE actor_id=? ORDER BY updated_at DESC LIMIT 50`)
+      .bind(digest).all();
+    const rows = Array.isArray(result?.results) ? result.results : [];
+    for (const row of rows) {
+      const record = await decodeRow(row,actorId);
+      if (record?.lastAdvance?.inboundEventId === inboundEventId) {
+        return {
+          status: record.status === "COMPLETED" ? "JOURNEY_COMPLETED" : "JOURNEY_ADVANCED",
+          journeyId: record.journeyId, version: record.version,
+          questionId: record.question?.id ?? null,
+          response: record.lastAdvance.response ?? null, replay: true
+        };
+      }
+    }
+    return null;
   }
 
   async function setStatus({ actorId, journeyId, expectedVersion, status }) {
@@ -223,5 +247,5 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
     return { status:"ACTIVE",version:next.version,questionId:next.question.id };
   }
 
-  return Object.freeze({ create, load, get, advance, setStatus, resume });
+  return Object.freeze({ create, load, get, advance, findAdvance, setStatus, resume });
 }
