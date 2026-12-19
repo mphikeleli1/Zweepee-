@@ -181,7 +181,7 @@ export function validatePricingUpdates(updates) {
   if (!entries.length || entries.length > 40) return { ok: false, code: 'PRICING_UPDATES_INVALID' };
   const validated = {};
   for (const [key, raw] of entries) {
-    const rule = PRICING_CONFIG_RULES[key];
+    const rule = Object.hasOwn(PRICING_CONFIG_RULES, key) ? PRICING_CONFIG_RULES[key] : null;
     const value = typeof raw === 'number' ? raw
       : typeof raw === 'string' && /^\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : NaN;
     if (!rule || !Number.isFinite(value) || value < rule.min || value > rule.max ||
