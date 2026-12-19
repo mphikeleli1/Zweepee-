@@ -5,6 +5,7 @@ import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegi
 import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
 import { createBusinessBackOfficeReadAdapter } from '../src/core/adapters/businessBackOfficeReadAdapter.js';
+import { createPersonalProfileReadAdapter } from '../src/core/adapters/personalProfileReadAdapter.js';
 
 test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
@@ -254,6 +255,7 @@ test('Core 2.0 default runtime exposes only its thirteen implemented capability 
   });
   const expectedRegistered = [
     'business.administration',
+    'profile.personal_details',
     'business.registration',
     'commerce.food',
     'commerce.retail',
@@ -281,7 +283,7 @@ test('Core 2.0 default runtime exposes only its thirteen implemented capability 
   assert.equal(defaultDomains.length, 26);
   assert.equal(runtimeDomains.length, 26);
   assert.deepEqual(registered, expectedRegistered);
-  assert.equal(disabled.length, 13);
+  assert.equal(disabled.length, 12);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');

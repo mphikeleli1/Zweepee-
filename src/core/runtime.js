@@ -22,6 +22,7 @@ import { createD1OrganizationAuthorityStore } from './organizations/d1Organizati
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
+import { createPersonalProfileReadAdapter } from './adapters/personalProfileReadAdapter.js';
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
@@ -87,6 +88,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
   });
   const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
+  const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
 
   // Source-backed public-service preparation only. These adapters collect
   // bounded information and route users to official destinations; they do
@@ -155,6 +157,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.food': publicFoodDiscovery,
     'commerce.retail': publicRetailDiscovery,
     'business.administration': businessBackOffice,
+    'profile.personal_details': personalProfileRead,
     'public.procurement': publicProcurement,
     'services.sa_administration': publicAdministration,
     'services.legal_navigation': publicLegalNavigation,
@@ -169,6 +172,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.food': publicFoodDiscovery,
     'commerce.retail': publicRetailDiscovery,
     'business.administration': businessBackOffice,
+    'profile.personal_details': personalProfileRead,
     'public.procurement': publicProcurement,
     'services.sa_administration': publicAdministration,
     'services.legal_navigation': publicLegalNavigation,

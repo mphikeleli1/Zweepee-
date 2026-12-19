@@ -320,7 +320,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `profile.personal_details`
 - Intents: `PROFILE_MANAGEMENT`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes — actor-bound, read-only basic profile view; sensitive identifiers and profile writes remain unsupported
 
   - `profile.personal_details` — User-declared personal profile details (PHASE_1_OR_LATER)
     - Legacy modules: `src/whatsapp/sessionEngine.js`
