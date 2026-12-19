@@ -33,6 +33,8 @@ export async function collectCore2ArchitectureAudit() {
   const get = name => contents.get(name) || '';
   const worker = get('src/worker.js');
   const session = get('src/whatsapp/sessionEngine.js');
+  const coreRuntime = get('src/core/runtime.js');
+  const guidedPublicServiceAdapter = get('src/core/adapters/guidedPublicServiceTaskAdapter.js');
   const round2 = get('src/whatsapp/round2Handlers.js');
   const regression = get('src/whatsapp/regressionHandlers.js');
   const legacyRouter = get('src/lib/router.js');
@@ -113,6 +115,18 @@ export async function collectCore2ArchitectureAudit() {
   const documentDispatchIndex = worker.indexOf("if (greenMessage?.media?.kind === 'document')");
   const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
   const intentGateChecks = {
+    coreRuntimeRegistersGuidedPublicServiceAdapters:
+      coreRuntime.includes('createGuidedPublicServiceTaskAdapter') &&
+      guidedPublicServiceAdapter.includes('GUIDED_PUBLIC_SERVICE_PREPARATION') &&
+      guidedPublicServiceAdapter.includes('externalSubmissionEnabled: false') &&
+      [
+        "'public.procurement': publicProcurement",
+        "'services.sa_administration': publicAdministration",
+        "'services.legal_navigation': publicLegalNavigation",
+        "'services.health_navigation': publicHealthNavigation",
+        "'business.registration': businessRegistration",
+        "'travel.booking': accommodationPreparation"
+      ].every(marker => coreRuntime.includes(marker)),
     workerDefaultsToCoreInterpreter: worker.includes(': interpretWhatsAppWithCore'),
     workerClassifiesEveryInboundInteractionBeforeDispatch:
       worker.includes('buildCoreInterpretationInput') &&
@@ -205,7 +219,7 @@ export async function collectCore2ArchitectureAudit() {
       const dispatches = [];
       let cursor = -1;
       while ((cursor = worker.indexOf(dispatchMarker, cursor + 1)) >= 0) dispatches.push(cursor);
-      const gateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
+      const gateIndex = worker.indexOf('if (coreInterpretationInput.length > 0 && frontDoorAiFailure)');
       const inputIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
       const resumeGuardIndex = worker.indexOf('if (!buttonPayload && !locationObj && isCoreAuthorizedSavedTaskResume');
       const normalGuardIndex = worker.lastIndexOf('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }');
