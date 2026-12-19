@@ -133,7 +133,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   // Project mutations are available only through the universal execution
   // service, whose Core gateway requires an action/task/payload-bound approval.
   // The project service independently enforces current organisation grants.
-  const projectCommandExecution = resolvedProjectService && resolvedExecutionService?.registry &&
+  const projectCommandExecution = resolvedProjectService &&
+    typeof resolvedProjectService.applyCommand === 'function' &&
+    typeof resolvedProjectService.issueApproval === 'function' &&
+    typeof resolvedProjectService.readCommandStatus === 'function' &&
+    resolvedExecutionService?.registry &&
     typeof resolvedExecutionService.registry.register === 'function'
       ? new ProjectCommandExecutionAdapter({ projectService: resolvedProjectService })
       : null;
