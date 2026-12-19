@@ -34,7 +34,9 @@ export class StitchPaymentExecutionAdapter {
       throw new TypeError('The paying actor is required');
     }
     const actorDigest = new Uint8Array(await crypto.subtle.digest(
-      'SHA-256', new TextEncoder().encode(context.userId + ':' + reference)
+      'SHA-256', new TextEncoder().encode(JSON.stringify({
+        actorId: context.userId, reference, amountCents, description, currency: 'ZAR'
+      }))
     ));
     const sessionRef = 'mrai-' + [...actorDigest.slice(0, 20)]
       .map((byte) => byte.toString(16).padStart(2, '0')).join('');
