@@ -89,3 +89,15 @@ test('economic activity can be recorded when the person does not know or provide
   assert.deepEqual(profile.totalsMinorByTypeAndCurrency, {});
   assert.equal(profile.creditScore, null);
 });
+
+
+test('economic profile reports monthly activity and evidence quality separately', () => {
+  const provider = normaliseEconomicEvent(payment(), { now: NOW }).event;
+  const declared = normaliseEconomicEvent({ eventType: 'AIRTIME_PURCHASE', amountMinor: 2500, currency: 'ZAR', occurredAt: NOW, sourceType: 'USER_DECLARED' }, { now: NOW }).event;
+  const profile = buildEconomicEvidenceProfile([provider, declared].map(event => ({ attributes: { economicEvent: event } })));
+  assert.equal(profile.monthlyEventCounts['2026-12:RENT_PAYMENT'], 1);
+  assert.equal(profile.monthlyEventCounts['2026-12:AIRTIME_PURCHASE'], 1);
+  assert.equal(profile.evidenceCounts.PROVIDER_CONFIRMED, 1);
+  assert.equal(profile.evidenceCounts.USER_DECLARED, 1);
+  assert.equal(profile.creditScore, null);
+});
