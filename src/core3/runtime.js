@@ -80,7 +80,8 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     if (!["PLANNED","PLAN_ALREADY_RECORDED"].includes(plan.status)) return {plan};
     await senderLockPort.assertOwned(event);
     const scheduled=await scheduler.advance({
-      limit:25,actorId:event.actorId,provider:event.provider,eventId:event.eventId
+      limit:25,actorId:event.actorId,provider:event.provider,eventId:event.eventId,
+      assertOwned:()=>senderLockPort.assertOwned(event)
     });
     return {plan,scheduled,recovery:{reconciled:recovery.reconciled,dispatched:recovery.dispatched}};
   }
