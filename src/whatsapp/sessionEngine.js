@@ -6019,6 +6019,15 @@ export class WhatsAppSessionEngine {
     if (session.step === 'AWAITING_P2P_TRADE_SAFE_PAYMENT') {
       const decision=String(text||'').trim().toUpperCase();
       const transactionId=session.marketplacePendingTransactionId;
+      if (decision==='CANCEL') {
+        const cancelled=await this.marketplaceFulfillment.cancelDeal({
+          transactionId,actorId:waId,reason:'Buyer requested cancellation from TradeSafe checkout'
+        });
+        if (!cancelled.ok) return {text:'TradeSafe could not confirm cancellation. Do not assume the deal is cancelled, and do not make another payment. Your funds remain under TradeSafe control.'};
+        session.step='AWAITING_P2P_CANCELLATION_CONFIRMATION';
+        await this.saveSession(waId,session);
+        return {text:'Your cancellation request has been sent to TradeSafe. If you already paid, TradeSafe controls the refund. I will not mark the deal cancelled until TradeSafe confirms it. Do not pay the checkout link.'};
+      }
       if (decision==='CHAT') {
         session.marketplaceActiveChatTransactionId=transactionId;
         session.marketplaceChatReturnStep='AWAITING_P2P_TRADE_SAFE_PAYMENT';
@@ -6039,6 +6048,26 @@ export class WhatsAppSessionEngine {
         return {text:'Your dispute has been raised with TradeSafe. TradeSafe currently requires the parties to continue the dispute in its own app. Your funds remain under TradeSafe control; mrAI has not released them.'};
       }
       return {text:'Your payment status is confirmed only when TradeSafe reports cleared funds to mrAI. Do not send a payment screenshot or pay the seller directly. After delivery, reply ACCEPT or DISPUTE. Reply CHAT to message the seller privately. Deal: '+transactionId+'.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_CANCELLATION_CONFIRMATION') {
+      const transactionId=session.marketplacePendingTransactionId;
+      const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+      if (deal.ok && ['CANCELLED','REFUNDED'].includes(deal.transaction.status)) {
+        session.step='STATE_IDLE';
+        delete session.marketplacePendingTransactionId;
+        await this.saveSession(waId,session);
+        return {text:deal.transaction.status==='REFUNDED'
+          ? 'TradeSafe has confirmed the refund state for deal '+transactionId+'. Any payment return is handled by TradeSafe and your payment provider.'
+          : 'TradeSafe has confirmed cancellation of deal '+transactionId+'.'};
+      }
+      if (deal.ok && ['COMPLETED','DISPUTED'].includes(deal.transaction.status)) {
+        session.step='STATE_IDLE';
+        delete session.marketplacePendingTransactionId;
+        await this.saveSession(waId,session);
+        return {text:'TradeSafe reports this deal as '+deal.transaction.status+'. It cannot be cancelled through this checkout flow; follow TradeSafe’s dispute or resolution process.'};
+      }
+      return {text:'Cancellation is still awaiting TradeSafe confirmation. Do not pay the checkout link. Reply CHECK to check again later.'};
     }
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
