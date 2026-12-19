@@ -78,8 +78,9 @@ export function createEconomicTrackRecord({ memoryStore, now = () => Date.now() 
     throw new TypeError('MRAI_PERSONAL_MEMORY_STORE_REQUIRED');
   }
   return Object.freeze({
-    async record(actor, input) {
-      const parsed = normaliseEconomicEvent(input, { now: now() });
+    async record(actor, input, { sourceType = 'USER_DECLARED', sourceRef = null } = {}) {
+      const trustedInput = { ...input, sourceType, sourceRef: sourceRef ?? input?.sourceRef };
+      const parsed = normaliseEconomicEvent(trustedInput, { now: now() });
       if (!parsed.ok) return parsed;
       const event = parsed.event;
       return memoryStore.remember(actor, {
