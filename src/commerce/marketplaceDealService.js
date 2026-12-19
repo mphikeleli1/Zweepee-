@@ -55,6 +55,11 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
       if (!Number.isInteger(effectiveCommissionRateBps) || effectiveCommissionRateBps < 0 || effectiveCommissionRateBps > 10000) {
         return {ok:false,code:'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED'};
       }
+      // The buyer-facing total includes delivery, but TradeSafe checkout currently
+      // creates only the seller allocation. Do not create or reserve an escrow
+      // until the courier beneficiary split and its release/dispute lifecycle are
+      // implemented against TradeSafe's confirmed GraphQL contract.
+      return {ok:false,code:'MARKETPLACE_COURIER_ESCROW_SPLIT_NOT_IMPLEMENTED'};
       if (inboundEventId !== null) {
         const prior = await transactionStore.getDealByInboundEvent({buyerActorId,inboundEventId});
         if (prior.ok) return prior;
