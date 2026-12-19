@@ -422,8 +422,9 @@ export function createMarketplaceTransactionStore(db, {
         const allocationState = allocationStates.includes('DISPUTED') ? 'DISPUTED'
           : allocationStates.includes('DELIVERED') ? 'DELIVERED'
           : allocationStates.includes('IN_TRANSIT') ? 'IN_TRANSIT'
+          : allocationStates.includes('ACCEPTED') ? 'ACCEPTED'
           : allocationStates.includes('INITIATED') ? 'INITIATED' : null;
-        const effectiveState = ['FUNDS_RELEASED','REFUNDED','CANCELLED','DISPUTED','FUNDS_RECEIVED'].includes(normalizedState)
+        const effectiveState = ['FUNDS_RELEASED','REFUNDED','CANCELLED','DISPUTED'].includes(normalizedState)
           ? normalizedState : (allocationState || normalizedState);
         const providerEventId = ('tradesafe:' + providerId + ':' + effectiveState + ':' + eventTime).slice(0,240);
         return this.recordProviderEvent({
