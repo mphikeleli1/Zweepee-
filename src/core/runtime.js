@@ -25,6 +25,7 @@ import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOffi
 import { createBusinessTradesQuoteJourneyAdapter } from './adapters/businessTradesQuoteJourney.js';
 import { resolveBusinessTradesQuoteAnswerSchema } from './adapters/businessTradesQuoteJourney.js';
 import { createPersonalProfileReadAdapter } from './adapters/personalProfileReadAdapter.js';
+import { createPersonalMemoryTaskAdapter } from './adapters/personalMemoryTaskAdapter.js';
 import { createConversationAdapter } from './adapters/conversationAdapter.js';
 import { createClarificationAdapter } from './adapters/clarificationAdapter.js';
 import { createProjectManagementReadAdapter } from './adapters/projectManagementReadAdapter.js';
@@ -98,6 +99,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const businessBackOfficeRead = createBusinessBackOfficeReadAdapter({ taskStore, env });
   const businessBackOffice = createBusinessTradesQuoteJourneyAdapter({ taskStore, journeyStore, readAdapter: businessBackOfficeRead });
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
+  const personalMemory = createPersonalMemoryTaskAdapter({ taskStore, env });
   const conversation = createConversationAdapter({ taskStore, journeyStore });
   const clarification = createClarificationAdapter({ taskStore });
   // Compose the existing encrypted D1 project application service only when
@@ -221,6 +223,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.retail': publicRetailDiscovery,
     'business.administration': businessBackOffice,
     'profile.personal_details': personalProfileRead,
+    'memory.personal_vault': personalMemory,
     'conversation': conversation,
     'clarification': clarification,
     'public.procurement': publicProcurement,
