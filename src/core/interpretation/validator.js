@@ -50,9 +50,14 @@ function validateJourney(journey, activeJourney, tasks, message, activeJourneys 
     : activeJourney ? [activeJourney] : [];
   const disposition = journey.disposition;
   if (!candidates.length) {
-    if (disposition !== 'NONE') return failure('JOURNEY_WITHOUT_ACTIVE_JOURNEY');
+    if (disposition !== 'NONE' && disposition !== 'UNCLEAR') {
+      return failure('JOURNEY_WITHOUT_ACTIVE_JOURNEY');
+    }
     if (journey.journeyId != null || journey.questionId != null || journey.stateVersion != null || journey.answer != null) {
       return failure('UNEXPECTED_JOURNEY_REFERENCE');
+    }
+    if (disposition === 'UNCLEAR' && tasks.length !== 0) {
+      return failure('UNCLEAR_MUST_NOT_DISPATCH');
     }
     return { ok: true };
   }
