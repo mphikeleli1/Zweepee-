@@ -475,7 +475,8 @@ test('universal interpretation guidance covers legacy services and new project-m
   const { buildCoreInterpretationMessages } = await import('../src/core/interpretation/interpreter.js');
   const messages = buildCoreInterpretationMessages('I need a visa');
   const system = messages[0].content;
-  assert.match(system, /visa, work permit, passport, Smart ID/);
+  assert.match(system, /outcome the person is trying to achieve/);
+  assert.match(system, /Do not require a service name, provider name, official terminology or a predefined phrase/);
   assert.match(system, /organise, run, plan, coordinate or track a project/);
   assert.match(system, /booking a hotel or place to stay belongs to TRAVEL_BOOKING/);
 });
