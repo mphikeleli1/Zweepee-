@@ -240,19 +240,26 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
 
     const approvalId = crypto.randomUUID();
-    await db.prepare(`INSERT INTO core_v3_approvals
-      (approval_id,actor_id,provider,message_id,task_id,task_hash,status,expires_at,created_at,updated_at)
-      SELECT ?,?,?,?,?,?,'PENDING',?,?,?
-      FROM core_v3_plan_tasks t
-      WHERE t.provider=? AND t.message_id=? AND t.task_id=? AND t.actor_id=?
-        AND t.task_hash=? AND t.requires_approval=1
-        AND t.status IN ('PLANNED','AWAITING_APPROVAL')`)
-      .bind(approvalId,actorDigest,event.provider,event.eventId,taskId,task.task_hash,
-        expiresAt,timestamp,timestamp,event.provider,event.eventId,taskId,actorDigest,task.task_hash).run();
+    let insertError = null;
+    try {
+      await db.prepare(`INSERT INTO core_v3_approvals
+        (approval_id,actor_id,provider,message_id,task_id,task_hash,status,expires_at,created_at,updated_at)
+        SELECT ?,?,?,?,?,?,'PENDING',?,?,?
+        FROM core_v3_plan_tasks t
+        WHERE t.provider=? AND t.message_id=? AND t.task_id=? AND t.actor_id=?
+          AND t.task_hash=? AND t.requires_approval=1
+          AND t.status IN ('PLANNED','AWAITING_APPROVAL')`)
+        .bind(approvalId,actorDigest,event.provider,event.eventId,taskId,task.task_hash,
+          expiresAt,timestamp,timestamp,event.provider,event.eventId,taskId,actorDigest,task.task_hash).run();
+    } catch (error) { insertError = error; }
     pending = await db.prepare(`SELECT approval_id,task_hash,status,expires_at FROM core_v3_approvals
       WHERE actor_id=? AND provider=? AND message_id=? AND task_id=? AND status='PENDING'
       LIMIT 1`).bind(actorDigest,event.provider,event.eventId,taskId).first();
-    if (!pending || pending.task_hash !== task.task_hash || Number(pending.expires_at) <= timestamp) {
+    if (!pending) {
+      if (insertError) throw insertError;
+      throw new Error("CORE3_APPROVAL_PERSISTENCE_NOT_CONFIRMED");
+    }
+    if (pending.task_hash !== task.task_hash || Number(pending.expires_at) <= timestamp) {
       throw new Error("CORE3_APPROVAL_PERSISTENCE_NOT_CONFIRMED");
     }
     await db.prepare(`UPDATE core_v3_plan_tasks SET status='AWAITING_APPROVAL',updated_at=?
