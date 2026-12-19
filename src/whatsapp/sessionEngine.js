@@ -2600,11 +2600,13 @@ export class WhatsAppSessionEngine {
     const vaultConsentOn = /^(?:turn on my memory|enable my memory|start saving my records)[.! ]*$/i.test(vaultText);
     const vaultConsentOff = /^(?:stop remembering me|turn off my memory|pause my memory)[.! ]*$/i.test(vaultText);
     const vaultExportCommand = /^export my records[.! ]*$/i.test(vaultText);
+    const vaultHistoryCommand = /^(?:my financial history|show my financial history)[.! ]*$/i.test(vaultText);
+    const vaultCorrectMatch = vaultText.match(/^correct record ([a-zA-Z0-9-]{1,180}) description (.{2,240})$/i);
     const vaultDeleteCommand = /^delete all my records[.! ]*$/i.test(vaultText);
     const vaultDeleteConfirm = /^CONFIRM DELETE MY RECORDS[.! ]*$/i.test(vaultText);
     const vaultCancel = /^CANCEL[.! ]*$/i.test(vaultText);
     const vaultRecordMatch = vaultText.match(/^record (purchase|rent|income|bill|airtime|education|employment|other)\s+(.{2,200})$/i);
-    if (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch || vaultExportCommand || vaultDeleteCommand || vaultDeleteConfirm || vaultCancel || vaultSession.vaultPinSetupPending || vaultSession.vaultPinVerifyPending) {
+    if (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch || vaultExportCommand || vaultHistoryCommand || vaultCorrectMatch || vaultDeleteCommand || vaultDeleteConfirm || vaultCancel || vaultSession.vaultPinSetupPending || vaultSession.vaultPinVerifyPending) {
       if (!this.vaultPinGuard || !this.personalRecordStore) {
         return { text: 'Your private Vault is not switched on yet. Your information has not been saved. Please try again later.' };
       }
@@ -2644,7 +2646,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, vaultSession);
         const records = await this.personalRecordStore.list(waId, 30);
         if (!records.length) return { text: 'Your Vault is empty. You can say “turn on my memory” to allow activity records, then “record rent R8500” or “record purchase R120”. These are saved as information you reported, not verified payments.' };
-        return { text: '🔐 *Your private records*\n' + records.map((item, index) => `${index + 1}. ${item.type}: ${item.description} [ID ${item.recordId}] — ${item.evidence.replace(/_/g, ' ').toLowerCase()}`).join('\n') + '\n\nSay “export my records” to prepare an export, or “delete all my records” to erase these entries.' };
+        return { text: '🔐 *Your private records*\n' + records.map((item, index) => `${index + 1}. ${item.type}: ${item.description} [ID ${item.recordId}] — ${item.evidence.replace(/_/g, ' ').toLowerCase()}`).join('\n') + '\n\nSay “my financial history”, “export my records”, or “delete all my records”.' };
       }
       if (vaultSetupCommand || vaultCommand) {
         const configured = await this.vaultPinGuard.isConfigured(waId);
@@ -2657,10 +2659,20 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, vaultSession);
         return { text: 'Enter your six-number Vault PIN to open your private records.' };
       }
-      if (vaultExportCommand || vaultDeleteCommand || vaultDeleteConfirm) {
+      if (vaultExportCommand || vaultHistoryCommand || vaultCorrectMatch || vaultDeleteCommand || vaultDeleteConfirm) {
         if (Number(vaultSession.vaultUnlockedUntil || 0) < Date.now()) {
           vaultSession.vaultPinVerifyPending = true; await this.saveSession(waId, vaultSession);
           return { text: 'Enter your six-number Vault PIN first.' };
+        }
+        if (vaultCorrectMatch) {
+          const corrected = await this.personalRecordStore.correct(waId, vaultCorrectMatch[1], { description: vaultCorrectMatch[2].trim() });
+          return { text: corrected.ok ? 'Your record has been corrected. Its evidence label has not changed.' : 'I could not find that record or apply the correction.' };
+        }
+        if (vaultHistoryCommand) {
+          const history = await this.personalRecordStore.history(waId);
+          if (!history.recordCount) return { text: 'You do not have any saved activity records yet.' };
+          const totals = history.totals.map(item => `${item.evidence.replace(/_/g, ' ').toLowerCase()}: ${item.currency} ${(item.amountCents / 100).toFixed(2)} across ${item.entries} records`).join('\\n');
+          return { text: `*Your recorded financial history*\\n${history.recordCount} saved records.\\n${totals || 'No amounts recorded.'}\\n\\nThese are totals of entries you or a provider recorded, not a credit score or a judgement about your ability to repay.` };
         }
         if (vaultDeleteCommand) {
           vaultSession.pendingVaultRecordDeletion = true; await this.saveSession(waId, vaultSession);
