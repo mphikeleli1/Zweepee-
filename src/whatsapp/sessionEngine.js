@@ -20,6 +20,7 @@ import { A2ACommerceEngine } from '../trust/a2aCommerce.js';
 import { P2PCommerceEngine } from '../trust/p2pFeatures.js';
 import { createMarketplaceStore } from '../commerce/marketplaceStore.js';
 import { createMarketplaceTransactionStore } from '../commerce/marketplaceTransactionStore.js';
+import { containsMarketplaceContactDetails } from '../commerce/marketplaceTransactionStore.js';
 import { createTradeSafeClient } from '../commerce/tradesafeMarketplaceAdapter.js';
 import { createMarketplaceFulfillmentService } from '../commerce/marketplaceFulfillmentService.js';
 import { createMarketplaceDealService } from '../commerce/marketplaceDealService.js';
@@ -5681,10 +5682,87 @@ export class WhatsAppSessionEngine {
     if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
       const listingId = String(text || '').trim().toUpperCase();
       if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Please send the listing ID shown in the search results.' };
-      session.marketplaceEnquiryListingId = listingId;
-      session.step = 'AWAITING_P2P_ENQUIRY_MESSAGE';
-      await this.saveSession(waId, session);
-      return { text: 'What would you like to ask the seller? Do not include phone numbers, email addresses, banking details, OTPs or passwords.' };
+      if (!this.marketplaceTransactions || !this.marketplaceDeals || !this.marketplaceFulfillment) {
+        return {text:'Secure marketplace checkout is not fully configured yet. No enquiry, escrow or payment has been created.'};
+      }
+      session.marketplacePurchaseDraft = {listingId,transactionId:'MPT-'+crypto.randomUUID()};
+      session.step = 'AWAITING_P2P_BUYER_SETUP';
+      await this.saveSession(waId,session);
+      return await this.continueMarketplaceBuyerSetup(waId,session);
+    }
+
+    if (session.step === 'AWAITING_P2P_BUYER_SETUP') {
+      return await this.continueMarketplaceBuyerSetup(waId,session);
+    }
+
+    if (session.step === 'AWAITING_P2P_BUYER_DELIVERY_ADDRESS') {
+      const address = String(text || '').replace(/\s+/g,' ').trim();
+      if (address.length < 8 || address.length > 240 || containsMarketplaceContactDetails(address)) {
+        return {text:'Please send a valid street or building address, suburb and city. Do not include phone numbers, email addresses or links.'};
+      }
+      const draft = session.marketplacePurchaseDraft || {};
+      const listing = await this.marketplaceTransactions.getListingFulfilmentForBuyer({
+        listingId:draft.listingId,buyerActorId:waId
+      });
+      if (!listing.ok) return {text:'That listing is no longer available for purchase. Search again for an active listing.'};
+      const items = [{name:listing.listing.title,category:listing.listing.category,
+        condition:listing.listing.condition,description:listing.listing.description,quantity:1}];
+      const quotes = await this.marketplaceFulfillment.quoteDelivery({
+        pickupLocation:listing.listing.pickupAddress,dropoffLocation:address,items,
+        insuredValueCents:listing.listing.priceCents
+      });
+      if (!quotes.ok || !quotes.cheapestQuote) {
+        return {text:'I could not obtain a live, insured courier quote for this route. No escrow transaction or payment has been created. Please check the address or try again later.'};
+      }
+      const created = await this.marketplaceDeals.createDeal({
+        listingId:draft.listingId,buyerActorId:waId,salePriceCents:listing.listing.priceCents,
+        quoteId:quotes.cheapestQuote.quoteId,inspectionDays:3,transactionId:draft.transactionId,
+        inboundEventId:this._currentInboundEventId || null,
+        fulfilmentDetails:{dropoffLocation:address,items}
+      });
+      if (!created.ok) {
+        return {text:created.manualReconciliationRequired
+          ? 'TradeSafe may have created this escrow transaction, but I could not safely finish checkout. I have reserved the listing to prevent a duplicate sale. Support must reconcile transaction '+draft.transactionId+'. Do not pay or create another deal.'
+          : 'I could not create the TradeSafe escrow transaction ('+created.code+'). No payment link has been issued. Please try again later.'};
+      }
+      session.marketplacePendingTransactionId=created.transactionId;
+      delete session.marketplacePurchaseDraft;
+      session.step='AWAITING_P2P_BUYER_PAYMENT_APPROVAL';
+      await this.saveSession(waId,session);
+      return {text:'*Your mrAI Marketplace deal is ready*\n\nItem: '+listing.listing.title+
+        '\nItem price: R'+(created.salePriceCents/100).toFixed(2)+
+        '\nCourier: '+quotes.cheapestQuote.providerName+
+        '\nCourier charge (includes mrAI 20% service margin): R'+(created.courierTotalCents/100).toFixed(2)+
+        '\nTotal before TradeSafe payment processing fees: R'+((created.salePriceCents+created.courierTotalCents)/100).toFixed(2)+
+        '\n\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, or *CANCEL* to cancel this deal. Personal collection is not available.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_BUYER_PAYMENT_APPROVAL') {
+      const decision=String(text||'').trim().toUpperCase();
+      const transactionId=session.marketplacePendingTransactionId;
+      if (decision==='CANCEL') {
+        const cancelled=await this.marketplaceFulfillment.cancelDeal({
+          transactionId,actorId:waId,reason:'Buyer cancelled before payment'
+        });
+        if (!cancelled.ok) return {text:'I could not confirm cancellation with TradeSafe. The transaction remains unchanged; please do not pay its checkout link.'};
+        session.step='STATE_IDLE';
+        delete session.marketplacePendingTransactionId;
+        await this.saveSession(waId,session);
+        return {text:'The TradeSafe transaction cancellation was submitted. Wait for TradeSafe confirmation before treating the deal as cancelled.'};
+      }
+      if (decision!=='PAY') return {text:'Reply PAY to open the TradeSafe checkout, or CANCEL to cancel this deal.'};
+      const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+      if (!deal.ok || deal.transaction.partyRole!=='BUYER' || !deal.transaction.record.paymentUrl) {
+        return {text:'I cannot verify this checkout. No payment link has been sent.'};
+      }
+      session.step='AWAITING_P2P_TRADE_SAFE_PAYMENT';
+      await this.saveSession(waId,session);
+      return {text:'Complete payment securely through TradeSafe here:\n'+deal.transaction.record.paymentUrl+
+        '\n\nTradeSafe, not mrAI, holds the escrow funds. Do not send money directly to the seller.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_TRADE_SAFE_PAYMENT') {
+      return {text:'Your payment status is confirmed only when TradeSafe reports cleared funds to mrAI. Do not send a payment screenshot or pay the seller directly. Your deal reference is '+session.marketplacePendingTransactionId+'.'};
     }
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
