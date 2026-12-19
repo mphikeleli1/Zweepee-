@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchFoodSettlementEvidence } from '../src/commerce/foodSettlementReconciliation.js';
+import { fetchFoodSettlementEvidence } from '../src/core/payments/foodSettlementReconciliation.js';
 
 const order = {
   payment_status: 'PAID',
