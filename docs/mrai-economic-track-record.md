@@ -24,4 +24,4 @@ A future score must be developed with a qualified, lawful scoring partner, teste
 
 ## Current implementation status
 
-The domain validation and evidence-summary module is implemented with tests and stores structured event details inside the encrypted personal memory record. Verified paid mrAI food orders are now also written to the economic activity history. Automatic airtime, rent, utility, income and wider business-event integrations, user-facing WhatsApp controls, score validation, portability/export and production rollout are not yet implemented.
+The domain validation and evidence-summary module is implemented with tests and stores structured event details inside the encrypted personal memory record. Users can also tell mrAI about their own economic activity in WhatsApp; these entries are labelled user-declared, never provider-verified. Verified paid mrAI food orders are written to the economic activity history. Automatic airtime, rent, utility, income and wider business-event integrations, user-facing WhatsApp controls, score validation, portability/export and production rollout are not yet implemented.
