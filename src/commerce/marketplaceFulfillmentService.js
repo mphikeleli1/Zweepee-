@@ -126,10 +126,12 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       const normalizedEventType = String(eventType || '').trim().toUpperCase();
       const deal = await transactionStore.getTransactionForSystem({transactionId});
       if (!deal.ok) return deal;
-      if (details.providerId && details.providerId !== deal.transaction.record.courierProviderId) {
+      if (typeof details.providerId !== 'string' ||
+          details.providerId !== deal.transaction.record.courierProviderId) {
         return { ok:false,code:'MARKETPLACE_COURIER_PROVIDER_MISMATCH' };
       }
-      if (details.bookingId && details.bookingId !== deal.transaction.record.courierBookingId) {
+      if (typeof details.bookingId !== 'string' ||
+          details.bookingId !== deal.transaction.record.courierBookingId) {
         return { ok:false,code:'MARKETPLACE_COURIER_BOOKING_MISMATCH' };
       }
       const event = await transactionStore.recordCourierTrackingEvent({
