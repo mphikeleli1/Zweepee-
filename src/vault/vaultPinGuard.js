@@ -16,8 +16,10 @@ function cleanActor(value) {
   return typeof value === 'string' ? value.trim().slice(0, 160) : '';
 }
 async function ownerKey(actorId, secret) {
+  // Must exactly match encryptedVaultStore.ownerLookupKey(): SHA-256(secret), then HMAC(actor ID).
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   const key = await crypto.subtle.importKey(
-    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+    'raw', digest, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
   );
   return encode(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(actorId))));
 }
