@@ -122,14 +122,13 @@ export async function settleVerifiedFoodOrder({
       console.warn('[personal-memory] verified food purchase was not saved:', remembered.code);
     }
     const economicTrack = createEconomicTrackRecord({ memoryStore });
-    const economicRecord = await economicTrack.record(owner, {
+    const economicRecord = await economicTrack.recordFromTrustedProvider(owner, {
       eventType: 'OTHER_PURCHASE',
       amountMinor: amountCents,
       currency: 'ZAR',
       occurredAt: Number(paymentData.paidAt) || Date.now(),
       counterparty: merchant
     }, {
-      sourceType: 'PAYMENT_PROVIDER',
       sourceRef: 'food-order:' + String(settledOrder.order_id)
     });
     if (!economicRecord.ok) {
