@@ -95,3 +95,33 @@ test('project approval issuance rejects unknown command/action pairs', async () 
   }), 100);
   assert.equal(result.code, 'PROJECT_APPROVAL_BINDING_INVALID');
 });
+
+
+test('budget baseline and project closeout approvals are action and payload bound', async () => {
+  const cases = [
+    {
+      action: 'project.budget.baseline',
+      approvalRef: 'budget-approval',
+      command: {
+        commandId: 'budget-command', expectedVersion: 7, type: 'BUDGET_BASELINE_SET',
+        baseline: { baselineId: 'budget-baseline', approvalRef: 'budget-approval',
+          lines: [{ budgetLineId: 'line-a', approvedAmountMinor: 5000 }] }
+      }
+    },
+    {
+      action: 'project.lifecycle.complete',
+      approvalRef: 'closeout-approval',
+      command: {
+        commandId: 'closeout-command', expectedVersion: 7, type: 'PROJECT_COMPLETE',
+        approvalRef: 'closeout-approval'
+      }
+    }
+  ];
+  for (const item of cases) {
+    const store = memoryStore();
+    const input = { ...approvalInput(), ...item, expectedProjectVersion: 7, expiresAt: 1000 };
+    assert.equal((await issueProjectApproval(store, input, 100)).ok, true);
+    assert.equal((await consumeProjectApproval(store, input, 200)).ok, true);
+    assert.equal((await consumeProjectApproval(store, input, 201)).code, 'APPROVAL_NOT_PENDING');
+  }
+});
