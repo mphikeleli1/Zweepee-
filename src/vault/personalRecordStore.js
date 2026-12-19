@@ -143,6 +143,24 @@ export function createPersonalRecordStore({ db, encryptionSecret, now = () => Da
       const result = await db.prepare('DELETE FROM mrai_personal_records WHERE owner_key = ? AND record_id = ?').bind(owner, recordId).run();
       return { ok: Number(result?.meta?.changes || 0) === 1 };
     },
+    async history(actorId) {
+      const records = await this.list(actorId, 200);
+      const totals = new Map();
+      for (const record of records) {
+        if (record.amountCents === null || record.amountCents === undefined) continue;
+        const key = record.currency + ':' + record.evidence;
+        const current = totals.get(key) || { currency: record.currency, evidence: record.evidence, amountCents: 0, entries: 0 };
+        current.amountCents += record.amountCents;
+        current.entries += 1;
+        totals.set(key, current);
+      }
+      return {
+        recordCount: records.length,
+        totals: [...totals.values()],
+        latest: records.slice(0, 12).map(({ recordId, type, description, amountCents, currency, evidence, occurredAt }) =>
+          ({ recordId, type, description, amountCents, currency, evidence, occurredAt }))
+      };
+    },
     async export(actorId) {
       const records = await this.list(actorId, 200);
       return { format: 'mrai-personal-records-v1', exportedAt: now(), records };
