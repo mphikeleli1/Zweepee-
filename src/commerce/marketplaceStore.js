@@ -6,7 +6,7 @@
 import { encryptCoreRecord, decryptCoreRecord } from '../core/persistence/encryptedRecord.js';
 
 const clean = (value, max) => typeof value === 'string'
-  ? value.replace(/\\s+/g, ' ').trim().slice(0, max) : '';
+  ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 const fail = (code) => ({ ok: false, code });
 const validActor = (value) => typeof value === 'string' && value.trim().length >= 5 && value.length <= 160;
 const validPrice = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 1000000000000;
@@ -83,7 +83,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       const categoryFilter = clean(category, 80).toLowerCase();
       if (maxPriceCents !== undefined && !validPrice(maxPriceCents)) return fail('MARKETPLACE_PRICE_FILTER_INVALID');
       const safeLimit = Number.isInteger(limit) ? Math.min(20, Math.max(1, limit)) : 8;
-      const tokens = q.split(/\\s+/).filter((token) => token.length >= 2).slice(0, 6);
+      const tokens = q.split(/\s+/).filter((token) => token.length >= 2).slice(0, 6);
       const clauses = [`status='ACTIVE'`, 'expires_at > ?'];
       const values = [now()];
       for (const token of tokens) {
