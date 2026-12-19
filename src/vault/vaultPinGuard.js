@@ -86,6 +86,7 @@ export function createVaultPinGuard({ db, encryptionSecret, now = () => Date.now
       if ((mode === 'SETUP' && configured) || (mode === 'UNLOCK' && !configured)) {
         return { ok: false, code: mode === 'SETUP' ? 'PIN_ALREADY_SET' : 'PIN_NOT_SET' };
       }
+      await db.prepare('DELETE FROM mrai_vault_pin_challenges WHERE owner_key = ? OR expires_at <= ?').bind(key, now()).run();
       const token = encode(random(32));
       const expiresAt = now() + 10 * 60 * 1000;
       await db.prepare('INSERT INTO mrai_vault_pin_challenges (token_hash, owner_key, purpose, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
