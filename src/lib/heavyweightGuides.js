@@ -309,7 +309,6 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Education pathway, institution and intended grade/course', 'Province or town and intended intake year/term', 'Current entry requirements and closing dates checked directly with the institution or provincial education department', 'Relevant results and prior qualifications, kept ready for the official application channel', 'Application acknowledgement and any response, with personal identifiers removed', 'Funding needs checked separately through the official funding provider; NSFAS is a separate process'],
     nextStep: 'Application routes differ. School placement is handled through the relevant provincial education department or school. University applicants must verify the institution’s own requirements and apply through its official channel; some KwaZulu-Natal institutions use the Central Applications Office (CAO). TVET applicants should confirm the route directly with the college. Check current dates, fees, entry requirements and programme availability on the official provider site. International applicants must verify study-permit and qualification-evaluation requirements. This guide does not decide admission or funding eligibility, submit an application, or guarantee a place.'
   },
-,
   COURIER_DELIVERY: {
     steps: [
       { key: 'item', question: 'What exactly needs to be collected and delivered?' },
