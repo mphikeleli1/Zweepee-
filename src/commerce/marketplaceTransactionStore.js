@@ -277,7 +277,7 @@ export function createMarketplaceTransactionStore(db, {
 
     async createDeal({ listingId, buyerActorId, salePriceCents, quoteId, inspectionDays = 3,
       tradesafeTransactionId, tradesafeAllocationId, tradesafeReference = null, paymentUrl,
-      fulfilmentDetails = {}, inboundEventId = null } = {}) {
+      fulfilmentDetails = {}, inboundEventId = null, transactionId:requestedTransactionId = null } = {}) {
       if (!validActor(buyerActorId) || typeof listingId !== 'string' || !validMoney(salePriceCents) ||
           typeof quoteId !== 'string' || !Number.isInteger(inspectionDays) ||
           inspectionDays < 1 || inspectionDays > 30 ||
@@ -300,7 +300,10 @@ export function createMarketplaceTransactionStore(db, {
             status:prior.status, paymentUrl:prior.tradesafe_payment_url, chatExpiresAt:prior.chat_expires_at, replay:true };
         }
       }
-      const transactionId = 'MPT-' + crypto.randomUUID();
+      const transactionId = requestedTransactionId || ('MPT-' + crypto.randomUUID());
+      if (typeof transactionId !== 'string' || !/^MPT-[A-Za-z0-9-]{12,80}$/.test(transactionId)) {
+        return fail('MARKETPLACE_TRANSACTION_ID_INVALID');
+      }
       const createdAt = now();
       const chatExpiresAt = createdAt + 30 * 86400000;
       try {
