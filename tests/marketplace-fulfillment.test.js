@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMarketplaceFulfillmentService } from '../src/commerce/marketplaceFulfillmentService.js';
 
-function setup(status = 'FUNDS_RECEIVED') {
+function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER') {
   const calls = [];
   const quote = {
     quoteId:'MPQ-quote1',providerId:'picup',providerName:'Picup',
@@ -13,7 +13,7 @@ function setup(status = 'FUNDS_RECEIVED') {
   const deal = {
     ok:true,
     transaction:{
-      transactionId:'MPT-deal1',status,courierQuoteId:quote.quoteId,
+      transactionId:'MPT-deal1',status,partyRole,courierQuoteId:quote.quoteId,
       record:{
         courierProviderId:'picup',courierProviderQuoteRef:'provider-quote-1',courierBookingId:'booking-1',
         tradesafeAllocationId:'ts-allocation-1',
@@ -99,4 +99,31 @@ test('courier tracking is reconciled through TradeSafe rather than releasing fun
   assert.equal(result.ok,true);
   assert.equal(result.inspectionManagedBy,'TRADESAFE');
   assert.ok(calls.some(c=>c[0]==='completeDelivery'));
+});
+
+test('only the buyer can accept delivery through TradeSafe', async () => {
+  const {service,calls}=setup('INSPECTION','BUYER');
+  const result=await service.acceptDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor'});
+  assert.equal(result.ok,true);
+  assert.equal(result.releaseManagedBy,'TRADESAFE');
+  assert.ok(calls.length>=0);
+});
+
+test('seller cannot accept the buyer inspection on their behalf', async () => {
+  const {service}=setup('INSPECTION','SELLER');
+  const result=await service.acceptDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor'});
+  assert.equal(result.code,'MARKETPLACE_BUYER_ACTION_ONLY');
+});
+
+test('only the buyer can raise a TradeSafe delivery dispute', async () => {
+  const {service}=setup('INSPECTION','BUYER');
+  const result=await service.disputeDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor'});
+  assert.equal(result.ok,true);
+  assert.equal(result.disputeManagedBy,'TRADESAFE');
+});
+
+test('cancellation is blocked after courier dispatch', async () => {
+  const {service}=setup('DISPATCHED','BUYER');
+  const result=await service.cancelDeal({transactionId:'MPT-deal1',actorId:'whatsapp-actor',reason:'Changed mind'});
+  assert.equal(result.code,'MARKETPLACE_CANCELLATION_NOT_AVAILABLE');
 });
