@@ -147,10 +147,12 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
             WHERE buyer_hash=? AND inbound_event_id=? LIMIT 1`).bind(buyerHash,inboundEventId).first();
           if (prior) return { ok: true, enquiryId: prior.enquiry_id, listingId: prior.listing_id, status: prior.status, replay: true };
         }
-        const listing = await db.prepare(`SELECT listing_id,seller_hash,status,title FROM marketplace_listings
+        const listing = await db.prepare(`SELECT listing_id,seller_hash,status,title,record_json FROM marketplace_listings
           WHERE listing_id=? AND status='ACTIVE' AND expires_at>?`).bind(listingId,now()).first();
         if (!listing) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
         if (listing.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_ENQUIRE_ON_OWN_LISTING');
+        const sellerRecord = await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+listingId);
+        if (!sellerRecord || !validActor(sellerRecord.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
         const enquiryId = 'MPE-' + crypto.randomUUID();
         const recordJson = await seal({ buyerActorId: actorId, message: body, listingTitle: listing.title, reply: null },
           encryptionSecret, 'marketplace:enquiry:' + enquiryId);
@@ -159,7 +161,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
           (enquiry_id,listing_id,seller_hash,buyer_hash,status,inbound_event_id,record_json,created_at,updated_at)
           VALUES (?,?,?,?,'NEW',?,?,?,?)`)
           .bind(enquiryId,listingId,listing.seller_hash,buyerHash,inboundEventId,recordJson,now(),now()).run();
-        return { ok: true, enquiryId, listingId, status: 'NEW' };
+        return { ok: true, enquiryId, listingId, status: 'NEW', sellerActorId: sellerRecord.actorId };
       } catch {
         return fail('MARKETPLACE_ENQUIRY_SAVE_FAILED');
       }
@@ -194,12 +196,12 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
           WHERE enquiry_id=? AND seller_hash=?`).bind(enquiryId,hash).first();
         if (!row) return fail('MARKETPLACE_ENQUIRY_NOT_FOUND_OR_NOT_OWNED');
         const record = await unseal(row.record_json,encryptionSecret,'marketplace:enquiry:'+enquiryId);
-        if (!record) return fail('MARKETPLACE_ENQUIRY_DECRYPTION_FAILED');
+        if (!record || !validActor(record.buyerActorId)) return fail('MARKETPLACE_ENQUIRY_DECRYPTION_FAILED');
         const next = await seal({ ...record, reply:text },encryptionSecret,'marketplace:enquiry:'+enquiryId);
         if (!next) return fail('MARKETPLACE_ENCRYPTION_FAILED');
         await db.prepare(`UPDATE marketplace_enquiries SET status='RESPONDED',record_json=?,updated_at=?
           WHERE enquiry_id=? AND seller_hash=?`).bind(next,now(),enquiryId,hash).run();
-        return { ok: true, enquiryId, status:'RESPONDED' };
+        return { ok: true, enquiryId, status:'RESPONDED', buyerActorId: record.buyerActorId };
       } catch {
         return fail('MARKETPLACE_REPLY_SAVE_FAILED');
       }
