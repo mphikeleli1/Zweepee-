@@ -333,8 +333,6 @@ export function createMarketplaceTransactionStore(db, {
           .bind(listingId,timestamp).first();
         if (!listing) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
         if (listing.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_BUY_OWN_LISTING');
-        await db.prepare('DELETE FROM marketplace_listing_reservations WHERE expires_at<=?')
-          .bind(timestamp).run();
         const inserted = await db.prepare(`INSERT OR IGNORE INTO marketplace_listing_reservations
           (listing_id,transaction_id,buyer_hash,expires_at,created_at,updated_at)
           VALUES (?,?,?,?,?,?)`)
@@ -345,6 +343,7 @@ export function createMarketplaceTransactionStore(db, {
           if (existing?.transaction_id === transactionId && existing?.buyer_hash === buyerHash) {
             return { ok:true,transactionId,expiresAt:existing.expires_at,providerTransactionId:existing.tradesafe_transaction_id || null,replay:true };
           }
+          if (existing?.expires_at <= timestamp) return fail('MARKETPLACE_LISTING_RESERVATION_REQUIRES_RECONCILIATION');
           return fail('MARKETPLACE_LISTING_RESERVED');
         }
         return { ok:true,transactionId,expiresAt:timestamp+ttlMs };
