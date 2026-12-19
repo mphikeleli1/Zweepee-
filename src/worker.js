@@ -761,6 +761,19 @@ const worker = {
         eventType:payload.eventType,
         details:payload.details && typeof payload.details === 'object' ? payload.details : {}
       });
+      if (result.ok && String(payload.eventType).toUpperCase()==='DELIVERED') {
+        const deal=await transactionStore.getTransactionForSystem({transactionId:payload.transactionId});
+        const buyerActorId=deal.ok ? deal.transaction.record.buyerActorId : null;
+        if (buyerActorId) {
+          try {
+            const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
+            await whatsapp.sendMessage(buyerActorId,{
+              text:'*Your mrAI Marketplace delivery has arrived*\\nDeal: '+payload.transactionId+
+                '\\n\\nPlease inspect the item against the listing and seller evidence. Reply *ACCEPT* if it is correct, or *DISPUTE* if there is a problem. You can also reply *CHAT '+payload.transactionId+'* to message the seller privately. TradeSafe continues to hold the sale funds until acceptance or its dispute process.'
+            });
+          } catch {}
+        }
+      }
       return new Response(JSON.stringify({ success:result.ok === true, code:result.code || null }), {
         status:result.ok ? 200 : 503,
         headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
