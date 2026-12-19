@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateInterpretationEnvelope } from "../src/core/interpretation/validator.js";
+import { Core3CapabilityRegistry } from "../src/core3/capabilityRegistry.js";
+import { createCore3Orchestrator } from "../src/core3/orchestrator.js";
+import { validateTaskGraph, sealPlan } from "../src/core3/plan.js";
+
+const event = {
+  provider: "GREEN_API", eventId: "message-1", actorId: "27820000000",
+  claimToken: "claim-1", message: { kind: "TEXT", text: "hello" }
+};
+
+function validatedEnvelope({ tasks, journey = { disposition: "NONE" }, text = "hello" }) {
+  const result = validateInterpretationEnvelope({
+    schemaVersion: "2.0", interpretationId: "interpretation-1", language: "en",
+    tasks: tasks || [{
+      taskId: "model-task-1", intent: "OTHER",
+      evidence: [{ start: 0, end: text.length, text }],
+      entities: [], missing: [], confidence: 0.99
+    }],
+    journey
+  }, text, { entitySchemas: { OTHER: [] } });
+  assert.equal(result.ok, true, result.code);
+  return result.value;
+}
+
+function capability(overrides = {}) {
+  return {
+    id: "general.other", version: "1.0.0", intents: ["OTHER"],
+    risk: "LOW", requiresApproval: false, enabled: true,
+    authorize: async () => true,
+    policy: async () => ({ allowed: true }),
+    prepare: async ({ task }) => ({ ok: true, payload: { intent: task.intent } }),
+    execute: async () => { throw new Error("EXECUTION_MUST_NOT_RUN_DURING_PLANNING"); },
+    ...overrides
+  };
+}
+
+function setup({ envelope, descriptor = capability(), prepare, savePlan, recordClarification, claim } = {}) {
+  const calls = [];
+  const registry = new Core3CapabilityRegistry([{
+    ...descriptor,
+    ...(prepare ? { prepare } : {})
+  }]);
+  const orchestrator = createCore3Orchestrator({
+    interpreter: async () => { calls.push("interpret"); return { ok: true, value: envelope || validatedEnvelope({}) }; },
+    registry,
+    claims: { assertOwned: async () => { calls.push("claim"); if (claim) await claim(); } },
+    journeys: { load: async () => null },
+    store: {
+      savePlan: async (_event, plan) => { calls.push("persist"); if (savePlan) await savePlan(plan); },
+      recordClarification: async (_event, outcome) => { calls.push("clarify"); if (recordClarification) await recordClarification(outcome); }
+    }
+  });
+  return { orchestrator, calls };
+}
+
+test("Core 3 planning persists the complete validated plan and never executes", async () => {
+  const { orchestrator, calls } = setup({});
+  const result = await orchestrator.plan(event);
+  assert.equal(result.status, "PLANNED");
+  assert.equal(result.taskCount, 1);
+  assert.equal(calls.filter(x => x === "claim").length, 2);
+  assert.ok(calls.indexOf("persist") > calls.indexOf("interpret"));
+});
+
+test("Core 3 rejects an unvalidated interpreter envelope", async () => {
+  const { orchestrator, calls } = setup({ envelope: { schemaVersion: "3.0", tasks: [] } });
+  const result = await orchestrator.plan(event);
+  assert.equal(result.status, "NEEDS_CLARIFICATION");
+  assert.ok(calls.includes("clarify"));
+  assert.ok(!calls.includes("persist"));
+});
+
+test("Core 3 requires actor authorization and policy before preparation", async () => {
+  let prepared = false;
+  const { orchestrator } = setup({
+    descriptor: capability({ authorize: async () => false }),
+    prepare: async () => { prepared = true; return { ok: true, payload: {} }; }
+  });
+  const result = await orchestrator.plan(event);
+  assert.equal(result.code, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(prepared, false);
+});
+
+test("Core 3 prepares every task before persisting; a rejected task prevents the plan", async () => {
+  const text = "hello world";
+  const envelope = validatedEnvelope({
+    text,
+    tasks: [
+      { taskId: "a", intent: "OTHER", evidence: [{ start: 0, end: 5, text: "hello" }], entities: [], missing: [], confidence: 0.99 },
+      { taskId: "b", intent: "OTHER", evidence: [{ start: 6, end: 11, text: "world" }], entities: [], missing: [], confidence: 0.99 }
+    ]
+  });
+  let persistCount = 0;
+  let prepareCount = 0;
+  const { orchestrator } = setup({
+    envelope,
+    prepare: async () => {
+      prepareCount++;
+      return prepareCount === 2 ? { ok: false, code: "MISSING_REQUIRED_DATA" } : { ok: true, payload: { safe: true } };
+    },
+    savePlan: async () => { persistCount++; }
+  });
+  const result = await orchestrator.plan({ ...event, message: { kind: "TEXT", text } });
+  assert.equal(result.code, "MISSING_REQUIRED_DATA");
+  assert.equal(prepareCount, 2);
+  assert.equal(persistCount, 0);
+});
+
+test("Core 3 rejects capability ambiguity and missing authorization ports", () => {
+  assert.throws(() => new Core3CapabilityRegistry([capability(), {
+    ...capability(), id: "other.capability"
+  }]), /INTENT_HAS_MULTIPLE_CAPABILITY_OWNERS/);
+  assert.throws(() => new Core3CapabilityRegistry([capability({ authorize: undefined })]), /CAPABILITY_AUTHORIZATION_REQUIRED/);
+});
+
+test("task dependency validation rejects unknown nodes and cycles", () => {
+  assert.throws(() => validateTaskGraph([
+    { taskId: "a", dependsOn: ["missing"] }
+  ]), /UNKNOWN_OR_SELF_TASK_DEPENDENCY/);
+  assert.throws(() => validateTaskGraph([
+    { taskId: "a", dependsOn: ["b"] },
+    { taskId: "b", dependsOn: ["a"] }
+  ]), /CYCLIC_TASK_DEPENDENCY/);
+  assert.equal(validateTaskGraph([
+    { taskId: "a", dependsOn: [] },
+    { taskId: "b", dependsOn: ["a"] }
+  ]), true);
+});
+
+test("plan sealing is deterministic and rejects non-JSON payloads", async () => {
+  const a = await sealPlan({ b: 2, a: 1 });
+  const b = await sealPlan({ a: 1, b: 2 });
+  assert.equal(a.hash, b.hash);
+  await assert.rejects(() => sealPlan({ bad: undefined }), /NON_SERIALIZABLE_PLAN_VALUE/);
+});
