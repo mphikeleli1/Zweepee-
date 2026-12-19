@@ -784,7 +784,9 @@ export function createD1ProjectApplicationService({
       }
       const allowedActions = {
         'project.schedule.baseline': 'SCHEDULE_BASELINE_SET',
-        'project.procurement.award': 'PROCUREMENT_AWARD_PROPOSE'
+        'project.budget.baseline': 'BUDGET_BASELINE_SET',
+        'project.procurement.award': 'PROCUREMENT_AWARD_PROPOSE',
+        'project.lifecycle.complete': 'PROJECT_COMPLETE'
       };
       if (allowedActions[action] !== command.type || command.expectedVersion !== project.version) {
         return { ok: false, code: 'PROJECT_APPROVAL_BINDING_INVALID' };
@@ -940,7 +942,7 @@ export function createD1ProjectApplicationService({
               if (binding.actorId !== actorId ||
                   binding.workspaceId !== project.workspaceId ||
                   binding.projectId !== project.projectId ||
-                  !['project.schedule.baseline', 'project.procurement.award'].includes(binding.action)) {
+                  !['project.schedule.baseline', 'project.budget.baseline', 'project.procurement.award', 'project.lifecycle.complete'].includes(binding.action)) {
                 return false;
               }
               const approvalBinding = {
@@ -960,8 +962,8 @@ export function createD1ProjectApplicationService({
       if (!applied.ok) return applied;
       if (applied.duplicate) return present(applied);
 
-      const approvalRequired = command.type === 'SCHEDULE_BASELINE_SET' ||
-        command.type === 'PROCUREMENT_AWARD_PROPOSE';
+      const approvalRequired = ['SCHEDULE_BASELINE_SET', 'BUDGET_BASELINE_SET',
+        'PROCUREMENT_AWARD_PROPOSE', 'PROJECT_COMPLETE'].includes(command.type);
       let saved = false;
       try {
         saved = await projects.compareAndSwapInWorkspace(

@@ -14,13 +14,15 @@ const ALLOWED = new Set([
   'WORK_ITEM_REVIEW_REQUEST','WORK_ITEM_REVIEW_DECIDE','DEPENDENCY_ADD',
   'RISK_CREATE','ASSUMPTION_RECORD','ASSUMPTION_STATUS_SET','ISSUE_CREATE',
   'DECISION_RECORD','CHANGE_PROPOSE','RESOURCE_ASSIGN','RESOURCE_ASSIGNMENT_RELEASE',
-  'BUDGET_LINE_CREATE','COST_RECORD','SCHEDULE_BASELINE_SET',
+  'BUDGET_LINE_CREATE','COST_RECORD','SCHEDULE_BASELINE_SET','BUDGET_BASELINE_SET',
   'PROCUREMENT_REQUEST_CREATE','PROCUREMENT_BID_RECORD','PROCUREMENT_AWARD_PROPOSE',
-  'PROJECT_ACTIVATE','PROJECT_PAUSE','PROJECT_RESUME','PROJECT_CLOSE'
+  'PROJECT_ACTIVATE','PROJECT_PAUSE','PROJECT_RESUME','PROJECT_CLOSE','PROJECT_COMPLETE'
 ]);
 const INTERNAL_APPROVAL = Object.freeze({
   SCHEDULE_BASELINE_SET: 'project.schedule.baseline',
-  PROCUREMENT_AWARD_PROPOSE: 'project.procurement.award'
+  BUDGET_BASELINE_SET: 'project.budget.baseline',
+  PROCUREMENT_AWARD_PROPOSE: 'project.procurement.award',
+  PROJECT_COMPLETE: 'project.lifecycle.complete'
 });
 
 export class ProjectCommandExecutionAdapter {
@@ -56,10 +58,12 @@ export class ProjectCommandExecutionAdapter {
       throw error;
     }
     const boundCommand = { ...command, commandId, expectedVersion: current.project.version };
-    if (boundCommand.type === 'SCHEDULE_BASELINE_SET') {
+    if (boundCommand.type === 'SCHEDULE_BASELINE_SET' || boundCommand.type === 'BUDGET_BASELINE_SET') {
       boundCommand.baseline = { ...boundCommand.baseline, approvalRef: commandId };
     } else if (boundCommand.type === 'PROCUREMENT_AWARD_PROPOSE') {
       boundCommand.award = { ...boundCommand.award, approvalRef: commandId };
+    } else if (boundCommand.type === 'PROJECT_COMPLETE') {
+      boundCommand.approvalRef = commandId;
     }
     const timestamp = this.now();
     if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('PROJECT_CLOCK_INVALID');
@@ -91,8 +95,9 @@ export class ProjectCommandExecutionAdapter {
         !ALLOWED.has(operation.command?.type) ||
         !ID.test(operation.command?.commandId || '') ||
         !Number.isSafeInteger(operation.command?.expectedVersion) ||
-        (operation.command.type === 'SCHEDULE_BASELINE_SET' && operation.command.baseline?.approvalRef !== operation.command.commandId) ||
-        (operation.command.type === 'PROCUREMENT_AWARD_PROPOSE' && operation.command.award?.approvalRef !== operation.command.commandId)) {
+        (['SCHEDULE_BASELINE_SET', 'BUDGET_BASELINE_SET'].includes(operation.command.type) && operation.command.baseline?.approvalRef !== operation.command.commandId) ||
+        (operation.command.type === 'PROCUREMENT_AWARD_PROPOSE' && operation.command.award?.approvalRef !== operation.command.commandId) ||
+        (operation.command.type === 'PROJECT_COMPLETE' && operation.command.approvalRef !== operation.command.commandId)) {
       throw new Error('PROJECT_COMMAND_OPERATION_INVALID');
     }
     const action = INTERNAL_APPROVAL[operation.command.type];
