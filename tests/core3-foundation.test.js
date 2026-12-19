@@ -155,3 +155,24 @@ test("Core 3 resumes a recorded plan without interpreting the duplicate again", 
   assert.equal(result.status, "PLAN_ALREADY_RECORDED");
   assert.equal(interpreted, 0);
 });
+
+test("Core 3 rejects an interpretation validated against different source text", async () => {
+  const { orchestrator } = setup({ envelope: validatedEnvelope({}) });
+  const result = await orchestrator.plan({
+    ...event, message: { kind: "TEXT", text: "different inbound text" }
+  });
+  assert.equal(result.code, "INTERPRETATION_SOURCE_MISMATCH");
+});
+
+test("Core 3 fails closed on button and location until typed evidence adapters exist", async () => {
+  const { orchestrator } = setup({});
+  const button = await orchestrator.plan({
+    ...event, message: { kind: "BUTTON", button: { id: "choice-1", title: "Confirm" } }
+  });
+  assert.equal(button.code, "TYPED_MODALITY_ADAPTER_NOT_REGISTERED");
+  const location = await orchestrator.plan({
+    ...event, eventId: "message-location",
+    message: { kind: "LOCATION", location: { latitude: -26.2, longitude: 28.0 } }
+  });
+  assert.equal(location.code, "TYPED_MODALITY_ADAPTER_NOT_REGISTERED");
+});
