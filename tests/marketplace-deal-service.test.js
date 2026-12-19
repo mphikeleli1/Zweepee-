@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMarketplaceDealService } from '../src/commerce/marketplaceDealService.js';
 
-function setup({createFails=false,agentTokenId='mrai-agent-token'}={}) {
+function setup({createFails=false,agentTokenId='mrai-agent-token',commissionRateBps=200}={}) {
   const calls=[];
   const transactionStore={
     async getDealByInboundEvent(){ return {ok:false,code:'MARKETPLACE_DEAL_NOT_FOUND'}; },
@@ -22,7 +22,7 @@ function setup({createFails=false,agentTokenId='mrai-agent-token'}={}) {
     async createCheckoutLink(id){ calls.push(['checkout',id]); return 'https://pay-sandbox.tradesafe.dev/checkout/test'; },
     async getTransaction(id){ calls.push(['getTransaction',id]); return {id,allocations:[{id:'ts-allocation-1',value:1000}]}; }
   };
-  return {service:createMarketplaceDealService({transactionStore,tradeSafe,agentTokenId}),calls};
+  return {service:createMarketplaceDealService({transactionStore,tradeSafe,agentTokenId,commissionRateBps}),calls};
 }
 
 const input={
@@ -68,4 +68,20 @@ test('uncertain TradeSafe transaction creation keeps the listing reserved for re
   assert.equal(result.listingReserved,true);
   assert.equal(calls.some(call=>call[0]==='release'),false);
   assert.equal(calls.some(call=>call[0]==='saveDeal'),false);
+});
+
+
+test('marketplace commission uses configured basis points rather than a fixed rate', async () => {
+  const {service,calls}=setup({commissionRateBps:175});
+  const result=await service.createDeal(input);
+  assert.equal(result.ok,true);
+  const create=calls.find(call=>call[0]==='createTransaction')[1];
+  assert.equal(create.parties.create[2].fee,1.75);
+});
+
+test('marketplace deal fails closed when commission rate is not configured', async () => {
+  const {service,calls}=setup({commissionRateBps:undefined});
+  const result=await service.createDeal(input);
+  assert.equal(result.code,'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED');
+  assert.equal(calls.some(call=>call[0]==='reserve'),false);
 });
