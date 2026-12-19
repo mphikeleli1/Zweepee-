@@ -222,6 +222,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (typeof taskId !== "string" || !taskId || typeof capabilityId !== "string" || !capabilityId) {
       throw new Error("CORE3_OPERATION_IDENTITY_INVALID");
     }
+    if (!isRecord(request)) throw new Error("CORE3_OPERATION_REQUEST_MUST_BE_OBJECT");
     const sealedRequest = await sealPlan({ request });
     const requestHash = await hmacHex(sealedRequest.canonical, encryptionSecret);
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
@@ -281,7 +282,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
   }
 
   async function claimOperation(event, operationKey, leaseMs = 60000) {
-    await assertOwned(event);
+    requireOperationEvent(event);
     if (typeof operationKey !== "string" || !/^[a-f0-9]{64}$/.test(operationKey) ||
         !Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300000) {
       throw new Error("CORE3_OPERATION_CLAIM_INVALID");
@@ -301,7 +302,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         ? await decryptInboundPayload(row.request_json,encryptionSecret) : null;
       if (!row || !request) {
         await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',lease_token=NULL,
-          lease_expires_at=NULL,updated_at=? WHERE operation_key=? AND lease_token=? AND status='EXECUTING'`)
+          lease_expires_at=NULL,last_error_code='REQUEST_DECRYPTION_FAILED',updated_at=? WHERE operation_key=? AND lease_token=? AND status='EXECUTING'`)
           .bind(now(),operationKey,token).run();
         throw new Error("CORE3_OPERATION_REQUEST_UNAVAILABLE");
       }
@@ -317,7 +318,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (!row) throw new Error("CORE3_OPERATION_NOT_FOUND");
     if (row.status === "EXECUTING" && Number(row.lease_expires_at || 0) <= timestamp) {
       await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
-        lease_token=NULL,lease_expires_at=NULL,updated_at=?
+        lease_token=NULL,lease_expires_at=NULL,last_error_code='OPERATION_LEASE_EXPIRED',updated_at=?
         WHERE operation_key=? AND status='EXECUTING' AND lease_expires_at<=?`)
         .bind(timestamp,operationKey,timestamp).run();
       return { claimed: false, status: "RECOVERY_REQUIRED" };
@@ -342,7 +343,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
     const timestamp = now();
     const updated = await db.prepare(`UPDATE core_v3_operations SET status='COMPLETED',
-      result_json=?,provider_reference=?,lease_token=NULL,lease_expires_at=NULL,
+      result_json=?,provider_reference=?,last_error_code=NULL,lease_token=NULL,lease_expires_at=NULL,
       completed_at=?,updated_at=?
       WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=?
         AND status='EXECUTING' AND lease_token=?`)
@@ -359,10 +360,10 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
     const actorDigest = await actorKey(actorId,encryptionSecret);
     const updated = await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
-      lease_token=NULL,lease_expires_at=NULL,result_json=NULL,updated_at=?
+      lease_token=NULL,lease_expires_at=NULL,result_json=NULL,last_error_code=?,updated_at=?
       WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=?
         AND status='EXECUTING' AND lease_token=?`)
-      .bind(now(),operationKey,provider,eventId,actorDigest,leaseToken).run();
+      .bind(String(reason || "PROVIDER_OUTCOME_UNKNOWN").slice(0,160),now(),operationKey,provider,eventId,actorDigest,leaseToken).run();
     if (Number(updated?.meta?.changes || 0) !== 1) throw new Error("CORE3_OPERATION_UNCERTAIN_NOT_RECORDED");
     return { status: "RECOVERY_REQUIRED", reason: String(reason || "PROVIDER_OUTCOME_UNKNOWN").slice(0,160) };
   }
@@ -386,6 +387,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       taskId: row.task_id, capabilityId: row.capability_id,
       taskHash: row.task_hash, status: row.status,
       request, result, providerReference: row.provider_reference || null,
+      lastErrorCode: row.last_error_code || null,
       attemptCount: Number(row.attempt_count)
     };
   }
