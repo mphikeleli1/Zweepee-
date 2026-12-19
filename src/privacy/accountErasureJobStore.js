@@ -39,13 +39,13 @@ export function createD1AccountErasureJobStore(db, { encryptionSecret } = {}) {
   }
 
   return Object.freeze({
-    async enqueue({ actorId, jobId, confirmedAt, now = Date.now() } = {}) {
-      if (typeof actorId !== 'string' || !actorId.trim() || !ID.test(jobId || '') ||
+    async enqueue({ actorId, provider, jobId, confirmedAt, now = Date.now() } = {}) {
+      if (typeof actorId !== 'string' || !actorId.trim() || !['GREEN_API', 'META_WEBHOOK'].includes(provider) || !ID.test(jobId || '') ||
           !Number.isSafeInteger(confirmedAt) || confirmedAt < 0 ||
           !Number.isSafeInteger(now) || now < 0) return fail('ERASURE_JOB_INPUT_INVALID');
       const hash = await actorHash(actorId);
       const record = {
-        schemaVersion: 1, jobId, actorHash: hash, actorId,
+        schemaVersion: 1, jobId, actorHash: hash, actorId, provider,
         confirmedAt, status: 'PENDING', version: 1, attempts: 0
       };
       const encrypted = await encryptCoreRecord(record, encryptionSecret, context(record));
@@ -65,7 +65,7 @@ export function createD1AccountErasureJobStore(db, { encryptionSecret } = {}) {
         `SELECT job_id, actor_hash, status, version, record_json FROM ${TABLE} WHERE job_id = ? LIMIT 1`
       ).bind(jobId).first();
       const decoded = await decode(existing, encryptionSecret);
-      if (decoded && decoded.actorHash === hash && decoded.confirmedAt === confirmedAt) {
+      if (decoded && decoded.actorHash === hash && decoded.confirmedAt === confirmedAt && decoded.provider === provider) {
         return { ok: true, job: decoded, created: false, replay: true };
       }
       return fail('ERASURE_JOB_ID_CONFLICT');
