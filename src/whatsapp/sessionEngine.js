@@ -195,6 +195,44 @@ export class WhatsAppSessionEngine {
     return {url:link,expiresAt:session.expiresAt};
   }
 
+  async continueMarketplaceBuyerSetup(waId, session) {
+    if (!this.marketplaceTransactions || !this.marketplaceStore || !session?.marketplacePurchaseDraft?.listingId) {
+      return {text:'I could not resume this marketplace purchase safely. Search for the item again; no payment has been taken.'};
+    }
+    const listing = await this.marketplaceTransactions.getListingFulfilmentForBuyer({
+      listingId:session.marketplacePurchaseDraft.listingId,buyerActorId:waId
+    });
+    if (!listing.ok) return {text:'That listing is no longer available or its courier collection details are incomplete. No purchase has been created.'};
+    const buyerToken = await this.marketplaceTransactions.getTradeSafePartyToken({actorId:waId,role:'BUYER'});
+    if (!buyerToken.ok) {
+      const link = await this.createMarketplaceTradeSafeOnboardingLink(waId,'BUYER');
+      if (!link?.url) return {text:'Your secure TradeSafe buyer setup is not available right now. No transaction has been created. Please try again shortly.'};
+      session.step='AWAITING_P2P_BUYER_SETUP';
+      await this.saveSession(waId,session);
+      return {text:'Before buying, complete your one-time secure TradeSafe buyer setup. Your ID details go directly to TradeSafe, not to the seller.\n\n'+link.url+'\n\nReturn here and send CONTINUE when finished.'};
+    }
+    const sellerToken = await this.marketplaceTransactions.getTradeSafePartyToken({
+      actorId:listing.listing.sellerActorId,role:'SELLER'
+    });
+    if (!sellerToken.ok) {
+      const link = await this.createMarketplaceTradeSafeOnboardingLink(listing.listing.sellerActorId,'SELLER');
+      if (!link?.url) return {text:'The seller must complete secure TradeSafe payout setup before this item can be purchased. No transaction has been created yet.'};
+      try {
+        await this.marketplaceTransport.sendMessage(listing.listing.sellerActorId,{
+          text:'A buyer wants to purchase your mrAI Marketplace listing '+listing.listing.listingId+
+            '. Complete your secure TradeSafe seller and payout setup to enable escrow checkout: '+link.url+
+            '\\n\\nThe buyer will not see your phone number or private pickup address.'
+        });
+      } catch {}
+      session.step='AWAITING_P2P_BUYER_SETUP';
+      await this.saveSession(waId,session);
+      return {text:'The seller needs to complete secure TradeSafe payout setup before checkout can proceed. I have sent them a private setup link. Your purchase has not been charged or created. Send CONTINUE later to check again.'};
+    }
+    session.step='AWAITING_P2P_BUYER_DELIVERY_ADDRESS';
+    await this.saveSession(waId,session);
+    return {text:'TradeSafe setup is ready. What is the full delivery address, including street or building, suburb and city? Only the approved courier receives the address; the seller does not.'};
+  }
+
   async getSession(waId) {
     const key = `session:${waId}`;
     let session = null;
