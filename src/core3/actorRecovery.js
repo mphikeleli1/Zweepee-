@@ -6,13 +6,14 @@
 export async function prepareCore3ActorForInbound({event,claims,senderLocks,executor}) {
   await claims.assertOwned(event);
   await senderLocks.assertOwned(event);
-  const recovery=await executor.reconcilePending(10,{actorId:event.actorId});
+  const assertOwned=()=>senderLocks.assertOwned(event);
+  const recovery=await executor.reconcilePending(10,{actorId:event.actorId,assertOwned});
   const unresolved=(recovery.results||[]).filter(item=>item.status==="RECOVERY_REQUIRED");
   if (unresolved.length) {
     return {ready:false,status:"RECOVERY_REQUIRED",pending:unresolved.length,
       code:"PRIOR_PROVIDER_OUTCOME_UNRESOLVED"};
   }
-  const dispatched=await executor.dispatchPending(10,{actorId:event.actorId});
+  const dispatched=await executor.dispatchPending(10,{actorId:event.actorId,assertOwned});
   await senderLocks.assertOwned(event);
   const dispatchUnresolved=(dispatched.results||[])
     .filter(item=>item.status==="RECOVERY_REQUIRED");
