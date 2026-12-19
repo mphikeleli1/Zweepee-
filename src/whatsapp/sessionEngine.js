@@ -5773,12 +5773,71 @@ export class WhatsAppSessionEngine {
         '\nCourier: '+quotes.cheapestQuote.providerName+
         '\nCourier charge (includes mrAI 20% service margin): R'+(created.courierTotalCents/100).toFixed(2)+
         '\nTotal before TradeSafe payment processing fees: R'+((created.salePriceCents+created.courierTotalCents)/100).toFixed(2)+
-        '\n\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, or *CANCEL* to cancel this deal. Personal collection is not available.'};
+        '\n\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, *CHAT* to message the seller privately, or *CANCEL* to cancel this deal. Personal collection is not available.'};
+    }
+
+    const marketplaceChatCommand = String(text || '').trim().match(/^CHAT\\s+(MPT-[A-Za-z0-9-]{12,80})$/i);
+    if (marketplaceChatCommand && this.marketplaceTransactions) {
+      const transactionId=marketplaceChatCommand[1].toUpperCase();
+      const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+      if (!deal.ok) return {text:'I cannot find an active mrAI deal chat for that reference.'};
+      const history=await this.marketplaceTransactions.listChatMessages({transactionId,actorId:waId,limit:30});
+      if (!history.ok || history.chatStatus==='CLOSED' || history.chatStatus==='PURGED') {
+        return {text:'This deal chat has closed. Transaction records remain available for support and dispute handling.'};
+      }
+      session.marketplaceActiveChatTransactionId=transactionId;
+      session.marketplaceChatReturnStep=deal.transaction.partyRole==='BUYER' &&
+        session.marketplacePendingTransactionId===transactionId
+        ? 'AWAITING_P2P_BUYER_PAYMENT_APPROVAL' : 'STATE_IDLE';
+      session.step='AWAITING_P2P_TRANSACTION_CHAT';
+      await this.saveSession(waId,session);
+      const messages=(history.messages||[]).map(item=>(item.fromMe?'You: ':'Other party: ')+item.text).join('\\n');
+      return {text:'*Private deal chat — '+transactionId+'*\\n\\n'+(messages||'No messages yet.')+
+        '\\n\\nSend a message to the other party. Phone numbers, email addresses and external links are blocked. Reply *END CHAT* to leave.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_TRANSACTION_CHAT') {
+      const transactionId=session.marketplaceActiveChatTransactionId;
+      if (/^END CHAT[.! ]*$/i.test(String(text||'').trim())) {
+        session.step=session.marketplaceChatReturnStep || 'STATE_IDLE';
+        delete session.marketplaceActiveChatTransactionId;
+        delete session.marketplaceChatReturnStep;
+        await this.saveSession(waId,session);
+        return {text:'You have left the temporary deal chat. The conversation remains available to the parties until the deal closes or its retention period expires.'};
+      }
+      const saved=await this.marketplaceTransactions.appendChatMessage({
+        transactionId,actorId:waId,message:text,inboundEventId:this._currentInboundEventId || null
+      });
+      if (!saved.ok) {
+        if (saved.code==='MARKETPLACE_CONTACT_DETAILS_BLOCKED') {
+          return {text:'Contact details and external links are blocked. Keep all deal communication inside mrAI.'};
+        }
+        return {text:'This deal chat is closed or unavailable. Your message was not sent.'};
+      }
+      const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+      if (deal.ok) {
+        const otherParty=deal.transaction.partyRole==='BUYER'
+          ? deal.transaction.record.sellerActorId : deal.transaction.record.buyerActorId;
+        try {
+          await this.marketplaceTransport.sendMessage(otherParty,{
+            text:'*New message in your private mrAI deal chat*\\nDeal: '+transactionId+
+              '\\n\\n'+String(text).slice(0,1800)+'\\n\\nReply *CHAT '+transactionId+'* to respond. Reply *END CHAT* to leave.'
+          });
+        } catch {}
+      }
+      return {text:'Message sent in your private deal chat. No contact details were shared.'};
     }
 
     if (session.step === 'AWAITING_P2P_BUYER_PAYMENT_APPROVAL') {
       const decision=String(text||'').trim().toUpperCase();
       const transactionId=session.marketplacePendingTransactionId;
+      if (decision==='CHAT') {
+        session.marketplaceActiveChatTransactionId=transactionId;
+        session.marketplaceChatReturnStep='AWAITING_P2P_BUYER_PAYMENT_APPROVAL';
+        session.step='AWAITING_P2P_TRANSACTION_CHAT';
+        await this.saveSession(waId,session);
+        return {text:'Private deal chat opened. Send your message to the seller, or reply END CHAT to leave. Phone numbers and external links are blocked.'};
+      }
       if (decision==='CANCEL') {
         const cancelled=await this.marketplaceFulfillment.cancelDeal({
           transactionId,actorId:waId,reason:'Buyer cancelled before payment'
@@ -5789,7 +5848,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId,session);
         return {text:'The TradeSafe transaction cancellation was submitted. Wait for TradeSafe confirmation before treating the deal as cancelled.'};
       }
-      if (decision!=='PAY') return {text:'Reply PAY to open the TradeSafe checkout, or CANCEL to cancel this deal.'};
+      if (decision!=='PAY') return {text:'Reply PAY to open TradeSafe checkout, CHAT to message the seller privately, or CANCEL to cancel this deal.'};
       const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
       if (!deal.ok || deal.transaction.partyRole!=='BUYER' || !deal.transaction.record.paymentUrl) {
         return {text:'I cannot verify this checkout. No payment link has been sent.'};
