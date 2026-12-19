@@ -718,15 +718,6 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
           task.capability?.id !== row.capability_id || task.capability?.version !== row.capability_version) {
         continue;
       }
-      if (Number(row.requires_approval) === 1) {
-        if (!row.approval_id) continue;
-        const approval = await db.prepare(`SELECT status,task_hash,expires_at
-          FROM core_v3_approvals WHERE actor_id=? AND approval_id=?
-            AND provider=? AND message_id=? AND task_id=? LIMIT 1`)
-          .bind(row.actor_id,row.approval_id,row.provider,row.message_id,row.task_id).first();
-        if (approval?.status !== "CONSUMED" || approval.task_hash !== row.task_hash ||
-            Number(approval.expires_at) <= now()) continue;
-      } else if (row.approval_id != null) continue;
       ready.push({
         provider: row.provider, eventId: row.message_id, actorId: plan.actorId,
         taskId: row.task_id, operationKey: row.operation_key
