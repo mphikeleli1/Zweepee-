@@ -17,6 +17,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
     markOperationUncertain: store?.markOperationUncertain,
     listPreparedOperations: store?.listPreparedOperations,
     listRecoveryRequiredOperations: store?.listRecoveryRequiredOperations,
+    promoteExpiredExecutionLeases: store?.promoteExpiredExecutionLeases,
     reconcileCompletedOperation: store?.reconcileCompletedOperation,
     requeueOperationAfterConfirmedNoEffect: store?.requeueOperationAfterConfirmedNoEffect
   })) {
@@ -29,6 +30,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
         throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_INVALID");
       }
+      const leaseRecovery = await store.promoteExpiredExecutionLeases();
       const pending = await store.listRecoveryRequiredOperations(limit);
       if (!Array.isArray(pending)) throw new Error("CORE3_OPERATION_RECOVERY_LIST_INVALID");
       const results = [];
@@ -83,7 +85,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
           results.push({ status: "RECOVERY_REQUIRED", code: "RECONCILIATION_FAILED_CLOSED" });
         }
       }
-      return { scanned: pending.length, results };
+      return { scanned: pending.length, promotedExpiredLeases:leaseRecovery.promoted, results };
     },
 
     async execute({ provider, eventId, actorId, operationKey }) {
