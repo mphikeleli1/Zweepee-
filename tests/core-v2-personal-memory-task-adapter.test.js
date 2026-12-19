@@ -126,7 +126,7 @@ test('replay reconciles the prepared result without writing memory twice', async
   let writes = 0;
   const adapter = createPersonalMemoryTaskAdapter({
     taskStore: f.store, env: f.env,
-    memoryStoreFactory: () => ({ async remember() { writes++; return { ok: true, memory: { memoryId: 'm1' } }; } })
+    memoryStoreFactory: () => ({ async remember() { writes++; return { ok: true, memory: { memoryId: 'm1' } }; })
   });
   await adapter.start({ actorId: f.store.value.actorId, task: f.store.value });
   const replay = await adapter.reconcile({ actorId: f.store.value.actorId, taskId: f.store.value.taskId });
