@@ -130,12 +130,21 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   // documents still exist. Check the table itself first; if rows exist, fail
   // closed because the owner pseudonym cannot be derived without the secret.
   if (!env?.VAULT_DATA_ENCRYPTION_KEY) {
-    const vaultTable = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='mrai_vault_items' LIMIT 1"
-    ).first();
-    if (vaultTable) {
-      const vaultRows = await env.DB.prepare('SELECT COUNT(*) AS total FROM mrai_vault_items').first();
-      if (Number(vaultRows?.total || 0) > 0) throw new Error('VAULT_ENCRYPTION_KEY_UNAVAILABLE_FOR_ERASURE');
+    // PINs, consent controls and activity records are also keyed/encrypted with
+    // this secret. If any such table contains data, erasure cannot safely
+    // identify or decrypt the owner's rows; do not report a false success.
+    const personalTables = [
+      'mrai_vault_items', 'mrai_vault_pin', 'mrai_vault_pin_sessions',
+      'mrai_vault_pin_challenges', 'mrai_personal_controls', 'mrai_personal_records'
+    ];
+    const existingTables = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?, ?, ?, ?, ?, ?)"
+    ).bind(...personalTables).all();
+    for (const row of existingTables.results || []) {
+      const table = personalTables.find(name => name === row.name);
+      if (!table) continue;
+      const count = await env.DB.prepare('SELECT COUNT(*) AS total FROM ' + table).first();
+      if (Number(count?.total || 0) > 0) throw new Error('VAULT_ENCRYPTION_KEY_UNAVAILABLE_FOR_ERASURE');
     }
   } else {
     // If Vault data is enabled, never claim erasure while its document bucket
