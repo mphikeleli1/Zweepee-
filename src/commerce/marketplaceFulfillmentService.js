@@ -85,6 +85,18 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
         return { ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
           etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:started.state,replay:booking.replay===true };
       } catch {
+        // A retried callback may arrive after TradeSafe accepted the first start
+        // request but before our Worker received its response. Re-read TradeSafe
+        // before reporting an uncertain start or attempting another courier booking.
+        try {
+          const current = await tradeSafe.getTransaction(deal.transaction.tradesafeTransactionId);
+          const allocation = current?.allocations?.find(item=>item.id===allocationId);
+          if (['INITIATED','IN_TRANSIT','DELIVERED','ACCEPTED'].includes(String(allocation?.state || '').toUpperCase())) {
+            return {ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
+              etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:allocation.state,reconciled:true,
+              replay:booking.replay===true};
+          }
+        } catch {}
         return { ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED',bookingRecorded:true };
       }
     },
