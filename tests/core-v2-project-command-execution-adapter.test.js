@@ -35,7 +35,7 @@ test('project command preparation is read-only and binds exact command to curren
   const prepared = await adapter.prepare({
     projectId: 'project-1',
     command: { type: 'WORK_ITEM_CREATE', workItem: { workItemId: 'task-1', type: 'TASK', title: 'Inspect unit' } }
-  }, { userId: 'actor-1' });
+  }, { userId: 'actor-1', action: 'project.command.apply' });
   assert.equal(prepared.operation.command.expectedVersion, 7);
   assert.equal(prepared.operation.command.type, 'WORK_ITEM_CREATE');
   assert.equal(prepared.preview.currentVersion, 7);
@@ -48,7 +48,9 @@ test('project command preparation rejects unsupported or malformed commands', as
   const adapter = new ProjectCommandExecutionAdapter({ projectService: f.service });
   await assert.rejects(adapter.prepare({ projectId: 'project-1', command: { type: 'EVIDENCE_UNREGISTER' } }, { userId: 'actor-1' }),
     /PROJECT_COMMAND_INPUT_INVALID/);
-  await assert.rejects(adapter.prepare({ projectId: 'project-1', command: { type: 'WORK_ITEM_CREATE' } }, { userId: '' }),
+  await assert.rejects(adapter.prepare({ projectId: 'project-1', command: { type: 'WORK_ITEM_CREATE' } }, { userId: '' , action: 'project.command.apply' }),
+    /PROJECT_COMMAND_INPUT_INVALID/);
+  await assert.rejects(adapter.prepare({ projectId: 'project-1', command: { type: 'WORK_ITEM_CREATE' } }, { userId: 'actor-1', action: 'other.action' }),
     /PROJECT_COMMAND_INPUT_INVALID/);
 });
 
@@ -110,7 +112,11 @@ test('project command operation cannot be replayed under another actor', async (
   await assert.rejects(adapter.execute({
     kind: 'core.project_command', actorId: 'actor-1', projectId: 'project-1',
     command: { commandId: 'command-1', type: 'WORK_ITEM_CREATE', expectedVersion: 7 }
-  }, { userId: 'actor-2', executionId: 'execution-1' }), /PROJECT_COMMAND_OPERATION_INVALID/);
+  }, { userId: 'actor-2', executionId: 'execution-1', action: 'project.command.apply' }), /PROJECT_COMMAND_OPERATION_INVALID/);
+  await assert.rejects(adapter.execute({
+    kind: 'core.project_command', actorId: 'actor-1', projectId: 'project-1',
+    command: { commandId: 'command-1', type: 'WORK_ITEM_CREATE', expectedVersion: 7 }
+  }, { userId: 'actor-1', executionId: 'execution-1', action: 'other.action' }), /PROJECT_COMMAND_OPERATION_INVALID/);
   assert.equal(f.calls.some(([name]) => name === 'applyCommand'), false);
 });
 
