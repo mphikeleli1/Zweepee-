@@ -566,7 +566,7 @@ const worker = {
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
-      const resumeStore = getCvStorage(env);
+      const resumeStore = getCvStorage(env, sender);
       const isDocx = cvDownloadMatch[1] === 'docx';
       const encoded = await resumeStore?.get?.(`${isDocx ? 'generated-cv-docx' : 'generated-cv'}/${cvDownloadMatch[2]}`);
       if (!encoded) return new Response('This CV link has expired.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
@@ -2485,9 +2485,9 @@ const worker = {
               } else {
                 const token = [...crypto.getRandomValues(new Uint8Array(32))]
                   .map(byte => byte.toString(16).padStart(2, '0')).join('');
-                const newCvKey = `candidate-cv/${token}`;
+                const requestedCvKey = `candidate-cv/${token}`;
                 const savedAt = Date.now();
-                await resumeStore.put(newCvKey, uploadedCv);
+                const newCvKey = await resumeStore.put(requestedCvKey, uploadedCv);
                 const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
                 const registered = identityId ? await registerCandidateCvDraft({
                   db: env.DB, identityId, documentObjectKey: newCvKey, documentVersion: String(savedAt)
@@ -2600,7 +2600,7 @@ const worker = {
             } else {
             const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
             const resumeStore = getCvStorage(env);
-            const savedCv = savedCvKey.startsWith('candidate-cv/')
+            const savedCv = (savedCvKey.startsWith('candidate-cv/') || savedCvKey.startsWith('vault-item/'))
               ? await resumeStore?.get?.(savedCvKey)
               : null;
             if (!savedCv) {
@@ -2783,8 +2783,8 @@ const worker = {
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
                       const resumeStore = getCvStorage(env);
                       const cvBytesBase64 = btoa(binary);
-                      const durableCvKey = `candidate-cv/${token}`;
-                      await resumeStore.put(durableCvKey, cvBytesBase64);
+                      const requestedDurableCvKey = `candidate-cv/${token}`;
+                      const durableCvKey = await resumeStore.put(requestedDurableCvKey, cvBytesBase64);
                       const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
                       const registered = identityId ? await registerCandidateCvDraft({
                         db: env.DB, identityId, documentObjectKey: durableCvKey, documentVersion: String(Date.now())
@@ -3012,15 +3012,15 @@ const worker = {
               if (!record?.deliveredAt || record?.pack?.readyForCandidateReview !== true || !record?.pack?.cv?.text) {
                 employmentReply = `I cannot find a delivered tailored CV draft for *${ref}*. Nothing has been approved. Refresh the application pack first.`;
               } else {
-                const cvStore = getCvStorage(env);
+                const cvStore = getCvStorage(env, sender);
                 let cvBytes = null;
                 try { cvBytes = record.cvStorageKey ? await cvStore?.get?.(record.cvStorageKey) : null; } catch {}
                 if (typeof cvBytes !== 'string' || !record.pack.candidateId) {
                   employmentReply = `I could not retrieve the exact tailored CV file for *${ref}*. Nothing has been approved. Please refresh the application pack and review it again.`;
                 } else {
-                  const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
+                  const requestedDurableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
                   try {
-                    await cvStore.put(durableCvKey, cvBytes);
+                    const durableCvKey = await cvStore.put(requestedDurableCvKey, cvBytes);
                     const savedCv = await employment.updateCandidateProfile(sender, {
                       applicationCvDocuments: {
                         [ref]: {
