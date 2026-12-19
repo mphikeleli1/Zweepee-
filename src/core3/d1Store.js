@@ -71,6 +71,16 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return true;
   }
 
+  async function assertPlanOpen(event, actorDigest) {
+    const plan = await db.prepare(`SELECT status FROM core_v3_plans
+      WHERE provider=? AND message_id=? AND actor_id=? LIMIT 1`)
+      .bind(event.provider,event.eventId,actorDigest).first();
+    if (!plan || ["COMPLETED","FAILED_FINAL"].includes(plan.status)) {
+      throw new Error("CORE3_PLAN_NOT_OPEN_FOR_STAGING");
+    }
+    return true;
+  }
+
   async function loadPlan(event) {
     await assertOwned(event);
     const row = await db.prepare(`SELECT p.actor_id,p.plan_hash,p.plan_json,p.status,
@@ -212,6 +222,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_APPROVAL_REQUEST_INVALID");
     }
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    await assertPlanOpen(event,actorDigest);
     const task = await db.prepare(`SELECT task_hash,requires_approval,status
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
       .bind(event.provider,event.eventId,taskId,actorDigest).first();
@@ -399,6 +410,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     requireOperationEvent(event);
     if (typeof taskId !== "string" || !taskId) throw new Error("CORE3_TASK_ID_REQUIRED");
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    await assertPlanOpen(event,actorDigest);
     const task = await db.prepare(`SELECT task_hash,requires_approval,status,task_json
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
       .bind(event.provider,event.eventId,taskId,actorDigest).first();
@@ -466,6 +478,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_OPERATION_IDENTITY_INVALID");
     }
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    await assertPlanOpen(event,actorDigest);
     const task = await db.prepare(`SELECT task_hash,requires_approval,status,task_json,capability_id,capability_version
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
       .bind(event.provider,event.eventId,taskId,actorDigest).first();
