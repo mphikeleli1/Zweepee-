@@ -6,9 +6,11 @@ import { prepareCoreAction, executeCoreAction } from '../src/core/execution/exec
 function fixture(overrides = {}) {
   const calls = [];
   const service = {
-    async readWorkQueue(input) {
-      calls.push(['readWorkQueue', input]);
-      return { ok: true, project: { projectId: input.projectId, name: 'Rental renovation', version: 7 }, queue: { items: [] } };
+    async previewCommand(input) {
+      calls.push(['previewCommand', input]);
+      return { ok: true, command: { ...input.command, expectedVersion: 7 },
+        project: { projectId: input.projectId, name: 'Rental renovation', version: 7 },
+        preview: { commandType: input.command.type, expectedVersion: 7, resultingVersion: 8 } };
     },
     async issueApproval(input) {
       calls.push(['issueApproval', input]);
@@ -124,7 +126,7 @@ test('project command operation cannot be replayed under another actor', async (
 test('unsupported project operations that lack a project-service approval verifier stay blocked', async () => {
   const f = fixture();
   const adapter = new ProjectCommandExecutionAdapter({ projectService: f.service });
-  for (const type of ['BUDGET_BASELINE_SET', 'PROJECT_COMPLETE', 'EVIDENCE_UNREGISTER']) {
+  for (const type of ['EVIDENCE_UNREGISTER']) {
     await assert.rejects(adapter.prepare({
       projectId: 'project-1', command: { type }
     }, { userId: 'actor-1' }), /PROJECT_COMMAND_INPUT_INVALID/);
