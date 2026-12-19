@@ -757,6 +757,63 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     };
   }
 
+  async function listRunnableTasks(limit = 25) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new Error("CORE3_RUNNABLE_TASK_LIMIT_INVALID");
+    }
+    const rows = await db.prepare(`SELECT p.provider,p.message_id,p.actor_id,p.plan_hash,p.plan_json,
+        t.task_id,t.task_hash,t.task_json,t.status AS task_status,t.requires_approval,
+        t.capability_id,t.capability_version
+      FROM core_v3_plans p JOIN core_v3_plan_tasks t
+        ON t.provider=p.provider AND t.message_id=p.message_id AND t.actor_id=p.actor_id
+      WHERE t.status IN ('PLANNED','AWAITING_APPROVAL')
+      ORDER BY p.created_at ASC,t.task_order ASC LIMIT ?`).bind(limit).all();
+    const runnable = [];
+    for (const row of rows.results || []) {
+      if (!row.plan_json?.startsWith("enc:v1:") || !row.task_json?.startsWith("enc:v1:")) continue;
+      const plan = await decryptInboundPayload(row.plan_json,encryptionSecret);
+      const task = await decryptInboundPayload(row.task_json,encryptionSecret);
+      if (!plan || !task || plan.provider!==row.provider || plan.eventId!==row.message_id ||
+          await sealPlan(plan).then(value=>value.hash)!==row.plan_hash ||
+          await actorKey(plan.actorId,encryptionSecret)!==row.actor_id ||
+          task.taskId!==row.task_id || await sha256Hex(task)!==row.task_hash ||
+          task.capability?.id!==row.capability_id || task.capability?.version!==row.capability_version ||
+          !Array.isArray(task.dependsOn)) continue;
+      let dependenciesComplete=true;
+      for (const dependencyId of task.dependsOn) {
+        const dependency=await db.prepare(`SELECT status FROM core_v3_plan_tasks
+          WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
+          .bind(row.provider,row.message_id,dependencyId,row.actor_id).first();
+        if (dependency?.status!=="COMPLETED") { dependenciesComplete=false;break; }
+      }
+      if (!dependenciesComplete) continue;
+      let approval=null;
+      if (Number(row.requires_approval)===1) {
+        approval=await db.prepare(`SELECT approval_id,status,task_hash,expires_at
+          FROM core_v3_approvals WHERE actor_id=? AND provider=? AND message_id=?
+            AND task_id=? ORDER BY created_at DESC LIMIT 1`)
+          .bind(row.actor_id,row.provider,row.message_id,row.task_id).first();
+        if (approval && approval.task_hash!==row.task_hash) continue;
+        if (approval && approval.status==="PENDING" && Number(approval.expires_at)<=now()) {
+          await db.prepare(`UPDATE core_v3_approvals SET status='EXPIRED',updated_at=?
+            WHERE actor_id=? AND approval_id=? AND status='PENDING' AND expires_at<=?`)
+            .bind(now(),row.actor_id,approval.approval_id,now()).run();
+          approval={...approval,status:"EXPIRED"};
+        }
+      }
+      runnable.push({
+        provider:row.provider,eventId:row.message_id,actorId:plan.actorId,
+        taskId:row.task_id,task,taskHash:row.task_hash,
+        capabilityId:row.capability_id,capabilityVersion:row.capability_version,
+        requiresApproval:Number(row.requires_approval)===1,
+        approvalId:approval?.approval_id || null,
+        approvalStatus:approval?.status || "NONE",
+        taskStatus:row.task_status
+      });
+    }
+    return runnable;
+  }
+
   async function listPreparedOperations(limit = 20) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
       throw new Error("CORE3_OPERATION_DISPATCH_LIMIT_INVALID");
