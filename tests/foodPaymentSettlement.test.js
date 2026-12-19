@@ -51,17 +51,26 @@ function makeHarness({ initiallyPaid = false, claimAllowed = false } = {}) {
     payment_event_id: 'VERIFY_987654321'
   });
   const sql = [];
-  const env = { DB: { prepare(query) {
-    return { bind(...args) {
-      return {
-        async run() { sql.push({ query, args }); return { meta: { changes: 1 } }; },
-        async first() {
-          if (query.startsWith('SELECT revoked_at FROM mrai_memory_consents')) return { revoked_at: null };
-          return null;
-        }
-      };
-    } };
-  } } };
+  const env = {
+    USER_PASSPORT_DO: {
+      idFromName(name) { return name; },
+      get() { return { async fetch() {
+        return new Response(JSON.stringify({ enabled: true, categories: { purchases_and_orders: true, economic_activity: true } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } });
+      } }; }
+    },
+    DB: { prepare(query) {
+      return { bind(...args) {
+        return {
+          async run() { sql.push({ query, args }); return { meta: { changes: 1 } }; },
+          async first() {
+            if (query.startsWith('SELECT revoked_at FROM mrai_memory_consents')) return { revoked_at: null };
+            return null;
+          }
+        };
+      } };
+    } }
+  };
   const restaurantOrders = {
     async getOrderByPaymentReference() { return { ...state }; },
     async markPaymentVerified(args) {
