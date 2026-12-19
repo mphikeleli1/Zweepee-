@@ -629,6 +629,51 @@ const worker = {
           }
         }
       }
+      // Notify both parties only for a newly recorded authoritative provider
+      // transition. Replayed callbacks must not send duplicate WhatsApp notices.
+      if (result.replay !== true && result.status && result.transactionId &&
+          ['COMPLETED','REFUNDED','CANCELLED','DISPUTED'].includes(result.status)) {
+        const finalDeal=await store.getTransactionForSystem({transactionId:result.transactionId});
+        if (finalDeal.ok) {
+          const notices={
+            COMPLETED:{
+              buyer:'*Your mrAI Marketplace purchase is complete*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed release of the escrow funds following acceptance. Thank you for using mrAI Marketplace.',
+              seller:'*Your mrAI Marketplace sale is complete*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed release of the escrow funds. The listing has been marked sold.'
+            },
+            REFUNDED:{
+              buyer:'*TradeSafe has confirmed a refund state*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe and your payment provider control the return of any money. Check their payment status for the actual refund timing.',
+              seller:'*This mrAI Marketplace deal was refunded*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed the refund state. The listing reservation has been released; check your seller account for any further instructions.'
+            },
+            CANCELLED:{
+              buyer:'*Your mrAI Marketplace deal was cancelled*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed cancellation. If you paid, check TradeSafe and your payment provider for the refund status.',
+              seller:'*Your mrAI Marketplace deal was cancelled*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe has confirmed cancellation. The listing reservation has been released.'
+            },
+            DISPUTED:{
+              buyer:'*Your mrAI Marketplace deal is under dispute*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe retains control of the escrow funds. Follow its instructions to continue the dispute.',
+              seller:'*A dispute has been recorded for your mrAI Marketplace deal*\\nDeal: '+result.transactionId+
+                '\\nTradeSafe retains control of the escrow funds. Follow its instructions to respond.'
+            }
+          };
+          const notice=notices[result.status];
+          if (notice) {
+            const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
+            for (const [actorId,message] of [
+              [finalDeal.transaction.record.buyerActorId,notice.buyer],
+              [finalDeal.transaction.record.sellerActorId,notice.seller]
+            ]) {
+              if (!actorId || !message) continue;
+              try { await whatsapp.sendMessage(actorId,{text:message}); } catch {}
+            }
+          }
+        }
+      }
       return new Response(JSON.stringify({ success:true,recorded:result.recorded === true }), {
         status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
       });
