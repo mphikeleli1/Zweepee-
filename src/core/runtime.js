@@ -166,7 +166,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     adapterId: 'core.guided-payment-preparation.v1',
     preparationKind: 'GUIDED_PAYMENT_PREPARATION'
-  });
+  })
+  // Core-owned work intake; external writes still require connected services,
+  // explicit permissions and action-specific approvals.
+  const workAssistantPreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'productivity.work_assistant',
+    intentGuideMap: { WORK_ASSISTANT: 'WORK_ASSISTANT' },
+    adapterId: 'core.guided-work-assistant.v1',
+    preparationKind: 'GUIDED_WORK_ASSISTANT_PREPARATION'
+  });;
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -202,6 +210,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'education.applications': educationApplicationPreparation,
     'trust.disputes': disputePreparation,
     'payments': paymentPreparation,
+    'productivity.work_assistant': workAssistantPreparation,
     ...(projectManagementRead ? { 'work.project-management': projectManagementRead } : {})
   };
   const journeyAdapterMap = {
@@ -221,6 +230,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'education.applications': educationApplicationPreparation,
     'trust.disputes': disputePreparation,
     'payments': paymentPreparation,
+    'productivity.work_assistant': workAssistantPreparation,
     ...(projectManagementRead ? { 'work.project-management': projectManagementRead } : {})
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
@@ -586,7 +596,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters,
         journeyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveBusinessTradesQuoteAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveBusinessTradesQuoteAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-work-assistant.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, now } = {}) {
@@ -619,7 +629,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             resolveApplicationPackAnswerSchema(journey) ||
             resolveEmploymentOnboardingAnswerSchema(journey) ||
             resolvePublicClickCollectAnswerSchema(journey) ||
-            resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
+            resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-work-assistant.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
         },
         now
       });
