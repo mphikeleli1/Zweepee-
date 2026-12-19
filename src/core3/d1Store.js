@@ -904,6 +904,32 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return ready;
   }
 
+  async function promoteExpiredExecutionLeases() {
+    const timestamp=now();
+    const results=await db.batch([
+      db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
+        lease_token=NULL,lease_expires_at=NULL,last_error_code='EXECUTION_LEASE_EXPIRED',updated_at=?
+        WHERE status='EXECUTING' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?`)
+        .bind(timestamp,timestamp),
+      db.prepare(`UPDATE core_v3_plan_tasks SET status='RECOVERY_REQUIRED',updated_at=?
+        WHERE status='EXECUTING' AND EXISTS (
+          SELECT 1 FROM core_v3_operations o
+          WHERE o.provider=core_v3_plan_tasks.provider AND o.message_id=core_v3_plan_tasks.message_id
+            AND o.task_id=core_v3_plan_tasks.task_id AND o.actor_id=core_v3_plan_tasks.actor_id
+            AND o.task_hash=core_v3_plan_tasks.task_hash AND o.status='RECOVERY_REQUIRED'
+            AND o.last_error_code='EXECUTION_LEASE_EXPIRED'
+        )`).bind(timestamp),
+      db.prepare(`UPDATE core_v3_plans SET status='RECOVERY_REQUIRED',updated_at=?
+        WHERE status IN ('PLANNED','AWAITING_APPROVAL','READY','EXECUTING')
+          AND EXISTS (
+            SELECT 1 FROM core_v3_plan_tasks t
+            WHERE t.provider=core_v3_plans.provider AND t.message_id=core_v3_plans.message_id
+              AND t.actor_id=core_v3_plans.actor_id AND t.status='RECOVERY_REQUIRED'
+          )`).bind(timestamp)
+    ]);
+    return {promoted:Number(results?.[0]?.meta?.changes||0)};
+  }
+
   async function listRecoveryRequiredOperations(limit = 20) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
       throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_INVALID");
@@ -1046,5 +1072,5 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { status: saved.status };
   }
 
-  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, consumeApprovalFromButton, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, loadOperationForTask, listPreparedOperations, listRecoveryRequiredOperations, reconcileCompletedOperation, requeueOperationAfterConfirmedNoEffect, recordClarification });
+  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, consumeApprovalFromButton, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, loadOperationForTask, listPreparedOperations, promoteExpiredExecutionLeases, listRecoveryRequiredOperations, reconcileCompletedOperation, requeueOperationAfterConfirmedNoEffect, recordClarification });
 }
