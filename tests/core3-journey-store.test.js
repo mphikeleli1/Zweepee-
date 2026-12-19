@@ -57,7 +57,13 @@ function fakeDb() {
           }
           throw new Error("UNEXPECTED_RUN_SQL:" + sql);
         },
-        async all() { return { results: [] }; }
+        async all() {
+          if (sql.includes("FROM core_v3_journeys") && sql.includes("ORDER BY updated_at DESC LIMIT ?")) {
+            return { results: [...rows.values()].filter(row => row.actor_id === values[0])
+              .sort((a,b) => b.updated_at-a.updated_at).slice(0,values[1]) };
+          }
+          return { results: [] };
+        }
       };
     },
     async batch() { return []; }
@@ -183,4 +189,23 @@ test("Core 3 rejects reuse of an inbound event ID with a different answer", asyn
   await store.advance(input);
   await assert.rejects(() => store.advance({...input,answer:5}),/EVENT_IDEMPOTENCY_CONFLICT/);
   assert.equal((await store.get("actor-1","journey-1")).version,2);
+});
+
+
+test("Core 3 can recover the exact response for an already-advanced inbound event", async () => {
+  const db = fakeDb();
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>800});
+  await store.create(journey());
+  await store.advance({
+    actorId:"actor-1",journeyId:"journey-1",questionId:"q-1",expectedVersion:1,answer:4,
+    inboundEventId:"inbound-reply-recovery",
+    response:"Where are you based?",
+    nextQuestion:{id:"q-2",prompt:"Where are you based?",answerSchema:{type:"string",maxLength:120}}
+  });
+  const recovered = await store.findAdvance("actor-1","inbound-reply-recovery");
+  assert.deepEqual(recovered,{
+    status:"JOURNEY_ADVANCED",journeyId:"journey-1",version:2,
+    questionId:"q-2",response:"Where are you based?",replay:true
+  });
+  assert.equal(await store.findAdvance("actor-1","not-the-event"),null);
 });
