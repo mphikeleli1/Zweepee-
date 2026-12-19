@@ -225,6 +225,20 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   }
 
   ,
+  PAYMENTS: {
+    steps: [
+      { key: 'paymentPurpose', question: 'What are you trying to do: pay a bill, pay a person or business, request money, make a cross-border transfer, or check a payment?' },
+      { key: 'payee', question: 'Who is the named recipient or service provider? Give the public business or organisation name only. Do not send account or card numbers.' },
+      { key: 'amount', question: 'What amount and currency are involved? If you do not know yet, say not sure.' },
+      { key: 'reference', question: 'Is there an invoice or bill reference? Share only the non-sensitive reference printed on the bill, not an account number, ID number or banking detail.' },
+      { key: 'paymentChannel', question: 'Which bank or payment provider do you intend to use, if any? For example, your own banking app, PayShap, PayFast or Paystack.' },
+      { key: 'verification', question: 'Have you independently confirmed the recipient and payment details using a trusted source, separate from the message requesting payment? Reply yes, no or not sure.' }
+    ],
+    officialUrl: 'https://www.resbank.co.za/',
+    prompt: 'I can organise the details and prepare a payment checklist. I cannot move money or confirm that a bill or recipient is legitimate. Never share card numbers, CVV, PINs, passwords, OTPs or full bank-account details in WhatsApp.',
+    checklist: ['Payment purpose and named recipient', 'Amount and currency', 'Non-sensitive invoice or bill reference, if applicable', 'Payment channel you intend to use', 'Recipient and payment details independently verified through a trusted channel'],
+    nextStep: 'No payment has been initiated, authorised or made. Pay only through your own bank or the payment provider’s official app or website after independently verifying the recipient, amount and reference. Never act on changed bank details received only by email or WhatsApp. mrAI does not hold customer funds, collect banking credentials, provide investment or credit recommendations, or claim a payment succeeded without provider-confirmed evidence.'
+  },
   STOKVEL: {
     steps: [
       { key: 'group', question: 'What type of stokvel is this: savings, grocery, burial, investment, rotating payout or another group?' },
