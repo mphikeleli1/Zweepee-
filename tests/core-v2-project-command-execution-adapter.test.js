@@ -239,3 +239,36 @@ test('budget baseline and project closeout keep their separate project approval 
     assert.equal(f.calls.some(([name]) => name === 'applyCommand'), true);
   }
 });
+
+
+test('procurement award consumes its separate project-specific approval binding', async () => {
+  const f = fixture();
+  const adapter = new ProjectCommandExecutionAdapter({ projectService: f.service, now: () => 100 });
+  const prepared = await adapter.prepare({
+    projectId: 'project-1',
+    command: {
+      type: 'PROCUREMENT_AWARD_PROPOSE',
+      award: {
+        procurementRequestId: 'request-1',
+        bidId: 'bid-1',
+        awardId: 'award-1'
+      }
+    }
+  }, { userId: 'actor-1', action: 'project.command.apply' });
+
+  const bound = prepared.operation.command;
+  assert.equal(bound.award.approvalRef, bound.commandId);
+  assert.equal(f.calls.some(([name]) => name === 'issueApproval'), false);
+
+  await adapter.execute(prepared.operation, {
+    userId: 'actor-1', executionId: 'execution-procurement-1',
+    action: 'project.command.apply'
+  });
+
+  const issued = f.calls.find(([name]) => name === 'issueApproval')?.[1];
+  assert.equal(issued.action, 'project.procurement.award');
+  assert.equal(issued.approvalRef, bound.commandId);
+  assert.equal(issued.command.award.approvalRef, bound.commandId);
+  assert.equal(issued.command.expectedVersion, 7);
+  assert.equal(f.calls.some(([name]) => name === 'applyCommand'), true);
+});
