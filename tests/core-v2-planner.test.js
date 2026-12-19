@@ -174,8 +174,8 @@ test('registry rejects unknown or invalid availability overrides', () => {
 
 
 test('planner preserves validator-checked confidence for deterministic adapters', () => {
-  const message = 'Remember that I moved to Sandton';
-  const envelope = validated(message, [task(message, 'memory-confidence', 'PERSONAL_MEMORY')]);
+  const message = 'Find me a job';
+  const envelope = validated(message, [task(message, 'confidence-propagation', 'JOB_SEEKING')]);
   const plan = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
   assert.equal(plan.ok, true);
   assert.equal(plan.tasks[0].confidence, 0.99);
