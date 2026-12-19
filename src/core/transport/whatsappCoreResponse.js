@@ -36,7 +36,9 @@ function questionText(result) {
     text(result?.journey?.currentQuestion?.text) ||
     text(result?.startedTask?.journey?.currentQuestion?.text) ||
     text(result?.startedTask?.response?.text) ||
+    text(result?.startedTask?.response?.question) ||
     text(result?.startedTask?.result?.response?.text) ||
+    text(result?.startedTask?.result?.response?.question) ||
     text(result?.startedTask?.result?.message) ||
     text(result?.result?.message);
 }
@@ -65,7 +67,8 @@ export function renderWhatsAppCoreOutcome(result) {
       'EMPLOYMENT_ONBOARDING_STARTED', 'EMPLOYMENT_ONBOARDING_ALREADY_ACTIVE',
       'PUBLIC_CLICK_COLLECT_JOURNEY_STARTED', 'PUBLIC_CLICK_COLLECT_JOURNEY_ADVANCED',
       'ANSWER_ARRIVED_AFTER_QUESTION_CHANGED', 'STALE_MESSAGE_CLARIFICATION_REQUIRED',
-      'CORE_GREETING_PREPARED', 'CORE_CLARIFICATION_PREPARED'
+      'CORE_GREETING_PREPARED', 'CORE_CLARIFICATION_PREPARED',
+      'CORE_SAVED_JOURNEY_RESUMED'
     ].includes(outcome)) {
       return { text: detail, handled: true, outcome, retrySafe: false };
     }
