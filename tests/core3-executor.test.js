@@ -131,3 +131,29 @@ test("Core 3 recovery dispatcher leaves unknown provider outcomes in recovery",a
   assert.equal(result.scanned,0);
   assert.deepEqual(result.results,[]);
 });
+
+test("Core 3 requeues only after the capability positively confirms no provider effect",async()=>{
+  const identity={provider:"GREEN_API",eventId:"event-1",actorId:"actor-1",operationKey:"a".repeat(64)};
+  let requeued=0;
+  const store={
+    listPreparedOperations:async()=>[],
+    listRecoveryRequiredOperations:async()=>[identity],
+    loadOperation:async()=>({operationId:"op-1",operationKey:identity.operationKey,
+      capabilityId:"orders.create",capabilityVersion:"1.2.3",taskHash:"b".repeat(64),
+      status:"RECOVERY_REQUIRED",task:{taskId:"task-1"},request:{orderId:"order-1"}}),
+    claimOperation:async()=>({claimed:false}),
+    completeOperation:async()=>({status:"COMPLETED"}),
+    markOperationUncertain:async()=>({status:"RECOVERY_REQUIRED"}),
+    reconcileCompletedOperation:async()=>({status:"COMPLETED"}),
+    requeueOperationAfterConfirmedNoEffect:async()=>{requeued++;return {status:"PREPARED"};}
+  };
+  const capability=descriptor({
+    idempotencyMode:"RECONCILE_BEFORE_RETRY",
+    reconcile:async()=>({status:"NOT_EXECUTED",confirmed:true})
+  });
+  const registry=new Core3CapabilityRegistry([capability]);
+  const executor=createCore3Executor({registry,store});
+  const result=await executor.reconcilePending(5);
+  assert.equal(result.results[0].status,"PREPARED");
+  assert.equal(requeued,1);
+});
