@@ -287,7 +287,7 @@ export function createMarketplaceTransactionStore(db, {
           return fail('MARKETPLACE_COURIER_PRICE_INVALID');
         }
         return { ok:true,listing:{listingId:listing.listing_id,title:listing.title,
-          sellerActorId:sellerRecord.actorId,salePriceCents:listing.price_cents},
+          sellerActorId:sellerRecord.actorId,pickupAddress:sellerRecord.pickupAddress || null,salePriceCents:listing.price_cents},
           buyerTokenId:buyerParty.tradesafe_token_id,sellerTokenId:sellerParty.tradesafe_token_id,
           quote:{quoteId,providerId:quote.provider_id,providerName:quote.provider_name,
             providerQuoteRef:quote.provider_quote_ref,basePriceCents:quote.base_price_cents,
@@ -413,6 +413,10 @@ export function createMarketplaceTransactionStore(db, {
         }
         const sellerRecord = await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+listingId);
         if (!validActor(sellerRecord?.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
+        if (typeof sellerRecord.pickupAddress !== 'string' || sellerRecord.pickupAddress.trim().length < 8 ||
+            fulfilmentDetails.pickupLocation !== sellerRecord.pickupAddress) {
+          return fail('MARKETPLACE_SELLER_PICKUP_ADDRESS_UNAVAILABLE');
+        }
         const reservation = await this.reserveListingForDeal({
           listingId,buyerActorId,transactionId,ttlMs:7*86400000
         });
