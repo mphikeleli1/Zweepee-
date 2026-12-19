@@ -31,15 +31,18 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
           typeof scope.actorId !== "string" || !scope.actorId.trim() || scope.actorId.length > 256 ||
           ((scope.provider == null) !== (scope.eventId == null)) ||
           (scope.provider != null && (!["GREEN_API", "META_WEBHOOK"].includes(scope.provider) ||
-            typeof scope.eventId !== "string" || !scope.eventId.trim() || scope.eventId.length > 256))) {
+            typeof scope.eventId !== "string" || !scope.eventId.trim() || scope.eventId.length > 256)) ||
+          typeof scope.assertOwned !== "function") {
         throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_OR_ACTOR_SCOPE_INVALID");
       }
+      await scope.assertOwned();
       const leaseRecovery = await store.promoteExpiredExecutionLeases(scope);
       const pending = await store.listRecoveryRequiredOperations(limit,scope);
       if (!Array.isArray(pending)) throw new Error("CORE3_OPERATION_RECOVERY_LIST_INVALID");
       const results = [];
       for (const identity of pending) {
         try {
+          await scope.assertOwned();
           const operation = await store.loadOperation(identity);
           if (!operation || operation.status !== "RECOVERY_REQUIRED") {
             results.push({ status: "SKIPPED", code: "RECOVERY_OPERATION_NOT_LOADABLE" });
@@ -72,6 +75,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
             continue;
           }
           const outcome = await capability.reconcile(context);
+          await scope.assertOwned();
           if (isRecord(outcome) && outcome.status === "COMPLETED" && isRecord(outcome.result)) {
             const saved = await store.reconcileCompletedOperation({
               ...identity, result: outcome.result,
@@ -81,6 +85,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
             results.push(saved);
           } else if (isRecord(outcome) && outcome.status === "NOT_EXECUTED" &&
               outcome.noSideEffectConfirmed === true) {
+            await scope.assertOwned();
             results.push(await store.requeueOperationAfterConfirmedNoEffect(identity));
           } else {
             results.push({ status: "RECOVERY_REQUIRED", code: "PROVIDER_OUTCOME_STILL_UNKNOWN" });
@@ -92,7 +97,35 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
       return { scanned: pending.length, promotedExpiredLeases:leaseRecovery.promoted, results };
     },
 
-    async execute({ provider, eventId, actorId, operationKey }) {
+    async dispatchPending(limit = 20, scope = {}) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25 || !isRecord(scope) ||
+          typeof scope.actorId !== "string" || !scope.actorId.trim() || scope.actorId.length > 256 ||
+          ((scope.provider == null) !== (scope.eventId == null)) ||
+          (scope.provider != null && (!["GREEN_API", "META_WEBHOOK"].includes(scope.provider) ||
+            typeof scope.eventId !== "string" || !scope.eventId.trim() || scope.eventId.length > 256)) ||
+          typeof scope.assertOwned !== "function") {
+        throw new Error("CORE3_OPERATION_DISPATCH_LIMIT_OR_ACTOR_SCOPE_INVALID");
+      }
+      const storeScope = {
+        actorId: scope.actorId,
+        ...(scope.provider != null ? { provider: scope.provider, eventId: scope.eventId } : {})
+      };
+      await scope.assertOwned();
+      const pending = await store.listPreparedOperations(limit, storeScope);
+      if (!Array.isArray(pending)) throw new Error("CORE3_PREPARED_OPERATION_LIST_INVALID");
+      const results = [];
+      for (const identity of pending) {
+        await scope.assertOwned();
+        const result = await this.execute(identity, { assertOwned: scope.assertOwned });
+        await scope.assertOwned();
+        results.push({ ...identity, ...result });
+      }
+      return { scanned: pending.length, results };
+    },
+
+    async execute({ provider, eventId, actorId, operationKey }, { assertOwned } = {}) {
+      if (typeof assertOwned !== "function") throw new Error("CORE3_EXECUTION_SENDER_FENCE_REQUIRED");
+      await assertOwned();
       const identity = { provider, eventId, actorId, operationKey };
       const operation = await store.loadOperation(identity);
       if (!operation) throw new Error("CORE3_OPERATION_NOT_FOUND");
@@ -131,12 +164,14 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
         return { status: "BLOCKED", code: policy?.code || "POLICY_BLOCKED" };
       }
 
+      await assertOwned();
       const claim = await store.claimOperation(identity, operationKey);
       if (!claim?.claimed) {
         return { status: claim?.status || "NOT_CLAIMED", duplicate: true };
       }
 
       try {
+        await assertOwned();
         const result = await capability.execute(Object.freeze({
           ...context,
           request: deepFreeze(claim.request),
@@ -152,6 +187,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
           });
           return { status: recovery.status, code: reason };
         }
+        await assertOwned();
         const completed = await store.completeOperation({
           ...identity,
           leaseToken: claim.leaseToken,
