@@ -14,7 +14,7 @@ test("Core 3 canary gate runs before transcription and legacy processing", async
 test("Core 3 not-ready response releases the inbound claim as retryable, not completed", async () => {
   const worker = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
   const gate = worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))");
-  const end = worker.indexOf("const sessionEngine = new WhatsAppSessionEngine", gate);
+  const end = worker.indexOf("Acknowledge receipt immediately", gate);
   assert.ok(gate >= 0 && end > gate);
   const block = worker.slice(gate, end);
   assert.match(block, /failWhatsAppInboundEvent\([\s\S]*?inboundEventClaim\?\.token, true, 'CORE3_RUNTIME_NOT_READY'/);
