@@ -1,4 +1,5 @@
 import { createPersonalMemoryStore } from './memory/personalMemoryStore.js';
+import { createEconomicTrackRecord } from './memory/economicTrackRecord.js';
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { createD1ProjectApplicationService } from './core/projects/d1ProjectApplicationService.js';
@@ -2070,12 +2071,19 @@ const worker = {
         const personalMemoryTasks = frontDoorTasks.filter(task => task.intent === 'PERSONAL_MEMORY');
         if (personalMemoryTasks.length && !buttonPayload && !locationObj) {
           let savedMemoryCount = 0;
-          const allowedMemoryCategories = new Set(['HOME', 'PURCHASE', 'CAREER', 'EDUCATION', 'BUSINESS', 'TRAVEL', 'PREFERENCE', 'GOAL', 'FAMILY']);
+          const allowedMemoryCategories = new Set(['HOME', 'PURCHASE', 'CAREER', 'EDUCATION', 'BUSINESS', 'TRAVEL', 'PREFERENCE', 'GOAL', 'FAMILY', 'ECONOMIC_ACTIVITY']);
           for (const task of personalMemoryTasks) {
-            const evidence = String(task.evidence || '').trim();
-            const category = String(task.entities?.category || '');
+            const entityValue = (type) => Array.isArray(task.entities)
+              ? task.entities.find(entity => entity?.type === type)?.value
+              : task.entities?.[type];
+            const evidence = Array.isArray(task.evidence)
+              ? task.evidence.map(span => String(span?.text || '')).join(' ').trim()
+              : String(task.evidence || '').trim();
+            const category = String(entityValue('category') || '');
+            const subject = String(entityValue('subject') || '').trim().toUpperCase();
+            const isSelf = subject === 'SELF' || ['I', 'ME', 'MY', 'MYSELF', 'WE', 'US', 'OUR'].includes(subject);
             const owner = String(sender || '').replace(/[^0-9]/g, '');
-            if (task.confidence < 0.85 || task.entities?.subject !== 'SELF' ||
+            if (task.confidence < 0.85 || !isSelf ||
                 !allowedMemoryCategories.has(category) || !evidence || evidence.length > 500 ||
                 !owner || !inboundMessageId) continue;
             try {
@@ -2083,15 +2091,57 @@ const worker = {
                 db: env?.DB,
                 encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY
               });
-              const remembered = await memoryStore.remember(owner, {
-                category,
-                statement: evidence,
-                sourceType: 'WHATSAPP_MESSAGE',
-                sourceRef: inboundMessageId,
-                status: 'USER_PROVIDED'
-              });
-              if (remembered.ok) savedMemoryCount += 1;
-              else console.warn('[personal-memory] user fact was not saved:', remembered.code);
+              let remembered;
+              if (category === 'ECONOMIC_ACTIVITY') {
+                const rawType = String(entityValue('event_type') || '').trim().toUpperCase();
+                const eventTypeAliases = {
+                  AIRTIME: 'AIRTIME_PURCHASE', 'AIRTIME PURCHASE': 'AIRTIME_PURCHASE',
+                  DATA: 'DATA_PURCHASE', 'DATA PURCHASE': 'DATA_PURCHASE',
+                  RENT: 'RENT_PAYMENT', 'RENT PAYMENT': 'RENT_PAYMENT',
+                  ELECTRICITY: 'UTILITY_PAYMENT', WATER: 'UTILITY_PAYMENT', UTILITIES: 'UTILITY_PAYMENT',
+                  INCOME: 'INCOME_RECEIVED', SALARY: 'INCOME_RECEIVED',
+                  INVOICE: 'INVOICE_PAYMENT', 'INVOICE PAYMENT': 'INVOICE_PAYMENT',
+                  STOKVEL: 'STOKVEL_CONTRIBUTION', 'WORK COMPLETED': 'WORK_COMPLETED',
+                  SALE: 'BUSINESS_SALE', 'BUSINESS SALE': 'BUSINESS_SALE',
+                  PURCHASE: 'OTHER_PURCHASE'
+                };
+                const eventType = eventTypeAliases[rawType] || rawType;
+                const amountText = String(entityValue('amount') || '');
+                const amountMatch = amountText.match(/(?:R|ZAR)?\\s*([0-9][0-9\\s,]*(?:[.,][0-9]{1,2})?)/i);
+                let amountMinor = null;
+                if (amountMatch) {
+                  let numeric = amountMatch[1].replace(/\\s/g, '');
+                  if (/,[0-9]{2}$/.test(numeric) && !numeric.includes('.')) numeric = numeric.replace(',', '.');
+                  else numeric = numeric.replace(/,/g, '');
+                  const amount = Number(numeric);
+                  if (Number.isFinite(amount) && amount >= 0 && amount <= 90000000000) amountMinor = Math.round(amount * 100);
+                }
+                const dateText = String(entityValue('date') || '');
+                const dueText = String(entityValue('due_date') || '');
+                const parsedDate = dateText ? Date.parse(dateText) : NaN;
+                const parsedDueDate = dueText ? Date.parse(dueText) : NaN;
+                const occurredAt = Number.isFinite(parsedDate) ? parsedDate : Date.now();
+                const obligationTypes = new Set(['RENT_PAYMENT', 'UTILITY_PAYMENT', 'INVOICE_PAYMENT', 'STOKVEL_CONTRIBUTION']);
+                const currencyText = String(entityValue('currency') || '').trim().toUpperCase();
+                const currency = currencyText === 'R' || currencyText === 'RAND' ? 'ZAR' : currencyText || 'ZAR';
+                const economicTrack = createEconomicTrackRecord({ memoryStore });
+                remembered = await economicTrack.record(owner, {
+                  eventType, amountMinor, currency, occurredAt,
+                  dueAt: Number.isFinite(parsedDueDate) ? parsedDueDate : null,
+                  paidAt: obligationTypes.has(eventType) ? occurredAt : null,
+                  counterparty: String(entityValue('counterparty') || '').slice(0, 120)
+                }, { sourceType: 'USER_DECLARED', sourceRef: inboundMessageId });
+              } else {
+                remembered = await memoryStore.remember(owner, {
+                  category,
+                  statement: evidence,
+                  sourceType: 'WHATSAPP_MESSAGE',
+                  sourceRef: inboundMessageId,
+                  status: 'USER_PROVIDED'
+                });
+              }
+              if (remembered?.ok) savedMemoryCount += 1;
+              else console.warn('[personal-memory] user fact was not saved:', remembered?.code || 'UNKNOWN');
             } catch (memoryError) {
               console.warn('[personal-memory] user fact capture failed:', memoryError?.message || 'unknown');
             }
