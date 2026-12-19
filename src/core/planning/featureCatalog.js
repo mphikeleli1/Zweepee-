@@ -109,7 +109,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/commerce/cloudflareBrowserRun.js'],
     ['tests/browser-run-ssrf-containment.test.js'],
     'ACTION_SPECIFIC_WHEN_WRITING', 'FOUNDATIONAL_PLATFORM_CAPABILITY'),
-  entry('platform.user_vault', 'Encrypted owner-scoped document Vault, PIN gate and consent-based personal activity records; document upload/download routes and secure PIN enrollment remain gated', ['CV_REQUEST', 'EDUCATION_APPLICATION'],
+  entry('platform.user_vault', 'Encrypted owner-scoped document Vault, secure PIN enrollment and consent-based personal activity records; document upload/download routes remain gated', ['CV_REQUEST', 'EDUCATION_APPLICATION'],
     ['src/vault/encryptedVaultStore.js', 'src/vault/vaultPinGuard.js', 'src/vault/personalRecordStore.js', 'src/whatsapp/sessionEngine.js'],
     ['tests/encrypted-vault-store.test.js', 'tests/vault-pin-guard.test.js', 'tests/personal-record-store.test.js', 'tests/vault-pin-page.test.js'],
     'ACTION_SPECIFIC_WHEN_WRITING', 'FOUNDATIONAL_PLATFORM_CAPABILITY'),
