@@ -34,3 +34,10 @@ test("Core 3 runtime refuses to start without the stable identity HMAC key",()=>
   const invalid={...env}; delete invalid.CORE3_IDENTITY_HMAC_KEY;
   assert.throws(()=>createCore3Runtime({env:invalid,capabilities:[capability],senderLocks}),/CORE3_IDENTITY_HMAC_KEY_REQUIRED/);
 });
+
+
+test("Core 3 permits an explicitly partial canary registry while keeping strict coverage as default",()=>{
+  const runtime=createCore3Runtime({env,capabilities:[capability],senderLocks,allowPartialCapabilities:true});
+  assert.ok(runtime.registry.resolve("OTHER"));
+  assert.equal(runtime.registry.resolve("FOOD_GROCERY_ORDER"),null);
+});
