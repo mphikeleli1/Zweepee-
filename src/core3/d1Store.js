@@ -59,10 +59,19 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
     requireEvent(event);
     if (!plan || plan.provider !== event.provider || plan.eventId !== event.eventId ||
         plan.actorId !== event.actorId || typeof plan.planHash !== "string" ||
-        !/^[a-f0-9]{64}$/.test(plan.planHash) || !Array.isArray(plan.tasks) || !plan.tasks.length) {
+        !/^[a-f0-9]{64}$/.test(plan.planHash) || typeof plan.canonical !== "string") {
       throw new Error("CORE3_INVALID_DURABLE_PLAN");
     }
-    const createdAt = Number.isSafeInteger(plan.createdAt) ? plan.createdAt : now();
+    if (await sha256Hex(plan.canonical) !== plan.planHash) throw new Error("CORE3_PLAN_HASH_MISMATCH");
+    let durablePlan;
+    try { durablePlan = JSON.parse(plan.canonical); } catch (_) { throw new Error("CORE3_PLAN_CANONICAL_JSON_INVALID"); }
+    if (durablePlan?.schemaVersion !== "3.0" || durablePlan.provider !== event.provider ||
+        durablePlan.eventId !== event.eventId || durablePlan.actorId !== event.actorId ||
+        !Array.isArray(durablePlan.tasks) || !durablePlan.tasks.length) {
+      throw new Error("CORE3_PLAN_CANONICAL_IDENTITY_MISMATCH");
+    }
+    const createdAt = Number.isSafeInteger(durablePlan.createdAt) ? durablePlan.createdAt : now();
+    const expectedTasks = [];
     const statements = [
       db.prepare(`INSERT OR IGNORE INTO core_v3_plans
         (provider,message_id,actor_id,plan_hash,status,plan_json,created_at,updated_at)
@@ -73,12 +82,13 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
           event.provider,event.eventId,event.claimToken)
     ];
 
-    for (let index = 0; index < plan.tasks.length; index++) {
-      const task = plan.tasks[index];
+    for (let index = 0; index < durablePlan.tasks.length; index++) {
+      const task = durablePlan.tasks[index];
       if (!task || typeof task.taskId !== "string" || !task.capability?.id || !task.capability?.version) {
         throw new Error("CORE3_INVALID_PLAN_TASK");
       }
       const taskHash = await sha256Hex(task);
+      expectedTasks.push({ taskId: task.taskId, taskHash, taskOrder: index });
       statements.push(db.prepare(`INSERT OR IGNORE INTO core_v3_plan_tasks
         (provider,message_id,actor_id,task_id,task_order,capability_id,capability_version,
          intent,task_hash,status,task_json,created_at,updated_at)
@@ -89,18 +99,23 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
           AND e.status='PROCESSING' AND e.processing_token=?`)
         .bind(event.provider,event.eventId,event.actorId,task.taskId,index,task.capability.id,
           task.capability.version,task.intent,taskHash,JSON.stringify(task),createdAt,createdAt,
-          event.provider,event.eventId,event.actorId,plan.planHash,event.claimToken));
+          event.provider,event.eventId,event.actorId,durablePlan.planHash,event.claimToken));
     }
 
     await db.batch(statements);
     const persisted = await db.prepare(`SELECT plan_hash,actor_id,status FROM core_v3_plans
       WHERE provider=? AND message_id=? LIMIT 1`).bind(event.provider,event.eventId).first();
-    if (persisted?.plan_hash !== plan.planHash || persisted?.actor_id !== event.actorId) {
+    if (persisted?.plan_hash !== durablePlan.planHash || persisted?.actor_id !== event.actorId) {
       throw new Error("CORE3_PLAN_PERSISTENCE_NOT_CONFIRMED");
     }
-    const count = await db.prepare(`SELECT COUNT(*) AS count FROM core_v3_plan_tasks
-      WHERE provider=? AND message_id=?`).bind(event.provider,event.eventId).first();
-    if (Number(count?.count) !== plan.tasks.length) throw new Error("CORE3_PLAN_TASK_SET_INCOMPLETE");
+    const rows = await db.prepare(`SELECT task_id,task_hash,task_order FROM core_v3_plan_tasks
+      WHERE provider=? AND message_id=? ORDER BY task_order ASC`).bind(event.provider,event.eventId).all();
+    const actualTasks = rows.results || [];
+    if (actualTasks.length !== expectedTasks.length || expectedTasks.some((expected, index) =>
+      actualTasks[index]?.task_id !== expected.taskId ||
+      actualTasks[index]?.task_hash !== expected.taskHash ||
+      Number(actualTasks[index]?.task_order) !== expected.taskOrder
+    )) throw new Error("CORE3_PLAN_TASK_SET_INCOMPLETE");
     return { planHash: persisted.plan_hash, status: persisted.status };
   }
 
