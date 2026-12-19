@@ -9,6 +9,7 @@ function isFunction(value) { return typeof value === "function"; }
  */
 export class Core3CapabilityRegistry {
   #byId = new Map();
+  #byIntent = new Map();
 
   constructor(descriptors = []) {
     if (!Array.isArray(descriptors)) throw new TypeError("CAPABILITY_DESCRIPTORS_REQUIRED");
@@ -32,8 +33,16 @@ export class Core3CapabilityRegistry {
         throw new TypeError("CAPABILITY_RECONCILIATION_REQUIRED");
       }
       if (typeof raw.enabled !== "boolean") throw new TypeError("CAPABILITY_ENABLED_FLAG_REQUIRED");
+      if (!Array.isArray(raw.intents) || raw.intents.length === 0 ||
+          raw.intents.some(intent => typeof intent !== "string" || !/^[A-Z][A-Z0-9_]{0,79}$/.test(intent)) ||
+          new Set(raw.intents).size !== raw.intents.length) {
+        throw new TypeError("CAPABILITY_INTENT_ALLOWLIST_REQUIRED");
+      }
+      for (const intent of raw.intents) {
+        if (this.#byIntent.has(intent)) throw new Error("INTENT_HAS_MULTIPLE_CAPABILITY_OWNERS:" + intent);
+      }
       const descriptor = Object.freeze({
-        id, version,
+        id, version, intents: Object.freeze([...raw.intents]),
         name: String(raw.name || id).slice(0, 120),
         description: String(raw.description || "").slice(0, 1000),
         inputContract: raw.inputContract && typeof raw.inputContract === "object" ? Object.freeze({ ...raw.inputContract }) : null,
@@ -46,11 +55,13 @@ export class Core3CapabilityRegistry {
         buildDependencies: isFunction(raw.buildDependencies) ? raw.buildDependencies : null
       });
       this.#byId.set(id, descriptor);
+      for (const intent of descriptor.intents) this.#byIntent.set(intent, descriptor);
     }
     Object.freeze(this);
   }
 
   resolve(intent) {
+    if (typeof intent !== "string") return null;
     const descriptor = this.#byIntent.get(intent);
     return descriptor?.enabled ? descriptor : null;
   }
