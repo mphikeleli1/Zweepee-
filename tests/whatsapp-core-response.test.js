@@ -38,6 +38,21 @@ test('renders the durable Core clarification adapter response', () => {
   assert.equal(reply.outcome, 'CORE_CLARIFICATION_PREPARED');
 });
 
+test('renders the saved question when Core resumes a parked journey', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true,
+    outcome: 'CORE_SAVED_JOURNEY_RESUMED',
+    startedTask: {
+      response: {
+        kind: 'CORE_SAVED_JOURNEY_RESUME',
+        question: 'Which restaurant would you like?'
+      }
+    }
+  });
+  assert.equal(reply.text, 'Which restaurant would you like?');
+  assert.equal(reply.outcome, 'CORE_SAVED_JOURNEY_RESUMED');
+});
+
 test('fails safely when a recognised capability has no deterministic adapter', () => {
   const reply = renderWhatsAppCoreOutcome({
     ok: false, code: 'CAPABILITY_ADAPTER_UNAVAILABLE'
