@@ -7136,12 +7136,12 @@ export class WhatsAppSessionEngine {
       const inbox = await this.marketplaceStore.listSellerEnquiries({ actorId: waId });
       const enquiries = inbox.ok ? inbox.enquiries : [];
       if (enquiries.length) {
-        session.step = 'AWAITING_P2P_SELLER_REPLY_TARGET';
+        session.step = 'AWAITING_P2P_CHAT_TARGET';
         await this.saveSession(waId, session);
-        return { text: 'Your buyer enquiries (new and previously answered):\\n\\n' + enquiries.map(item =>
-          item.enquiryId + ' — ' + item.listingTitle + ' [' + (item.status === 'NEW' ? 'NEW' : 'REPLIED') + ']\\nBuyer: ' + item.message +
-          (item.reply ? '\\nYour latest reply: ' + item.reply : '')
-        ).join('\\n\\n') + '\\n\\nSend an enquiry ID to reply or update your latest reply.' };
+        return { text: 'Your buyer conversations (new and previously answered):\\n\\n' + enquiries.map(item =>
+          item.enquiryId + ' — ' + item.listingTitle + ' [' + (item.status === 'NEW' ? 'NEW' : 'REPLIED') + ']\\n' +
+          (Array.isArray(item.messages) ? item.messages.slice(-3).map(message => message.sender + ': ' + message.text).join('\\n') : 'Buyer: ' + item.message + (item.reply ? '\\nSELLER: ' + item.reply : ''))
+        ).join('\\n\\n') + '\\n\\nSend an enquiry ID to continue that private conversation.' };
       }
       const ownListings = await this.marketplaceStore.listSellerListings({ actorId: waId, includeInactive: true });
       if (ownListings.ok && ownListings.listings.length) {
@@ -7167,9 +7167,15 @@ export class WhatsAppSessionEngine {
       const buyTask = groundedIntents.find(task => task.intent === 'BUY_USED_ITEM');
       const query = buyTask?.entities?.item || buyTask?.entities?.product || text;
       const buyerInbox = await this.marketplaceStore.listBuyerEnquiries({ actorId: waId });
-      const replies = buyerInbox.ok ? buyerInbox.enquiries.filter(item => item.status === 'RESPONDED' && item.reply) : [];
-      const replyNotice = replies.length ? 'Seller replies to your enquiries:\n\n' +
-        replies.map(item => item.listingTitle + ': ' + item.reply).join('\n\n') + '\n\n' : '';
+      const conversations = buyerInbox.ok ? buyerInbox.enquiries : [];
+      if (conversations.length) {
+        session.step = 'AWAITING_P2P_CHAT_TARGET';
+        await this.saveSession(waId, session);
+        return { text: 'Your marketplace conversations:\\n\\n' + conversations.map(item =>
+          item.enquiryId + ' — ' + item.listingTitle + '\\n' +
+          (Array.isArray(item.messages) ? item.messages.slice(-3).map(message => message.sender + ': ' + message.text).join('\\n') : 'You: ' + item.message + (item.reply ? '\\nSELLER: ' + item.reply : ''))
+        ).join('\\n\\n') + '\\n\\nSend an enquiry ID to continue the conversation. To search for another item, send a new request.' };
+      }
       const results = await this.marketplaceStore.searchListings({ query, limit: 8 });
       if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
       if (!results.listings.length) {
