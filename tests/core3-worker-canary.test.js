@@ -32,10 +32,11 @@ test("Core 3 canary replies use the encrypted durable outbound ledger before pro
   const end = worker.indexOf("Acknowledge receipt immediately", gate);
   const block = worker.slice(gate, end);
   const enqueue = block.indexOf("core3.outbound.enqueue(");
+  const quarantine = block.indexOf("core3.outbound.quarantineExpiredClaims(");
   const claim = block.indexOf("core3.outbound.claim(");
   const send = block.indexOf("core3Transport.sendMessage(");
   const sent = block.indexOf("core3.outbound.markSent(");
-  assert.ok(enqueue >= 0 && claim > enqueue && send > claim && sent > send);
+  assert.ok(enqueue >= 0 && quarantine > enqueue && claim > quarantine && send > claim && sent > send);
   assert.match(block, /core3\.outbound\.markUncertain\(/);
   assert.match(block, /trackInboundTransport\(/);
 });
