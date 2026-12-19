@@ -6131,12 +6131,22 @@ export class WhatsAppSessionEngine {
               await this.saveSession(waId, session);
               return { text: 'What would you like to prepare: a general quote, a trades quote, an invoice, or something else?' };
             }
-            if (['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(incomingTask.route?.dispatch) && !orchestrationDispatch) {
+            // Dispatch every single grounded task through its registered handler.
+            // Previously this only dispatched quote flows; Home Affairs, SASSA,
+            // preparation guides and other registered destinations were classified
+            // but never handed to their existing deterministic journey handlers.
+            const dispatch = incomingTask.route?.dispatch;
+            const dispatchable = typeof dispatch === 'string' &&
+              dispatch !== 'SESSION_DISPATCH' &&
+              dispatch !== 'DESTINATION_CLARIFICATION';
+            if (dispatchable && !orchestrationDispatch) {
               session.orchestrationDispatch = {
                 taskId: incomingTask.id, intent: incomingTask.intent,
                 evidence: incomingTask.evidence, entities: incomingTask.entities || {},
-                dispatch: incomingTask.route.dispatch,
-                destinationId: incomingTask.route.destinationId || null
+                dispatch,
+                ruleBookId: incomingTask.route.ruleBookId || null,
+                destinationId: incomingTask.route.destinationId || null,
+                summary: incomingTask.summary
               };
               await this.saveSession(waId, session);
               return await this.handleIncomingMessage(waId, text, null, null);
