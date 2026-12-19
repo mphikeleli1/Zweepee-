@@ -536,3 +536,18 @@ test('ambiguous text cannot be consumed by an active restaurant setup step', asy
   assert.deepEqual(session.restaurantMenuDraft, {});
   assert.match(result.text, /restaurant name/i);
 });
+
+
+test('plain visa request resolves to the Home Affairs visa intake and asks its first visa-specific question', async () => {
+  const request = 'I need a visa';
+  const [task] = buildOrchestrationTasks({
+    tasks: [{ intent: 'GOV_APPLICATION', summary: request, evidence: request, entities: {}, missing: [], confidence: 0.98 }]
+  });
+  assert.equal(task.route.dispatch, 'HOME_AFFAIRS_FLOW');
+  assert.equal(task.route.ruleBookId, 'HOME_AFFAIRS');
+  const { HOME_AFFAIRS } = await import('../src/lib/homeAffairsRuleBook.js');
+  const { startFlow } = await import('../src/lib/ruleBookEngine.js');
+  const started = startFlow(HOME_AFFAIRS, request, 'Test');
+  assert.equal(started.state.problem, 'VISA_CITIZENSHIP');
+  assert.match(started.text, /exact service you need: work visa/i);
+});
