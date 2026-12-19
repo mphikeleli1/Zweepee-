@@ -5,6 +5,7 @@ import { createCore3Orchestrator } from "./orchestrator.js";
 import { createCore3Executor } from "./executor.js";
 import { Core3CapabilityRegistry } from "./capabilityRegistry.js";
 import { assertCore3CapabilityCoverage } from "./intentManifest.js";
+import { createCore3SenderLockPort } from "./senderLockPort.js";
 
 /**
  * Single Core 3 assembly point. The Worker supplies its already-authenticated
@@ -23,7 +24,8 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     throw new Error("CORE3_EXECUTION_DATA_KEY_REQUIRED");
   }
 
-  if (typeof senderLocks?.assertOwned !== "function") {
+  const senderLockPort = senderLocks || createCore3SenderLockPort(env.USER_PASSPORT_DO);
+  if (typeof senderLockPort?.assertOwned !== "function") {
     throw new Error("CORE3_SENDER_LOCK_VERIFIER_REQUIRED");
   }
 
@@ -47,7 +49,7 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     ),
     registry,
     claims,
-    senderLocks,
+    senderLocks: senderLockPort,
     journeys,
     store,
     now
