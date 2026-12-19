@@ -210,6 +210,14 @@ test("Core 3 blocks unhealthy capabilities before authorization or preparation",
   assert.equal(prepared, false);
 });
 
+test("Core 3 Google intents retain the existing productivity capability identity", () => {
+  const googleIntents = CORE_INTENTS.filter(intent => intent.startsWith("GOOGLE_"));
+  assert.ok(googleIntents.length > 0);
+  for (const intent of googleIntents) {
+    assert.equal(CORE3_INTENT_CAPABILITY[intent], "productivity.work_assistant", intent);
+  }
+});
+
 test("Core 3 intent manifest covers every canonical service intent and runtime rejects partial registries", () => {
   assert.equal(validateCore3IntentManifest(), true);
   assert.deepEqual(Object.keys(CORE3_INTENT_CAPABILITY).sort(), [...CORE_INTENTS].sort());
