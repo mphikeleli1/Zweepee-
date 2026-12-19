@@ -5839,7 +5839,7 @@ export class WhatsAppSessionEngine {
         '\n\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, *CHAT* to message the seller privately, or *CANCEL* to cancel this deal. Personal collection is not available.'};
     }
 
-    const marketplaceChatCommand = String(text || '').trim().match(/^CHAT\\s+(MPT-[A-Za-z0-9-]{12,80})$/i);
+    const marketplaceChatCommand = String(text || '').trim().match(/^CHAT\s+(MPT-[A-Za-z0-9-]{12,80})$/i);
     if (marketplaceChatCommand && this.marketplaceTransactions) {
       const transactionId=marketplaceChatCommand[1].toUpperCase();
       const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
