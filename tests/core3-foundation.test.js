@@ -4,6 +4,8 @@ import { validateInterpretationEnvelope } from "../src/core/interpretation/valid
 import { Core3CapabilityRegistry } from "../src/core3/capabilityRegistry.js";
 import { createCore3Orchestrator } from "../src/core3/orchestrator.js";
 import { validateTaskGraph, sealPlan } from "../src/core3/plan.js";
+import { CORE3_INTENT_CAPABILITY, validateCore3IntentManifest, assertCore3CapabilityCoverage } from "../src/core3/intentManifest.js";
+import { CORE_INTENTS } from "../src/core/interpretation/schema.js";
 
 const event = {
   provider: "GREEN_API", eventId: "message-1", actorId: "27820000000",
@@ -199,4 +201,11 @@ test("Core 3 blocks unhealthy capabilities before authorization or preparation",
   assert.equal(result.code, "PROVIDER_OFFLINE");
   assert.equal(authorized, false);
   assert.equal(prepared, false);
+});
+
+test("Core 3 intent manifest covers every canonical service intent and runtime rejects partial registries", () => {
+  assert.equal(validateCore3IntentManifest(), true);
+  assert.deepEqual(Object.keys(CORE3_INTENT_CAPABILITY).sort(), [...CORE_INTENTS].sort());
+  const partial = new Core3CapabilityRegistry([capability()]);
+  assert.throws(() => assertCore3CapabilityCoverage(partial), /CORE3_CAPABILITY_COVERAGE_INCOMPLETE/);
 });
