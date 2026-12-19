@@ -22,11 +22,11 @@ function fixture() {
         if (sql.startsWith('INSERT INTO mrai_personal_controls')) {
           controls.set(args[0], { memory_enabled: args[1], economic_records_enabled: args[2] });
         } else if (sql.startsWith('INSERT INTO mrai_personal_records')) {
-          const [owner, record_id, record_type, evidence_level, payload_ciphertext, created_at, updated_at] = args;
-          records.set(owner + ':' + record_id, { record_id, payload_ciphertext, created_at, updated_at, record_type, evidence_level });
+          const [owner, record_id, payload_ciphertext, created_at, updated_at] = args;
+          records.set(owner + ':' + record_id, { record_id, payload_ciphertext, created_at, updated_at });
         } else if (sql.startsWith('UPDATE mrai_personal_records')) {
-          const [evidence_level, payload_ciphertext, updated_at, owner, record_id] = args;
-          records.set(owner + ':' + record_id, { ...records.get(owner + ':' + record_id), evidence_level, payload_ciphertext, updated_at });
+          const [payload_ciphertext, updated_at, owner, record_id] = args;
+          records.set(owner + ':' + record_id, { ...records.get(owner + ':' + record_id), payload_ciphertext, updated_at });
         } else if (sql.startsWith('DELETE FROM mrai_personal_records')) {
           if (args.length === 2) records.delete(args[0] + ':' + args[1]);
           else for (const key of [...records.keys()]) if (key.startsWith(args[0] + ':')) records.delete(key);
