@@ -410,7 +410,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `trust.disputes`
 - Intents: `COMPLAINT_DISPUTE`
-- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
+- Built-in runtime adapter: Yes — preparation-only for the validated `COMPLAINT_DISPUTE` intent, using source-backed Rental Housing, CCMA, subscription-cancellation and general legal-support guides. `SAFETY_SECURITY`, dispute filing, provider contact and legal advice remain disabled.
 
   - `housing.rental_disputes` — Rental Housing Tribunal and tenant/landlord dispute preparation (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/accommodationRuleBook.js`, `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`
