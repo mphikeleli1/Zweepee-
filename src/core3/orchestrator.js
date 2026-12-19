@@ -157,8 +157,8 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
         const advanced = await journeys.advance({
           actorId: event.actorId, journeyId: current.journeyId, questionId: current.question.id,
           expectedVersion: current.version, answer: envelope.journey.answer.value,
-          nextQuestion: complete ? null : transition.nextQuestion, complete,
-          inboundEventId: event.eventId
+          nextQuestion: complete ? null : transition.nextQuestion,
+          nextData: transition.nextData, complete, inboundEventId: event.eventId
         });
         return {
           status: complete ? "JOURNEY_COMPLETED" : "JOURNEY_ADVANCED",
