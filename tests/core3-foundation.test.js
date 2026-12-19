@@ -36,7 +36,7 @@ function capability(overrides = {}) {
   };
 }
 
-function setup({ envelope, descriptor = capability(), prepare, savePlan, recordClarification, claim } = {}) {
+function setup({ envelope, descriptor = capability(), prepare, savePlan, recordClarification, loadPlan, claim } = {}) {
   const calls = [];
   const registry = new Core3CapabilityRegistry([{
     ...descriptor,
@@ -48,6 +48,7 @@ function setup({ envelope, descriptor = capability(), prepare, savePlan, recordC
     claims: { assertOwned: async () => { calls.push("claim"); if (claim) await claim(); } },
     journeys: { load: async () => null },
     store: {
+      loadPlan: async event => { calls.push("load-plan"); return loadPlan ? loadPlan(event) : null; },
       savePlan: async (_event, plan) => { calls.push("persist"); if (savePlan) await savePlan(plan); },
       recordClarification: async (_event, outcome) => { calls.push("clarify"); if (recordClarification) await recordClarification(outcome); }
     }
@@ -134,4 +135,23 @@ test("plan sealing is deterministic and rejects non-JSON payloads", async () => 
   const b = await sealPlan({ a: 1, b: 2 });
   assert.equal(a.hash, b.hash);
   await assert.rejects(() => sealPlan({ bad: undefined }), /NON_SERIALIZABLE_PLAN_VALUE/);
+});
+
+test("Core 3 resumes a recorded plan without interpreting the duplicate again", async () => {
+  let interpreted = 0;
+  const registry = new Core3CapabilityRegistry([capability()]);
+  const orchestrator = createCore3Orchestrator({
+    interpreter: async () => { interpreted++; return { ok: true, value: validatedEnvelope({}) }; },
+    registry,
+    claims: { assertOwned: async () => true },
+    journeys: { load: async () => null },
+    store: {
+      loadPlan: async () => ({ planHash: "a".repeat(64), taskCount: 1 }),
+      savePlan: async () => { throw new Error("MUST_NOT_OVERWRITE_EXISTING_PLAN"); },
+      recordClarification: async () => {}
+    }
+  });
+  const result = await orchestrator.plan(event);
+  assert.equal(result.status, "PLAN_ALREADY_RECORDED");
+  assert.equal(interpreted, 0);
 });
