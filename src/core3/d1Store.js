@@ -829,9 +829,14 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     await db.prepare(`UPDATE core_v3_plan_tasks SET status=?,updated_at=?
       WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='RECOVERY_REQUIRED'`)
       .bind(nextTaskStatus,timestamp,provider,eventId,operation.task_id,actorDigest,operation.task_hash).run();
-    await db.prepare(`UPDATE core_v3_plans SET status=?,updated_at=?
+    await db.prepare(`UPDATE core_v3_plans SET status=CASE
+        WHEN EXISTS (SELECT 1 FROM core_v3_plan_tasks t
+          WHERE t.provider=core_v3_plans.provider AND t.message_id=core_v3_plans.message_id
+            AND t.actor_id=core_v3_plans.actor_id AND t.status='EXECUTING')
+          THEN 'EXECUTING'
+        WHEN ?='READY' THEN 'PLANNED' ELSE 'AWAITING_APPROVAL' END,updated_at=?
       WHERE provider=? AND message_id=? AND actor_id=? AND status='RECOVERY_REQUIRED'`)
-      .bind(approvalValid ? "PLANNED" : "AWAITING_APPROVAL",timestamp,provider,eventId,actorDigest).run();
+      .bind(nextTaskStatus,timestamp,provider,eventId,actorDigest).run();
     return { status:"PREPARED",taskStatus:nextTaskStatus };
   }
 
