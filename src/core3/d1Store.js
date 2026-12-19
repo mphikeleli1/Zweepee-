@@ -418,9 +418,26 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         request_hash,approval_id,status,attempt_count FROM core_v3_operations WHERE operation_key=? LIMIT 1`)
       .bind(operationKey).first();
     if (!saved || saved.actor_id !== actorDigest || saved.task_id !== taskId ||
-        saved.capability_id !== capabilityId || saved.capability_version !== task.capability_version || saved.task_hash !== task.task_hash ||
-        saved.request_hash !== requestHash || saved.approval_id !== approvalId) throw new Error("CORE3_OPERATION_IDENTITY_CONFLICT");
-    return { operationId: saved.operation_id, operationKey, status: saved.status, attemptCount: Number(saved.attempt_count) };
+        saved.capability_id !== capabilityId || saved.capability_version !== task.capability_version ||
+        saved.task_hash !== task.task_hash || saved.request_hash !== requestHash) {
+      throw new Error("CORE3_OPERATION_IDENTITY_CONFLICT");
+    }
+    if (saved.approval_id !== approvalId) {
+      if (Number(task.requires_approval) !== 1 || typeof approvalId !== "string" ||
+          saved.status !== "PREPARED" || Number(saved.attempt_count) !== 0) {
+        throw new Error("CORE3_OPERATION_APPROVAL_REBIND_NOT_ALLOWED");
+      }
+      const rebound = await db.prepare(`UPDATE core_v3_operations SET approval_id=?,updated_at=?
+        WHERE operation_key=? AND actor_id=? AND status='PREPARED'
+          AND attempt_count=0 AND task_hash=? AND request_hash=?`)
+        .bind(approvalId,timestamp,operationKey,actorDigest,task.task_hash,requestHash).run();
+      if (Number(rebound?.meta?.changes || 0) !== 1) throw new Error("CORE3_OPERATION_APPROVAL_REBIND_CONFLICT");
+    }
+    const finalRow = await db.prepare(`SELECT operation_id,status,attempt_count,approval_id
+      FROM core_v3_operations WHERE operation_key=? AND actor_id=? LIMIT 1`)
+      .bind(operationKey,actorDigest).first();
+    if (!finalRow || finalRow.approval_id !== approvalId) throw new Error("CORE3_OPERATION_APPROVAL_BINDING_NOT_CONFIRMED");
+    return { operationId: finalRow.operation_id, operationKey, status: finalRow.status, attemptCount: Number(finalRow.attempt_count) };
   }
 
   async function claimOperation(event, operationKey, leaseMs = 60000) {
@@ -489,7 +506,22 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       FROM core_v3_operations WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? LIMIT 1`)
       .bind(operationKey,event.provider,event.eventId,actorDigest).first();
     if (!row) throw new Error("CORE3_OPERATION_NOT_FOUND");
-    if (row.status === "PREPARED" && row.approval_id) return { claimed: false, status: "APPROVAL_EXPIRED_OR_REVOKED" };
+    if (row.status === "PREPARED" && row.approval_id) {
+      const approval = await db.prepare(`SELECT status,expires_at FROM core_v3_approvals
+        WHERE actor_id=? AND approval_id=? AND provider=? AND message_id=? LIMIT 1`)
+        .bind(actorDigest,row.approval_id,event.provider,event.eventId).first();
+      if (approval?.status !== "CONSUMED" || Number(approval.expires_at) <= timestamp) {
+        await db.prepare(`UPDATE core_v3_plan_tasks SET status='AWAITING_APPROVAL',updated_at=?
+          WHERE provider=? AND message_id=? AND task_id=(SELECT task_id FROM core_v3_operations WHERE operation_key=?)
+            AND actor_id=? AND status='READY'`)
+          .bind(timestamp,event.provider,event.eventId,operationKey,actorDigest).run();
+        await db.prepare(`UPDATE core_v3_plans SET status='AWAITING_APPROVAL',updated_at=?
+          WHERE provider=? AND message_id=? AND actor_id=? AND status<>'COMPLETED'`)
+          .bind(timestamp,event.provider,event.eventId,actorDigest).run();
+        return { claimed: false, status: "APPROVAL_EXPIRED_OR_REVOKED" };
+      }
+      return { claimed: false, status: "TASK_NOT_READY" };
+    }
     if (row.status === "EXECUTING" && Number(row.lease_expires_at || 0) <= timestamp) {
       const expired = await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
         lease_token=NULL,lease_expires_at=NULL,last_error_code='OPERATION_LEASE_EXPIRED',updated_at=?
