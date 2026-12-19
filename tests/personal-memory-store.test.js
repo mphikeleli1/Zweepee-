@@ -21,3 +21,16 @@ test('system-verified purchases are labelled correctly and users can correct the
  assert.equal(corrected.memory.status,'USER_CONFIRMED');
  assert.equal((await s.list('A'))[0].statement,'Paid order at McDonald’s: Big Mac Meal and coffee.');
 });
+
+
+test('structured economic evidence is encrypted with the rest of the personal memory payload',async()=>{
+ const f=fixture(),s=createPersonalMemoryStore({db:f.db,encryptionSecret:SECRET,uuid:()=> 'economic-1',now:()=>300});
+ await s.grantConsent('A');
+ const event={eventType:'RENT_PAYMENT',amountMinor:650000,currency:'ZAR',occurredAt:300,dueAt:300,paidAt:300,evidenceStatus:'PROVIDER_CONFIRMED'};
+ const saved=await s.remember('A',{category:'economic_activity',statement:'Rent payment: ZAR 6500.00',sourceType:'CONNECTED_SERVICE',status:'SYSTEM_VERIFIED',attributes:{economicEvent:event}});
+ assert.equal(saved.ok,true);
+ const row=[...f.rows.values()][0];
+ assert.equal(row.payload_ciphertext.includes('RENT_PAYMENT'),false);
+ assert.equal((await s.list('A'))[0].attributes.economicEvent.eventType,'RENT_PAYMENT');
+ assert.deepEqual(await s.remember('A',{category:'x',statement:'x',sourceType:'WHATSAPP_MESSAGE',attributes:{tooMuch:'x'.repeat(5000)}}),{ok:false,code:'ATTRIBUTES_INVALID'});
+});
