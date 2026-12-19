@@ -313,6 +313,51 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     throw new Error("CORE3_APPROVAL_INVALID_EXPIRED_REUSED_OR_MISMATCHED");
   }
 
+  async function consumeApprovalFromButton({ provider,eventId,actorId,buttonId }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
+        typeof buttonId !== "string" || !/^mrai:approve:[0-9a-f-]{36}$/.test(buttonId)) {
+      throw new Error("CORE3_APPROVAL_BUTTON_INVALID");
+    }
+    const approvalId = buttonId.slice("mrai:approve:".length);
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const approval = await db.prepare(`SELECT provider,message_id,task_id,task_hash,status,expires_at
+      FROM core_v3_approvals WHERE actor_id=? AND approval_id=? LIMIT 1`)
+      .bind(actorDigest,approvalId).first();
+    if (!approval || approval.provider !== provider) {
+      throw new Error("CORE3_APPROVAL_BUTTON_NOT_OWNED");
+    }
+    if (approval.status === "PENDING") {
+      await consumeApproval({
+        provider:approval.provider,eventId:approval.message_id,actorId,
+        taskId:approval.task_id,taskHash:approval.task_hash,approvalId
+      });
+    } else if (approval.status !== "CONSUMED") {
+      throw new Error("CORE3_APPROVAL_BUTTON_EXPIRED_OR_REVOKED");
+    }
+    const task = await db.prepare(`SELECT capability_id,capability_version,requires_approval
+      FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? LIMIT 1`)
+      .bind(approval.provider,approval.message_id,approval.task_id,actorDigest,approval.task_hash).first();
+    if (!task || Number(task.requires_approval) !== 1) throw new Error("CORE3_APPROVAL_TASK_NOT_FOUND");
+    return {
+      status:"CONSUMED",approvalId,provider:approval.provider,eventId:approval.message_id,
+      actorId,taskId:approval.task_id,taskHash:approval.task_hash,
+      capabilityId:task.capability_id,capabilityVersion:task.capability_version,
+      duplicate:approval.status === "CONSUMED"
+    };
+  }
+
+  async function loadOperationForTask({ provider,eventId,actorId,taskId }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) || !safeId(taskId)) {
+      throw new Error("CORE3_OPERATION_TASK_LOOKUP_INVALID");
+    }
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const row = await db.prepare(`SELECT operation_key FROM core_v3_operations
+      WHERE provider=? AND message_id=? AND actor_id=? AND task_id=? LIMIT 1`)
+      .bind(provider,eventId,actorDigest,taskId).first();
+    if (!row) return null;
+    return loadOperation({provider,eventId,actorId,operationKey:row.operation_key});
+  }
+
   async function revokeApproval({ actorId, approvalId }) {
     if (!safeId(actorId) || !safeId(approvalId)) throw new Error("CORE3_APPROVAL_REVOCATION_IDENTITY_INVALID");
     const actorDigest = await actorKey(actorId,encryptionSecret);
@@ -877,5 +922,5 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { status: saved.status };
   }
 
-  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, listPreparedOperations, listRecoveryRequiredOperations, reconcileCompletedOperation, requeueOperationAfterConfirmedNoEffect, recordClarification });
+  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, consumeApprovalFromButton, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, loadOperationForTask, listPreparedOperations, listRecoveryRequiredOperations, reconcileCompletedOperation, requeueOperationAfterConfirmedNoEffect, recordClarification });
 }
