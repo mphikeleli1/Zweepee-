@@ -2632,7 +2632,7 @@ export class WhatsAppSessionEngine {
           const googleNote = result.googleRevocationUnconfirmed
             ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
             : '';
-          return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and third-party employer/payment-provider records are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
+          return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, encrypted personal-vault facts, Core 2.0 messages, tasks, journeys, pending approvals, WhatsApp account links, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and records held by employers or payment providers are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
         } catch (error) {
           console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
           return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
