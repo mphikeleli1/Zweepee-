@@ -26,7 +26,7 @@ import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
-import { getFoodOrderItems, fulfillVerifiedFoodOrder } from './commerce/foodFulfillment.js';
+import { getFoodOrderItems, fulfillVerifiedFoodOrder, isRetryableCourierBookingFailure } from './commerce/foodFulfillment.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
@@ -258,12 +258,7 @@ export function extractMetaWhatsAppMessages(body) {
   return messages;
 }
 
-export function isRetryableCourierBookingFailure(booking) {
-  // Only an explicit provider response that guarantees no booking was created
-  // may be retried. Timeouts, 5xx, malformed acknowledgements and persistence
-  // failures are ambiguous and require reconciliation instead.
-  return booking?.success !== true && booking?.errorCode === 'COURIER_BOOKING_SAFE_TO_RETRY';
-}
+export { isRetryableCourierBookingFailure };
 
 
 export function isSameVerifiedRestaurantPayment(order, amountCents, eventId, transactionId = null) {
