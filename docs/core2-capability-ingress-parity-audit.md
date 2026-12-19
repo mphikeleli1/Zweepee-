@@ -90,7 +90,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
   - `business.profiles_ledger` — Business profiles, customer records and ledgers (PHASE_1_OR_LATER)
     - Legacy modules: `src/agents/businessAgent.js`, `src/whatsapp/sessionEngine.js`, `src/lib/bizProfile.js`, `src/lib/bizLedger.js`
     - Regression tests: `tests/biz-profile-storage.test.js`, `tests/biz-ledger-storage.test.js`
-  - `business.quote_preparation` — General quotes and trades quotes (PHASE_1_OR_LATER)
+  - `business.quote_preparation` — General and trades quotes for a business's own customers; legacy workflow remains behind the validated Core interpretation bridge, but Core task/journey execution adapter is NOT_YET_MIGRATED (PHASE_1_OR_LATER)
     - Legacy modules: `src/whatsapp/sessionEngine.js`, `src/whatsapp/regressionHandlers.js`, `src/agents/businessAgent.js`, `src/lib/quoteRuleBook.js`, `src/lib/tradesRuleBook.js`, `src/lib/tradesIntent.js`
     - Regression tests: `tests/adaptive-trades.test.js`, `tests/trades-intent-routing.test.js`, `tests/trades-quote-prefill-regressions.test.js`
   - `business.invoice_preparation` — Invoice preparation and business documents (PHASE_1_OR_LATER)
@@ -186,7 +186,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `commerce.trades`
 - Intents: `TRADES_HIRE`
-- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
+- Built-in runtime adapter: No — customer-facing tradesperson discovery and hiring remain `DISABLED`. No verified provider directory, availability source or quote provider is connected. Do not route a homeowner's hiring request into the provider-side business quote workflow.
 
   - `business.quote_preparation` — General quotes and trades quotes (PHASE_1_OR_LATER)
     - Legacy modules: `src/whatsapp/sessionEngine.js`, `src/whatsapp/regressionHandlers.js`, `src/agents/businessAgent.js`, `src/lib/quoteRuleBook.js`, `src/lib/tradesRuleBook.js`, `src/lib/tradesIntent.js`
