@@ -5551,7 +5551,7 @@ export class WhatsAppSessionEngine {
 
     // First-party mrAI Marketplace seller and buyer journeys.
     if (['AWAITING_P2P_ITEM_TITLE','AWAITING_P2P_CATEGORY','AWAITING_P2P_CONDITION',
-      'AWAITING_P2P_PRICE','AWAITING_P2P_SUBURB','AWAITING_P2P_DESCRIPTION'].includes(session.step)) {
+      'AWAITING_P2P_PRICE','AWAITING_P2P_SUBURB','AWAITING_P2P_DESCRIPTION','AWAITING_P2P_PICKUP_ADDRESS'].includes(session.step)) {
       if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure storage is not configured. No listing was created.' };
       const draft = { ...(session.marketplaceDraft || {}) };
       const value = String(text || '').replace(/\s+/g, ' ').trim();
@@ -5562,7 +5562,8 @@ export class WhatsAppSessionEngine {
         AWAITING_P2P_CONDITION: ['condition','AWAITING_P2P_PRICE','What price are you asking in rand? (e.g. R2,500)'],
         AWAITING_P2P_PRICE: ['priceCents','AWAITING_P2P_SUBURB','Which town or suburb is the item in?'],
         AWAITING_P2P_SUBURB: ['suburb','AWAITING_P2P_DESCRIPTION','Describe the item, including faults, age, accessories and anything a buyer should know.'],
-        AWAITING_P2P_DESCRIPTION: ['description',null,null]
+        AWAITING_P2P_DESCRIPTION: ['description','AWAITING_P2P_PICKUP_ADDRESS','What is the exact street or building address where our approved courier must collect the item? This address is private and is not shown to buyers.'],
+        AWAITING_P2P_PICKUP_ADDRESS: ['pickupAddress',null,null]
       };
       const [field,next,question] = steps[session.step];
       if (field === 'priceCents') {
@@ -5581,7 +5582,7 @@ export class WhatsAppSessionEngine {
       const created = await this.marketplaceStore.createListing({
         actorId: waId, title: draft.title, category: draft.category, condition: draft.condition,
         priceCents: draft.priceCents, suburb: draft.suburb, description: draft.description,
-        sellerType:draft.sellerType || 'INDIVIDUAL'
+        pickupAddress:draft.pickupAddress,sellerType:draft.sellerType || 'INDIVIDUAL'
       });
       delete session.marketplaceDraft;
       session.step = 'STATE_IDLE';
