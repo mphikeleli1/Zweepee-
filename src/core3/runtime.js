@@ -25,6 +25,10 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
   if (typeof encryptionSecret !== "string" || encryptionSecret.length < 32) {
     throw new Error("CORE3_EXECUTION_DATA_KEY_REQUIRED");
   }
+  const identitySecret = env.CORE3_IDENTITY_HMAC_KEY;
+  if (typeof identitySecret !== "string" || identitySecret.length < 32) {
+    throw new Error("CORE3_IDENTITY_HMAC_KEY_REQUIRED");
+  }
 
   const senderLockPort = senderLocks || createCore3SenderLockPort(env.USER_PASSPORT_DO);
   if (typeof senderLockPort?.assertOwned !== "function") {
@@ -35,8 +39,8 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     ? capabilities
     : new Core3CapabilityRegistry(capabilities);
   assertCore3CapabilityCoverage(registry);
-  const store = createCore3D1Store(env.DB,{encryptionSecret,now});
-  const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,now});
+  const store = createCore3D1Store(env.DB,{encryptionSecret,identitySecret,now});
+  const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,identitySecret,now});
   const claims = Object.freeze({ assertOwned: event => store.assertOwned(event) });
 
   const orchestrator = createCore3Orchestrator({
