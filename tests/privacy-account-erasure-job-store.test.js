@@ -96,7 +96,7 @@ test('erasure job stores actor identity encrypted and supports idempotent enqueu
   const row = db.rows.get('erase-1');
   assert.equal(row.actor_hash.length, 64);
   assert.equal(row.record_json.includes('27820000000'), false);
-  const replay = await store.enqueue({ actorId: '27820000000', jobId: 'erase-1', confirmedAt: 100, now: 102 });
+  const replay = await store.enqueue({ actorId: '27820000000', provider: 'GREEN_API', jobId: 'erase-1', confirmedAt: 100, now: 102 });
   assert.equal(replay.ok, true);
   assert.equal(replay.replay, true);
   const conflict = await store.enqueue({ actorId: '27821111111', provider: 'GREEN_API', jobId: 'erase-1', confirmedAt: 100, now: 103 });
@@ -106,7 +106,7 @@ test('erasure job stores actor identity encrypted and supports idempotent enqueu
 test('erasure job claim is single-use and outcome remains available for completion notification', async () => {
   const db = database();
   const store = createD1AccountErasureJobStore(db, { encryptionSecret: SECRET });
-  await store.enqueue({ actorId: '27820000000', jobId: 'erase-2', confirmedAt: 100, now: 101 });
+  await store.enqueue({ actorId: '27820000000', provider: 'GREEN_API', jobId: 'erase-2', confirmedAt: 100, now: 101 });
   const claimed = await store.claimNext({ now: 200, leaseMs: 5000 });
   assert.equal(claimed.ok, true);
   assert.equal(claimed.claimed, true);
@@ -129,7 +129,7 @@ test('erasure job claim is single-use and outcome remains available for completi
 test('expired erasure execution is quarantined for review rather than automatically replayed', async () => {
   const db = database();
   const store = createD1AccountErasureJobStore(db, { encryptionSecret: SECRET });
-  await store.enqueue({ actorId: '27820000000', jobId: 'erase-3', confirmedAt: 100, now: 101 });
+  await store.enqueue({ actorId: '27820000000', provider: 'GREEN_API', jobId: 'erase-3', confirmedAt: 100, now: 101 });
   const claimed = await store.claimNext({ now: 200, leaseMs: 1000 });
   assert.equal(claimed.claimed, true);
   const recovered = await store.recoverExpired({ now: 1200 });
@@ -143,7 +143,7 @@ test('expired erasure execution is quarantined for review rather than automatica
 test('erasure job records cannot be decoded with another encryption key', async () => {
   const db = database();
   const store = createD1AccountErasureJobStore(db, { encryptionSecret: SECRET });
-  await store.enqueue({ actorId: '27820000000', jobId: 'erase-4', confirmedAt: 100, now: 101 });
+  await store.enqueue({ actorId: '27820000000', provider: 'GREEN_API', jobId: 'erase-4', confirmedAt: 100, now: 101 });
   const wrongKeyStore = createD1AccountErasureJobStore(db, {
     encryptionSecret: 'different-account-erasure-key-that-is-at-least-32-characters'
   });
