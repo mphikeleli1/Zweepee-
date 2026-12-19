@@ -462,9 +462,11 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
           lease_expires_at=NULL,last_error_code='REQUEST_DECRYPTION_FAILED',updated_at=?
           WHERE operation_key=? AND lease_token=? AND status='EXECUTING'`)
           .bind(now(),operationKey,token).run();
-        await db.prepare(`UPDATE core_v3_plan_tasks SET status='RECOVERY_REQUIRED',updated_at=?
-          WHERE provider=? AND message_id=? AND task_id=? AND status='READY'`)
-          .bind(now(),event.provider,event.eventId,row?.task_id || "",).run();
+        if (row?.task_id) {
+          await db.prepare(`UPDATE core_v3_plan_tasks SET status='RECOVERY_REQUIRED',updated_at=?
+            WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='READY'`)
+            .bind(now(),event.provider,event.eventId,row.task_id,actorDigest,row.task_hash).run();
+        }
         throw new Error("CORE3_OPERATION_REQUEST_UNAVAILABLE");
       }
       const taskStarted = await db.prepare(`UPDATE core_v3_plan_tasks SET status='EXECUTING',updated_at=?
@@ -489,10 +491,16 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (!row) throw new Error("CORE3_OPERATION_NOT_FOUND");
     if (row.status === "PREPARED" && row.approval_id) return { claimed: false, status: "APPROVAL_EXPIRED_OR_REVOKED" };
     if (row.status === "EXECUTING" && Number(row.lease_expires_at || 0) <= timestamp) {
-      await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
+      const expired = await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
         lease_token=NULL,lease_expires_at=NULL,last_error_code='OPERATION_LEASE_EXPIRED',updated_at=?
         WHERE operation_key=? AND status='EXECUTING' AND lease_expires_at<=?`)
         .bind(timestamp,operationKey,timestamp).run();
+      if (Number(expired?.meta?.changes || 0) === 1) {
+        await db.prepare(`UPDATE core_v3_plan_tasks SET status='RECOVERY_REQUIRED',updated_at=?
+          WHERE provider=? AND message_id=? AND task_id=(SELECT task_id FROM core_v3_operations WHERE operation_key=?)
+            AND actor_id=? AND status='EXECUTING'`)
+          .bind(timestamp,event.provider,event.eventId,operationKey,actorDigest).run();
+      }
       return { claimed: false, status: "RECOVERY_REQUIRED" };
     }
     return {
@@ -518,6 +526,11 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_OPERATION_RESULT_ENCRYPTION_FAILED");
     }
     const timestamp = now();
+    const operation = await db.prepare(`SELECT task_id,task_hash FROM core_v3_operations
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=?
+        AND status='EXECUTING' AND lease_token=? AND lease_expires_at>?
+      LIMIT 1`).bind(operationKey,provider,eventId,actorDigest,leaseToken,timestamp).first();
+    if (!operation) throw new Error("CORE3_OPERATION_LEASE_NOT_OWNED");
     const updated = await db.prepare(`UPDATE core_v3_operations SET status='COMPLETED',
       result_json=?,provider_reference=?,last_error_code=NULL,lease_token=NULL,lease_expires_at=NULL,
       completed_at=?,updated_at=?
@@ -526,7 +539,23 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       .bind(encryptedResult,providerReference ? String(providerReference).slice(0,256) : null,
         timestamp,timestamp,operationKey,provider,eventId,actorDigest,leaseToken,timestamp).run();
     if (Number(updated?.meta?.changes || 0) !== 1) throw new Error("CORE3_OPERATION_COMPLETION_NOT_RECORDED");
-    return { status: "COMPLETED" };
+    const taskUpdated = await db.prepare(`UPDATE core_v3_plan_tasks SET status='COMPLETED',updated_at=?
+      WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='EXECUTING'`)
+      .bind(timestamp,provider,eventId,operation.task_id,actorDigest,operation.task_hash).run();
+    if (Number(taskUpdated?.meta?.changes || 0) !== 1) {
+      await db.prepare(`UPDATE core_v3_plans SET status='RECOVERY_REQUIRED',updated_at=?
+        WHERE provider=? AND message_id=? AND actor_id=?`)
+        .bind(timestamp,provider,eventId,actorDigest).run();
+      return { status: "COMPLETED", taskState: "RECOVERY_REQUIRED" };
+    }
+    const remaining = await db.prepare(`SELECT COUNT(*) AS count FROM core_v3_plan_tasks
+      WHERE provider=? AND message_id=? AND actor_id=? AND status<>'COMPLETED'`)
+      .bind(provider,eventId,actorDigest).first();
+    await db.prepare(`UPDATE core_v3_plans SET status=?,updated_at=?
+      WHERE provider=? AND message_id=? AND actor_id=?`)
+      .bind(Number(remaining?.count || 0) === 0 ? "COMPLETED" : "EXECUTING",
+        timestamp,provider,eventId,actorDigest).run();
+    return { status: "COMPLETED", taskState: "COMPLETED" };
   }
 
   async function markOperationUncertain({ provider, eventId, actorId, operationKey, leaseToken, reason }) {
@@ -537,12 +566,23 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     const actorDigest = await actorKey(actorId,encryptionSecret);
     const reasonCode = typeof reason === "string" && /^[A-Z0-9_]{1,80}$/.test(reason)
       ? reason : "PROVIDER_OUTCOME_UNKNOWN";
+    const operation = await db.prepare(`SELECT task_id,task_hash FROM core_v3_operations
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=?
+        AND status='EXECUTING' AND lease_token=? AND lease_expires_at>?
+      LIMIT 1`).bind(operationKey,provider,eventId,actorDigest,leaseToken,now()).first();
+    if (!operation) throw new Error("CORE3_OPERATION_LEASE_NOT_OWNED");
     const updated = await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
       lease_token=NULL,lease_expires_at=NULL,result_json=NULL,last_error_code=?,updated_at=?
       WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=?
         AND status='EXECUTING' AND lease_token=? AND lease_expires_at>?`)
       .bind(reasonCode,now(),operationKey,provider,eventId,actorDigest,leaseToken,now()).run();
     if (Number(updated?.meta?.changes || 0) !== 1) throw new Error("CORE3_OPERATION_UNCERTAIN_NOT_RECORDED");
+    await db.prepare(`UPDATE core_v3_plan_tasks SET status='RECOVERY_REQUIRED',updated_at=?
+      WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='EXECUTING'`)
+      .bind(now(),provider,eventId,operation.task_id,actorDigest,operation.task_hash).run();
+    await db.prepare(`UPDATE core_v3_plans SET status='RECOVERY_REQUIRED',updated_at=?
+      WHERE provider=? AND message_id=? AND actor_id=?`)
+      .bind(now(),provider,eventId,actorDigest).run();
     return { status: "RECOVERY_REQUIRED", reason: reasonCode };
   }
 
