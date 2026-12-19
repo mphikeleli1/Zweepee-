@@ -19,7 +19,7 @@ test('buyer purchase journey requires TradeSafe setup, live insured courier quot
 });
 
 test('seller and buyer use temporary transaction-specific chat with contact blocking', () => {
-  assert.match(session,/^CHAT/);
+  assert.match(session,/match\\(\/\\^CHAT/);
   assert.match(session,/AWAITING_P2P_TRANSACTION_CHAT/);
   assert.match(session,/appendChatMessage\(/);
   assert.match(session,/END CHAT/);
