@@ -129,6 +129,13 @@ export async function collectCore2ArchitectureAudit() {
     sessionHasNoRetiredRawEscrowRelease:
       !session.includes('buyerReleaseEscrowEarly(') &&
       !session.includes("text.toLowerCase().includes('release escrow')"),
+    sessionHasNoUnscopedEmployerCvIngestion:
+      !session.includes('ingestEmployerForwardedCV(') &&
+      !session.includes("text.toLowerCase().includes('curriculum vitae')"),
+    sessionHasNoFabricatedCameraEvidenceRoute:
+      !session.includes('CAMERA_EVIDENCE_RECORD') &&
+      !session.includes('HASH_STAMPED_WORM_PERSISTED') &&
+      !session.includes('photo proof secured and court-ready'),
     workerDoesNotPersistSessionOrCandidateStateBeforeCore:
       (() => {
         const gateIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
