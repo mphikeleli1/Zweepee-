@@ -553,7 +553,11 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
           WHERE provider=? AND message_id=? AND task_id=(SELECT task_id FROM core_v3_operations WHERE operation_key=?)
             AND actor_id=? AND status='READY'`)
           .bind(timestamp,event.provider,event.eventId,operationKey,actorDigest).run();
-        await db.prepare(`UPDATE core_v3_plans SET status='AWAITING_APPROVAL',updated_at=?
+        await db.prepare(`UPDATE core_v3_plans SET status=CASE
+            WHEN EXISTS (SELECT 1 FROM core_v3_plan_tasks t
+              WHERE t.provider=core_v3_plans.provider AND t.message_id=core_v3_plans.message_id
+                AND t.actor_id=core_v3_plans.actor_id AND t.status='EXECUTING')
+            THEN 'EXECUTING' ELSE 'AWAITING_APPROVAL' END,updated_at=?
           WHERE provider=? AND message_id=? AND actor_id=? AND status<>'COMPLETED'`)
           .bind(timestamp,event.provider,event.eventId,actorDigest).run();
         return { claimed: false, status: "APPROVAL_EXPIRED_OR_REVOKED" };
