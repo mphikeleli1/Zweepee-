@@ -10,6 +10,7 @@ import { normalizeCore3InboundEvent } from "./inboundEvent.js";
 import { createCore3Scheduler } from "./scheduler.js";
 import { handleCore3ApprovalButton } from "./approvalButton.js";
 import { prepareCore3ActorForInbound } from "./actorRecovery.js";
+import { createCore3JourneyAdapterResolver } from "./journeyAdapters/employment.js";
 
 /**
  * Single Core 3 assembly point. The Worker supplies its already-authenticated
@@ -45,6 +46,7 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
   const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,identitySecret,now});
   const claims = Object.freeze({ assertOwned: event => store.assertOwned(event) });
 
+  const resolvedJourneyAdapters = journeyAdapters || createCore3JourneyAdapterResolver();
   const orchestrator = createCore3Orchestrator({
     interpreter: (event, journey) => interpretInboundMessage(
       env,
@@ -59,7 +61,7 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
     claims,
     senderLocks: senderLockPort,
     journeys,
-    journeyAdapters,
+    journeyAdapters: resolvedJourneyAdapters,
     store,
     now
   });
@@ -88,7 +90,7 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
   }
 
   return Object.freeze({
-    registry,store,journeys,claims,orchestrator,executor,scheduler,
+    registry,store,journeys,claims,orchestrator,executor,scheduler,journeyAdapters:resolvedJourneyAdapters,
     normalizeInbound:normalizeCore3InboundEvent,handleInbound
   });
 }
