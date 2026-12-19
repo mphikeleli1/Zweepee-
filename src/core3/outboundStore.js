@@ -128,7 +128,20 @@ export function createCore3OutboundStore(db, {
     return { status:"UNCERTAIN" };
   }
 
-  async function quarantineExpiredClaims() {\n    const timestamp = now();\n    const result = await db.prepare(`UPDATE core_v3_outbound_messages\n      SET status='UNCERTAIN',last_error_code='OUTBOUND_SEND_LEASE_EXPIRED',updated_at=?,lease_token=NULL,lease_expires_at=NULL\n      WHERE status='SENDING' AND lease_expires_at<=?`)\n      .bind(timestamp,timestamp).run();\n    return { quarantined: Number(result?.meta?.changes || 0) };\n  }\n\n  // Only call this after the provider explicitly confirms that no message was sent.
+  async function quarantineExpiredClaims({ provider,eventId,actorId }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId)) {
+      throw new Error("CORE3_OUTBOUND_QUARANTINE_INPUT_INVALID");
+    }
+    const digest = await actorKey(actorId,identitySecret);
+    const timestamp = now();
+    const result = await db.prepare(`UPDATE core_v3_outbound_messages
+      SET status='UNCERTAIN',last_error_code='OUTBOUND_SEND_LEASE_EXPIRED',updated_at=?,lease_token=NULL,lease_expires_at=NULL
+      WHERE provider=? AND message_id=? AND actor_id=? AND status='SENDING' AND lease_expires_at<=?`)
+      .bind(timestamp,provider,eventId,digest,timestamp).run();
+    return { quarantined: Number(result?.meta?.changes || 0) };
+  }
+
+  // Only call this after the provider explicitly confirms that no message was sent.
   async function requeueAfterConfirmedNoSend({ provider,eventId,actorId,token }) {
     if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) || !safeId(token)) {
       throw new Error("CORE3_OUTBOUND_REQUEUE_INPUT_INVALID");
