@@ -114,7 +114,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     const expected = decrypted.tasks.map(async (task, index) => ({
       taskId: task.taskId, taskHash: await sha256Hex(task), taskOrder: index,
       capabilityId: task.capability.id, capabilityVersion: task.capability.version,
-      intent: task.intent, requiresApproval: task.requiresApproval ? 1 : 0
+      intent: task.capabilityId, requiresApproval: task.requiresApproval ? 1 : 0
     }));
     const expectedRows = await Promise.all(expected);
     const actualRows = taskRows.results || [];
@@ -180,7 +180,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       }
       expectedTasks.push({ taskId: task.taskId, taskHash, taskOrder: index,
         actorId: actorDigest, capabilityId: task.capability.id,
-        capabilityVersion: task.capability.version, intent: task.intent,
+        capabilityVersion: task.capability.version, intent: task.capabilityId,
         requiresApproval: task.requiresApproval ? 1 : 0 });
       statements.push(db.prepare(`INSERT OR IGNORE INTO core_v3_plan_tasks
         (provider,message_id,actor_id,task_id,task_order,capability_id,capability_version,
@@ -191,7 +191,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         WHERE p.provider=? AND p.message_id=? AND p.actor_id=? AND p.plan_hash=?
           AND e.status='PROCESSING' AND e.processing_token=?`)
         .bind(event.provider,event.eventId,actorDigest,task.taskId,index,task.capability.id,
-          task.capability.version,task.intent,taskHash,task.requiresApproval ? 1 : 0,encryptedTask,createdAt,createdAt,
+          task.capability.version,task.capabilityId,taskHash,task.requiresApproval ? 1 : 0,encryptedTask,createdAt,createdAt,
           event.provider,event.eventId,actorDigest,durablePlan.planHash,event.claimToken));
     }
 
