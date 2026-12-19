@@ -13,7 +13,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm test
+      - name: Run focused Vault and universal-intent tests
+        run: node --test tests/vault-pin-guard.test.js tests/personal-record-store.test.js tests/vault-pin-page.test.js tests/core-v2-planner.test.js
+        continue-on-error: true
+      - name: Run full repository test suite
+        run: npm test
       - name: Validate complete SQL migration history
         if: always()
         run: npm run validate:migrations
