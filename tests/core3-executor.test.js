@@ -26,8 +26,8 @@ function setup({ capability = descriptor(), operation = {}, claim = {}, execute 
     completeOperation:async()=>{calls.push("complete");return {status:"COMPLETED",taskState:"COMPLETED"};},
     markOperationUncertain:async()=>{calls.push("uncertain");return {status:"RECOVERY_REQUIRED"};}
   };
-  const item = descriptor(execute ? {execute} : {});
-  const registry = new Core3CapabilityRegistry([{...item,...capability}]);
+  const item = descriptor({...capability,...(execute ? {execute} : {})});
+  const registry = new Core3CapabilityRegistry([item]);
   return {executor:createCore3Executor({registry,store}),calls};
 }
 
