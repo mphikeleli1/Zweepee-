@@ -30,8 +30,11 @@ export class StitchPaymentExecutionAdapter {
     const reference = requiredText(input.reference, 'A stable payment reference', 64);
     if (!SAFE_REFERENCE.test(reference)) throw new TypeError('Invalid payment reference');
     const description = requiredText(input.description || 'mrAI payment request', 'Payment description', 160);
-    const userBank = input.userBank == null || input.userBank === '' ? null :
-      requiredText(input.userBank, 'Bank name', 80);
+    const actorDigest = new Uint8Array(await crypto.subtle.digest(
+      'SHA-256', new TextEncoder().encode(context.userId + ':' + reference)
+    ));
+    const sessionRef = 'mrai-' + [...actorDigest.slice(0, 20)]
+      .map((byte) => byte.toString(16).padStart(2, '0')).join('');
     if (typeof context.userId !== 'string' || !context.userId.trim()) {
       throw new TypeError('The paying actor is required');
     }
@@ -49,8 +52,8 @@ export class StitchPaymentExecutionAdapter {
       operation: {
         kind: 'stitch.payment_request',
         waId: context.userId,
-        userBank,
-        sessionRef: reference,
+        paymentReference: reference,
+        sessionRef,
         amountCents,
         description
       }
@@ -61,7 +64,7 @@ export class StitchPaymentExecutionAdapter {
     if (operation?.kind !== 'stitch.payment_request') throw new Error('STITCH_PAYMENT_OPERATION_NOT_SUPPORTED');
     const result = await this.gateway.sendPayShapRequest({
       waId: operation.waId,
-      userBank: operation.userBank || null,
+      userBank: null,
       sessionRef: operation.sessionRef,
       amountCents: operation.amountCents,
       description: operation.description
