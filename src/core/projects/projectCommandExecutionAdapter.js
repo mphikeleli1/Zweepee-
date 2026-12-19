@@ -89,7 +89,10 @@ export class ProjectCommandExecutionAdapter {
         operation.actorId !== context.userId ||
         !ID.test(operation.projectId || '') ||
         !ALLOWED.has(operation.command?.type) ||
-        !ID.test(operation.command?.commandId || '')) {
+        !ID.test(operation.command?.commandId || '') ||
+        !Number.isSafeInteger(operation.command?.expectedVersion) ||
+        (operation.command.type === 'SCHEDULE_BASELINE_SET' && operation.command.baseline?.approvalRef !== operation.command.commandId) ||
+        (operation.command.type === 'PROCUREMENT_AWARD_PROPOSE' && operation.command.award?.approvalRef !== operation.command.commandId)) {
       throw new Error('PROJECT_COMMAND_OPERATION_INVALID');
     }
     const action = INTERNAL_APPROVAL[operation.command.type];
@@ -130,7 +133,8 @@ export class ProjectCommandExecutionAdapter {
   }
 
   async verify(submission, context = {}) {
-    if (submission?.provider !== 'core-project-command' ||
+    if (context.action !== CORE_ACTION ||
+        submission?.provider !== 'core-project-command' ||
         typeof submission.projectId !== 'string' ||
         typeof submission.commandId !== 'string' ||
         typeof submission.commandType !== 'string') {
