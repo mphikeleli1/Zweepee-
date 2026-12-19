@@ -19,13 +19,13 @@ function foodDb({ status = 'ACCEPTED_BY_RESTAURANT', paymentStatus = 'NOT_STARTE
     prepare(sql) {
       return { bind(...args) {
         return {
-          first:async()=>({...order}),
+          first:async()=> sql.includes('WHERE o.order_id=? AND o.customer_phone=?')\n            ? (String(args[0])===order.order_id && String(args[1])===order.customer_phone ? {...order} : null)\n            : ({...order}),
           run:async()=>{
             if (sql.includes('SET payment_reference=?')) {
               if (order.status !== 'ACCEPTED_BY_RESTAURANT' ||
                   order.payment_status !== 'NOT_STARTED' ||
                   order.payment_initialization_state !== 'NOT_STARTED' ||
-                  order.customer_phone !== args[8]) return {meta:{changes:0}};
+                  order.customer_phone !== args[9]) return {meta:{changes:0}};
               Object.assign(order,{
                 payment_reference:args[0],customer_email:args[1],
                 paystack_restaurant_subaccount_code:args[2],
