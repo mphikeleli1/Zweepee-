@@ -469,3 +469,13 @@ test('reports exact semantic fields that differ between valid independent models
   assert.ok(mismatch.details.differingFields.includes('tasks[0].intent'));
   assert.ok(mismatch.details.differingFields.includes('tasks[0].entities(type,value)'));
 });
+
+
+test('universal interpretation guidance covers legacy services and new project-management requests', async () => {
+  const { buildCoreInterpretationMessages } = await import('../src/core/interpretation/interpreter.js');
+  const messages = buildCoreInterpretationMessages('I need a visa');
+  const system = messages[0].content;
+  assert.match(system, /visa, work permit, passport, Smart ID/);
+  assert.match(system, /organise, run, plan, coordinate or track a project/);
+  assert.match(system, /booking a hotel or place to stay belongs to TRAVEL_BOOKING/);
+});
