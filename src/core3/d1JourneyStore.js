@@ -54,6 +54,11 @@ function validateRecord(record) {
     throw new Error("CORE3_JOURNEY_QUESTION_INVALID");
   }
   if (record.answers != null && !isRecord(record.answers)) throw new Error("CORE3_JOURNEY_ANSWERS_INVALID");
+  if (record.lastAdvance != null && (!isRecord(record.lastAdvance) ||
+      !safeId(record.lastAdvance.inboundEventId) || !/^[a-f0-9]{64}$/.test(record.lastAdvance.answerHash) ||
+      !Number.isSafeInteger(record.lastAdvance.version) || record.lastAdvance.version < 2)) {
+    throw new Error("CORE3_JOURNEY_LAST_ADVANCE_INVALID");
+  }
 }
 
 export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret, now = () => Date.now() } = {}) {
@@ -128,15 +133,25 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
     return Number(result?.meta?.changes || 0) === 1;
   }
 
-  async function advance({ actorId, journeyId, questionId, expectedVersion, answer, nextQuestion = null, complete = false }) {
+  async function advance({ actorId, journeyId, questionId, expectedVersion, answer, nextQuestion = null, complete = false, inboundEventId = null }) {
     if (!safeId(actorId) || !safeId(journeyId) || !safeId(questionId) ||
+        (inboundEventId != null && !safeId(inboundEventId)) ||
         !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
         (complete !== true && complete !== false) ||
         (complete && nextQuestion != null) || (!complete && !validQuestion(nextQuestion))) {
       throw new Error("CORE3_JOURNEY_ADVANCE_INPUT_INVALID");
     }
     const current = await get(actorId, journeyId);
-    if (!current || current.status !== "ACTIVE" || current.version !== expectedVersion ||
+    if (!current) throw new Error("CORE3_JOURNEY_VERSION_OR_QUESTION_CONFLICT");
+    const answerHash = await (async () => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(answer)));
+      return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    })();
+    if (inboundEventId != null && current.lastAdvance?.inboundEventId === inboundEventId) {
+      if (current.lastAdvance.answerHash !== answerHash) throw new Error("CORE3_JOURNEY_EVENT_IDEMPOTENCY_CONFLICT");
+      return { status: current.status, version: current.version, questionId: current.question?.id ?? null, replay: true };
+    }
+    if (current.status !== "ACTIVE" || current.version !== expectedVersion ||
         current.question?.id !== questionId) throw new Error("CORE3_JOURNEY_VERSION_OR_QUESTION_CONFLICT");
     if (!validateAnswer(current.question.answerSchema, answer)) {
       throw new Error("CORE3_JOURNEY_ANSWER_SCHEMA_REJECTED");
@@ -148,6 +163,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
       version: expectedVersion + 1,
       question: complete ? null : nextQuestion,
       answers: { ...(current.answers || {}), [questionId]: answer },
+      ...(inboundEventId != null ? { lastAdvance: { inboundEventId, answerHash, version: expectedVersion + 1 } } : {}),
       updatedAt: timestamp
     };
     validateRecord(next);
