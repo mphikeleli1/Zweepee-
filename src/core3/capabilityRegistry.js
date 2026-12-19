@@ -23,6 +23,7 @@ export class Core3CapabilityRegistry {
         throw new TypeError("INVALID_CAPABILITY_INTENTS");
       }
       if (!RISK.has(raw.risk)) throw new TypeError("INVALID_CAPABILITY_RISK");
+      if (!isFunction(raw.health)) throw new TypeError("CAPABILITY_HEALTH_CHECK_REQUIRED");
       if (!isFunction(raw.authorize)) throw new TypeError("CAPABILITY_AUTHORIZATION_REQUIRED");
       if (!isFunction(raw.policy)) throw new TypeError("CAPABILITY_POLICY_REQUIRED");
       if (!isFunction(raw.prepare)) throw new TypeError("CAPABILITY_PREPARE_REQUIRED");
@@ -31,7 +32,7 @@ export class Core3CapabilityRegistry {
       const descriptor = Object.freeze({
         id, version, intents: Object.freeze([...new Set(raw.intents)]),
         risk: raw.risk, requiresApproval: raw.requiresApproval === true,
-        enabled: raw.enabled, authorize: raw.authorize, policy: raw.policy,
+        enabled: raw.enabled, health: raw.health, authorize: raw.authorize, policy: raw.policy,
         prepare: raw.prepare, execute: raw.execute,
         buildDependencies: isFunction(raw.buildDependencies) ? raw.buildDependencies : null
       });
@@ -55,6 +56,6 @@ export class Core3CapabilityRegistry {
   }
 
   listEnabled() {
-    return [...this.#byId.values()].filter(item => item.enabled).map(({ authorize, policy, prepare, execute, buildDependencies, ...safe }) => safe);
+    return [...this.#byId.values()].filter(item => item.enabled).map(({ health, authorize, policy, prepare, execute, buildDependencies, ...safe }) => safe);
   }
 }
