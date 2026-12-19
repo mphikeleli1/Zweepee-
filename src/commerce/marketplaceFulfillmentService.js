@@ -135,28 +135,29 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
         transactionId,providerEventId,eventType:normalizedEventType,details
       });
       if (!event.ok) return event;
-      const allocationId = deal.transaction.record.tradesafeAllocationId;
-      if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
-      try {
-        if (normalizedEventType === 'IN_TRANSIT' || normalizedEventType === 'PICKED_UP') {
-          const result = await tradeSafe.markAllocationInTransit(allocationId);
-          return { ok:true,providerState:result.state };
-        }
-        if (normalizedEventType === 'DELIVERED') {
-          const result = await tradeSafe.completeAllocationDelivery(allocationId);
-          return { ok:true,providerState:result.state,inspectionManagedBy:'TRADESAFE' };
-        }
-        if (normalizedEventType === 'DELIVERY_FAILED') {
-          return { ok:true,recorded:true,nextAction:'COURIER_FAILURE_REQUIRES_RECONCILIATION' };
-        }
-        if (['LOST','DAMAGED'].includes(normalizedEventType)) {
-          const result = await tradeSafe.disputeAllocationDelivery(allocationId);
-          return { ok:true,providerState:result.state,disputeManagedBy:'TRADESAFE' };
-        }
-        return { ok:true,recorded:true };
-      } catch {
-        return { ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED' };
+      if (normalizedEventType === 'DELIVERED') {
+        // Do not call allocationInTransit/allocationCompleteDelivery here:
+        // TradeSafe's documented versions of those mutations can auto-accept
+        // and release funds after a 24-hour response window. The buyer must
+        // explicitly accept or dispute after inspection in mrAI.
+        return { ok:true,status:event.status || 'INSPECTION',inspectionManagedBy:'MRAI_BUYER_CONFIRMATION',
+          escrowManagedBy:'TRADESAFE',automaticReleaseDisabled:true };
       }
+      if (normalizedEventType === 'DELIVERY_FAILED') {
+        return { ok:true,recorded:true,nextAction:'COURIER_FAILURE_REQUIRES_RECONCILIATION' };
+      }
+      if (['LOST','DAMAGED'].includes(normalizedEventType)) {
+        const allocationId = deal.transaction.record.tradesafeAllocationId;
+        if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
+        try {
+          const result = await tradeSafe.disputeAllocationDelivery(allocationId);
+          return { ok:true,status:event.status || 'DISPUTED',providerState:result.state,disputeManagedBy:'TRADESAFE' };
+        } catch {
+          return { ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED' };
+        }
+      }
+      return { ok:true,recorded:true,status:event.status || deal.transaction.status,
+        escrowManagedBy:'TRADESAFE' };
     }
   });
 }
