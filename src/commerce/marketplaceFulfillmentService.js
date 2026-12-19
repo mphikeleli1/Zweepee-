@@ -74,10 +74,10 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       }
     },
 
-    async recordTracking({ transactionId, providerEventId, eventType, details = {} } = {}) {
+    async recordTracking({ transactionId, actorId, providerEventId, eventType, details = {} } = {}) {
       const event = await transactionStore.recordCourierTrackingEvent({transactionId,providerEventId,eventType,details});
       if (!event.ok) return event;
-      const deal = await transactionStore.getTransactionForActor({transactionId,actorId:details.actorId});
+      const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
       if (!deal.ok) return deal;
       const allocationId = deal.transaction.record.tradesafeAllocationId;
       if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
