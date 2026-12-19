@@ -18,6 +18,7 @@ import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
 import { A2ACommerceEngine } from '../trust/a2aCommerce.js';
 import { P2PCommerceEngine } from '../trust/p2pFeatures.js';
+import { createMarketplaceStore } from '../commerce/marketplaceStore.js';
 import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
@@ -135,6 +136,8 @@ export class WhatsAppSessionEngine {
     this.aiOptimizer = new AICostCurtailmentEngine(kvCatalog);
     this.a2aEngine = new A2ACommerceEngine();
     this.p2pEngine = new P2PCommerceEngine(db);
+    this.marketplaceStore = db?.prepare && typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string'
+      ? createMarketplaceStore(db, { encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY }) : null;
     this.agentFactory = new AgentFactory(db);
     this.discovery = new NetworkDiscovery();
     this.matchingEngine = new AgentMatchingEngine(this.discovery);
@@ -5517,29 +5520,85 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // P2P Listing Details Step Handler
-    if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
+    // First-party mrAI Marketplace seller and buyer journeys.
+    if (['AWAITING_P2P_ITEM_TITLE','AWAITING_P2P_CATEGORY','AWAITING_P2P_CONDITION',
+      'AWAITING_P2P_PRICE','AWAITING_P2P_SUBURB','AWAITING_P2P_DESCRIPTION'].includes(session.step)) {
+      if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure storage is not configured. No listing was created.' };
+      const draft = { ...(session.marketplaceDraft || {}) };
+      const value = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!value || value.length > 1000) return { text: 'Please send a clear answer of up to 1,000 characters.' };
+      const steps = {
+        AWAITING_P2P_ITEM_TITLE: ['title','AWAITING_P2P_CATEGORY','What category does it belong to? (e.g. Electronics, Furniture, Vehicles)'],
+        AWAITING_P2P_CATEGORY: ['category','AWAITING_P2P_CONDITION','What is its condition? (e.g. New, Like new, Good, Fair, For parts)'],
+        AWAITING_P2P_CONDITION: ['condition','AWAITING_P2P_PRICE','What price are you asking in rand? (e.g. R2,500)'],
+        AWAITING_P2P_PRICE: ['priceCents','AWAITING_P2P_SUBURB','Which town or suburb is the item in?'],
+        AWAITING_P2P_SUBURB: ['suburb','AWAITING_P2P_DESCRIPTION','Describe the item, including faults, age, accessories and anything a buyer should know.'],
+        AWAITING_P2P_DESCRIPTION: ['description',null,null]
+      };
+      const [field,next,question] = steps[session.step];
+      if (field === 'priceCents') {
+        const parsed = Number(value.replace(/[^0-9.,]/g,'').replace(/,/g,''));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000000000) return { text: 'Please enter a valid asking price in rand, for example R2,500.' };
+        draft.priceCents = Math.round(parsed * 100);
+      } else draft[field] = value;
+      if (next) {
+        session.marketplaceDraft = draft;
+        session.step = next;
+        await this.saveSession(waId, session);
+        return { text: question };
+      }
+      const created = await this.marketplaceStore.createListing({
+        actorId: waId, title: draft.title, category: draft.category, condition: draft.condition,
+        priceCents: draft.priceCents, suburb: draft.suburb, description: draft.description
+      });
+      delete session.marketplaceDraft;
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
+      if (!created.ok) return { text: 'I could not publish that listing because secure marketplace storage failed. Nothing was published.' };
+      return { text: 'Your item is now listed on mrAI Marketplace.\n\nListing: ' + created.listing.listingId +
+        '\nItem: ' + created.listing.title + '\nPrice: R' + (created.listing.priceCents/100).toFixed(2) +
+        '\nCondition: ' + created.listing.condition + '\nArea: ' + created.listing.suburb +
+        '\n\nBuyers can find this listing and send you an enquiry through mrAI. Never share OTPs, banking passwords or card details. mrAI does not hold buyer funds.' };
+    }
 
-      const parts = text.split(',');
-      const itemName = parts[0]?.trim() || 'Pre-owned Item';
-      const priceRandStr = parts[1]?.replace(/[^0-9.]/g, '') || '1000';
-      const priceCents = Math.round(parseFloat(priceRandStr) * 100) || 100000;
+    if (session.step === 'AWAITING_P2P_BUY_QUERY') {
+      if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure storage is not configured.' };
+      const results = await this.marketplaceStore.searchListings({ query: text, limit: 8 });
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
+      if (!results.listings.length) return { text: 'No active listings matched that search. Try a different item or description.' };
+      return { text: 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
+        (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
+        item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
+        '\nListing: ' + item.listingId
+      ).join('\n\n') + '\n\nReply ENQUIRE and I will ask for the listing ID and your message. No payment is taken by mrAI.' };
+    }
 
-      const protection = this.scamEngine.validateListingProtection({
-        sellerId: waId,
-        item: { name: itemName, priceCents, category: 'General' }
+    if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
+      const listingId = String(text || '').trim().toUpperCase();
+      if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Please send the listing ID shown in the search results.' };
+      session.marketplaceEnquiryListingId = listingId;
+      session.step = 'AWAITING_P2P_ENQUIRY_MESSAGE';
+      await this.saveSession(waId, session);
+      return { text: 'What would you like to ask the seller? Do not include banking details, OTPs or passwords.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
+      const result = await this.marketplaceStore?.createEnquiry({
+        actorId: waId, listingId: session.marketplaceEnquiryListingId, message: text
       });
+      delete session.marketplaceEnquiryListingId;
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!result?.ok) return { text: 'I could not send that enquiry. The listing may have closed or the message could not be saved.' };
+      return { text: 'Your enquiry ' + result.enquiryId + ' has been delivered to the seller\\'s mrAI inbox. No payment or purchase has taken place.' };
+    }
 
-      return {
-        text: `🏷️ *Listing Draft Prepared*\n` +
-          `───────────────\n\n` +
-          `🛍️ *Item:* ${itemName}\n` +
-          `💵 *Asking Price:* R${(priceCents / 100).toFixed(2)}\n` +
-          `🛡️ *Safety check:* ${protection.escrowHoldNotice}\n\n` +
-          `This is a draft only. It has not been published to a live marketplace and no buyer agents have been matched or contacted.`
-      };
+    if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
+      session.step = 'AWAITING_P2P_ITEM_TITLE';
+      await this.saveSession(waId, session);
+      return { text: 'What is the exact item you are selling? Include the make and model if relevant.' };
     }
 
     // 5. Interactive Button Tap Handlers
@@ -6236,6 +6295,7 @@ export class WhatsAppSessionEngine {
     const intentMode = hasTaskIntent('BUSINESS_HELP') ? INTENT_MODES.BUSINESS_AGENCY_REQUEST
       : hasTaskIntent('HEALTH_REFERRAL', 'LEGAL_HELP', 'INSURANCE') ? INTENT_MODES.SERVICE_REFERRAL
       : hasTaskIntent('SELL_ITEM') ? INTENT_MODES.A2A_SELL
+      : hasTaskIntent('BUY_USED_ITEM') ? INTENT_MODES.A2A_BUY
       : hasTaskIntent('CV_REQUEST', 'GOV_APPLICATION') ? INTENT_MODES.EMPLOYMENT_PACK
       : null;
 
@@ -6464,19 +6524,33 @@ export class WhatsAppSessionEngine {
     }
 
     if (intentMode === INTENT_MODES.A2A_SELL) {
-      session.step = 'AWAITING_P2P_LISTING_DETAILS';
-      await this.saveSession(waId, session);
-
+      if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured. No listing was created.' };
       const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
-      if (!velocityCheck.allowed) {
-        return { text: velocityCheck.message };
-      }
+      if (!velocityCheck.allowed) return { text: velocityCheck.message };
+      session.marketplaceDraft = {};
+      session.step = 'AWAITING_P2P_ITEM_TITLE';
+      await this.saveSession(waId, session);
+      return { text: 'Sell on mrAI Marketplace\n\nWhat is the exact item you are selling? Include the make and model if relevant.' };
+    }
 
-      return {
-        text: `🏷️ *Create Listing*\n\n` +
-          `What item are you selling? Please reply with:\n` +
-          `Item Name, Price in Rand, and Category (e.g. *iPhone 15, R12000, Electronics*).`
-      };
+    if (intentMode === INTENT_MODES.A2A_BUY) {
+      if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured.' };
+      const buyTask = groundedIntents.find(task => task.intent === 'BUY_USED_ITEM');
+      const query = buyTask?.entities?.item || buyTask?.entities?.product || text;
+      const results = await this.marketplaceStore.searchListings({ query, limit: 8 });
+      if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
+      if (!results.listings.length) {
+        session.step = 'AWAITING_P2P_BUY_QUERY';
+        await this.saveSession(waId, session);
+        return { text: 'No active listing matched that request yet. What exact item, make or model should I search for?' };
+      }
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      return { text: 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
+        (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
+        item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
+        '\nListing: ' + item.listingId
+      ).join('\n\n') + '\n\nReply ENQUIRE and I will ask for the listing ID and your message. No payment is taken by mrAI.' };
     }
 
     // Catalog access is available only to grounded commerce tasks. Unsupported
