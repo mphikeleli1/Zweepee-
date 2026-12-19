@@ -204,7 +204,7 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
         });
         const health = await capability.health();
         if (!isRecord(health) || health.ready !== true) {
-          await store.recordClarification(event, { code: health?.code || "CAPABILITY_UNAVAILABLE", taskIndex: index });
+          await store.recordClarification(event, { code: health?.code || "CAPABILITY_ADAPTER_UNAVAILABLE", taskIndex: index });
           return { status: "NEEDS_CLARIFICATION", code: health?.code || "CAPABILITY_UNAVAILABLE", taskIndex: index };
         }
         const authorized = await capability.authorize(capabilityContext);
