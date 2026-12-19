@@ -29,3 +29,8 @@ test("Core 3 runtime refuses to start without Workers AI",()=>{
   const invalid={...env,AI:null};
   assert.throws(()=>createCore3Runtime({env:invalid,capabilities:[capability]}),/CORE3_AI_BINDING_REQUIRED/);
 });
+
+test("Core 3 runtime refuses to start without the stable identity HMAC key",()=>{
+  const invalid={...env}; delete invalid.CORE3_IDENTITY_HMAC_KEY;
+  assert.throws(()=>createCore3Runtime({env:invalid,capabilities:[capability],senderLocks}),/CORE3_IDENTITY_HMAC_KEY_REQUIRED/);
+});
