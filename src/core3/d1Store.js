@@ -47,10 +47,13 @@ function requireEvent(event) {
  * D1 persistence adapter. It reuses whatsapp_inbound_events as the only
  * inbound claim authority; Core 3.0 never creates a competing event ledger.
  */
-export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecret } = {}) {
+export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecret, identitySecret } = {}) {
   requireDb(db);
   if (typeof encryptionSecret !== "string" || encryptionSecret.length < 32) {
     throw new Error("CORE3_PLAN_ENCRYPTION_KEY_REQUIRED");
+  }
+  if (typeof identitySecret !== "string" || identitySecret.length < 32) {
+    throw new Error("CORE3_IDENTITY_HMAC_KEY_REQUIRED");
   }
 
   async function assertOwned(event) {
@@ -93,7 +96,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       GROUP BY p.provider,p.message_id LIMIT 1`)
       .bind(event.provider,event.eventId).first();
     if (!row) return null;
-    if (row.actor_id !== await actorKey(event.actorId, encryptionSecret)) throw new Error("CORE3_PLAN_ACTOR_CONFLICT");
+    if (row.actor_id !== await actorKey(event.actorId,identitySecret)) throw new Error("CORE3_PLAN_ACTOR_CONFLICT");
     if (typeof row.plan_json !== "string" || !row.plan_json.startsWith("enc:v1:")) {
       throw new Error("CORE3_PLAN_CIPHERTEXT_INVALID");
     }
@@ -107,7 +110,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (sealed.hash !== row.plan_hash) throw new Error("CORE3_PLAN_HASH_VERIFICATION_FAILED");
     const taskRows = await db.prepare(`SELECT actor_id,task_id,task_hash,task_order,capability_id,capability_version,intent,requires_approval FROM core_v3_plan_tasks
       WHERE provider=? AND message_id=? ORDER BY task_order ASC`).bind(event.provider,event.eventId).all();
-    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const actorDigest = await actorKey(event.actorId,identitySecret);
     const expected = decrypted.tasks.map(async (task, index) => ({
       taskId: task.taskId, taskHash: await sha256Hex(task), taskOrder: index,
       capabilityId: task.capability.id, capabilityVersion: task.capability.version,
@@ -149,7 +152,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_PLAN_CANONICAL_IDENTITY_MISMATCH");
     }
     const createdAt = Number.isSafeInteger(durablePlan.createdAt) ? durablePlan.createdAt : now();
-    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const actorDigest = await actorKey(event.actorId,identitySecret);
     const encryptedPlan = await encryptInboundPayload(durablePlan, encryptionSecret);
     if (typeof encryptedPlan !== "string" || !encryptedPlan.startsWith("enc:v1:")) {
       throw new Error("CORE3_PLAN_ENCRYPTION_FAILED");
@@ -221,7 +224,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         expiresAt <= timestamp || expiresAt > timestamp + 24 * 60 * 60 * 1000) {
       throw new Error("CORE3_APPROVAL_REQUEST_INVALID");
     }
-    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const actorDigest = await actorKey(event.actorId,identitySecret);
     await assertPlanOpen(event,actorDigest);
     const task = await db.prepare(`SELECT task_hash,requires_approval,status
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
@@ -303,7 +306,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         !safeId(taskId) || !/^[a-f0-9]{64}$/.test(String(taskHash || "")) || !safeId(approvalId)) {
       throw new Error("CORE3_APPROVAL_CONSUMPTION_IDENTITY_INVALID");
     }
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const timestamp = now();
     const updated = await db.prepare(`UPDATE core_v3_approvals SET status='CONSUMED',
       consumed_at=?,updated_at=?
@@ -337,7 +340,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_APPROVAL_BUTTON_INVALID");
     }
     const approvalId = buttonId.slice("mrai:approve:".length);
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const approval = await db.prepare(`SELECT provider,message_id,task_id,task_hash,status,expires_at
       FROM core_v3_approvals WHERE actor_id=? AND approval_id=? LIMIT 1`)
       .bind(actorDigest,approvalId).first();
@@ -368,7 +371,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) || !safeId(taskId)) {
       throw new Error("CORE3_OPERATION_TASK_LOOKUP_INVALID");
     }
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const row = await db.prepare(`SELECT operation_key FROM core_v3_operations
       WHERE provider=? AND message_id=? AND actor_id=? AND task_id=? LIMIT 1`)
       .bind(provider,eventId,actorDigest,taskId).first();
@@ -378,7 +381,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
 
   async function revokeApproval({ actorId, approvalId }) {
     if (!safeId(actorId) || !safeId(approvalId)) throw new Error("CORE3_APPROVAL_REVOCATION_IDENTITY_INVALID");
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const approval = await db.prepare(`SELECT provider,message_id,task_id,task_hash
       FROM core_v3_approvals WHERE actor_id=? AND approval_id=? AND status='PENDING' LIMIT 1`)
       .bind(actorDigest,approvalId).first();
@@ -409,7 +412,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
   async function markTaskReady(event, taskId, approvalId = null) {
     requireOperationEvent(event);
     if (typeof taskId !== "string" || !taskId) throw new Error("CORE3_TASK_ID_REQUIRED");
-    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const actorDigest = await actorKey(event.actorId,identitySecret);
     await assertPlanOpen(event,actorDigest);
     const task = await db.prepare(`SELECT task_hash,requires_approval,status,task_json
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
@@ -477,7 +480,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (typeof taskId !== "string" || !taskId || typeof capabilityId !== "string" || !capabilityId) {
       throw new Error("CORE3_OPERATION_IDENTITY_INVALID");
     }
-    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const actorDigest = await actorKey(event.actorId,identitySecret);
     await assertPlanOpen(event,actorDigest);
     const task = await db.prepare(`SELECT task_hash,requires_approval,status,task_json,capability_id,capability_version
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
@@ -490,7 +493,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         !isRecord(sealedTask.prepared)) throw new Error("CORE3_TASK_PAYLOAD_INTEGRITY_FAILED");
     const request = sealedTask.prepared;
     const sealedRequest = await sealPlan({ request });
-    const requestHash = await hmacHex(sealedRequest.canonical, encryptionSecret);
+    const requestHash = await hmacHex(sealedRequest.canonical,identitySecret);
     if (Number(task.requires_approval) === 1) {
       if (typeof approvalId !== "string" || !approvalId) throw new Error("CORE3_EXACT_APPROVAL_REQUIRED");
       const approval = await db.prepare(`SELECT status,task_hash,expires_at FROM core_v3_approvals
@@ -504,7 +507,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
     const operationKey = await hmacHex([
       "core3-operation",event.provider,event.eventId,taskId,capabilityId,task.task_hash
-    ].join("|"),encryptionSecret);
+    ].join("|"),identitySecret);
     const encryptedRequest = await encryptInboundPayload(request, encryptionSecret);
     if (typeof encryptedRequest !== "string" || !encryptedRequest.startsWith("enc:v1:")) {
       throw new Error("CORE3_OPERATION_REQUEST_ENCRYPTION_FAILED");
@@ -565,7 +568,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         !Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300000) {
       throw new Error("CORE3_OPERATION_CLAIM_INVALID");
     }
-    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const actorDigest = await actorKey(event.actorId,identitySecret);
     const token = crypto.randomUUID();
     const timestamp = now();
     const claimed = await db.prepare(`UPDATE core_v3_operations
@@ -675,7 +678,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (providerReference != null && (typeof providerReference !== "string" || providerReference.length > 256)) {
       throw new Error("CORE3_PROVIDER_REFERENCE_INVALID");
     }
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const encryptedResult = await encryptInboundPayload(result ?? {},encryptionSecret);
     if (typeof encryptedResult !== "string" || !encryptedResult.startsWith("enc:v1:")) {
       throw new Error("CORE3_OPERATION_RESULT_ENCRYPTION_FAILED");
@@ -718,7 +721,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         !/^[a-f0-9]{64}$/.test(String(operationKey || "")) || !safeId(leaseToken)) {
       throw new Error("CORE3_OPERATION_UNCERTAIN_IDENTITY_INVALID");
     }
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const reasonCode = typeof reason === "string" && /^[A-Z0-9_]{1,80}$/.test(reason)
       ? reason : "PROVIDER_OUTCOME_UNKNOWN";
     const operation = await db.prepare(`SELECT task_id,task_hash FROM core_v3_operations
@@ -744,7 +747,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
   async function loadOperation({ provider, eventId, actorId, operationKey }) {
     if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
         !/^[a-f0-9]{64}$/.test(String(operationKey || ""))) throw new Error("CORE3_OPERATION_LOOKUP_INVALID");
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const row = await db.prepare(`SELECT o.*,t.task_json,t.intent,t.task_order
       FROM core_v3_operations o JOIN core_v3_plan_tasks t
         ON t.provider=o.provider AND t.message_id=o.message_id AND t.task_id=o.task_id AND t.actor_id=o.actor_id
@@ -765,7 +768,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_OPERATION_OR_TASK_DECRYPTION_FAILED");
     }
     const sealedRequest = await sealPlan({ request });
-    const expectedRequestHash = await hmacHex(sealedRequest.canonical,encryptionSecret);
+    const expectedRequestHash = await hmacHex(sealedRequest.canonical,identitySecret);
     if (expectedRequestHash !== row.request_hash) throw new Error("CORE3_OPERATION_REQUEST_HASH_MISMATCH");
     return {
       operationId: row.operation_id, operationKey: row.operation_key,
@@ -793,7 +796,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (scope.actorId != null) {
       if (!safeId(scope.actorId)) throw new Error("CORE3_RUNNABLE_TASK_ACTOR_INVALID");
       query += " AND p.actor_id=?";
-      bindings.push(await actorKey(scope.actorId,encryptionSecret));
+      bindings.push(await actorKey(scope.actorId,identitySecret));
     }
     if (scope.provider != null || scope.eventId != null) {
       if (!PROVIDERS.has(scope.provider) || !safeId(scope.eventId)) {
@@ -812,7 +815,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       const task = await decryptInboundPayload(row.task_json,encryptionSecret);
       if (!plan || !task || plan.provider!==row.provider || plan.eventId!==row.message_id ||
           await sealPlan(plan).then(value=>value.hash)!==row.plan_hash ||
-          await actorKey(plan.actorId,encryptionSecret)!==row.actor_id ||
+          await actorKey(plan.actorId,identitySecret)!==row.actor_id ||
           task.taskId!==row.task_id || await sha256Hex(task)!==row.task_hash ||
           task.capability?.id!==row.capability_id || task.capability?.version!==row.capability_version ||
           !Array.isArray(task.dependsOn)) continue;
@@ -870,7 +873,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (scope.actorId != null) {
       if (!safeId(scope.actorId)) throw new Error("CORE3_DISPATCH_ACTOR_INVALID");
       query += " AND o.actor_id=?";
-      bindings.push(await actorKey(scope.actorId,encryptionSecret));
+      bindings.push(await actorKey(scope.actorId,identitySecret));
     }
     if (scope.provider != null || scope.eventId != null) {
       if (!PROVIDERS.has(scope.provider) || !safeId(scope.eventId)) throw new Error("CORE3_DISPATCH_EVENT_SCOPE_INVALID");
@@ -888,7 +891,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       const task = await decryptInboundPayload(row.task_json,encryptionSecret);
       if (!plan || !task || plan.provider !== row.provider || plan.eventId !== row.message_id ||
           await sealPlan(plan).then(value => value.hash) !== row.plan_hash ||
-          await actorKey(plan.actorId,encryptionSecret) !== row.actor_id ||
+          await actorKey(plan.actorId,identitySecret) !== row.actor_id ||
           task.taskId !== row.task_id || await sha256Hex(task) !== row.task_hash ||
           task.capability?.id !== row.capability_id || task.capability?.version !== row.capability_version) {
         continue;
@@ -921,7 +924,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       const task = await decryptInboundPayload(row.task_json,encryptionSecret);
       if (!plan || !task || plan.provider !== row.provider || plan.eventId !== row.message_id ||
           await sealPlan(plan).then(value => value.hash) !== row.plan_hash ||
-          await actorKey(plan.actorId,encryptionSecret) !== row.actor_id ||
+          await actorKey(plan.actorId,identitySecret) !== row.actor_id ||
           task.taskId !== row.task_id || await sha256Hex(task) !== row.task_hash ||
           task.capability?.id !== row.capability_id || task.capability?.version !== row.capability_version) continue;
       pending.push({
@@ -940,7 +943,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (providerReference != null && (typeof providerReference !== "string" || providerReference.length > 256)) {
       throw new Error("CORE3_PROVIDER_REFERENCE_INVALID");
     }
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const operation = await db.prepare(`SELECT task_id,task_hash FROM core_v3_operations
       WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='RECOVERY_REQUIRED' LIMIT 1`)
       .bind(operationKey,provider,eventId,actorDigest).first();
@@ -976,7 +979,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         !/^[a-f0-9]{64}$/.test(String(operationKey || ""))) {
       throw new Error("CORE3_REQUEUE_IDENTITY_INVALID");
     }
-    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const actorDigest = await actorKey(actorId,identitySecret);
     const operation = await db.prepare(`SELECT task_id,task_hash,approval_id FROM core_v3_operations
       WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='RECOVERY_REQUIRED' LIMIT 1`)
       .bind(operationKey,provider,eventId,actorDigest).first();
@@ -1018,7 +1021,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       : "NEEDS_CLARIFICATION";
     if (!OUTCOME_STATUS.has(mapped)) throw new Error("CORE3_INVALID_OUTCOME_STATUS");
     const timestamp = now();
-    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const actorDigest = await actorKey(event.actorId,identitySecret);
     const encryptedOutcome = await encryptInboundPayload(outcome || {}, encryptionSecret);
     if (typeof encryptedOutcome !== "string" || !encryptedOutcome.startsWith("enc:v1:")) {
       throw new Error("CORE3_OUTCOME_ENCRYPTION_FAILED");
