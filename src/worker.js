@@ -3591,7 +3591,7 @@ const worker = {
       // Do not create generic ledger entries here: the old 70/30 split was
       // unrelated to actual order terms and could fabricate settlement records.
       if (txId.includes('concierge')) {
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const flightScreen = await sessionEngine.processConciergePaymentWebhook({
           reference: txId,
           amountCents,
