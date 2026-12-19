@@ -239,6 +239,7 @@ export function createCore3Runtime({
     // is still awaiting approval. Consumption must be one atomic DB operation.
     const protectedTasks = preparedTasks.filter(item => item.task.requiresApproval);
     const approvalRequests = [];
+    const approvalNow = clock();
     for (const item of protectedTasks) {
       const approvalId = text(context.approvalIds?.[item.task.index], 256);
       if (!approvalId) {
@@ -253,7 +254,7 @@ export function createCore3Runtime({
         return result;
       }
       approvalRequests.push({ actorId: identity.actorId, approvalId,
-        taskHash: item.taskHash, now: clock() });
+        taskHash: item.taskHash, now: approvalNow });
     }
     if (approvalRequests.length) {
       let consumed;
