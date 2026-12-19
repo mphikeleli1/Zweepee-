@@ -285,9 +285,12 @@ export function createMarketplaceTransactionStore(db, {
       if (!event.ok) return event;
       const statusMap = {
         FUNDS_RECEIVED:'FUNDS_RECEIVED',
+        INITIATED:'DISPATCHED',
         DELIVERY_STARTED:'DISPATCHED',
-        DELIVERED:'DELIVERED',
+        IN_TRANSIT:'DISPATCHED',
+        DELIVERED:'INSPECTION',
         ACCEPTED:'ACCEPTED',
+        FUNDS_RELEASED:'COMPLETED',
         DISPUTED:'DISPUTED',
         REFUNDED:'REFUNDED',
         CANCELLED:'CANCELLED'
@@ -303,6 +306,7 @@ export function createMarketplaceTransactionStore(db, {
         INSPECTION:['ACCEPTED','DISPUTED','REFUNDED'],
         ACCEPTED:['COMPLETED','DISPUTED','REFUNDED'],
         DISPUTED:['REFUNDED','COMPLETED'],
+        INSPECTION:['ACCEPTED','COMPLETED','DISPUTED','REFUNDED'],
         REFUND_PENDING:['REFUNDED'],
         ESCROW_SETUP:['AWAITING_PAYMENT','CANCELLED'],
         AWAITING_ACCEPTANCE:['ESCROW_SETUP','CANCELLED']
