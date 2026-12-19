@@ -193,6 +193,10 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
         evidence: Object.freeze({ ...entity.evidence })
       }));
     }
+    if (rawTask.intent === 'PERSONAL_MEMORY_MANAGEMENT') {
+      const operation = entities.find(entity => entity.type === 'operation')?.value;
+      if (!operation) return failure('PERSONAL_MEMORY_OPERATION_REQUIRED');
+    }
     if (rawTask.intent === 'PERSONAL_MEMORY') {
       const category = entities.find(entity => entity.type === 'category')?.value;
       const subject = entities.find(entity => entity.type === 'subject')?.value?.toLowerCase();
