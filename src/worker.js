@@ -1564,8 +1564,8 @@ const worker = {
         const pendingVaultAction = vaultSession.pendingVaultMemoryAction;
         const rawVaultPin = !greenMessage?.audio && !greenMessage?.unsupportedMedia && !buttonPayload && !locationObj
           ? String(messageText || '').trim() : '';
-        if (pendingVaultAction && Number(pendingVaultAction.expiresAt || 0) > Date.now() &&
-            /^\d{6}$/.test(rawVaultPin)) {
+        if (pendingVaultAction && pendingVaultAction.stage !== 'CONFIRM' &&
+            Number(pendingVaultAction.expiresAt || 0) > Date.now() && /^\d{6}$/.test(rawVaultPin)) {
           const result = await vaultStub.fetch('https://user-passport-do/vault/memory', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2190,7 +2190,7 @@ const worker = {
                 headers: { 'Content-Type': 'application/json' }
               });
             }
-          }
+          } else {
           const categoryText = String(entityValue('category') || '').toLowerCase();
           const recordReference = String(entityValue('record_reference') || '').trim();
           const action = /export|download/.test(operationText) ? 'export'
@@ -2264,6 +2264,7 @@ const worker = {
             return await inboundResponse(JSON.stringify({
               success: true, handled: 'personal-vault-memory-control-requested'
             }), { headers: { 'Content-Type': 'application/json' } });
+          }
           }
         }
         // Save only high-confidence, user-grounded, non-sensitive facts that the
