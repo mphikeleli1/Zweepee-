@@ -232,6 +232,52 @@ export function createMarketplaceTransactionStore(db, {
       } catch { return fail('MARKETPLACE_COURIER_QUOTE_SAVE_FAILED'); }
     },
 
+    async getTradeSafeDealPreparation({ listingId, buyerActorId, salePriceCents, quoteId } = {}) {
+      if (!validActor(buyerActorId) || typeof listingId !== 'string' ||
+          !validMoney(salePriceCents) || typeof quoteId !== 'string') {
+        return fail('MARKETPLACE_DEAL_PREPARATION_INPUT_INVALID');
+      }
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      try {
+        const listing = await db.prepare(`SELECT listing_id,seller_hash,title,price_cents,record_json
+          FROM marketplace_listings WHERE listing_id=? AND status='ACTIVE' AND expires_at>? LIMIT 1`)
+          .bind(listingId,now()).first();
+        if (!listing) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
+        if (listing.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_BUY_OWN_LISTING');
+        if (listing.price_cents !== salePriceCents) return fail('MARKETPLACE_PRICE_CHANGED');
+        const quote = await db.prepare('SELECT * FROM marketplace_courier_quotes WHERE quote_id=? AND expires_at>? LIMIT 1')
+          .bind(quoteId,now()).first();
+        if (!quote) return fail('MARKETPLACE_COURIER_QUOTE_EXPIRED');
+        const quoteDetails = await unseal(quote.quote_json,encryptionSecret,'marketplace:quote:'+quoteId);
+        if (!quoteDetails || quoteDetails.insuranceIncluded !== true ||
+            !Number.isSafeInteger(quoteDetails.insuranceCoverageCents) ||
+            quoteDetails.insuranceCoverageCents < salePriceCents) {
+          return fail('MARKETPLACE_COURIER_INSURANCE_INSUFFICIENT');
+        }
+        const buyerParty = await db.prepare(`SELECT tradesafe_token_id FROM marketplace_tradesafe_party_tokens
+          WHERE actor_hash=? AND party_role='BUYER' AND status='ACTIVE' LIMIT 1`).bind(buyerHash).first();
+        const sellerParty = await db.prepare(`SELECT tradesafe_token_id FROM marketplace_tradesafe_party_tokens
+          WHERE actor_hash=? AND party_role='SELLER' AND status='ACTIVE' LIMIT 1`).bind(listing.seller_hash).first();
+        if (!buyerParty?.tradesafe_token_id || !sellerParty?.tradesafe_token_id) {
+          return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_NOT_REGISTERED');
+        }
+        const sellerRecord = await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+listingId);
+        if (!validActor(sellerRecord?.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
+        const expectedMarkup = Math.round(quote.base_price_cents * 0.20);
+        if (quote.markup_cents !== expectedMarkup ||
+            quote.customer_price_cents !== quote.base_price_cents + expectedMarkup) {
+          return fail('MARKETPLACE_COURIER_PRICE_INVALID');
+        }
+        return { ok:true,listing:{listingId:listing.listing_id,title:listing.title,
+          sellerActorId:sellerRecord.actorId,salePriceCents:listing.price_cents},
+          buyerTokenId:buyerParty.tradesafe_token_id,sellerTokenId:sellerParty.tradesafe_token_id,
+          quote:{quoteId,providerId:quote.provider_id,providerName:quote.provider_name,
+            providerQuoteRef:quote.provider_quote_ref,basePriceCents:quote.base_price_cents,
+            markupCents:quote.markup_cents,customerPriceCents:quote.customer_price_cents,
+            expiresAt:quote.expires_at,insuranceCoverageCents:quoteDetails.insuranceCoverageCents} };
+      } catch { return fail('MARKETPLACE_DEAL_PREPARATION_FAILED'); }
+    },
+
     async reserveListingForDeal({ listingId, buyerActorId, transactionId, ttlMs = 24 * 60 * 60 * 1000 } = {}) {
       if (!validActor(buyerActorId) || typeof listingId !== 'string' ||
           typeof transactionId !== 'string' || !/^MPT-[A-Za-z0-9-]{12,80}$/.test(transactionId) ||
