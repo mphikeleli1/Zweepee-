@@ -19,7 +19,7 @@ test('Vault PIN page is same-origin, private and never asks for a PIN in WhatsAp
   assert.match(html, /type="password"/);
   assert.match(html, /location\.hash/);
   assert.match(html, /history\.replaceState/);
-  assert.match(html, /A-Za-z0-9_-\{40,100\}/);
+  assert.ok(html.includes('/^[A-Za-z0-9_-]{40,100}$/'));
   assert.match(html, /autocomplete="new-password"/);
   assert.match(html, /api\/v25\/vault\/pin\/challenge/);
   assert.doesNotMatch(html, /https?:\/\/(?!mr-everything)/i);
