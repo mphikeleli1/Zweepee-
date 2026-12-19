@@ -181,6 +181,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.retail': publicRetailDiscovery,
     'business.administration': businessBackOffice,
     'profile.personal_details': personalProfileRead,
+    'clarification': clarification,
     'public.procurement': publicProcurement,
     'services.sa_administration': publicAdministration,
     'services.legal_navigation': publicLegalNavigation,
