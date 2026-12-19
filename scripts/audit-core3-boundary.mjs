@@ -35,7 +35,7 @@ export async function collectCore3BoundaryAudit() {
 
   const requiredCore3Markers = {
     workerImportsCore3: /from ['"]\.\/core3\/orchestrator\.js['"]/.test(worker),
-    workerCreatesCore3: worker.includes("createCore3Orchestrator("),
+    workerCreatesCore3Runtime: worker.includes("createCore3Runtime("),
     workerInvokesCore3ForInbound: /core3Orchestrator\.plan\(/.test(worker),
     workerHasNoCore2InterpretationBridge: !worker.includes("interpretWhatsAppWithCore"),
     core3RequiresValidatedEnvelope: core3.includes("isValidatedInterpretation"),
