@@ -9,7 +9,7 @@ Audit basis: repository source at the current Core 2.0 integration head.
 
 - The canonical interpretation schema contains 53 intents.
 - The deterministic intent-to-capability registry maps those intents to 26 capability domains.
-- The runtime now has nineteen built-in capability domain registrations (seventeen distinct adapter instances because candidate CV and employment share one adapter):
+- The runtime now has twenty built-in capability domain registrations (seventeen distinct adapter instances because candidate CV and employment share one adapter):
   - `employment.candidate` and `employment.cv` → candidate-facing employment task adapter
   - `commerce.food` and `commerce.retail` → public click-and-collect discovery adapters
   - `business.administration` → read-only back-office views plus Core-owned trades-quote draft preparation
