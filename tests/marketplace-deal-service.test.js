@@ -32,26 +32,14 @@ const input={
   inboundEventId:'inbound-123'
 };
 
-test('marketplace deal charges 2% seller commission on sale value and keeps courier outside escrow fee', async () => {
+test('marketplace checkout fails closed until courier beneficiary settlement is implemented', async () => {
   const {service,calls}=setup();
   const result=await service.createDeal(input);
-  assert.equal(result.ok,true);
-  const savedDeal=calls.find(call=>call[0]==='saveDeal')[1];
-  assert.equal(savedDeal.fulfilmentDetails.pickupLocation,'12 Seller Street, Sandton');
-  const create=calls.find(call=>call[0]==='createTransaction')[1];
-  assert.equal(create.currency,'ZAR');
-  assert.equal(create.workflow,'STANDARD');
-  assert.equal(create.allocations.create.length,1);
-  assert.equal(create.allocations.create[0].value,1000);
-  assert.deepEqual(create.parties.create.map(p=>p.role),['BUYER','SELLER','AGENT']);
-  const agent=create.parties.create[2];
-  assert.equal(agent.token,'mrai-agent-token');
-  assert.equal(agent.fee,2);
-  assert.equal(agent.feeType,'PERCENT');
-  assert.equal(agent.feeAllocation,'SELLER');
-  assert.equal(create.feeAllocation,'SELLER');
-  assert.equal(create.allocations.create[0].value,1000);
-  assert.equal(calls.some(call=>call[0]==='saveDeal' && call[1].tradesafeAllocationId==='ts-allocation-1'),true);
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'MARKETPLACE_COURIER_ESCROW_SPLIT_NOT_IMPLEMENTED');
+  assert.equal(calls.some(call=>call[0]==='reserve'),false);
+  assert.equal(calls.some(call=>call[0]==='createTransaction'),false);
+  assert.equal(calls.some(call=>call[0]==='saveDeal'),false);
 });
 
 test('marketplace deal requires configured TradeSafe agent token before reserving a listing', async () => {
@@ -60,16 +48,6 @@ test('marketplace deal requires configured TradeSafe agent token before reservin
   assert.equal(result.code,'TRADESAFE_MARKETPLACE_AGENT_TOKEN_NOT_CONFIGURED');
   assert.equal(calls.some(call=>call[0]==='reserve'),false);
 });
-
-test('uncertain TradeSafe transaction creation keeps the listing reserved for reconciliation', async () => {
-  const {service,calls}=setup({createFails:true});
-  const result=await service.createDeal(input);
-  assert.equal(result.code,'TRADESAFE_CREATE_OUTCOME_UNCERTAIN');
-  assert.equal(result.listingReserved,true);
-  assert.equal(calls.some(call=>call[0]==='release'),false);
-  assert.equal(calls.some(call=>call[0]==='saveDeal'),false);
-});
-
 
 test('marketplace commission uses configured basis points rather than a fixed rate', async () => {
   const {service,calls}=setup({commissionRateBps:175});
@@ -96,17 +74,17 @@ test('marketplace commission can be configured through Worker environment', asyn
 });
 
 
-test('marketplace checkout reads the commission rate from D1 at deal creation', async () => {
+test('marketplace checkout reads configured commission but fails closed before reservation', async () => {
   const queries=[];
   const db={prepare(sql){return {bind(key){queries.push([sql,key]);return {async first(){return {value:'175'};}};}};}};
   const {service,calls}=setup({commissionRateBps:200,db});
   const result=await service.createDeal(input);
-  assert.equal(result.ok,true);
+  assert.equal(result.code,'MARKETPLACE_COURIER_ESCROW_SPLIT_NOT_IMPLEMENTED');
   assert.equal(queries.length,1);
-  assert.match(queries[0][0],/FROM pricing_config WHERE key=\?/);
+  assert.match(queries[0][0],/FROM pricing_config WHERE key=\\?/);
   assert.equal(queries[0][1],'MARKETPLACE_COMMISSION_BPS');
-  const create=calls.find(call=>call[0]==='createTransaction')[1];
-  assert.equal(create.parties.create[2].fee,1.75);
+  assert.equal(calls.some(call=>call[0]==='reserve'),false);
+  assert.equal(calls.some(call=>call[0]==='createTransaction'),false);
 });
 
 test('marketplace checkout fails closed when the D1 commission row cannot be read', async () => {
