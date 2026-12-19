@@ -34,3 +34,9 @@ test('seller can edit only their own active or withdrawn listing fields from Wha
   assert.match(sessionEngine,/updateListingDetails\(/);
   assert.match(sessionEngine,/Reply EDIT, SOLD, WITHDRAWN/);
 });
+
+
+test('new listing public fields reject contact details and require a positive item price', () => {
+  assert.match(marketplaceStore,/\[fields\.title,fields\.category,fields\.condition,fields\.description,fields\.suburb,fields\.city,fields\.province\]/);
+  assert.match(marketplaceStore,/priceCents === 0\) return fail\('MARKETPLACE_LISTING_INVALID'\)/);
+});
