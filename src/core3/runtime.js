@@ -4,7 +4,7 @@ import { createCore3D1JourneyStore } from "./d1JourneyStore.js";
 import { createCore3Orchestrator } from "./orchestrator.js";
 import { createCore3Executor } from "./executor.js";
 import { Core3CapabilityRegistry } from "./capabilityRegistry.js";
-import { assertCore3CapabilityCoverage } from "./intentManifest.js";
+import { assertCore3CapabilityCoverage, validateCore3IntentManifest } from "./intentManifest.js";
 import { createCore3SenderLockPort } from "./senderLockPort.js";
 import { normalizeCore3InboundEvent } from "./inboundEvent.js";
 import { createCore3Scheduler } from "./scheduler.js";
@@ -17,7 +17,7 @@ import { createCore3JourneyAdapterResolver } from "./journeyAdapters/employment.
  * provider event and the existing durable WhatsApp inbound claim token.
  * No legacy session/router is imported here.
  */
-export function createCore3Runtime({ env, capabilities = [], journeyAdapters = null, senderLocks, now = () => Date.now() } = {}) {
+export function createCore3Runtime({ env, capabilities = [], journeyAdapters = null, senderLocks, allowPartialCapabilities = false, now = () => Date.now() } = {}) {
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     throw new Error("CORE3_D1_BINDING_REQUIRED");
   }
@@ -41,7 +41,7 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
   const registry = capabilities instanceof Core3CapabilityRegistry
     ? capabilities
     : new Core3CapabilityRegistry(capabilities);
-  assertCore3CapabilityCoverage(registry);
+  // Partial coverage is an explicit canary-only opt-in. The orchestrator fails closed\n  // with CAPABILITY_UNAVAILABLE for every intent without a registered adapter.\n  // Full canonical coverage remains mandatory by default.\n  if (allowPartialCapabilities === true) validateCore3IntentManifest();\n  else assertCore3CapabilityCoverage(registry);
   const store = createCore3D1Store(env.DB,{encryptionSecret,identitySecret,now});
   const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,identitySecret,now});
   const claims = Object.freeze({ assertOwned: event => store.assertOwned(event) });
