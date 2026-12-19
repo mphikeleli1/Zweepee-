@@ -123,6 +123,9 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes('getMetaUnsupportedMediaType(metaMessage)') &&
       !worker.includes('if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection'),
     workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && coreInterpretationInput.length > 0)'),
+    workerTypedInteractionsFailClosedOnCoreFailure:
+      worker.includes('if (coreInterpretationInput.length > 0 && frontDoorAiFailure)') &&
+      !worker.includes('if (!buttonPayload && !locationObj && coreInterpretationInput.length > 0 && frontDoorAiFailure)'),
     workerDoesNotPersistSessionOrCandidateStateBeforeCore:
       (() => {
         const gateIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
