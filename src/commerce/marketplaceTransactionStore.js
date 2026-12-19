@@ -417,13 +417,22 @@ export function createMarketplaceTransactionStore(db, {
           LIMIT 1`).bind(providerId,providerReference,providerReference).first();
         if (!row) return fail('MARKETPLACE_TRADESAFE_TRANSACTION_NOT_FOUND');
         const eventTime = clean(updatedAt,80) || 'unknown';
-        const providerEventId = ('tradesafe:' + providerId + ':' + normalizedState + ':' + eventTime).slice(0,240);
+        const allocationStates = Array.isArray(allocations)
+          ? allocations.slice(0,30).map(item=>clean(item?.state,40).toUpperCase()) : [];
+        const allocationState = allocationStates.includes('DISPUTED') ? 'DISPUTED'
+          : allocationStates.includes('DELIVERED') ? 'DELIVERED'
+          : allocationStates.includes('IN_TRANSIT') ? 'IN_TRANSIT'
+          : allocationStates.includes('INITIATED') ? 'INITIATED' : null;
+        const effectiveState = ['FUNDS_RELEASED','REFUNDED','CANCELLED','DISPUTED','FUNDS_RECEIVED'].includes(normalizedState)
+          ? normalizedState : (allocationState || normalizedState);
+        const providerEventId = ('tradesafe:' + providerId + ':' + effectiveState + ':' + eventTime).slice(0,240);
         return this.recordProviderEvent({
           transactionId:row.transaction_id,
           providerEventId,
-          eventType:normalizedState,
+          eventType:effectiveState,
           details:{ providerTransactionId:providerId, reference:providerReference || null,
-            state:normalizedState, updatedAt:eventTime, allocations:Array.isArray(allocations) ? allocations.slice(0,30) : [] }
+            state:normalizedState, effectiveState, updatedAt:eventTime,
+            allocations:Array.isArray(allocations) ? allocations.slice(0,30) : [] }
         });
       } catch { return fail('MARKETPLACE_TRADESAFE_CALLBACK_PROCESSING_FAILED'); }
     },
