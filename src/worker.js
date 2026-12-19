@@ -12,7 +12,7 @@ import { createD1ProjectReminderStore } from './core/projects/d1ProjectReminderS
 import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
-import { calculatePricing, getPricingConfig } from './lib/pricing.js';
+import { calculatePricing, getPricingConfig, updatePricingConfig } from './lib/pricing.js';
 import { DoubleEntryLedger } from './lib/ledger.js';
 import { TransactionStateMachine, TRANSACTION_STATES } from './lib/stateMachine.js';
 import { IdempotencyManager } from './lib/idempotency.js';
@@ -1032,6 +1032,41 @@ const worker = {
         message: 'Employer recruitment services are not available in Phase 1.'
       }), {
         status: 404,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/admin/pricing/config' && ['GET','PUT'].includes(method)) {
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'PRICING_DATABASE_UNAVAILABLE' }), {
+        status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      if (method === 'GET') {
+        const config = await getPricingConfig(env.DB);
+        return new Response(JSON.stringify({ config }), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const result = await updatePricingConfig(env.DB, {
+        updates: parsed.value?.updates,
+        actorId: parsed.value?.actorId,
+        reason: parsed.value?.reason
+      });
+      if (!result.ok) return new Response(JSON.stringify({ error: result.code, key: result.key || undefined }), {
+        status: result.code === 'PRICING_DATABASE_UNAVAILABLE' ? 503 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const config = await getPricingConfig(env.DB);
+      return new Response(JSON.stringify({ saved: true, auditId: result.auditId, config }), {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
     }
