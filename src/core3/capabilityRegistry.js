@@ -8,7 +8,6 @@ function isFunction(value) { return typeof value === "function"; }
  * A descriptor never receives authority from model-generated names or code.
  */
 export class Core3CapabilityRegistry {
-  #byIntent = new Map();
   #byId = new Map();
 
   constructor(descriptors = []) {
@@ -19,9 +18,6 @@ export class Core3CapabilityRegistry {
       const version = String(raw.version || "");
       if (!ID.test(id) || !/^\d+\.\d+\.\d+$/.test(version)) throw new TypeError("INVALID_CAPABILITY_ID_OR_VERSION");
       if (this.#byId.has(id)) throw new Error("DUPLICATE_CAPABILITY_ID");
-      if (!Array.isArray(raw.intents) || !raw.intents.length || raw.intents.some(x => typeof x !== "string" || !/^[A-Z][A-Z0-9_]{1,79}$/.test(x))) {
-        throw new TypeError("INVALID_CAPABILITY_INTENTS");
-      }
       if (!RISK.has(raw.risk)) throw new TypeError("INVALID_CAPABILITY_RISK");
       if (!isFunction(raw.health)) throw new TypeError("CAPABILITY_HEALTH_CHECK_REQUIRED");
       if (!isFunction(raw.authorize)) throw new TypeError("CAPABILITY_AUTHORIZATION_REQUIRED");
@@ -37,7 +33,11 @@ export class Core3CapabilityRegistry {
       }
       if (typeof raw.enabled !== "boolean") throw new TypeError("CAPABILITY_ENABLED_FLAG_REQUIRED");
       const descriptor = Object.freeze({
-        id, version, intents: Object.freeze([...new Set(raw.intents)]),
+        id, version,
+        name: String(raw.name || id).slice(0, 120),
+        description: String(raw.description || "").slice(0, 1000),
+        inputContract: raw.inputContract && typeof raw.inputContract === "object" ? Object.freeze({ ...raw.inputContract }) : null,
+        entityTypes: Object.freeze(Array.isArray(raw.entityTypes) ? [...new Set(raw.entityTypes.filter(x => typeof x === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(x)))] : []),
         risk: raw.risk, requiresApproval: raw.requiresApproval === true,
         prepareSideEffectFree: true, idempotencyMode: raw.idempotencyMode,
         enabled: raw.enabled, health: raw.health, authorize: raw.authorize, policy: raw.policy,
@@ -46,10 +46,6 @@ export class Core3CapabilityRegistry {
         buildDependencies: isFunction(raw.buildDependencies) ? raw.buildDependencies : null
       });
       this.#byId.set(id, descriptor);
-      for (const intent of descriptor.intents) {
-        if (this.#byIntent.has(intent)) throw new Error("INTENT_HAS_MULTIPLE_CAPABILITY_OWNERS");
-        this.#byIntent.set(intent, descriptor);
-      }
     }
     Object.freeze(this);
   }
