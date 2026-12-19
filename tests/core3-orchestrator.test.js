@@ -18,8 +18,9 @@ function harness({ proposal, handler, capability = {}, approval = { ok: true } }
     async execute(args) { calls.push(['execute', args.idempotencyKey]); return { ok: true, value: 'done' }; }
   };
   const registry = {
-    getByIntent() { return { capabilityId: 'test.capability', availability: 'LIVE_VERIFIED',
-      supportedIntents: ['TEST_ACTION'], requiresApproval: capability.requiresApproval ?? false }; },
+    getByIntent() { return { capabilityId: 'test.capability', availability: 'LIVE_VERIFIED', schemaVersion: '1',
+      supportedIntents: ['TEST_ACTION'], requiresApproval: capability.requiresApproval ?? false,
+      validateTask(entities) { return { ok: true, value: entities }; } }; },
     getHandler() { return taskHandler; }
   };
   const runtime = createCore3Runtime({
