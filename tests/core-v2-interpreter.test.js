@@ -35,8 +35,8 @@ test('routes every free-form message through JSON-mode models and parses Workers
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, true);
   assert.equal(calls, 2);
-  assert.equal(models[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
-  assert.equal(models[1].model, '@cf/zai-org/glm-4.7-flash');
+  assert.equal(models[0].model, '@cf/openai/gpt-oss-120b');
+  assert.equal(models[1].model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(models.some(({ model }) => model === '@cf/meta/llama-3.1-8b-instruct'), false);
   assert.equal(models.some(({ model }) => model.includes('deepseek-r1-distill-qwen-32b')), false);
   assert.equal(models[0].responseFormat.type, 'json_schema');
