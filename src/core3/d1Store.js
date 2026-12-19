@@ -65,17 +65,22 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
     const decrypted = await decryptInboundPayload(row.plan_json, encryptionSecret);
     if (!decrypted) throw new Error("CORE3_PLAN_DECRYPTION_FAILED");
-    if (!decrypted || !Array.isArray(decrypted.tasks) || !decrypted.tasks.length) throw new Error("CORE3_PLAN_CONTENT_INVALID");
+    if (!decrypted || decrypted.provider !== event.provider || decrypted.eventId !== event.eventId ||
+        decrypted.actorId !== event.actorId || !Array.isArray(decrypted.tasks) || !decrypted.tasks.length) {
+      throw new Error("CORE3_PLAN_CONTENT_INVALID");
+    }
     const sealed = await sealPlan(decrypted);
     if (sealed.hash !== row.plan_hash) throw new Error("CORE3_PLAN_HASH_VERIFICATION_FAILED");
-    const taskRows = await db.prepare(`SELECT task_id,task_hash,task_order FROM core_v3_plan_tasks
+    const taskRows = await db.prepare(`SELECT actor_id,task_id,task_hash,task_order FROM core_v3_plan_tasks
       WHERE provider=? AND message_id=? ORDER BY task_order ASC`).bind(event.provider,event.eventId).all();
+    const actorDigest = await actorKey(event.actorId, encryptionSecret);
     const expected = decrypted.tasks.map(async (task, index) => ({
       taskId: task.taskId, taskHash: await sha256Hex(task), taskOrder: index
     }));
     const expectedRows = await Promise.all(expected);
     const actualRows = taskRows.results || [];
     if (actualRows.length !== expectedRows.length || expectedRows.some((item, index) =>
+      actualRows[index]?.actor_id !== actorDigest ||
       actualRows[index]?.task_id !== item.taskId ||
       actualRows[index]?.task_hash !== item.taskHash ||
       Number(actualRows[index]?.task_order) !== item.taskOrder
