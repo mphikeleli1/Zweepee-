@@ -22,6 +22,7 @@ import { createMarketplaceStore } from '../commerce/marketplaceStore.js';
 import { createMarketplaceTransactionStore } from '../commerce/marketplaceTransactionStore.js';
 import { createTradeSafeClient } from '../commerce/tradesafeMarketplaceAdapter.js';
 import { createMarketplaceFulfillmentService } from '../commerce/marketplaceFulfillmentService.js';
+import { createMarketplaceDealService } from '../commerce/marketplaceDealService.js';
 import { WhatsAppTransportAdapter } from './transport.js';
 import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
@@ -148,6 +149,9 @@ export class WhatsAppSessionEngine {
     this.marketplaceFulfillment = this.marketplaceTransactions && this.marketplaceStore && this.tradeSafe
       ? createMarketplaceFulfillmentService({ transport: this.transport, marketplaceStore: this.marketplaceStore,
           transactionStore: this.marketplaceTransactions, tradeSafe: this.tradeSafe }) : null;
+    this.marketplaceDeals = this.marketplaceTransactions && this.tradeSafe
+      ? createMarketplaceDealService({ transactionStore:this.marketplaceTransactions,tradeSafe:this.tradeSafe,
+          agentTokenId:env?.TRADESAFE_MARKETPLACE_AGENT_TOKEN_ID }) : null;
     this.marketplaceTransport = new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API', env);
     this.agentFactory = new AgentFactory(db);
     this.discovery = new NetworkDiscovery();
