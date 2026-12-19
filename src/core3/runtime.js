@@ -68,6 +68,16 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     await claims.assertOwned(event);
     await senderLockPort.assertOwned(event);
 
+    // Reconcile this actor's older uncertain operations while their sender
+    // lease is held. Do not allow a new consequential action to overtake an
+    // unresolved provider outcome.
+    const recovery=await executor.reconcilePending(10,{actorId:event.actorId});
+    const unresolved=(recovery.results||[]).filter(item=>item.status==="RECOVERY_REQUIRED");
+    if (unresolved.length) {
+      return {status:"RECOVERY_REQUIRED",pending:unresolved.length,
+        code:"PRIOR_PROVIDER_OUTCOME_UNRESOLVED"};
+    }
+
     const approvalResult=await handleCore3ApprovalButton({
       event,claims,senderLocks:senderLockPort,store,scheduler
     });
