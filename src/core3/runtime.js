@@ -64,6 +64,26 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
   const scheduler = createCore3Scheduler({ store,executor,now });
   async function handleInbound(input) {
     const event=normalizeCore3InboundEvent(input);
+    await claims.assertOwned(event);
+    await senderLockPort.assertOwned(event);
+
+    // Approval controls are a typed, exact-ID path. They never become natural
+    // language or a reusable YES. The stored approval determines the original
+    // task/event that may be staged after this one-time consume.
+    if (event.message.kind === "BUTTON" &&
+        /^mrai:approve:[0-9a-f-]{36}$/.test(event.message.button.id)) {
+      const approval = await store.consumeApprovalFromButton({
+        provider:event.provider,eventId:event.eventId,actorId:event.actorId,
+        buttonId:event.message.button.id
+      });
+      await senderLockPort.assertOwned(event);
+      const scheduled = await scheduler.advance({
+        limit:25,actorId:event.actorId,provider:approval.provider,eventId:approval.eventId
+      });
+      return {approval:{status:approval.status,duplicate:approval.duplicate===true},
+        scheduled};
+    }
+
     const plan=await orchestrator.plan(event);
     if (!["PLANNED","PLAN_ALREADY_RECORDED"].includes(plan.status)) return {plan};
     await senderLockPort.assertOwned(event);
