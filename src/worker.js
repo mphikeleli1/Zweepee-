@@ -2074,7 +2074,7 @@ const worker = {
           let savedEconomicCount = 0;
           let pausedMemoryCount = 0;
           const vaultCategoryByIntent = {
-            HOME: 'life_events', PURCHASE: 'purchases_and_orders', CAREER: 'work_and_career',
+            HOME: 'home_and_property', PURCHASE: 'purchases_and_orders', CAREER: 'work_and_career',
             EDUCATION: 'education_and_skills', BUSINESS: 'business', TRAVEL: 'travel',
             PREFERENCE: 'preferences', GOAL: 'goals_and_opportunities',
             FAMILY: 'family_and_household', ECONOMIC_ACTIVITY: 'economic_activity'
