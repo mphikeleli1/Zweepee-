@@ -80,7 +80,7 @@ export function createPersonalRecordStore({ db, encryptionSecret, now = () => Da
       const description = cleanText(input.description);
       const amountCents = input.amountCents === undefined || input.amountCents === null ? null : Number(input.amountCents);
       const currency = cleanText(input.currency || 'ZAR', 3).toUpperCase();
-      if (!TYPES.has(type) || !EVIDENCE.has(evidence) || !description ||
+      if (!TYPES.has(type) || evidence !== 'USER_REPORTED' || !description ||
           (amountCents !== null && (!Number.isSafeInteger(amountCents) || amountCents < 0)) ||
           !/^[A-Z]{3}$/.test(currency)) return { ok: false, code: 'INVALID_RECORD' };
       const { hmac, aes } = await keys(encryptionSecret);
@@ -126,9 +126,7 @@ export function createPersonalRecordStore({ db, encryptionSecret, now = () => Da
         payload.amountCents = changes.amountCents;
       }
       if (changes.evidence !== undefined) {
-        const evidence = cleanText(changes.evidence, 32).toUpperCase();
-        if (!EVIDENCE.has(evidence)) return { ok: false, code: 'INVALID_EVIDENCE' };
-        payload.evidence = evidence;
+        return { ok: false, code: 'EVIDENCE_CANNOT_BE_USER_EDITED' };
       }
       payload.updatedAt = now();
       await db.prepare('UPDATE mrai_personal_records SET evidence_level = ?, payload_ciphertext = ?, updated_at = ? WHERE owner_key = ? AND record_id = ?')
