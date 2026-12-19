@@ -2,9 +2,9 @@
  * Creates the one and only marketplace escrow through TradeSafe.
  * mrAI stores references and workflow evidence; it never holds customer funds.
  *
- * Delivery economics: the TradeSafe AGENT fee is the full customer courier
- * charge. mrAI pays the courier's base invoice from that allocation and
- * retains only the 20% courier markup. No product-sale commission is charged.
+ * Marketplace economics: TradeSafe deducts a 2% commission from the seller's
+ * sale proceeds only after successful completion. Courier charges are separate,
+ * paid by the buyer, and are never funded or subsidised by mrAI.
  */
 const validActor = value => typeof value === 'string' && value.trim().length >= 5 && value.length <= 160;
 const validMoney = value => Number.isSafeInteger(value) && value > 0 && value <= 1000000000000;
@@ -75,7 +75,7 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
       try {
         providerTransaction = await tradeSafe.createTransaction({
           title,description,industry:'GENERAL_GOODS_SERVICES',currency:'ZAR',
-          workflow:'STANDARD',reference:transactionId,feeAllocation:'BUYER',
+          workflow:'STANDARD',reference:transactionId,feeAllocation:'SELLER',
           allocations:{create:[{
             title,description:'Sale proceeds payable to seller after buyer acceptance.',
             value:salePriceCents/100,daysToDeliver:7,daysToInspect:inspectionDays
@@ -83,8 +83,8 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
           parties:{create:[
             {token:prepared.buyerTokenId,role:'BUYER'},
             {token:prepared.sellerTokenId,role:'SELLER'},
-            {token:agentTokenId,role:'AGENT',fee:prepared.quote.customerPriceCents/100,
-              feeType:'FIXED',feeAllocation:'BUYER'}
+            {token:agentTokenId,role:'AGENT',fee:2,
+              feeType:'PERCENT',feeAllocation:'SELLER'}
           ]}
         });
       } catch {
