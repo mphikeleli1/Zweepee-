@@ -58,6 +58,7 @@ import { logInterpretation, readInterpretations, formatInterpretations, isAiDebu
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 import { isCore3ActorEnabled } from './core3/rollout.js';
+import { createCore3Runtime } from './core3/runtime.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1228,21 +1229,125 @@ const worker = {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
         }
-        // Core 3 canary actors remain isolated before transcription, media handling,
-        // interpretation, session access or any legacy domain dispatch. Keep the inbound
-        // claim RETRYABLE: the normal completion wrapper would mark this 503 as completed.
+        // Explicit canary actors enter Core 3 before any legacy session access or
+        // domain dispatch. This first cutover is intentionally limited to typed
+        // Green-API text until typed modalities and capability adapters are ready.
         if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS)) {
-          console.error('[core3-rollout] canary actor blocked: production runtime is not yet wired');
-          await failWhatsAppInboundEvent(
-            env?.DB, providerType, inboundMessageId,
-            inboundEventClaim?.token, true, 'CORE3_RUNTIME_NOT_READY'
-          );
-          return new Response(JSON.stringify({
-            success: false, retry: true, error: 'CORE3_RUNTIME_NOT_READY'
-          }), {
-            status: 503,
-            headers: { 'Retry-After': '30', 'Content-Type': 'application/json' }
-          });
+          const retryCore3 = async code => {
+            await failWhatsAppInboundEvent(
+              env?.DB, providerType, inboundMessageId,
+              inboundEventClaim?.token, true, code
+            );
+            return new Response(JSON.stringify({ success:false,retry:true,error:code }), {
+              status:503,headers:{'Retry-After':'30','Content-Type':'application/json'}
+            });
+          };
+          if (providerType !== 'GREEN_API' || !inboundEventClaim?.token ||
+              !senderLock || !Number.isSafeInteger(senderLock.fence) ||
+              typeof senderLock.token !== 'string' ||
+              typeof messageText !== 'string' || !messageText.trim() ||
+              buttonPayload || locationObj || greenMessage?.media || greenMessage?.audio ||
+              greenMessage?.unsupportedMedia) {
+            return await retryCore3('CORE3_CANARY_MODALITY_NOT_READY');
+          }
+          try {
+            const core3SenderLocks = {
+              assertOwned: async () => {
+                if (senderLock.lost) throw new Error('SENDER_LOCK_LOST');
+                const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+                  method:'POST',headers:{'Content-Type':'application/json'},
+                  body:JSON.stringify({token:senderLock.token})
+                });
+                if (!verified.ok) {
+                  senderLock.lost = true;
+                  throw new Error('SENDER_LOCK_LOST');
+                }
+                const ownership = await verified.json();
+                if (ownership?.fence !== senderLock.fence) {
+                  senderLock.lost = true;
+                  throw new Error('SENDER_FENCE_MISMATCH');
+                }
+                return true;
+              }
+            };
+            const core3 = createCore3Runtime({
+              env,capabilities:[],allowPartialCapabilities:true,senderLocks:core3SenderLocks
+            });
+            const result = await core3.handleInbound({
+              provider:providerType,eventId:inboundMessageId,actorId:sender,
+              claimToken:inboundEventClaim.token,
+              senderLock:{token:senderLock.token,fence:senderLock.fence},
+              text:String(messageText).trim(),modality:'TEXT'
+            });
+            const plan = result?.plan || {};
+            let reply = null;
+            if (plan.status === 'HELP') {
+              reply = 'I can help. Tell me what you want to achieve in your own words.';
+            } else if (plan.status === 'NEEDS_CLARIFICATION') {
+              reply = 'I’m not confident I understood that request, so I have not taken action. Please rephrase it or tell me the outcome you want.';
+            } else if (['JOURNEY_ADVANCED','JOURNEY_COMPLETED'].includes(plan.status) && typeof plan.response === 'string' && plan.response.trim()) {
+              reply = plan.response.trim();
+            }
+            if (!reply) return await retryCore3('CORE3_CANARY_OUTCOME_NOT_REPLYABLE');
+
+            await core3.outbound.enqueue({
+              provider:providerType,eventId:inboundMessageId,actorId:sender,
+              recipient:sender,message:{text:reply}
+            });
+            const outboundClaim = await core3.outbound.claim({
+              provider:providerType,eventId:inboundMessageId,actorId:sender
+            });
+            if (!outboundClaim.claimed) {
+              if (outboundClaim.status === 'SENT' || outboundClaim.status === 'UNCERTAIN') {
+                return await inboundResponse(JSON.stringify({
+                  success:true,handled:'core3-canary',delivery:outboundClaim.status
+                }),{headers:{'Content-Type':'application/json'}});
+              }
+              return await retryCore3('CORE3_OUTBOUND_NOT_CLAIMED');
+            }
+
+            const core3Transport = trackInboundTransport(new WhatsAppTransportAdapter(providerType,env));
+            let receipt;
+            try {
+              receipt = await core3Transport.sendMessage(outboundClaim.recipient,{text:outboundClaim.message.text});
+            } catch (sendError) {
+              try {
+                await core3.outbound.markUncertain({
+                  provider:providerType,eventId:inboundMessageId,actorId:sender,
+                  token:outboundClaim.token,code:'PROVIDER_SEND_OUTCOME_UNKNOWN'
+                });
+              } catch (_) {}
+              console.error('[core3-outbound] provider send outcome uncertain:',sendError?.message || 'unknown');
+              return await inboundResponse(JSON.stringify({
+                success:true,handled:'core3-canary',delivery:'UNCERTAIN'
+              }),{headers:{'Content-Type':'application/json'}});
+            }
+            try {
+              await core3.outbound.markSent({
+                provider:providerType,eventId:inboundMessageId,actorId:sender,
+                token:outboundClaim.token,providerMessageId:receipt?.messageId || null
+              });
+            } catch (receiptError) {
+              try {
+                await core3.outbound.markUncertain({
+                  provider:providerType,eventId:inboundMessageId,actorId:sender,
+                  token:outboundClaim.token,code:'PROVIDER_ACCEPTED_RECEIPT_UNPERSISTED'
+                });
+              } catch (_) {}
+              console.error('[core3-outbound] provider accepted reply but receipt persistence failed:',receiptError?.message || 'unknown');
+              return await inboundResponse(JSON.stringify({
+                success:true,handled:'core3-canary',delivery:'UNCERTAIN'
+              }),{headers:{'Content-Type':'application/json'}});
+            }
+            return await inboundResponse(JSON.stringify({
+              success:true,handled:'core3-canary',delivery:'SENT'
+            }),{headers:{'Content-Type':'application/json'}});
+          } catch (core3Error) {
+            const code = /^[A-Z0-9_:-]{1,100}$/.test(String(core3Error?.message || ''))
+              ? String(core3Error.message) : 'CORE3_CANARY_PROCESSING_FAILED';
+            console.error('[core3-rollout] Core 3 canary failed closed:',code);
+            return await retryCore3(code);
+          }
         }
 
         // Acknowledge receipt immediately with WhatsApp's native typing indicator.
