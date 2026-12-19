@@ -27,7 +27,7 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
       };
       const assertOwned=options?.assertOwned;
       if (typeof assertOwned !== "function") throw new Error("CORE3_SCHEDULER_SENDER_FENCE_REQUIRED");
-      if (!Number.isSafeInteger(limit) || limit<1 || limit>100 ||
+      if (!Number.isSafeInteger(limit) || limit<1 || limit>100 || !scope.actorId ||
           (scope.eventId!=null && (!scope.provider || !scope.actorId)) ||
           (scope.provider!=null && scope.eventId==null)) {
         throw new Error("CORE3_SCHEDULER_LIMIT_OR_SCOPE_INVALID");
