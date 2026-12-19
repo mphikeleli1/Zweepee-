@@ -175,6 +175,21 @@ export class WhatsAppSessionEngine {
     this.inMemorySessions = new Map();
   }
 
+  async createMarketplaceTradeSafeOnboardingLink(actorId, role) {
+    if (!this.marketplaceTransactions || !this.tradeSafe ||
+        !this.env?.TRADESAFE_CLIENT_ID || !this.env?.TRADESAFE_CLIENT_SECRET ||
+        !this.env?.MRAI_PUBLIC_BASE_URL) return null;
+    let base;
+    try { base = new URL(this.env.MRAI_PUBLIC_BASE_URL); } catch { return null; }
+    if (base.protocol !== 'https:' || base.username || base.password) return null;
+    const existing = await this.marketplaceTransactions.getTradeSafePartyToken({actorId,role});
+    if (existing.ok) return null;
+    const session = await this.marketplaceTransactions.createTradeSafeOnboardingSession({actorId,role});
+    if (!session.ok) return null;
+    const link = new URL('/marketplace/tradesafe/onboard/' + session.token,base).toString();
+    return {url:link,expiresAt:session.expiresAt};
+  }
+
   async getSession(waId) {
     const key = `session:${waId}`;
     let session = null;
@@ -5676,19 +5691,28 @@ export class WhatsAppSessionEngine {
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
       if (!result?.ok) return { text: 'I could not send that enquiry. The listing may have closed or the message could not be saved.' };
+      let buyerSetup = null;
+      let sellerSetup = null;
+      try { buyerSetup = await this.createMarketplaceTradeSafeOnboardingLink(waId,'BUYER'); } catch {}
+      try {
+        if (result.sellerActorId) sellerSetup = await this.createMarketplaceTradeSafeOnboardingLink(result.sellerActorId,'SELLER');
+      } catch {}
       let sellerNotified = false;
       try {
         if (result.sellerActorId) {
           await this.marketplaceTransport.sendMessage(result.sellerActorId, {
             text: 'You have a new buyer enquiry on mrAI Marketplace for listing ' + result.listingId +
-              '. Open mrAI and choose Sell an Item to review and reply. Do not request OTPs, passwords or card details.'
+              '. Open mrAI to review and reply. Every sale requires TradeSafe escrow and approved courier delivery.' +
+              (sellerSetup?.url ? '\\n\\nComplete your secure TradeSafe seller setup before accepting a sale: ' + sellerSetup.url : '') +
+              ' Do not request or share contact details, OTPs, passwords or card details.'
           });
           sellerNotified = true;
         }
       } catch {}
       return { text: 'Your enquiry ' + result.enquiryId + ' has been saved.' +
         (sellerNotified ? ' The seller has been notified on WhatsApp.' : ' The seller can see it in their mrAI inbox when they next open the marketplace.') +
-        ' No payment or purchase has taken place.' };
+        (buyerSetup?.url ? '\\n\\nBefore purchasing, complete your secure TradeSafe setup here: ' + buyerSetup.url : '') +
+        ' No payment or purchase has taken place yet.' };
     }
 
     if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
