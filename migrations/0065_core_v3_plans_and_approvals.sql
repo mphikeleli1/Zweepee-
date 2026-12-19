@@ -65,3 +65,46 @@ CREATE TABLE IF NOT EXISTS core_v3_approvals (
 
 CREATE INDEX IF NOT EXISTS idx_core_v3_approvals_pending
   ON core_v3_approvals(actor_id, status, expires_at);
+
+CREATE TABLE IF NOT EXISTS core_v3_inbound_outcomes (
+  provider TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('HELP', 'NEEDS_CLARIFICATION', 'JOURNEY_ADVANCE_PENDING')),
+  outcome_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (provider, message_id),
+  FOREIGN KEY (provider, message_id)
+    REFERENCES whatsapp_inbound_events(provider, message_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS core_v3_operations (
+  operation_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  capability_id TEXT NOT NULL,
+  operation_key TEXT NOT NULL UNIQUE,
+  request_hash TEXT NOT NULL CHECK (length(request_hash) = 64),
+  status TEXT NOT NULL CHECK (status IN (
+    'PREPARED', 'EXECUTING', 'COMPLETED', 'FAILED_FINAL', 'RECOVERY_REQUIRED'
+  )),
+  request_json TEXT NOT NULL,
+  result_json TEXT,
+  provider_reference TEXT,
+  attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+  lease_token TEXT,
+  lease_expires_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  PRIMARY KEY (operation_id),
+  UNIQUE (provider, message_id, task_id),
+  FOREIGN KEY (provider, message_id, task_id)
+    REFERENCES core_v3_plan_tasks(provider, message_id, task_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_core_v3_operations_recovery
+  ON core_v3_operations(status, updated_at);
