@@ -49,6 +49,7 @@ test("Core 3 advances a validated journey answer through its deterministic adapt
     resolve:async()=>({prepareAnswer:async(input)=>{
       received=input;
       return {ok:true,accepted:true,complete:false,
+        nextData:{adapter:"employment-onboarding-v1",state:{name:"Busani"}},
         nextQuestion:{id:"location",prompt:"Where are you based?",answerSchema:{type:"string",maxLength:160}}};
     }})
   }});
@@ -59,6 +60,7 @@ test("Core 3 advances a validated journey answer through its deterministic adapt
   assert.equal(calls.advances[0].inboundEventId,"evt-1");
   assert.equal(calls.advances[0].expectedVersion,4);
   assert.equal(calls.advances[0].questionId,"name");
+  assert.deepEqual(calls.advances[0].nextData,{adapter:"employment-onboarding-v1",state:{name:"Busani"}});
   assert.equal(calls.clarifications.length,0);
 });
 
