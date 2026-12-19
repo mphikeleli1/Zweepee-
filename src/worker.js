@@ -47,6 +47,8 @@ import { AgentMatchingEngine } from './network/matching.js';
 import { NetworkDiscovery } from './network/discovery.js';
 import { MCPServerAdapter } from './network/mcpServer.js';
 import { P2PCommerceEngine } from './trust/p2pFeatures.js';
+import { createMarketplaceTransactionStore } from './commerce/marketplaceTransactionStore.js';
+import { verifyTradeSafeCallbackSecret } from './commerce/tradesafeMarketplaceAdapter.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
@@ -534,6 +536,49 @@ const worker = {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
+
+    // TradeSafe is the only marketplace escrow authority. This endpoint mirrors
+    // signed-by-secret provider state into the marketplace transaction record;
+    // it never receives, stores or moves customer funds.
+    if (path === '/api/v1/marketplace/tradesafe/callback' && method === 'POST') {
+      const suppliedSecret = url.searchParams.get('secret') || request.headers.get('x-tradesafe-webhook-secret') || '';
+      if (!verifyTradeSafeCallbackSecret(env?.TRADESAFE_WEBHOOK_SECRET, suppliedSecret)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string') {
+        return new Response(JSON.stringify({ error: 'Marketplace transaction storage unavailable' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const body = await readJsonBodyLimited(request, 128 * 1024);
+      if (!body.ok || !body.value?.data || typeof body.value.data !== 'object') {
+        return new Response(JSON.stringify({ error: 'Invalid TradeSafe callback' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const payload = body.value.data;
+      const store = createMarketplaceTransactionStore(env.DB, {
+        encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const result = await store.recordTradeSafeCallback({
+        providerTransactionId: payload.id,
+        reference: payload.reference,
+        state: payload.state,
+        updatedAt: payload.updated_at,
+        allocations: Array.isArray(payload.allocations) ? payload.allocations : []
+      });
+      if (!result.ok && result.code !== 'MARKETPLACE_TRADESAFE_TRANSACTION_NOT_FOUND') {
+        return new Response(JSON.stringify({ error: 'TradeSafe callback processing failed', code: result.code }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      return new Response(JSON.stringify({ success: result.ok, recorded: result.recorded === true }), {
+        status: result.ok ? 200 : 404,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
 
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
