@@ -211,8 +211,15 @@ async function coordinateClaimedInboundMessage({
   if (currentJourney && envelope.journey.disposition === 'NONE') {
     return fail('CORE_ACTIVE_JOURNEY_CONTEXT_MISMATCH', { retrySafe: false });
   }
-  if (!currentJourney && ['ANSWER', 'HELP'].includes(envelope.journey.disposition)) {
+  if (!currentJourney && ['ANSWER', 'HELP', 'MIXED'].includes(envelope.journey.disposition)) {
     return fail('CORE_JOURNEY_STATE_NOT_FOUND', { retrySafe: false });
+  }
+  if (currentJourney && ['ANSWER', 'HELP', 'MIXED'].includes(envelope.journey.disposition)) {
+    if (envelope.journey.journeyId !== currentJourney.journeyId ||
+        envelope.journey.questionId !== currentJourney.currentQuestion?.questionId ||
+        envelope.journey.stateVersion !== currentJourney.version) {
+      return fail('CORE_JOURNEY_VERSION_OR_OWNER_MISMATCH', { retrySafe: false });
+    }
   }
   const disposition = envelope.journey.disposition;
   // WhatsApp providers commonly send Unix seconds; internal journey clocks
