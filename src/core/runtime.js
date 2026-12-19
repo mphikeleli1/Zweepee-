@@ -10,6 +10,7 @@ import { createD1TaskStore } from './tasks/d1TaskStore.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
+import { cancelCoreTask } from './orchestration/cancellationCoordinator.js';
 import { interpretInboundMessage } from './interpretation/interpreter.js';
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask } from './tasks/taskManager.js';
@@ -487,6 +488,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     capabilityRegistry,
     constitutionManifest: MRAI_CONSTITUTION_MANIFEST,
+
+    cancelTask({ actorId, taskId, now = Date.now() } = {}) {
+      return cancelCoreTask({ actorId, taskId, taskStore, journeyStore, now });
+    },
 
     coordinateInbound({
       message,
