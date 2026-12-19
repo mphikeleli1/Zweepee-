@@ -179,7 +179,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       } catch { return fail('MARKETPLACE_PROMOTION_LIST_FAILED'); }
     },
 
-    async createListing({ actorId, title, category, condition, priceCents, suburb, description, sellerType = 'INDIVIDUAL', province = '', city = '', media = [] } = {}) {
+    async createListing({ actorId, title, category, condition, priceCents, suburb, description, pickupAddress, sellerType = 'INDIVIDUAL', province = '', city = '', media = [] } = {}) {
       if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
       if (!['INDIVIDUAL','BUSINESS'].includes(sellerType)) return fail('MARKETPLACE_SELLER_TYPE_INVALID');
       const fields = {
@@ -198,12 +198,14 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
           .bind(await actorHash(actorId,encryptionSecret)).first();
         if (profile?.status !== 'ACTIVE') return fail('MARKETPLACE_BUSINESS_PROFILE_REQUIRED');
       }
+      const privatePickupAddress = clean(pickupAddress,240);
       if (!fields.title || !fields.category || !fields.condition || !fields.suburb ||
-          !fields.description || !validPrice(priceCents)) return fail('MARKETPLACE_LISTING_INVALID');
+          !fields.description || privatePickupAddress.length < 8 ||
+          containsMarketplaceContactDetails(privatePickupAddress) || !validPrice(priceCents)) return fail('MARKETPLACE_LISTING_INVALID');
       const listingId = 'MPL-' + crypto.randomUUID();
       const createdAt = now();
       const sellerHash = await actorHash(actorId, encryptionSecret);
-      const record = { actorId };
+      const record = { actorId, pickupAddress:privatePickupAddress };
       const recordJson = await seal(record, encryptionSecret, 'marketplace:list:' + listingId);
       if (!recordJson) return fail('MARKETPLACE_ENCRYPTION_FAILED');
       try {
