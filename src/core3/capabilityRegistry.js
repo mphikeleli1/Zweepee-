@@ -27,13 +27,22 @@ export class Core3CapabilityRegistry {
       if (!isFunction(raw.authorize)) throw new TypeError("CAPABILITY_AUTHORIZATION_REQUIRED");
       if (!isFunction(raw.policy)) throw new TypeError("CAPABILITY_POLICY_REQUIRED");
       if (!isFunction(raw.prepare)) throw new TypeError("CAPABILITY_PREPARE_REQUIRED");
+      if (raw.prepareSideEffectFree !== true) throw new TypeError("CAPABILITY_PREPARE_MUST_BE_SIDE_EFFECT_FREE");
       if (!isFunction(raw.execute)) throw new TypeError("CAPABILITY_EXECUTE_REQUIRED");
+      if (!["PROVIDER_KEY","RECONCILE_BEFORE_RETRY"].includes(raw.idempotencyMode)) {
+        throw new TypeError("CAPABILITY_IDEMPOTENCY_CONTRACT_REQUIRED");
+      }
+      if (raw.idempotencyMode === "RECONCILE_BEFORE_RETRY" && !isFunction(raw.reconcile)) {
+        throw new TypeError("CAPABILITY_RECONCILIATION_REQUIRED");
+      }
       if (typeof raw.enabled !== "boolean") throw new TypeError("CAPABILITY_ENABLED_FLAG_REQUIRED");
       const descriptor = Object.freeze({
         id, version, intents: Object.freeze([...new Set(raw.intents)]),
         risk: raw.risk, requiresApproval: raw.requiresApproval === true,
+        prepareSideEffectFree: true, idempotencyMode: raw.idempotencyMode,
         enabled: raw.enabled, health: raw.health, authorize: raw.authorize, policy: raw.policy,
         prepare: raw.prepare, execute: raw.execute,
+        reconcile: isFunction(raw.reconcile) ? raw.reconcile : null,
         buildDependencies: isFunction(raw.buildDependencies) ? raw.buildDependencies : null
       });
       this.#byId.set(id, descriptor);
@@ -56,6 +65,6 @@ export class Core3CapabilityRegistry {
   }
 
   listEnabled() {
-    return [...this.#byId.values()].filter(item => item.enabled).map(({ health, authorize, policy, prepare, execute, buildDependencies, ...safe }) => safe);
+    return [...this.#byId.values()].filter(item => item.enabled).map(({ health, authorize, policy, prepare, execute, reconcile, buildDependencies, ...safe }) => safe);
   }
 }
