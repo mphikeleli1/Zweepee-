@@ -126,6 +126,9 @@ export async function collectCore2ArchitectureAudit() {
     workerTypedInteractionsFailClosedOnCoreFailure:
       worker.includes('if (coreInterpretationInput.length > 0 && frontDoorAiFailure)') &&
       !worker.includes('if (!buttonPayload && !locationObj && coreInterpretationInput.length > 0 && frontDoorAiFailure)'),
+    sessionHasNoRetiredRawEscrowRelease:
+      !session.includes('buyerReleaseEscrowEarly(') &&
+      !session.includes("text.toLowerCase().includes('release escrow')"),
     workerDoesNotPersistSessionOrCandidateStateBeforeCore:
       (() => {
         const gateIndex = worker.indexOf('const coreInterpretationInput = buildCoreInterpretationInput(');
