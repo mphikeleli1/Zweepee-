@@ -18,7 +18,7 @@ function namespace(response) {
 const event={actorId:"27820000000",senderLock:{token:"123e4567-e89b-12d3-a456-426614174000",fence:7}};
 
 test("Core 3 verifies the exact sender token and monotonic fence",async()=>{
-  const ns=namespace({ok:true,json:async()=>({success:true,status:"VERIFIED",fence:7})});
+  const ns=namespace({ok:true,json:async()=>({status:"VERIFIED",fence:7})});
   assert.equal(await createCore3SenderLockPort(ns.value).assertOwned(event),true);
   assert.deepEqual(ns.calls[0],{
     id:"whatsapp:27820000000",
@@ -28,7 +28,7 @@ test("Core 3 verifies the exact sender token and monotonic fence",async()=>{
 });
 
 test("Core 3 rejects stale sender fences",async()=>{
-  const ns=namespace({ok:true,json:async()=>({success:true,status:"VERIFIED",fence:6})});
+  const ns=namespace({ok:true,json:async()=>({status:"VERIFIED",fence:6})});
   await assert.rejects(()=>createCore3SenderLockPort(ns.value).assertOwned(event),/FENCE_MISMATCH/);
 });
 
