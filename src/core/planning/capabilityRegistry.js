@@ -20,6 +20,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   JOB_SEEKING: 'employment.candidate',
   RESUME_SAVED_TASK: 'conversation',
   CV_REQUEST: 'employment.cv',
+  PERSONAL_VAULT: 'personal.vault',
   GOV_APPLICATION: 'services.sa_administration',
   NSFAS: 'services.sa_administration',
   EDUCATION_APPLICATION: 'education.applications',
