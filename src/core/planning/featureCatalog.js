@@ -63,7 +63,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
   entry('food.click_collect', 'Public restaurant click-and-collect ordering', ['FOOD_GROCERY_ORDER'],
     ['src/commerce/publicClickCollect.js'],
     ['tests/publicClickCollect.test.js', 'tests/portal-handoff-whatsapp.test.js']),
-  entry('food.delivery_checkout', 'Food cart, pricing, courier delivery, checkout and order fulfilment', ['FOOD_GROCERY_ORDER', 'GIFT_OR_DELIVERY_TO_OTHER'],
+  entry('food.delivery_checkout', 'Food cart, pricing, courier delivery, checkout and order fulfilment', ['FOOD_GROCERY_ORDER'],
     ['src/commerce/foodPricing.js', 'src/commerce/foodOrderOperations.js', 'src/commerce/foodPreferences.js', 'src/commerce/changeHandler.js', 'src/commerce/aggregator.js', 'src/commerce/adapters/interface.js', 'src/commerce/adapters/onecart.js', 'src/commerce/adapters/universal.js', 'src/transport/aggregator.js'],
     ['tests/foodCheckout.test.js', 'tests/foodPricing.test.js', 'tests/paystack-courier-retry.test.js']),
   entry('commerce.delivery', 'Recipient deliveries with encrypted request preparation; live courier quotes, payment, booking and tracking await an authorised provider connection', ['GIFT_OR_DELIVERY_TO_OTHER'],
