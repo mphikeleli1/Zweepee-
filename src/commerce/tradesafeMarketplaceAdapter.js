@@ -14,16 +14,21 @@ function safeText(value, max = 500) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
-function gqlValue(value) {
+const ENUM_FIELDS = new Set(['idType','idCountry','type','bank','accountType','interval','refund','industry','currency','feeAllocation','role','feeType']);
+
+function gqlValue(value, fieldName = '') {
   if (value === null) return 'null';
-  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'string') {
+    if (ENUM_FIELDS.has(fieldName) && /^[A-Z][A-Z0-9_]*$/.test(value)) return value;
+    return JSON.stringify(value);
+  }
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value === 'boolean') return value ? 'true' : 'false';
-  if (Array.isArray(value)) return '[' + value.map(gqlValue).join(',') + ']';
+  if (Array.isArray(value)) return '[' + value.map(item => gqlValue(item)).join(',') + ']';
   if (value && typeof value === 'object') {
     const fields = Object.entries(value).filter(([key, item]) =>
       /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && item !== undefined);
-    return '{' + fields.map(([key, item]) => key + ':' + gqlValue(item)).join(',') + '}';
+    return '{' + fields.map(([key, item]) => key + ':' + gqlValue(item,key)).join(',') + '}';
   }
   throw new TypeError('TRADESAFE_INPUT_VALUE_INVALID');
 }
