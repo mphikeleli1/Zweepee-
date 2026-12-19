@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 
-test('Vault PIN page rejects malformed one-use links', async () => {
+test('Vault PIN page loads without exposing the one-use token to the server', async () => {
   const response = await worker.handleWebhookRequest(new Request('https://mr-everything.example/vault/pin'), {});
   assert.equal(response.status, 200);
   assert.match(response.headers.get('cache-control') || '', /no-store/);
