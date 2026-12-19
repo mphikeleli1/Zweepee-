@@ -5893,6 +5893,38 @@ export class WhatsAppSessionEngine {
       return {text:'Message sent in your private deal chat. No contact details were shared.'};
     }
 
+    // Delivery decisions must work from any normal WhatsApp session state.
+    // The buyer may have left the payment prompt before the courier arrives.
+    if (this.marketplaceTransactions && this.marketplaceFulfillment &&
+        session.step !== 'AWAITING_P2P_TRANSACTION_CHAT') {
+      const decisionText = String(text || '').trim().toUpperCase();
+      const explicitDecision = decisionText.match(/^(ACCEPT|DISPUTE)\\s+(MPT-[A-Z0-9-]{12,80})$/);
+      const pendingDecision = /^(ACCEPT|DISPUTE)$/.test(decisionText)
+        ? decisionText : null;
+      const transactionId = explicitDecision?.[2] || (pendingDecision ? session.marketplacePendingTransactionId : null);
+      const decision = explicitDecision?.[1] || pendingDecision;
+      if (transactionId && decision) {
+        const deal = await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+        if (!deal.ok || deal.transaction.partyRole !== 'BUYER') {
+          return {text:'I cannot find that active buyer transaction. Check the deal reference and try again.'};
+        }
+        if (decision === 'ACCEPT') {
+          if (!['DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
+            return {text:'The courier has not yet confirmed delivery, so inspection acceptance is not available.'};
+          }
+          const accepted = await this.marketplaceFulfillment.acceptDelivery({transactionId,actorId:waId});
+          if (!accepted.ok) return {text:'TradeSafe could not confirm your acceptance. Your escrow funds remain under TradeSafe control.'};
+          return {text:'Your acceptance has been submitted to TradeSafe. TradeSafe controls release of the funds; mrAI will confirm completion only after TradeSafe confirms it.'};
+        }
+        if (!['DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
+          return {text:'The TradeSafe dispute window is not currently open for this transaction.'};
+        }
+        const disputed = await this.marketplaceFulfillment.disputeDelivery({transactionId,actorId:waId});
+        if (!disputed.ok) return {text:'TradeSafe could not confirm the dispute request. Your escrow state has not been changed by mrAI.'};
+        return {text:'Your dispute has been submitted to TradeSafe. TradeSafe retains control of the funds. It may require further dispute steps through its own process.'};
+      }
+    }
+
     if (session.step === 'AWAITING_P2P_BUYER_PAYMENT_APPROVAL') {
       const decision=String(text||'').trim().toUpperCase();
       const transactionId=session.marketplacePendingTransactionId;
