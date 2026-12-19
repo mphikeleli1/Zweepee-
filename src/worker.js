@@ -1,4 +1,5 @@
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
+import { constantTimeSecretMatch } from './security/constantTime.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { findEmploymentCandidateIdentityId } from './employment/candidateIdentity.js';
@@ -62,16 +63,6 @@ import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext,
 import { isCore3ActorEnabled } from './core3/rollout.js';
 import { createCore3Runtime } from './core3/runtime.js';
 
-
-async function constantTimeSecretMatch(expected, supplied) {
-  if (typeof expected !== 'string' || expected.length < 24 || typeof supplied !== 'string') return false;
-  const a = new TextEncoder().encode(expected);
-  const b = new TextEncoder().encode(supplied);
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
 
 export async function readJsonBodyLimited(request, maxBytes = 256 * 1024) {
   if (!request?.body || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
