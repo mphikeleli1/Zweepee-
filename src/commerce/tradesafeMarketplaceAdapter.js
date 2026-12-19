@@ -253,6 +253,18 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
       return data.allocationDisputeDelivery;
     },
 
+    async cancelTransaction(transactionId, comment) {
+      const id = safeText(transactionId,128);
+      const reason = safeText(comment,500);
+      if (!id || !reason) throw new TypeError('TRADESAFE_CANCELLATION_DETAILS_REQUIRED');
+      const data = await graphql(
+        'mutation CancelMarketplaceTransaction { transactionCancel(id: ' +
+        JSON.stringify(id) + ', comment: ' + JSON.stringify(reason) + ') { state } }'
+      );
+      if (!data.transactionCancel?.state) throw new Error('TRADESAFE_CANCELLATION_NOT_CONFIRMED');
+      return data.transactionCancel;
+    },
+
     async getTransaction(transactionId) {
       const id = safeText(transactionId, 128);
       if (!id) throw new TypeError('TRADESAFE_TRANSACTION_ID_REQUIRED');
