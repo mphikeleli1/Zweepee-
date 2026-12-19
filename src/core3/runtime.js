@@ -1,4 +1,5 @@
 import { createCoreV2Runtime } from '../core/runtime.js';
+import { createOwnershipGuardedD1 } from '../core/transport/ownershipGuardedDatabase.js';
 import { createPreclaimedWhatsAppInboundEventStore } from './preclaimedWhatsAppInboundEventStore.js';
 import { createCore3WhatsAppClaimCallbacks } from './whatsappClaimCallbacks.js';
 
@@ -53,8 +54,9 @@ export function createCore3Runtime({
     throw new TypeError('Core 3.0 requires the exact Worker provider-event claim identity');
   }
 
+  const guardedDb = createOwnershipGuardedD1(env?.DB, assertWriteOwnership);
   const callbacks = createCore3WhatsAppClaimCallbacks(
-    env?.DB, env?.EXECUTION_DATA_ENCRYPTION_KEY
+    guardedDb, env?.EXECUTION_DATA_ENCRYPTION_KEY
   );
   const inboundEventStore = createPreclaimedWhatsAppInboundEventStore({
     identity,
