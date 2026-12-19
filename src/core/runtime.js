@@ -8,6 +8,7 @@
 import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
 import { createD1TaskStore } from './tasks/d1TaskStore.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
+import { D1PaystackProviderEventStore } from './payments/d1PaystackProviderEventStore.js';
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
 import { cancelCoreTask } from './orchestration/cancellationCoordinator.js';
@@ -75,6 +76,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const journeyStore = createD1JourneyStore(db, { encryptionSecret: coreRecordEncryptionSecret });
   const taskStore = createD1TaskStore(db, { encryptionSecret: coreRecordEncryptionSecret });
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
+  // Payment-provider callbacks have a separate identity and retry lifecycle;
+  // never pass them through the WhatsApp GREEN_API / META_WEBHOOK store.
+  const paymentProviderEventStore = new D1PaystackProviderEventStore(db);
   if (!eventStore || typeof eventStore.claim !== 'function' ||
       typeof eventStore.complete !== 'function' ||
       typeof eventStore.markRecoveryRequired !== 'function' ||
@@ -606,6 +610,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     journeyStore,
     taskStore,
     eventStore,
+    paymentProviderEventStore,
     approvalStore,
     businessStateStore,
     businessLedgerStateStore,
