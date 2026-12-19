@@ -47,9 +47,9 @@ Audit basis: repository source at the current Core 2.0 integration head.
 
 ### Production ingress and execution
 
-- The production Worker uses `interpretWhatsAppWithCore` as its natural-language interpretation bridge. Core validates intent, evidence and entities before the existing deterministic handler contract receives them.
-- The Worker does not instantiate `createCoreV2Runtime` or route all production service execution through the Core task/capability dispatcher.
-- Existing deterministic service handlers and their state, provider integrations, recovery, approvals and side-effect controls remain in place. This preserves service behaviour during migration, but it means Core 2.0 is not yet the sole production orchestration/runtime gate.
+- The production Worker uses `interpretWhatsAppWithCore` as its universal natural-language interpretation bridge, then calls `coordinateCoreWhatsAppInbound` for eligible validated requests. That coordinator imports and conditionally constructs `createCoreV2Runtime`, adopts the Worker-owned inbound event claim, and invokes Core's durable task/capability dispatcher.
+- Runtime activation is conditional: required D1 tables, Workers AI, encryption configuration, sender-lock ownership and the exact inbound-event claim must all be valid. The coordinator explicitly hands high-volume legacy-parity intents (including employment/CV, food/retail, business help and profile management) back to the Worker until their Core adapters pass full parity. Other unsupported or legacy-owned journeys can also be handed back.
+- Therefore, Core 2.0 is already an active production execution path for a bounded subset of requests, but it is not yet the sole production orchestration/runtime gate. Existing deterministic service handlers, legacy state, provider integrations, recovery, approvals and side-effect controls remain in place for the unmigrated services.
 - The legacy handler layer must be migrated service-family by service-family. Do not remove or bypass it until the corresponding Core adapter has passed feature parity, state continuity, approval, replay, recovery and interruption tests.
 
 
@@ -70,7 +70,7 @@ Required next work:
 2. Complete end-to-end parity for all sixteen registered capability domains (fifteen distinct adapter instances), especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
 3. Implement and test modality adapters for buttons, locations, audio, documents and images while retaining provider event identity, sender fencing, idempotency and recovery.
 4. Reconcile legacy KV, D1, Durable Object, queue and provider state before ownership changes.
-5. Wire the authenticated production Worker to Core runtime only after every preserved feature has a tested adapter and no legacy orchestration fallback remains.
+5. Expand the existing conditional production Core handoff service-family by service-family; remove each legacy-parity exclusion only after its Core adapter has passed feature parity, state continuity, approval, replay, recovery and interruption tests. Do not claim Core-only routing until no legacy orchestration fallback remains.
 6. Keep production deployment blocked until migration rehearsal, Worker dry-run, live ingress tests and explicit owner approval all pass.
 
 No adapter in this audit is a placeholder or a success-only shim. A capability is counted as covered only when a real deterministic adapter is registered.
