@@ -66,7 +66,7 @@ test('Core-approved project commands apply through trusted project service and v
   assert.equal(submission.projectVersion, 8);
   assert.equal(f.calls.some(([name]) => name === 'issueApproval'), false);
   assert.equal(f.calls.some(([name]) => name === 'applyCommand'), true);
-  const verified = await adapter.verify(submission, { userId: 'actor-1' });
+  const verified = await adapter.verify(submission, { userId: 'actor-1', action: 'project.command.apply' });
   assert.equal(verified.verified, true);
 });
 
