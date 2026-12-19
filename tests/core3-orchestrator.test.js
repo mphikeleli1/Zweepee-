@@ -25,7 +25,7 @@ function harness({ proposal, handler, capability = {}, approval = { ok: true } }
   const runtime = createCore3Runtime({
     interpreter: { async interpret() { return { ok: true, value: proposal }; } },
     registry, ledger,
-    approvals: { async consumeExact(args) { calls.push(['approval', args]); return approval; } },
+    approvals: { async consumeExactBatch(args) { calls.push(['approvalBatch', args]); return approval; } },
     clock: () => 1234
   });
   return { runtime, calls, saved };
@@ -57,6 +57,7 @@ test('Core 3 requires an exact task-bound approval before protected execution', 
   const result = await h.runtime.handle(event);
   assert.equal(result.tasks[0].status, 'AWAITING_EXACT_APPROVAL');
   assert.equal(h.calls.some(x => x[0] === 'execute'), false);
+  assert.equal(h.calls.some(x => x[0] === 'approvalBatch'), false);
 });
 
 test('Core 3 rejects a mixed new task and active-journey answer', async () => {
@@ -65,4 +66,18 @@ test('Core 3 rejects a mixed new task and active-journey answer', async () => {
   const result = await h.runtime.handle(event);
   assert.equal(result.code, 'JOURNEY_ANSWER_MUST_NOT_MIX_WITH_NEW_TASKS');
   assert.equal(h.calls.some(x => x[0] === 'execute'), false);
+});
+
+test('Core 3 blocks every task until all protected tasks have exact approvals', async () => {
+  const twoTasks = { journey: { disposition: 'NONE' }, tasks: [
+    { intent: 'TEST_ACTION', evidence: 'do it', confidence: 0.99, entities: { target: 'one' } },
+    { intent: 'TEST_ACTION', evidence: 'now', confidence: 0.99, entities: { target: 'two' } }
+  ] };
+  const h = harness({ proposal: twoTasks, capability: { requiresApproval: true } });
+  const result = await h.runtime.handle(event);
+  assert.equal(result.outcome, 'AWAITING_APPROVAL');
+  assert.equal(result.tasks[0].status, 'AWAITING_EXACT_APPROVAL');
+  assert.equal(result.tasks[1].status, 'AWAITING_EXACT_APPROVAL');
+  assert.equal(h.calls.some(x => x[0] === 'execute'), false);
+  assert.equal(h.calls.some(x => x[0] === 'approvalBatch'), false);
 });
