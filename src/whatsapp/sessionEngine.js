@@ -5632,7 +5632,7 @@ export class WhatsAppSessionEngine {
       session.marketplaceReplyEnquiryId = enquiryId;
       session.step = 'AWAITING_P2P_SELLER_REPLY';
       await this.saveSession(waId, session);
-      return { text: 'What would you like to reply to the buyer? Keep all payment arrangements with authorised providers.' };
+      return { text: 'What would you like to reply to the buyer? Do not share contact details; all payments must use TradeSafe escrow.' };
     }
 
     if (session.step === 'AWAITING_P2P_SELLER_REPLY') {
@@ -5664,7 +5664,7 @@ export class WhatsAppSessionEngine {
       session.marketplaceEnquiryListingId = listingId;
       session.step = 'AWAITING_P2P_ENQUIRY_MESSAGE';
       await this.saveSession(waId, session);
-      return { text: 'What would you like to ask the seller? Do not include banking details, OTPs or passwords.' };
+      return { text: 'What would you like to ask the seller? Do not include phone numbers, email addresses, banking details, OTPs or passwords.' };
     }
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
