@@ -268,6 +268,7 @@ test('Core 2.0 default runtime exposes only its twenty implemented capability do
     'business.administration',
     'business.registration',
     'clarification',
+    'commerce.delivery',
     'commerce.food',
     'commerce.retail',
     'conversation',
@@ -304,7 +305,11 @@ test('Core 2.0 default runtime exposes only its twenty implemented capability do
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('SMALL_TALK_GREETING').supportedIntents, ['SMALL_TALK_GREETING', 'RESUME_SAVED_TASK']);
   assert.equal(runtime.capabilityRegistry.getByIntent('OTHER').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('OTHER').supportedIntents, ['OTHER']);
-  assert.equal(disabled.length, 6);
+  assert.equal(disabled.length, 5);
+  assert.equal(runtime.capabilityRegistry.getByIntent('GIFT_OR_DELIVERY_TO_OTHER').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('GIFT_OR_DELIVERY_TO_OTHER').supportedIntents, ['GIFT_OR_DELIVERY_TO_OTHER']);
+  assert.equal(typeof runtime.taskAdapters['commerce.delivery'].start, 'function',
+    'recipient delivery requests must be accepted and prepared while courier-provider access is pending');
   assert.equal(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY').supportedIntents, ['PERSONAL_MEMORY']);
   assert.equal(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY_MANAGEMENT').supportedIntents.includes('PERSONAL_MEMORY_MANAGEMENT'), false,
