@@ -37,6 +37,8 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
   assert.equal(report.intentGateChecks.workerFailsClosedOnCoreFailure, true);
   assert.equal(report.intentGateChecks.workerTypedInteractionsFailClosedOnCoreFailure, true,
     'button and location messages must not bypass the Core failure gate');
+  assert.equal(report.intentGateChecks.sessionHasNoRetiredRawEscrowRelease, true,
+    'retired escrow release must not be reachable from raw text or stale buttons');
   assert.equal(report.intentGateChecks.workerDoesNotPersistSessionOrCandidateStateBeforeCore, true);
   assert.equal(report.intentGateChecks.workerCandidateHydrationIsNotPhraseGated, true);
   assert.equal(report.intentGateChecks.workerDocumentIntakeAfterCoreGate, true);
