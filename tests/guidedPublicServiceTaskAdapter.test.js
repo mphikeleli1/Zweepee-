@@ -165,6 +165,19 @@ test('public-service adapter reconciles a completed journey if task preparation 
   assert.equal((await journeyStore.get(task.actorId, journey.journeyId)).status, 'COMPLETED');
 });
 
+test('public-service adapter does not create a journey for a cancelled task', async () => {
+  const task = { ...tenderTask(), status: 'CANCELLED', version: 2 };
+  const journeys = makeJourneyStore();
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore: makeTaskStore(task), journeyStore: journeys,
+    capabilityId: 'public.procurement', intentGuideMap: { PUBLIC_TENDERS: 'TENDERS' }
+  });
+  const result = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PUBLIC_SERVICE_TASK_NOT_STARTABLE');
+  assert.equal(await journeys.get(task.actorId, 'guided-public-service-' + task.taskId), null);
+});
+
 test('public-service adapter rejects cross-capability and unsupported task execution', async () => {
   const task = tenderTask();
   const adapter = createGuidedPublicServiceTaskAdapter({
