@@ -124,8 +124,8 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
       for (const key of ['givenName', 'familyName', 'email', 'mobile', 'idNumber', 'idType', 'idCountry']) {
         if (!safeText(user[key], 300)) throw new TypeError('TRADESAFE_USER_' + key.toUpperCase() + '_REQUIRED');
       }
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(user.email) ||
-          !/^\\+?[0-9][0-9\\s()-]{7,24}$/.test(user.mobile) ||
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email) ||
+          !/^\+?[0-9][0-9\s()-]{7,24}$/.test(user.mobile) ||
           !['ID','PASSPORT'].includes(user.idType) || !/^[A-Z]{2,3}$/.test(user.idCountry) ||
           !/^[A-Za-z0-9/-]{5,40}$/.test(user.idNumber)) {
         throw new TypeError('TRADESAFE_USER_DETAILS_INVALID');
