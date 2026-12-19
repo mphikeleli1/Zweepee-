@@ -1493,8 +1493,25 @@ const worker = {
             const started = await setupRequest({ action: 'begin' });
             if (!started.ok) throw new Error('PERSONAL_VAULT_SETUP_COULD_NOT_START');
             await transportAdapter.sendMessage(sender, {
-              text: 'Welcome to mrAI. Your personal memory is ready to set up. When you confirm your PIN, memory turns on. mrAI will keep useful non-sensitive details you share and verified activity from connected services, so I can connect the dots and spot opportunities. Your memory is private to your account.\n\nChoose a private 6-digit PIN. Do not use your bank card PIN. Reply with six digits.'
+              text: 'Welcome to mrAI. Your private vault can remember useful details you choose to share and confirmed activity from services you use. This helps you avoid repeating yourself and lets mrAI spot relevant opportunities. Your records are private to you.\n\nDo you agree to mrAI saving these memories in your encrypted vault? Reply I AGREE or NOT NOW. You can change this later.'
             });
+          } else if (vaultStatus.setupStep === 'CONSENT') {
+            const choice = typedPin.toUpperCase();
+            if (!['I AGREE', 'NOT NOW'].includes(choice)) {
+              await transportAdapter.sendMessage(sender, { text: 'Please reply I AGREE to switch on personal memory, or NOT NOW to keep memory off. You can change this later.' });
+            } else {
+              const action = choice === 'I AGREE' ? 'accept_memory_consent' : 'decline_memory_consent';
+              const decision = await setupRequest({ action });
+              if (decision.ok) {
+                await transportAdapter.sendMessage(sender, {
+                  text: choice === 'I AGREE'
+                    ? 'Thank you. Now choose a private 6-digit PIN to protect your vault. Do not use your bank card PIN.'
+                    : 'No problem. I will keep personal memory off. You can still use mrAI. Choose a private 6-digit PIN to protect your account settings, or continue when prompted.'
+                });
+              } else {
+                await transportAdapter.sendMessage(sender, { text: 'I could not save that choice. Please try again.' });
+              }
+            }
           } else if (vaultStatus.setupStep === 'CREATE_PIN') {
             if (!/^\d{6}$/.test(typedPin)) {
               await transportAdapter.sendMessage(sender, { text: 'Please choose a private 6-digit PIN and send only the six digits. Do not use your bank card PIN.' });
@@ -1515,7 +1532,9 @@ const worker = {
               const result = confirmed.ok ? await confirmed.json() : null;
               if (result?.success && result.enabled) {
                 await transportAdapter.sendMessage(sender, {
-                  text: '✅ Your personal vault is ready. All memory areas are switched on. mrAI can now keep useful details from completed services and build on them over time, helping connect the dots and spot relevant opportunities.\n\nWhat would you like to do first?'
+                  text: result.enabled
+                    ? '✅ Your private vault is ready. Personal memory is switched on. mrAI can now remember useful details and confirmed activity, and build on them over time. You remain in control.\n\nWhat would you like to do first?'
+                    : '✅ Your PIN is set. Personal memory is off, as requested. You can switch it on later in WhatsApp.\n\nWhat would you like to do first?'
                 });
               } else if (confirmed.status === 503) {
                 await transportAdapter.sendMessage(sender, {
@@ -1536,12 +1555,6 @@ const worker = {
           }
           return await inboundResponse(JSON.stringify({ success: true, handled: 'personal-vault-pin-setup' }), {
             headers: { 'Content-Type': 'application/json' }
-          });
-        }
-        if (vaultStatus?.enabled !== true) {
-          await transportAdapter.sendMessage(sender, { text: 'Your personal vault is not ready yet. Nothing has been started. Please try again shortly.' });
-          return await inboundResponse(JSON.stringify({ success: false, handled: 'personal-vault-not-enabled' }), {
-            status: 503, headers: { 'Content-Type': 'application/json' }
           });
         }
         let menuImageExtractionFailure = null;
