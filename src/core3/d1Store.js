@@ -65,6 +65,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
     const decrypted = await decryptInboundPayload(row.plan_json, encryptionSecret);
     if (!decrypted) throw new Error("CORE3_PLAN_DECRYPTION_FAILED");
+    if (!decrypted || !Array.isArray(decrypted.tasks) || !decrypted.tasks.length) throw new Error("CORE3_PLAN_CONTENT_INVALID");
     const sealed = await sealPlan(decrypted);
     if (sealed.hash !== row.plan_hash) throw new Error("CORE3_PLAN_HASH_VERIFICATION_FAILED");
     const taskRows = await db.prepare(`SELECT task_id,task_hash,task_order FROM core_v3_plan_tasks
@@ -138,7 +139,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         JOIN whatsapp_inbound_events e ON e.provider=p.provider AND e.message_id=p.message_id
         WHERE p.provider=? AND p.message_id=? AND p.actor_id=? AND p.plan_hash=?
           AND e.status='PROCESSING' AND e.processing_token=?`)
-        .bind(event.provider,event.eventId,event.actorId,task.taskId,index,task.capability.id,
+        .bind(event.provider,event.eventId,actorDigest,task.taskId,index,task.capability.id,
           task.capability.version,task.intent,taskHash,encryptedTask,createdAt,createdAt,
           event.provider,event.eventId,actorDigest,durablePlan.planHash,event.claimToken));
     }
