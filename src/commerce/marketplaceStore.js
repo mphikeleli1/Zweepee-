@@ -11,9 +11,11 @@ const fail = (code) => ({ ok: false, code });
 const validActor = (value) => typeof value === 'string' && value.trim().length >= 5 && value.length <= 160;
 const validPrice = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 1000000000000;
 
-async function actorHash(actorId) {
-  const bytes = new TextEncoder().encode('mrAI:marketplace-actor:v1:' + actorId);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+async function actorHash(actorId, secret) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const digest = await crypto.subtle.sign('HMAC', key,
+    new TextEncoder().encode('mrAI:marketplace-actor:v1:' + actorId));
   return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('');
 }
 
@@ -61,7 +63,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
           !fields.description || !validPrice(priceCents)) return fail('MARKETPLACE_LISTING_INVALID');
       const listingId = 'MPL-' + crypto.randomUUID();
       const createdAt = now();
-      const sellerHash = await actorHash(actorId);
+      const sellerHash = await actorHash(actorId, encryptionSecret);
       const record = { actorId };
       const recordJson = await seal(record, encryptionSecret, 'marketplace:list:' + listingId);
       if (!recordJson) return fail('MARKETPLACE_ENCRYPTION_FAILED');
@@ -83,7 +85,8 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       const categoryFilter = clean(category, 80).toLowerCase();
       if (maxPriceCents !== undefined && !validPrice(maxPriceCents)) return fail('MARKETPLACE_PRICE_FILTER_INVALID');
       const safeLimit = Number.isInteger(limit) ? Math.min(20, Math.max(1, limit)) : 8;
-      const tokens = q.split(/\s+/).filter((token) => token.length >= 2).slice(0, 6);
+      const ignored = new Set(['looking','searching','find','buy','used','second','hand','me','for','a','an','the','please','want','need','get','show','some','any','item']);
+      const tokens = q.split(/\s+/).filter((token) => token.length >= 2 && !ignored.has(token)).slice(0, 6);
       const clauses = [`status='ACTIVE'`, 'expires_at > ?'];
       const values = [now()];
       for (const token of tokens) {
@@ -107,7 +110,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
 
     async listSellerListings({ actorId, includeInactive = false } = {}) {
       if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
-      const hash = await actorHash(actorId);
+      const hash = await actorHash(actorId, encryptionSecret);
       try {
         const result = await db.prepare(`SELECT listing_id,title,category,condition_label,price_cents,suburb,description,status,created_at,expires_at
           FROM marketplace_listings WHERE seller_hash=? ${includeInactive ? '' : "AND status='ACTIVE'"}
@@ -121,7 +124,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
     async updateListingStatus({ actorId, listingId, status } = {}) {
       if (!validActor(actorId) || typeof listingId !== 'string' ||
           !['ACTIVE','SOLD','WITHDRAWN'].includes(status)) return fail('MARKETPLACE_STATUS_REQUEST_INVALID');
-      const hash = await actorHash(actorId);
+      const hash = await actorHash(actorId, encryptionSecret);
       try {
         const result = await db.prepare(`UPDATE marketplace_listings SET status=?,updated_at=?
           WHERE listing_id=? AND seller_hash=? AND status IN ('ACTIVE','SOLD','WITHDRAWN')`)
@@ -137,7 +140,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       if (!validActor(actorId) || typeof listingId !== 'string' || listingId.length > 128) return fail('MARKETPLACE_ENQUIRY_INVALID');
       const body = clean(message, 1000);
       if (!body) return fail('MARKETPLACE_ENQUIRY_MESSAGE_REQUIRED');
-      const buyerHash = await actorHash(actorId);
+      const buyerHash = await actorHash(actorId, encryptionSecret);
       try {
         const listing = await db.prepare(`SELECT listing_id,seller_hash,status,title FROM marketplace_listings
           WHERE listing_id=? AND status='ACTIVE' AND expires_at>?`).bind(listingId,now()).first();
@@ -159,7 +162,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
 
     async listSellerEnquiries({ actorId } = {}) {
       if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
-      const hash = await actorHash(actorId);
+      const hash = await actorHash(actorId, encryptionSecret);
       try {
         const result = await db.prepare(`SELECT enquiry_id,listing_id,status,record_json,created_at
           FROM marketplace_enquiries WHERE seller_hash=? ORDER BY created_at DESC LIMIT 50`).bind(hash).all();
@@ -180,7 +183,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       if (!validActor(actorId) || typeof enquiryId !== 'string') return fail('MARKETPLACE_REPLY_INVALID');
       const text = clean(reply,1000);
       if (!text) return fail('MARKETPLACE_REPLY_REQUIRED');
-      const hash = await actorHash(actorId);
+      const hash = await actorHash(actorId, encryptionSecret);
       try {
         const row = await db.prepare(`SELECT record_json,status FROM marketplace_enquiries
           WHERE enquiry_id=? AND seller_hash=?`).bind(enquiryId,hash).first();
@@ -199,7 +202,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
 
     async listBuyerEnquiries({ actorId } = {}) {
       if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
-      const hash = await actorHash(actorId);
+      const hash = await actorHash(actorId, encryptionSecret);
       try {
         const result = await db.prepare(`SELECT enquiry_id,listing_id,status,record_json,created_at
           FROM marketplace_enquiries WHERE buyer_hash=? ORDER BY created_at DESC LIMIT 50`).bind(hash).all();
