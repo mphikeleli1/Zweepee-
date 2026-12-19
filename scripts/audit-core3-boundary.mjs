@@ -46,6 +46,17 @@ export async function collectCore3BoundaryAudit() {
     workerBlocksCanaryBeforeLegacySession: worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") >= 0 &&
       worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") < worker.indexOf("const sessionEngine = new WhatsAppSessionEngine"),
     workerCanaryFailsClosedUntilRuntimeWired: worker.includes("CORE3_RUNTIME_NOT_READY"),
+    workerCanaryGatePrecedesTypingAndMediaWork: worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") >= 0 &&
+      worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") < worker.indexOf("Acknowledge receipt immediately with WhatsApp's native typing indicator") &&
+      worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") < worker.indexOf("Voice notes: transcribe"),
+    workerCanary503PreservesRetryableInboundClaim: (() => {
+      const gate = worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))");
+      const end = worker.indexOf("const sessionEngine = new WhatsAppSessionEngine", gate);
+      const block = gate >= 0 && end > gate ? worker.slice(gate, end) : "";
+      return block.includes("failWhatsAppInboundEvent(") &&
+        block.includes("inboundEventClaim?.token, true, 'CORE3_RUNTIME_NOT_READY'") &&
+        !block.includes("inboundResponse(");
+    })(),
     workerHasNoCore2InterpretationBridge: !worker.includes("interpretWhatsAppWithCore"),
     core3RequiresValidatedEnvelope: core3.includes("isValidatedInterpretation"),
     core3RequiresClaimOwnership: core3.includes("claims.assertOwned(event)"),
