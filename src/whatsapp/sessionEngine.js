@@ -2627,6 +2627,13 @@ export class WhatsAppSessionEngine {
     // Exact confirmation/cancellation is state-bound to the pending deletion request.
     const vaultPendingControlAuthorized = !!vaultSession.pendingVaultRecordDeletion &&
       (vaultCancel || vaultDeleteConfirm);
+    const vaultIntentRequested = vaultInterpretation?.ok === true &&
+      (vaultInterpretation.interpretation?.tasks || []).some(task =>
+        task.intent === 'PERSONAL_VAULT' && task.confidence >= 0.82
+      );
+    const vaultActionRecognized = vaultSetupCommand || vaultCommand || vaultConsentOn ||
+      vaultConsentOff || !!vaultRecordMatch || vaultExportCommand || vaultHistoryCommand ||
+      !!vaultCorrectMatch || vaultDeleteCommand || vaultDeleteConfirm || vaultCancel;
 
     if (this.vaultPinGuard && !vaultSession.vaultPinOnboardingChecked &&
         !hasInterruptibleSessionJourney(vaultSession)) {
@@ -2720,6 +2727,13 @@ export class WhatsAppSessionEngine {
         const result = await this.personalRecordStore.add(waId, { type, description, amountCents, currency: 'ZAR', evidence: 'USER_REPORTED', source: 'WhatsApp user message' });
         return { text: result.ok ? 'Saved as *information you reported*. This is not proof that a payment happened.' : result.code === 'RECORDING_NOT_ENABLED' ? 'Activity recording is off. Say “turn on my memory” if you want me to save these records.' : 'I could not save that record. Please check the wording and try again.' };
       }
+    }
+
+    if (vaultIntentRequested && !vaultTaskAuthorized && !vaultPendingControlAuthorized) {
+      return { text: 'I can help with your Vault, but this request is mixed with another task. Please send the Vault request separately so I do not change the wrong information.' };
+    }
+    if (vaultTaskAuthorized && !vaultActionRecognized) {
+      return { text: 'I understood that you want to manage your personal Vault, but I could not safely identify the exact action. You can currently view records, record activity, review financial history, correct or export records, pause memory, or request deletion.' };
     }
 
     if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
