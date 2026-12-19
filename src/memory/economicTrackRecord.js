@@ -17,11 +17,11 @@ export function normaliseEconomicEvent(input, { now = Date.now() } = {}) {
   const sourceType = clean(input.sourceType).toUpperCase();
   const currency = clean(input.currency || 'ZAR').toUpperCase();
   const amountMinor = input.amountMinor;
-  const occurredAt = input.occurredAt;
+  const occurredAt = input.occurredAt === undefined ? null : input.occurredAt;
   if (!EVENT_TYPES.has(eventType) || !SOURCE_TYPES.has(sourceType) ||
       !/^[A-Z]{3}$/.test(currency) || !(amountMinor === null || amountMinor === undefined || Number.isSafeInteger(amountMinor)) ||
       (amountMinor !== null && amountMinor !== undefined && (amountMinor < 0 || amountMinor > 9_000_000_000_000)) ||
-      !validDate(occurredAt) || occurredAt > now + 24 * 60 * 60 * 1000) {
+      (occurredAt !== null && (!validDate(occurredAt) || occurredAt > now + 24 * 60 * 60 * 1000))) {
     return { ok: false, code: 'EVENT_INVALID' };
   }
   const dueAt = input.dueAt === undefined || input.dueAt === null ? null : input.dueAt;
@@ -77,22 +77,30 @@ export function createEconomicTrackRecord({ memoryStore, now = () => Date.now() 
   if (!memoryStore || typeof memoryStore.remember !== 'function' || typeof memoryStore.list !== 'function') {
     throw new TypeError('MRAI_PERSONAL_MEMORY_STORE_REQUIRED');
   }
+    async function saveEvent(actor, input, sourceType, sourceRef) {
+    const trustedInput = { ...input, sourceType, sourceRef };
+    const parsed = normaliseEconomicEvent(trustedInput, { now: now() });
+    if (!parsed.ok) return parsed;
+    const event = parsed.event;
+    return memoryStore.remember(actor, {
+      category: 'economic_activity',
+      statement: eventStatement(event),
+      sourceType: sourceType === 'USER_DECLARED' ? 'WHATSAPP_MESSAGE' : 'CONNECTED_SERVICE',
+      sourceRef: event.sourceRef,
+      status: event.evidenceStatus === 'PROVIDER_CONFIRMED' ? 'SYSTEM_VERIFIED' : 'USER_PROVIDED',
+      attributes: { economicEvent: event }
+    });
+  }
   return Object.freeze({
-    async record(actor, input, { sourceType = 'USER_DECLARED', sourceRef = null } = {}) {
-      const trustedInput = { ...input, sourceType, sourceRef: sourceRef ?? input?.sourceRef };
-      const parsed = normaliseEconomicEvent(trustedInput, { now: now() });
-      if (!parsed.ok) return parsed;
-      const event = parsed.event;
-      return memoryStore.remember(actor, {
-        category: 'economic_activity',
-        statement: eventStatement(event),
-        sourceType: event.sourceType === 'USER_DECLARED' ? 'WHATSAPP_MESSAGE'
-          : event.sourceType === 'DOCUMENT_SUPPLIED' ? 'USER_UPLOAD' : 'CONNECTED_SERVICE',
-        sourceRef: event.sourceRef,
-        status: event.evidenceStatus === 'PROVIDER_CONFIRMED' ? 'SYSTEM_VERIFIED'
-          : event.evidenceStatus === 'DOCUMENT_SUPPLIED' ? 'USER_PROVIDED' : 'USER_PROVIDED',
-        attributes: { economicEvent: event }
-      });
+    async record(actor, input, { sourceRef = null } = {}) {
+      // Natural-language capture is always self-reported. Never accept an
+      // evidence level or provider source from extracted text or caller options.
+      return saveEvent(actor, input, 'USER_DECLARED', sourceRef);
+    },
+    async recordFromTrustedProvider(actor, input, { sourceRef } = {}) {
+      // Reserved for authenticated, server-side provider settlement paths.
+      if (!clean(sourceRef)) return { ok: false, code: 'TRUSTED_SOURCE_REFERENCE_REQUIRED' };
+      return saveEvent(actor, input, 'PAYMENT_PROVIDER', sourceRef);
     },
     async profile(actor, limit = 100) {
       const memories = await memoryStore.list(actor, limit);
