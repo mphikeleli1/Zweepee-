@@ -29,7 +29,6 @@ import { createConversationAdapter } from './adapters/conversationAdapter.js';
 import { createClarificationAdapter } from './adapters/clarificationAdapter.js';
 import { createProjectManagementReadAdapter } from './adapters/projectManagementReadAdapter.js';
 import { createD1ProjectApplicationService } from './projects/d1ProjectApplicationService.js';
-import { createD1ProjectWorkspaceAuthority } from './projects/d1ProjectWorkspaceAuthority.js';
 
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { createGuidedDisputeTaskAdapter } from './adapters/guidedDisputeTaskAdapter.js';
