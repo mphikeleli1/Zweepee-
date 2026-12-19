@@ -42,6 +42,10 @@ export async function collectCore3BoundaryAudit() {
     workerImportsCore3Runtime: /from ['"]\.\/core3\/runtime\.js['"]/.test(worker),
     workerCreatesCore3Runtime: worker.includes("createCore3Runtime("),
     workerInvokesCore3ForInbound: /core3Runtime\.handleInbound\(/.test(worker),
+    workerImportsExactActorRolloutGate: worker.includes("isCore3ActorEnabled") && worker.includes("./core3/rollout.js"),
+    workerBlocksCanaryBeforeLegacySession: worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") >= 0 &&
+      worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") < worker.indexOf("const sessionEngine = new WhatsAppSessionEngine"),
+    workerCanaryFailsClosedUntilRuntimeWired: worker.includes("CORE3_RUNTIME_NOT_READY"),
     workerHasNoCore2InterpretationBridge: !worker.includes("interpretWhatsAppWithCore"),
     core3RequiresValidatedEnvelope: core3.includes("isValidatedInterpretation"),
     core3RequiresClaimOwnership: core3.includes("claims.assertOwned(event)"),
