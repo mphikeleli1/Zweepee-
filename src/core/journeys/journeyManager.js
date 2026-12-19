@@ -102,19 +102,21 @@ export async function interruptJourney(store, { actorId, journeyId, interrupting
   }
 }
 
-export async function resumeJourney(store, { actorId, journeyId, resumingTaskId }, now = Date.now()) {
+export async function resumeJourney(store, { actorId, journeyId, resumingTaskId, actorInitiated = false }, now = Date.now()) {
   const found = await getJourney(store, actorId, journeyId);
   if (!found.ok) return found;
   const current = found.journey;
   if (current.status !== PARKED) return fail('JOURNEY_NOT_PARKED');
-  if (current.interruptedByTaskId && resumingTaskId !== current.interruptedByTaskId) {
+  if (current.interruptedByTaskId && resumingTaskId !== current.interruptedByTaskId && actorInitiated !== true) {
     return fail('JOURNEY_RESUME_OWNER_MISMATCH');
   }
+  if (typeof resumingTaskId !== 'string' || !resumingTaskId.trim()) return fail('INVALID_RESUME_TASK');
 
   const next = {
     ...current,
     status: ACTIVE,
     interruptedByTaskId: null,
+    lastResumedByTaskId: resumingTaskId,
     version: current.version + 1,
     updatedAt: now
   };

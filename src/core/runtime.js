@@ -91,7 +91,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
-  const conversation = createConversationAdapter({ taskStore });
+  const conversation = createConversationAdapter({ taskStore, journeyStore });
 
 
   // Source-backed public-service preparation only. These adapters collect

@@ -9,10 +9,12 @@ Audit basis: repository source at the current Core 2.0 integration head.
 
 - The canonical interpretation schema contains 53 intents.
 - The deterministic intent-to-capability registry maps those intents to 26 capability domains.
-- The runtime now has fourteen built-in capability domain registrations (thirteen distinct adapter instances because candidate CV and employment share one adapter):
+- The runtime now has fifteen built-in capability domain registrations (fourteen distinct adapter instances because candidate CV and employment share one adapter):
   - `employment.candidate` and `employment.cv` → candidate-facing employment task adapter
   - `commerce.food` and `commerce.retail` → public click-and-collect discovery adapters
   - `business.administration` → read-only back-office adapter
+  - `profile.personal_details` → actor-bound, read-only basic profile view
+  - `conversation` → greeting plus explicit resume of one Core-owned parked journey
   - `public.procurement` → source-backed tender preparation
   - `services.sa_administration` → Home Affairs, SASSA, NSFAS, SARS, municipal and generic government-service navigation guides
   - `services.legal_navigation` → legal-service navigation/intake guide only
@@ -21,43 +23,15 @@ Audit basis: repository source at the current Core 2.0 integration head.
   - `travel.booking` → accommodation preparation guide only
   - `services.insurance_navigation` → FSCA financial-services provider verification and complaint-preparation guide only
   - `education.applications` → school, university, TVET and post-school application preparation guide only
-- Therefore, 14 of 26 capability domains have a built-in adapter registration. The remaining 12 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
-- The guided public-service, financial-referral and education adapters use the source-backed `heavyweightGuides` catalogue and Core's encrypted D1 task/journey stores. They ask one bounded question at a time and prepare an information/checklist record with the official destination. They do not determine eligibility, give legal/medical/tax advice, access government accounts, submit applications or claim that a filing has been lodged.
+- Therefore, 15 of 26 capability domains have a built-in adapter registration. The remaining 11 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
+- The conversation resume adapter restores only one actor-owned Core `PARKED` journey. It preserves that journey's exact pending question, reconciles a retry after the journey transition, and fails closed if multiple saved journeys require the user to choose. Legacy KV/session checkpoints are not migrated by this adapter.
+- The public-service, financial-referral and education adapters use source-backed guides and Core's encrypted D1 task/journey stores. They ask one bounded question at a time and prepare an information/checklist record with the official destination. They do not determine eligibility, give legal/medical/tax advice, access government accounts, submit applications or claim that a filing has been lodged.
 - Adapter registration is not proof that every feature within a domain is production-complete. Food and retail adapters still cover discovery/preparation, not full legacy ordering, delivery, payment and fulfilment. Employment adapters do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
 - Runtime availability is derived from the adapter's exact `supportedIntents` allowlist. Domains without a registered adapter are marked `DISABLED`; a catalogue entry alone never makes a capability executable.
 
-The 26 capability domains are:
-
-- `business.administration`
-- `business.registration`
-- `clarification`
-- `commerce.delivery`
-- `commerce.food`
-- `commerce.marketplace`
-- `commerce.retail`
-- `commerce.trades`
-- `conversation`
-- `education.applications`
-- `employment.candidate`
-- `employment.cv`
-- `memory.personal_vault`
-- `payments`
-- `privacy.account_management`
-- `productivity.work_assistant`
-- `profile.personal_details`
-- `public.procurement`
-- `services.health_navigation`
-- `services.insurance_navigation`
-- `services.legal_navigation`
-- `services.sa_administration`
-- `transport.ground`
-- `travel.booking`
-- `trust.disputes`
-- `work.project-management`
-
 ### Typed inbound modalities
 
-- The Core typed inbound coordinator supports contracts for `BUTTON`, `LOCATION`, `AUDIO`, `DOCUMENT` and `IMAGE`.
+- The Core typed inbound coordinator supports contracts for `BUTTON`, `LOCATION`, `AUDIO`, `DOCUMENT`, `IMAGE`, `VIDEO` and `STICKER`.
 - The runtime accepts explicitly supplied modality adapters, but does not register built-in modality adapters by default.
 - Consequently, the typed Core coordinator fails closed with `INBOUND_MODALITY_ADAPTER_UNAVAILABLE` for these modalities until a deterministic adapter is supplied and tested.
 - Production media preprocessing and provider-specific handling must be preserved and moved behind reviewed Core-owned boundaries before typed ingress cutover. Do not treat the typed envelope schema as proof that those modalities are already wired.
@@ -216,7 +190,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `conversation`
 - Intents: `RESUME_SAVED_TASK`, `SMALL_TALK_GREETING`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes (limited; greeting and Core-owned parked-journey resume only)
 
   - `platform.conversation_ux_and_state` — Language, text polish, AI optimisation, shared state and routing support (FOUNDATIONAL_PLATFORM_CAPABILITY)
     - Legacy modules: `src/lib/aiOptimizer.js`, `src/lib/i18n.js`, `src/lib/money.js`, `src/lib/pricing.js`, `src/lib/router.js`, `src/lib/stateMachine.js`, `src/lib/textPolish.js`

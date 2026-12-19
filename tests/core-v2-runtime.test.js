@@ -284,6 +284,8 @@ test('Core 2.0 default runtime exposes only its fifteen implemented capability d
   assert.equal(defaultDomains.length, 26);
   assert.equal(runtimeDomains.length, 26);
   assert.deepEqual(registered, expectedRegistered);
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('RESUME_SAVED_TASK').supportedIntents, ['SMALL_TALK_GREETING', 'RESUME_SAVED_TASK']);
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('SMALL_TALK_GREETING').supportedIntents, ['SMALL_TALK_GREETING', 'RESUME_SAVED_TASK']);
   assert.equal(disabled.length, 11);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
