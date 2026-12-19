@@ -63,10 +63,11 @@ export class ExecutionService {
     this.idFactory = idFactory || (() => crypto.randomUUID());
   }
 
-  async prepare({ userId, provider, domain, action, input, accountId }) {
+  async prepare({ userId, provider, domain, action, input, accountId, executionId = null }) {
     userId = requiredString(userId, 'userId');
     action = requiredString(action, 'action');
     if (!EXECUTION_DOMAINS.includes(domain)) throw new Error('UNSUPPORTED_DOMAIN');
+    if (executionId !== null) executionId = requiredString(executionId, 'executionId');
     const connector = this.registry.resolve(provider, domain);
     const prepared = record(await connector.adapter.prepare(record(input), {
       userId, provider, domain, action, accountId
@@ -74,12 +75,35 @@ export class ExecutionService {
     const preview = record(prepared.preview);
     if (!prepared.operation || typeof prepared.operation !== 'object') throw new Error('CONNECTOR_PREPARE_MISSING_OPERATION');
     const now = this.clock();
+    const id = executionId || this.idFactory();
     const item = {
-      id: this.idFactory(), userId, provider, domain, action, accountId: accountId || prepared.accountId || input.email || null,
+      id, userId, provider, domain, action, accountId: accountId || prepared.accountId || input.email || null,
       state: EXECUTION_STATES.PREPARED, previewVersion: 1, preview, operation: prepared.operation,
       createdAt: now, updatedAt: now, submission: null, evidence: null, errorCode: null
     };
-    await this.store.create(item);
+    const matchesExisting = (existing) => !!existing &&
+      existing.userId === userId && existing.provider === provider &&
+      existing.domain === domain && existing.action === action &&
+      (existing.accountId || null) === (item.accountId || null) &&
+      JSON.stringify(existing.preview) === JSON.stringify(preview) &&
+      JSON.stringify(existing.operation) === JSON.stringify(prepared.operation);
+    if (executionId !== null) {
+      const existing = await this.store.get(id);
+      if (existing) {
+        if (!matchesExisting(existing)) throw new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+        return this.#public(existing);
+      }
+    }
+    try {
+      await this.store.create(item);
+    } catch (error) {
+      if (executionId !== null) {
+        const existing = await this.store.get(id);
+        if (matchesExisting(existing)) return this.#public(existing);
+        if (existing) throw new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+      }
+      throw error;
+    }
     return this.#public(item);
   }
 
