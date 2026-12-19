@@ -11,15 +11,15 @@ test("Core 3 resolves older actor operations under the sender fence before new w
     claims:{assertOwned:async()=>calls.push("claim")},
     senderLocks:{assertOwned:async()=>calls.push("fence")},
     executor:{
-      reconcilePending:async(limit,scope)=>{calls.push(["reconcile",limit,scope]);return {scanned:1,results:[]};},
-      dispatchPending:async(limit,scope)=>{calls.push(["dispatch",limit,scope]);return {scanned:1,results:[]};}
+      reconcilePending:async(limit,scope)=>{calls.push(["reconcile",limit,scope.actorId,typeof scope.assertOwned]);return {scanned:1,results:[]};},
+      dispatchPending:async(limit,scope)=>{calls.push(["dispatch",limit,scope.actorId,typeof scope.assertOwned]);return {scanned:1,results:[]};}
     }
   });
   assert.equal(result.ready,true);
   assert.deepEqual(calls,[
     "claim","fence",
-    ["reconcile",10,{actorId:event.actorId}],
-    ["dispatch",10,{actorId:event.actorId}],
+    ["reconcile",10,event.actorId,"function"],
+    ["dispatch",10,event.actorId,"function"],
     "fence"
   ]);
 });
