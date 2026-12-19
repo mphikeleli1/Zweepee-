@@ -41,14 +41,14 @@ const identity={provider:"GREEN_API",eventId:"event-1",actorId:"actor-1",operati
 
 test("Core 3 executor checks exact capability version before claiming",async()=>{
   const {executor,calls}=setup({operation:{capabilityVersion:"9.9.9"}});
-  const result=await executor.execute(identity);
+  const result=await executor.execute(identity,{assertOwned:async()=>true});
   assert.equal(result.code,"CAPABILITY_VERSION_UNAVAILABLE");
   assert.deepEqual(calls,[]);
 });
 
 test("Core 3 executor never claims an unhealthy capability",async()=>{
   const {executor,calls}=setup({capability:{health:async()=>({ready:false,code:"OFFLINE"})}});
-  const result=await executor.execute(identity);
+  const result=await executor.execute(identity,{assertOwned:async()=>true});
   assert.equal(result.code,"OFFLINE");
   assert.deepEqual(calls,[]);
 });
@@ -59,7 +59,7 @@ test("Core 3 executor passes stable idempotency identity and persists completion
     received=context;
     return {ok:true,providerReference:"provider-1"};
   }});
-  const result=await executor.execute(identity);
+  const result=await executor.execute(identity,{assertOwned:async()=>true});
   assert.equal(result.status,"COMPLETED");
   assert.equal(received.idempotencyKey,identity.operationKey);
   assert.equal(received.leaseToken,"lease-1");
@@ -68,14 +68,14 @@ test("Core 3 executor passes stable idempotency identity and persists completion
 
 test("Core 3 executor records uncertain provider outcomes and does not retry",async()=>{
   const {executor,calls}=setup({execute:async()=>{throw new Error("network timeout");}});
-  const result=await executor.execute(identity);
+  const result=await executor.execute(identity,{assertOwned:async()=>true});
   assert.equal(result.status,"RECOVERY_REQUIRED");
   assert.deepEqual(calls,["claim","uncertain"]);
 });
 
 test("Core 3 executor returns a completed result without executing twice",async()=>{
   const {executor,calls}=setup({operation:{status:"COMPLETED",result:{ok:true}}});
-  const result=await executor.execute(identity);
+  const result=await executor.execute(identity,{assertOwned:async()=>true});
   assert.equal(result.status,"COMPLETED");
   assert.equal(result.duplicate,true);
   assert.deepEqual(calls,[]);
@@ -83,7 +83,7 @@ test("Core 3 executor returns a completed result without executing twice",async(
 
 test("Core 3 bounded outbox dispatcher processes only listed durable operations",async()=>{
   const {executor}=setup();
-  const result=await executor.dispatchPending(5);
+  const result=await executor.dispatchPending(5,{actorId:"actor-1",assertOwned:async()=>true});
   assert.equal(result.scanned,0);
   assert.deepEqual(result.results,[]);
 });
@@ -96,7 +96,7 @@ test("Core 3 leaves unknown provider outcomes in recovery without retrying",asyn
     capability:{reconcile:async()=>({status:"UNKNOWN"})},
     execute:async()=>{executed=true;return {ok:true};}
   });
-  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
+  const result=await executor.reconcilePending(5,{actorId:"actor-1",assertOwned:async()=>true});
   assert.equal(result.scanned,1);
   assert.equal(result.results[0].status,"RECOVERY_REQUIRED");
   assert.equal(executed,false);
@@ -108,7 +108,7 @@ test("Core 3 marks an operation completed only after the provider confirms it",a
     recoveryPending:[identity],
     capability:{reconcile:async()=>({status:"COMPLETED",result:{ok:true,receipt:"R-1"}})}
   });
-  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
+  const result=await executor.reconcilePending(5,{actorId:"actor-1",assertOwned:async()=>true});
   assert.equal(result.results[0].status,"COMPLETED");
   assert.ok(calls.includes("reconciled-completed"));
   assert.ok(!calls.includes("claim"));
@@ -120,7 +120,7 @@ test("Core 3 requeues only when the provider confirms no side effect occurred",a
     recoveryPending:[identity],
     capability:{reconcile:async()=>({status:"NOT_EXECUTED",noSideEffectConfirmed:true})}
   });
-  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
+  const result=await executor.reconcilePending(5,{actorId:"actor-1",assertOwned:async()=>true});
   assert.equal(result.results[0].status,"PREPARED");
   assert.ok(calls.includes("requeued"));
   assert.ok(!calls.includes("claim"));
@@ -128,7 +128,7 @@ test("Core 3 requeues only when the provider confirms no side effect occurred",a
 
 test("Core 3 recovery dispatcher leaves unknown provider outcomes in recovery",async()=>{
   const {executor}=setup();
-  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
+  const result=await executor.reconcilePending(5,{actorId:"actor-1",assertOwned:async()=>true});
   assert.equal(result.scanned,0);
   assert.deepEqual(result.results,[]);
 });
@@ -155,7 +155,7 @@ test("Core 3 requeues only after the capability positively confirms no provider 
   });
   const registry=new Core3CapabilityRegistry([capability]);
   const executor=createCore3Executor({registry,store});
-  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
+  const result=await executor.reconcilePending(5,{actorId:"actor-1",assertOwned:async()=>true});
   assert.equal(result.results[0].status,"PREPARED");
   assert.equal(requeued,1);
 });
@@ -167,7 +167,7 @@ test("Core 3 recovery refuses an unscoped global lease promotion",async()=>{
 
 test("Core 3 recovery promotes crashed expired leases before scanning recoverable operations",async()=>{
   const {executor,calls}=setup();
-  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
+  const result=await executor.reconcilePending(5,{actorId:"actor-1",assertOwned:async()=>true});
   assert.equal(result.promotedExpiredLeases,2);
   assert.deepEqual(calls,["promote-expired:actor-1"]);
 });
