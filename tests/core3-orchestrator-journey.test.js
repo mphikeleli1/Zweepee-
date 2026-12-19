@@ -30,6 +30,7 @@ function fixture({ journeyAdapters } = {}) {
     senderLocks:{assertOwned:async()=>true},
     journeys:{
       load:async()=>summary,
+      findAdvance:async()=>null,
       get:async()=>record,
       advance:async(input)=>{calls.advances.push(input);return {status:"ACTIVE",version:5,questionId:"location"};}
     },
