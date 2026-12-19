@@ -299,15 +299,28 @@ export function createMarketplaceTransactionStore(db, {
           VALUES (?,?,?,?,?,?)`)
           .bind(listingId,transactionId,buyerHash,timestamp+ttlMs,timestamp,timestamp).run();
         if (!inserted.meta?.changes) {
-          const existing = await db.prepare('SELECT transaction_id,buyer_hash,expires_at FROM marketplace_listing_reservations WHERE listing_id=?')
+          const existing = await db.prepare('SELECT transaction_id,buyer_hash,expires_at,tradesafe_transaction_id FROM marketplace_listing_reservations WHERE listing_id=?')
             .bind(listingId).first();
           if (existing?.transaction_id === transactionId && existing?.buyer_hash === buyerHash) {
-            return { ok:true,transactionId,expiresAt:existing.expires_at,replay:true };
+            return { ok:true,transactionId,expiresAt:existing.expires_at,providerTransactionId:existing.tradesafe_transaction_id || null,replay:true };
           }
           return fail('MARKETPLACE_LISTING_RESERVED');
         }
         return { ok:true,transactionId,expiresAt:timestamp+ttlMs };
       } catch { return fail('MARKETPLACE_LISTING_RESERVATION_FAILED'); }
+    },
+
+    async recordTradeSafeReservation({ listingId, transactionId, providerTransactionId } = {}) {
+      if (typeof listingId !== 'string' || typeof transactionId !== 'string' ||
+          typeof providerTransactionId !== 'string' || !providerTransactionId.trim() ||
+          providerTransactionId.length > 128) return fail('MARKETPLACE_TRADESAFE_RESERVATION_REFERENCE_INVALID');
+      try {
+        const result = await db.prepare(`UPDATE marketplace_listing_reservations
+          SET tradesafe_transaction_id=?,updated_at=? WHERE listing_id=? AND transaction_id=?
+          AND (tradesafe_transaction_id IS NULL OR tradesafe_transaction_id=?)`)
+          .bind(providerTransactionId,now(),listingId,transactionId,providerTransactionId).run();
+        return result.meta?.changes ? {ok:true} : fail('MARKETPLACE_TRADESAFE_RESERVATION_REFERENCE_CONFLICT');
+      } catch { return fail('MARKETPLACE_TRADESAFE_RESERVATION_REFERENCE_SAVE_FAILED'); }
     },
 
     async releaseListingReservation({ listingId, transactionId } = {}) {
