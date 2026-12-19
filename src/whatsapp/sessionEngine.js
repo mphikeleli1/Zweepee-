@@ -5814,14 +5814,37 @@ export class WhatsAppSessionEngine {
     if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
       const listingId = String(text || '').trim().toUpperCase();
       if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Please send the listing ID shown in the search results.' };
-      if (!this.marketplaceTransactions || !this.marketplaceDeals || !this.marketplaceFulfillment ||
-          !this.env?.TRADESAFE_MARKETPLACE_AGENT_TOKEN_ID) {
-        return {text:'Secure marketplace checkout is not fully configured yet. No enquiry, escrow or payment has been created.'};
-      }
-      session.marketplacePurchaseDraft = {listingId,transactionId:'MPT-'+crypto.randomUUID()};
-      session.step = 'AWAITING_P2P_BUYER_SETUP';
+      session.marketplaceEnquiryListingId=listingId;
+      session.step='AWAITING_P2P_ENQUIRY_MESSAGE';
       await this.saveSession(waId,session);
-      return await this.continueMarketplaceBuyerSetup(waId,session);
+      return {text:'What would you like to ask the seller about this item? Keep the conversation on mrAI; phone numbers, email addresses and external contact details are blocked.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
+      const listingId=session.marketplaceEnquiryListingId;
+      const enquiry=await this.marketplaceStore?.createEnquiry({
+        actorId:waId,listingId,message:text,inboundEventId:this._currentInboundEventId || null
+      });
+      delete session.marketplaceEnquiryListingId;
+      session.step='STATE_IDLE';
+      await this.saveSession(waId,session);
+      if (!enquiry?.ok) return {text:enquiry?.code==='MARKETPLACE_CONTACT_DETAILS_BLOCKED'
+        ? 'Contact details are blocked. Please rewrite your question without phone numbers, email addresses or external links.'
+        : 'I could not send that enquiry ('+(enquiry?.code||'MARKETPLACE_UNAVAILABLE')+'). No transaction or payment was created.'};
+      let sellerNotified=false;
+      try {
+        if (enquiry.sellerActorId) {
+          await this.marketplaceTransport.sendMessage(enquiry.sellerActorId,{
+            text:'New buyer enquiry on your mrAI Marketplace listing.\nReference: '+enquiry.enquiryId+
+              '\nListing: '+listingId+'\nQuestion: '+String(text).trim()+
+              '\n\nOpen your seller inbox in mrAI and reply using the enquiry reference. Do not share contact details.'
+          });
+          sellerNotified=true;
+        }
+      } catch {}
+      return {text:'Your question has been sent to the seller. Enquiry reference: '+enquiry.enquiryId+
+        (sellerNotified?' The seller has been notified on WhatsApp.':' The seller can see it in their mrAI inbox.')+
+        ' No transaction or payment has been created. When the seller replies, mrAI will notify you.'};
     }
 
     if (session.step === 'AWAITING_P2P_BUYER_SETUP') {
