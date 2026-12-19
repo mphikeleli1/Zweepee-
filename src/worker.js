@@ -1334,7 +1334,7 @@ const worker = {
           });
         }
 
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, { ...env, WHATSAPP_PROVIDER_TYPE: providerType });
         if (senderLock) {
           sessionEngine.assertWriteOwnership = async () => {
             if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
