@@ -269,10 +269,17 @@ export function createMarketplaceTransactionStore(db, {
     async closeDealChat(transactionId, reason = 'TRANSACTION_CLOSED') {
       if (typeof transactionId !== 'string') return fail('MARKETPLACE_TRANSACTION_ID_REQUIRED');
       try {
+        const closedAt = now();
         const result = await db.prepare(`UPDATE marketplace_transaction_chats SET status='CLOSED',
-          closed_at=?,updated_at=? WHERE transaction_id=? AND status='OPEN'`)
-          .bind(now(),now(),transactionId).run();
+          expires_at=MIN(expires_at,?),closed_at=?,updated_at=? WHERE transaction_id=? AND status='OPEN'`)
+          .bind(closedAt,closedAt,closedAt,transactionId).run();
         if (!result.meta?.changes) return { ok:true, alreadyClosed:true };
+        const chat = await db.prepare('SELECT chat_id FROM marketplace_transaction_chats WHERE transaction_id=?')
+          .bind(transactionId).first();
+        if (chat?.chat_id) {
+          await db.prepare('UPDATE marketplace_chat_messages SET purge_at=? WHERE chat_id=?')
+            .bind(closedAt+chatRetentionMs,chat.chat_id).run();
+        }
         return appendEvent({ transactionId,eventType:'CHAT_CLOSED',source:'SYSTEM',details:{reason} });
       } catch { return fail('MARKETPLACE_CHAT_CLOSE_FAILED'); }
     },
@@ -282,6 +289,10 @@ export function createMarketplaceTransactionStore(db, {
       try {
         await db.prepare(`UPDATE marketplace_transaction_chats SET status='CLOSED',closed_at=expires_at,updated_at=?
           WHERE status='OPEN' AND expires_at<=?`).bind(now(),now()).run();
+        await db.prepare(`UPDATE marketplace_chat_messages SET purge_at=(
+          SELECT c.expires_at + ? FROM marketplace_transaction_chats c WHERE c.chat_id=marketplace_chat_messages.chat_id
+        ) WHERE chat_id IN (SELECT chat_id FROM marketplace_transaction_chats WHERE status='CLOSED' AND purged_at IS NULL)`)
+          .bind(chatRetentionMs).run();
         const rows = await db.prepare(`SELECT chat_id,transaction_id FROM marketplace_transaction_chats
           WHERE status='CLOSED' AND purged_at IS NULL AND expires_at + ? <= ? LIMIT ?`)
           .bind(chatRetentionMs,now(),safeLimit).all();
@@ -351,7 +362,6 @@ export function createMarketplaceTransactionStore(db, {
         COURIER_BOOKING:['DISPATCHED','CANCELLED','REFUNDED'],
         DISPATCHED:['DELIVERED','INSPECTION','DISPUTED','CANCELLED','REFUNDED'],
         DELIVERED:['INSPECTION','ACCEPTED','DISPUTED','REFUNDED'],
-        INSPECTION:['ACCEPTED','DISPUTED','REFUNDED'],
         ACCEPTED:['COMPLETED','DISPUTED','REFUNDED'],
         DISPUTED:['REFUNDED','COMPLETED'],
         INSPECTION:['ACCEPTED','COMPLETED','DISPUTED','REFUNDED'],
