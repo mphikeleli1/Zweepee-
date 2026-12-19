@@ -557,12 +557,14 @@ const worker = {
         });
       }
       const body = await readJsonBodyLimited(request, 128 * 1024);
-      if (!body.ok || !body.value?.data || typeof body.value.data !== 'object') {
+      const payload = body.ok && body.value && typeof body.value === 'object'
+        ? (body.value.data && typeof body.value.data === 'object' ? body.value.data : body.value)
+        : null;
+      if (!payload || typeof payload.id !== 'string' || typeof payload.state !== 'string') {
         return new Response(JSON.stringify({ error: 'Invalid TradeSafe callback' }), {
           status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
-      const payload = body.value.data;
       const store = createMarketplaceTransactionStore(env.DB, {
         encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
       });
