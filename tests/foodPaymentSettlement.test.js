@@ -157,11 +157,13 @@ test('verified paid food order is copied into the customer encrypted personal me
   h.env.EXECUTION_DATA_ENCRYPTION_KEY = 'test-personal-vault-encryption-secret-123456789';
   const result = await settleVerifiedFoodOrder(coordinatorArgs(h));
   assert.equal(result.ok, true);
-  const insert = h.sql.find(item => item.query.includes('INSERT INTO mrai_personal_memories'));
-  assert.ok(insert, 'verified order should be written to the central memory store');
-  assert.match(insert.args[2], /^mem:v1:/);
-  assert.equal(insert.args[2].includes('McDonald'), false);
-  assert.equal(insert.args[2].includes('Big Mac'), false);
+  const inserts = h.sql.filter(item => item.query.includes('INSERT INTO mrai_personal_memories'));
+  assert.equal(inserts.length, 2, 'verified order should be saved to personal memory and economic activity history');
+  for (const insert of inserts) {
+    assert.match(insert.args[2], /^mem:v1:/);
+    assert.equal(insert.args[2].includes('McDonald'), false);
+    assert.equal(insert.args[2].includes('Big Mac'), false);
+  }
 });
 
 test('a mismatched split records paid evidence but never starts courier fulfillment', async () => {
