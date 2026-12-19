@@ -5648,7 +5648,11 @@ export class WhatsAppSessionEngine {
       }
       session.step = 'AWAITING_P2P_ENQUIRY_TARGET';
       await this.saveSession(waId, session);
-      return { text: replyNotice + 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
+      const inboxNotice = conversations.length ? 'Your existing conversations (send CHAT followed by an enquiry ID to reply):\\n\\n' +
+        conversations.map(item => item.enquiryId + ' — ' + item.listingTitle + '\\n' +
+          (Array.isArray(item.messages) ? item.messages.slice(-2).map(message => message.sender + ': ' + message.text).join('\\n') : 'You: ' + item.message + (item.reply ? '\\nSELLER: ' + item.reply : ''))
+        ).join('\\n\\n') + '\\n\\n' : '';
+      return { text: inboxNotice + 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
         (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
         item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
         '\nListing: ' + item.listingId
@@ -5845,7 +5849,14 @@ export class WhatsAppSessionEngine {
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
       const listingId = String(text || '').trim().toUpperCase();
-      if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Please send the listing ID shown in the search results.' };
+      const chatMatch = String(text || '').trim().match(/^CHAT\\s+(MPE-[A-F0-9-]{20,60})$/i);
+      if (chatMatch) {
+        session.marketplaceChatEnquiryId = chatMatch[1].toUpperCase();
+        session.step = 'AWAITING_P2P_CHAT_MESSAGE';
+        await this.saveSession(waId, session);
+        return { text: 'Send your message in that conversation. Contact details and off-platform payment requests are blocked.' };
+      }
+      if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Send a listing ID to enquire, or CHAT followed by an enquiry ID to continue an existing conversation.' };
       session.marketplaceEnquiryListingId=listingId;
       session.step='AWAITING_P2P_ENQUIRY_MESSAGE';
       await this.saveSession(waId,session);
@@ -7168,14 +7179,6 @@ export class WhatsAppSessionEngine {
       const query = buyTask?.entities?.item || buyTask?.entities?.product || text;
       const buyerInbox = await this.marketplaceStore.listBuyerEnquiries({ actorId: waId });
       const conversations = buyerInbox.ok ? buyerInbox.enquiries : [];
-      if (conversations.length) {
-        session.step = 'AWAITING_P2P_CHAT_TARGET';
-        await this.saveSession(waId, session);
-        return { text: 'Your marketplace conversations:\\n\\n' + conversations.map(item =>
-          item.enquiryId + ' — ' + item.listingTitle + '\\n' +
-          (Array.isArray(item.messages) ? item.messages.slice(-3).map(message => message.sender + ': ' + message.text).join('\\n') : 'You: ' + item.message + (item.reply ? '\\nSELLER: ' + item.reply : ''))
-        ).join('\\n\\n') + '\\n\\nSend an enquiry ID to continue the conversation. To search for another item, send a new request.' };
-      }
       const results = await this.marketplaceStore.searchListings({ query, limit: 8 });
       if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
       if (!results.listings.length) {
