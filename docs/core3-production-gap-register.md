@@ -1,0 +1,29 @@
+# Core 3.0 production gap register
+
+Status: OPEN. This register is a release blocker list, not a claim of production readiness.
+
+## P0 — must be closed before any canary
+
+1. **Complete deterministic capability parity.** Implement and contract-test a real adapter for every canonical intent in `src/core3/intentManifest.js`. Reuse proven domain operations behind Core 3 adapters; do not route to the legacy natural-language dispatcher. A mapped name is not implementation evidence.
+2. **Typed WhatsApp controls.** Implement and test button-ID actions, exact approval buttons, location handling, and their provider-specific provenance. Until then, Core 3 intentionally asks for clarification on button/location input.
+3. **Legacy state continuity.** Inventory all active `mrai_journey_state`, session KV, Durable Object, domain tables and queue state. Build reviewed, idempotent, versioned imports for each supported state shape. Unknown fields or ambiguous active journeys block that actor's cutover; never clear the legacy source during import.
+4. **Single Worker ingress.** Integrate `createCore3Runtime().handleInbound()` at the authenticated WhatsApp boundary after the existing D1 event claim and sender-lock acquisition. Every user-originated WhatsApp message must pass through it. Remove every independent natural-language route and raw-text journey advance for canary actors. Core failure must not invoke legacy dispatch.
+5. **Outbound response and approval rendering.** Persist response/outbox state before delivery. Render approval requests with exact action, target, amount/recipient and expiry; bind buttons to one approval ID/task hash. Never treat a plain YES as a general approval.
+6. **Background scheduling ownership.** Immediate request dispatch is actor/event scoped. Any scheduled retry or recovery worker must acquire a fresh sender/actor execution lease, use the same durable outbox, and reconcile before retry. No global sweep may execute work without actor-level fencing.
+7. **D1 and secrets.** Validate migration 0065 against a production-like copy of the current schema. Confirm the live `EXECUTION_DATA_ENCRYPTION_KEY` and `USER_PASSPORT_DO` binding exist before runtime activation. Never rotate the encryption key without a data re-encryption plan.
+8. **Evidence.** Run the full Core 3 suite, full repository suite, migration validator, static boundary audit, Worker build/dry-run and failure-injection tests. Capture actual outputs; no static-source check substitutes for execution.
+
+## P1 — before expanding beyond the first canary
+
+- Exercise duplicate webhooks, altered duplicate payloads, out-of-order messages, expired sender leases, concurrent approvals, crashes before/after provider side effects, queue retries and provider timeouts.
+- Exercise partial completion of multi-intent plans, dependency failure, cancellation, corrections, stale approval buttons and journey version conflicts.
+- Verify outbound delivery replay, recovery notifications, operator reconciliation and audit traceability.
+- Import and compare representative existing user journeys without mutating their legacy records; obtain explicit evidence of parity before actor cutover.
+- Exercise rollback with a real production backup and prove that the previous Worker can resume safely without duplicate side effects.
+
+## Current verified state
+
+- Branch is based directly on production `main` at `21bf80b5bd3bb4198c113835b77d9fa35abf38c4`.
+- Core 3 foundation modules, migration, focused tests, and static release audit exist on the branch.
+- Production Worker has not been switched to Core 3; no PR has been merged and no deployment is claimed.
+- Automated tests and migration validation have not been executed in this environment.
