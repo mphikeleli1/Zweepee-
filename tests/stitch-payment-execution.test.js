@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { StitchPaymentExecutionAdapter } from '../src/payments/stitchPaymentExecutionAdapter.js';
 import { ConnectorRegistry, ExecutionService, MemoryExecutionStore, EXECUTION_STATES } from '../src/execution/index.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
+import { prepareCoreAction, executeCoreAction } from '../src/core/execution/executionGateway.js';
 
 function configuredGateway(overrides = {}) {
   const calls = [];
@@ -117,4 +118,75 @@ test('universal execution runtime registers Stitch only when all merchant creden
     provider:'stitch-payshap', domains:['commerce']
   }]);
   assert.ok(enabled.stitchPayments);
+});
+
+
+function memoryApprovalStore() {
+  const records = new Map();
+  return {
+    async insert(record) {
+      const key = record.actorId + ':' + record.approvalId;
+      if (records.has(key)) return false;
+      records.set(key, structuredClone(record));
+      return true;
+    },
+    async get(actorId, approvalId) {
+      const record = records.get(actorId + ':' + approvalId);
+      return record ? structuredClone(record) : null;
+    },
+    async compareAndSwap(actorId, approvalId, version, next) {
+      const key = actorId + ':' + approvalId;
+      const current = records.get(key);
+      if (!current || current.version !== version || current.status !== 'PENDING') return false;
+      records.set(key, structuredClone(next));
+      return true;
+    }
+  };
+}
+
+test('Core approval gateway binds Stitch request to exact actor, task, merchant action and preview', async () => {
+  const gateway = configuredGateway();
+  const adapter = new StitchPaymentExecutionAdapter({ gateway });
+  const registry = new ConnectorRegistry().register({
+    provider:'stitch-payshap', domains:['commerce'], adapter
+  });
+  const service = new ExecutionService({
+    registry, store:new MemoryExecutionStore(), idFactory:(()=>'execution-stitch-approved')
+  });
+  const approvalStore = memoryApprovalStore();
+  const prepared = await prepareCoreAction({
+    executionService:service, approvalStore,
+    actorId:'27820000000', taskId:'payment-task-1', approvalId:'payment-approval-1',
+    expiresAt:5000, provider:'stitch-payshap', domain:'commerce',
+    action:'payment.request',
+    input:{amountCents:12500,reference:'invoice-2026-002',description:'Invoice 002'},
+    now:1000
+  });
+  assert.equal(prepared.ok, true);
+  assert.equal(prepared.approval.actionId, 'stitch-payshap:commerce:payment.request');
+  assert.equal(gateway.calls.length, 0);
+  const wrongTask = await executeCoreAction({
+    executionService:service, approvalStore, actorId:'27820000000',
+    taskId:'different-task', executionId:'execution-stitch-approved',
+    approvalId:'payment-approval-1', now:1100
+  });
+  assert.equal(wrongTask.code, 'APPROVAL_BINDING_MISMATCH');
+  assert.equal(gateway.calls.length, 0);
+  const executed = await executeCoreAction({
+    executionService:service, approvalStore, actorId:'27820000000',
+    taskId:'payment-task-1', executionId:'execution-stitch-approved',
+    approvalId:'payment-approval-1', now:1200
+  });
+  assert.equal(executed.ok, true);
+  assert.equal(executed.outcome, 'VERIFIED_SUCCESS');
+  assert.equal(executed.completionEvidence, null,
+    'payment-request creation must not issue proof that money was paid');
+  assert.equal(gateway.calls.length, 1);
+  const replay = await executeCoreAction({
+    executionService:service, approvalStore, actorId:'27820000000',
+    taskId:'payment-task-1', executionId:'execution-stitch-approved',
+    approvalId:'payment-approval-1', now:1300
+  });
+  assert.equal(replay.code, 'APPROVAL_NOT_PENDING');
+  assert.equal(gateway.calls.length, 1);
 });
