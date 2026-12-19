@@ -25,7 +25,7 @@ The WhatsApp session now recognises commands for opening records, recording acti
 - `my records` — set up or enter the PIN, then view saved activity records.
 - `turn on my memory` — explicitly enable personal memory and activity recording.
 - `record rent R8500` or `record purchase R120` — save an entry as **USER REPORTED**. It is not proof of payment.
-- `my financial history` — totals and recent entries, separated by evidence label. It is not a credit score.
+- `my financial history` — totals across the latest 200 records, separated by evidence label. Older records are not included in these totals. It is not a credit score.
 - `correct record RECORD_ID description corrected details` — correct an entry without silently changing its evidence label.
 - `export my records` — return a text export of up to the latest 200 entries in WhatsApp.
 - `stop remembering me` — pause future activity recording; existing entries remain.
