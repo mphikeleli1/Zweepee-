@@ -1,6 +1,11 @@
 const PROVIDERS = new Set(["GREEN_API","META_WEBHOOK"]);
 const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const safeId = value => typeof value === "string" && value.length > 0 && value.length <= 256;
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
 
 /**
  * Converts already-authenticated provider data into Core 3's typed envelope.
@@ -58,7 +63,7 @@ export function normalizeCore3InboundEvent(input) {
   return Object.freeze({
     provider:input.provider,eventId:input.eventId,actorId:input.actorId,
     claimToken:input.claimToken,
-    senderLock:Object.freeze({token:input.senderLock.token,fence:input.senderLock.fence}),
-    message:Object.freeze(message)
+    senderLock:deepFreeze({token:input.senderLock.token,fence:input.senderLock.fence}),
+    message:deepFreeze(message)
   });
 }
