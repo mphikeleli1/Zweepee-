@@ -1,6 +1,8 @@
 import { ConnectorRegistry, ExecutionService } from './index.js';
 import { D1ExecutionStore } from './d1Store.js';
 import { GoogleWorkspaceOAuth, GoogleWorkspaceAdapter } from '../integrations/googleWorkspace.js';
+import { PayShapPaymentGateway } from '../payments/payshap.js';
+import { StitchPaymentExecutionAdapter } from '../payments/stitchPaymentExecutionAdapter.js';
 
 /**
  * Build the per-request universal execution runtime from Cloudflare bindings.
@@ -10,6 +12,22 @@ export function createUniversalExecutionRuntime(env) {
   if (!env?.DB?.prepare) return { registry: new ConnectorRegistry(), service: null, googleOAuth: null };
   const registry = new ConnectorRegistry();
   let googleOAuth = null;
+  let stitchPayments = null;
+  if (env.STITCH_CLIENT_ID && env.STITCH_CLIENT_SECRET &&
+      env.STITCH_MERCHANT_ID && env.EXECUTION_DATA_ENCRYPTION_KEY) {
+    const gateway = new PayShapPaymentGateway(
+      env.STITCH_CLIENT_ID,
+      env.STITCH_CLIENT_SECRET,
+      globalThis.fetch,
+      env.STITCH_MERCHANT_ID
+    );
+    stitchPayments = new StitchPaymentExecutionAdapter({ gateway });
+    registry.register({
+      provider: 'stitch-payshap',
+      domains: ['commerce'],
+      adapter: stitchPayments
+    });
+  }
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_OAUTH_REDIRECT_URI && env.GOOGLE_TOKEN_ENCRYPTION_KEY && env.EXECUTION_DATA_ENCRYPTION_KEY) {
     googleOAuth = new GoogleWorkspaceOAuth({
@@ -30,6 +48,7 @@ export function createUniversalExecutionRuntime(env) {
     service: env.EXECUTION_DATA_ENCRYPTION_KEY
       ? new ExecutionService({ registry, store: new D1ExecutionStore(env.DB, env.EXECUTION_DATA_ENCRYPTION_KEY) })
       : null,
-    googleOAuth
+    googleOAuth,
+    stitchPayments
   };
 }
