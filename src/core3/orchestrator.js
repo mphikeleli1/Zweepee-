@@ -61,7 +61,7 @@ function validateEvent(event) {
  */
 export function createCore3Orchestrator({ interpreter, registry, claims, senderLocks, journeys, journeyAdapters = null, store, now = () => Date.now() }) {
   for (const [name, fn] of Object.entries({ interpreter, claims: claims?.assertOwned,
-    senderLock: senderLocks?.assertOwned, journeys: journeys?.load, loadPlan: store?.loadPlan,
+    senderLock: senderLocks?.assertOwned, journeys: journeys?.load, findJourneyAdvance: journeys?.findAdvance, loadPlan: store?.loadPlan,
     savePlan: store?.savePlan, recordClarification: store?.recordClarification })) {
     if (typeof fn !== "function") throw new TypeError("CORE3_PORT_REQUIRED:" + name);
   }
@@ -72,6 +72,8 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
       validateEvent(event);
       await claims.assertOwned(event);
       await senderLocks.assertOwned(event);
+      const replayedJourneyAdvance = await journeys.findAdvance(event.actorId,event.eventId);
+      if (replayedJourneyAdvance) return replayedJourneyAdvance;
       const existingPlan = await store.loadPlan(event);
       if (existingPlan) {
         return { status: "PLAN_ALREADY_RECORDED", planHash: existingPlan.planHash, taskCount: existingPlan.taskCount };
@@ -158,7 +160,8 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
           actorId: event.actorId, journeyId: current.journeyId, questionId: current.question.id,
           expectedVersion: current.version, answer: envelope.journey.answer.value,
           nextQuestion: complete ? null : transition.nextQuestion,
-          nextData: transition.nextData, complete, inboundEventId: event.eventId
+          nextData: transition.nextData, complete, inboundEventId: event.eventId,
+          response: transition.response || transition.nextQuestion?.prompt || null
         });
         return {
           status: complete ? "JOURNEY_COMPLETED" : "JOURNEY_ADVANCED",
