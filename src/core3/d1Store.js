@@ -3,6 +3,8 @@ import { sha256Hex, sealPlan } from "./plan.js";
 
 const PROVIDERS = new Set(["GREEN_API", "META_WEBHOOK"]);
 const OUTCOME_STATUS = new Set(["HELP", "NEEDS_CLARIFICATION", "JOURNEY_ADVANCE_PENDING"]);
+const safeId = value => typeof value === "string" && value.length > 0 && value.length <= 256;
+const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function requireDb(db) {
   if (!db?.prepare || typeof db.batch !== "function") throw new Error("CORE3_D1_UNAVAILABLE");
@@ -24,6 +26,12 @@ async function actorKey(actorId, secret) {
   );
   const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(actorId)));
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function requireOperationEvent(event) {
+  if (!event || !PROVIDERS.has(event.provider) || !safeId(event.eventId) || !safeId(event.actorId)) {
+    throw new Error("CORE3_OPERATION_EVENT_IDENTITY_INVALID");
+  }
 }
 
 function requireEvent(event) {
