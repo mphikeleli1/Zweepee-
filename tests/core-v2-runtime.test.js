@@ -128,6 +128,8 @@ test('Core 2.0 exposes only implemented capabilities and keeps unsupported inten
   assert.equal(runtime.capabilityRegistry.getByIntent('SASSA').supportedIntents.includes('SASSA'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('NSFAS').supportedIntents.includes('NSFAS'), false,
     'NSFAS must stay unavailable until its dedicated source-backed guide and adapter are complete');
+  assert.equal(runtime.capabilityRegistry.getByIntent('GOV_APPLICATION').supportedIntents.includes('GOV_APPLICATION'), false,
+    'generic government requests must not be misrouted into a Home Affairs-only guide');
   assert.equal(runtime.capabilityRegistry.getByIntent('LEGAL_HELP').supportedIntents.includes('LEGAL_HELP'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('HEALTH_REFERRAL').supportedIntents.includes('HEALTH_REFERRAL'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_REGISTRATION').supportedIntents.includes('BUSINESS_REGISTRATION'), true);
