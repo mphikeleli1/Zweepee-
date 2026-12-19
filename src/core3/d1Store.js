@@ -1,5 +1,5 @@
 import { encryptInboundPayload, decryptInboundPayload } from "../whatsapp/inboundPayloadCrypto.js";
-import { sha256Hex } from "./plan.js";
+import { sha256Hex, sealPlan } from "./plan.js";
 
 const PROVIDERS = new Set(["GREEN_API", "META_WEBHOOK"]);
 const OUTCOME_STATUS = new Set(["HELP", "NEEDS_CLARIFICATION", "JOURNEY_ADVANCE_PENDING"]);
@@ -56,6 +56,20 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
     const decrypted = await decryptInboundPayload(row.plan_json, encryptionSecret);
     if (!decrypted) throw new Error("CORE3_PLAN_DECRYPTION_FAILED");
+    const sealed = await sealPlan(decrypted);
+    if (sealed.hash !== row.plan_hash) throw new Error("CORE3_PLAN_HASH_VERIFICATION_FAILED");
+    const taskRows = await db.prepare(`SELECT task_id,task_hash,task_order FROM core_v3_plan_tasks
+      WHERE provider=? AND message_id=? ORDER BY task_order ASC`).bind(event.provider,event.eventId).all();
+    const expected = decrypted.tasks.map(async (task, index) => ({
+      taskId: task.taskId, taskHash: await sha256Hex(task), taskOrder: index
+    }));
+    const expectedRows = await Promise.all(expected);
+    const actualRows = taskRows.results || [];
+    if (actualRows.length !== expectedRows.length || expectedRows.some((item, index) =>
+      actualRows[index]?.task_id !== item.taskId ||
+      actualRows[index]?.task_hash !== item.taskHash ||
+      Number(actualRows[index]?.task_order) !== item.taskOrder
+    )) throw new Error("CORE3_PLAN_TASK_INTEGRITY_FAILED");
     return {
       planHash: row.plan_hash,
       status: row.status,
@@ -157,8 +171,13 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         event.provider,event.eventId,event.claimToken).run();
     const saved = await db.prepare(`SELECT actor_id,status,outcome_json FROM core_v3_inbound_outcomes
       WHERE provider=? AND message_id=? LIMIT 1`).bind(event.provider,event.eventId).first();
-    if (!saved || saved.actor_id !== event.actorId || saved.status !== mapped || saved.outcome_json !== encryptedOutcome) {
+    if (!saved || saved.actor_id !== event.actorId || saved.status !== mapped ||
+        typeof saved.outcome_json !== "string" || !saved.outcome_json.startsWith("enc:v1:")) {
       throw new Error("CORE3_OUTCOME_PERSISTENCE_NOT_CONFIRMED");
+    }
+    const savedOutcome = await decryptInboundPayload(saved.outcome_json, encryptionSecret);
+    if (!savedOutcome || JSON.stringify(savedOutcome) !== JSON.stringify(outcome || {})) {
+      throw new Error("CORE3_OUTCOME_CONTENT_MISMATCH");
     }
     return { status: saved.status };
   }
