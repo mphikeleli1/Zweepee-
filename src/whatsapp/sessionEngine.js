@@ -152,7 +152,7 @@ export class WhatsAppSessionEngine {
           transactionStore: this.marketplaceTransactions, tradeSafe: this.tradeSafe }) : null;
     this.marketplaceDeals = this.marketplaceTransactions && this.tradeSafe
       ? createMarketplaceDealService({ transactionStore:this.marketplaceTransactions,tradeSafe:this.tradeSafe,
-          agentTokenId:env?.TRADESAFE_MARKETPLACE_AGENT_TOKEN_ID }) : null;
+          agentTokenId:env?.TRADESAFE_MARKETPLACE_AGENT_TOKEN_ID,db }) : null;
     this.marketplaceTransport = new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API', env);
     this.agentFactory = new AgentFactory(db);
     this.discovery = new NetworkDiscovery();
@@ -5825,7 +5825,7 @@ export class WhatsAppSessionEngine {
       return {text:'*Your mrAI Marketplace deal is ready*\\n\\nItem: '+draft.itemTitle+
         '\\nItem price: R'+(created.salePriceCents/100).toFixed(2)+
         '\\nCourier: '+selected.providerName+
-        '\\nCourier charge (includes mrAI 20% service margin): R'+(created.courierTotalCents/100).toFixed(2)+
+        '\\nCourier charge (includes configured courier service margin): R'+(created.courierTotalCents/100).toFixed(2)+
         '\\nTotal before TradeSafe payment processing fees: R'+((created.salePriceCents+created.courierTotalCents)/100).toFixed(2)+
         '\\n\\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, *CHAT* to message the seller privately, or *CANCEL* to cancel this deal. Personal collection is not available.'};
     }
@@ -5866,7 +5866,7 @@ export class WhatsAppSessionEngine {
           (Number.isInteger(option.etaMinutes)?', about '+Math.round(option.etaMinutes/60)+' hr':'')+
           (option.quoteId===quotes.cheapestQuote.quoteId?' (cheapest)':'')
         ).join('\\n');
-        return {text:'Choose your delivery provider. All options shown are live and insured; prices include mrAI’s 20% courier service margin.\\n\\n'+choices+
+        return {text:'Choose your delivery provider. All options shown are live and insured; prices include the configured courier service margin.\\n\\n'+choices+
           '\\n\\nReply with a number, or CHEAPEST. No escrow has been created yet.'};
       }
       const created = await this.marketplaceDeals.createDeal({
@@ -5895,7 +5895,7 @@ export class WhatsAppSessionEngine {
       return {text:'*Your mrAI Marketplace deal is ready*\n\nItem: '+listing.listing.title+
         '\nItem price: R'+(created.salePriceCents/100).toFixed(2)+
         '\nCourier: '+quotes.cheapestQuote.providerName+
-        '\nCourier charge (includes mrAI 20% service margin): R'+(created.courierTotalCents/100).toFixed(2)+
+        '\nCourier charge (includes configured courier service margin): R'+(created.courierTotalCents/100).toFixed(2)+
         '\nTotal before TradeSafe payment processing fees: R'+((created.salePriceCents+created.courierTotalCents)/100).toFixed(2)+
         '\n\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, *CHAT* to message the seller privately, or *CANCEL* to cancel this deal. Personal collection is not available.'};
     }
