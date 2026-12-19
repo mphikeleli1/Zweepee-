@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+/**
+ * Core 3.0 source-boundary release gate.
+ * This is intentionally fail-closed until the production Worker has one
+ * Core 3 entry point and all natural-language dispatch bypasses are removed.
+ *
+ * Run: node scripts/audit-core3-boundary.mjs
+ * Enforce: node scripts/audit-core3-boundary.mjs --enforce
+ */
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = async relative => {
+  try { return await readFile(path.join(ROOT, relative), "utf8"); }
+  catch (_) { return ""; }
+};
+const count = (source, pattern) => [...source.matchAll(pattern)].length;
+
+export async function collectCore3BoundaryAudit() {
+  const [worker, session, round2, regression, router, core3] = await Promise.all([
+    read("src/worker.js"),
+    read("src/whatsapp/sessionEngine.js"),
+    read("src/whatsapp/round2Handlers.js"),
+    read("src/whatsapp/regressionHandlers.js"),
+    read("src/lib/router.js"),
+    read("src/core3/orchestrator.js")
+  ]);
+
+  const requiredCore3Markers = {
+    workerImportsCore3: /from ['"]\.\/core3\/orchestrator\.js['"]/.test(worker),
+    workerCreatesCore3: worker.includes("createCore3Orchestrator("),
+    workerInvokesCore3ForInbound: /core3Orchestrator\.plan\(/.test(worker),
+    workerHasNoCore2InterpretationBridge: !worker.includes("interpretWhatsAppWithCore"),
+    core3RequiresValidatedEnvelope: core3.includes("isValidatedInterpretation"),
+    core3RequiresClaimOwnership: core3.includes("claims.assertOwned(event)"),
+    core3RequiresCapabilityAuthorization: core3.includes("capability.authorize"),
+    core3RequiresPolicyDecision: core3.includes("capability.policy"),
+    core3PersistsWholePlanBeforeExecution: core3.includes("store.savePlan(event")
+  };
+
+  const legacyPhraseCounts = {
+    sessionEngine: count(session, /lower\.includes\(/g),
+    round2Handlers: count(round2, /lower\.includes\(/g),
+    regressionHandlers: count(regression, /lower\.includes\(/g),
+    legacyRouterClassifiers: count(router, /classifyIntent\s*\(/g)
+  };
+
+  const directDispatchMarkers = [
+    "sessionEngine.handleIncomingMessage(",
+    "new EmploymentJourneyEngine(",
+    "new JobSeekerOnboardingEngine(",
+    "new AgentExecutionEngine(",
+    "new PersonalAgent(",
+    "classifyMessage(env,"
+  ].filter(marker => worker.includes(marker));
+
+  const status = Object.values(requiredCore3Markers).every(Boolean) &&
+    Object.values(legacyPhraseCounts).every(value => value === 0) &&
+    directDispatchMarkers.length === 0
+      ? "CORE3_AUTHORITATIVE_BOUNDARY_CLEAR"
+      : "MIGRATION_REQUIRED";
+
+  return {
+    scope: "static source inspection; not deployed-runtime proof",
+    status,
+    requiredCore3Markers,
+    legacyPhraseCounts,
+    directDispatchMarkers,
+    limitations: [
+      "Static inspection cannot prove the deployed Worker commit or live bindings.",
+      "Dynamic dispatch, provider behavior and external side effects require runtime tests.",
+      "Production release still requires CI, migration validation, canary verification and rollback proof."
+    ]
+  };
+}
+
+const report = await collectCore3BoundaryAudit();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+  if (process.argv.includes("--enforce") && report.status !== "CORE3_AUTHORITATIVE_BOUNDARY_CLEAR") {
+    process.exitCode = 1;
+  }
+}
