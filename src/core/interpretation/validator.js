@@ -22,7 +22,11 @@ const PERSONAL_MEMORY_SELF_SUBJECTS = new Set([
   'i', "i'm", "i’m", "i've", "i’ve", 'me', 'my', 'mine', 'myself',
   'we', 'us', 'our', 'ours', 'ourselves'
 ]);
-const STRUCTURED_BUSINESS_OPERATIONS = new Set(['CREATE_TRADES_QUOTE']);
+const STRUCTURED_BUSINESS_OPERATIONS = new Set([
+  'CREATE_QUOTE', 'CREATE_INVOICE', 'CREATE_TRADES_QUOTE', 'SHOW_OUTSTANDING',
+  'LIST_QUOTES', 'LIST_INVOICES', 'LIST_CUSTOMERS', 'MARK_INVOICE_PAID',
+  'SEND_DOCUMENT', 'CLEAR_BUSINESS_PROFILE'
+]);
 
 
 export function isValidatedInterpretation(value) {
