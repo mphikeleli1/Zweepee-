@@ -368,7 +368,8 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
           const record = await unseal(row.record_json,encryptionSecret,'marketplace:enquiry:'+row.enquiry_id);
           if (!record) return fail('MARKETPLACE_ENQUIRY_DECRYPTION_FAILED');
           enquiries.push({ enquiryId:row.enquiry_id,listingId:row.listing_id,status:row.status,
-            listingTitle:record.listingTitle,message:record.message,reply:record.reply,createdAt:row.created_at });
+            listingTitle:record.listingTitle,message:record.message,reply:record.reply,
+            messages:Array.isArray(record.messages) ? record.messages : [],createdAt:row.created_at });
         }
         return { ok: true, enquiries };
       } catch {
@@ -395,6 +396,45 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
         return { ok: true, enquiryId, status:'RESPONDED', buyerActorId: record.buyerActorId };
       } catch {
         return fail('MARKETPLACE_REPLY_SAVE_FAILED');
+      }
+    },
+
+    async appendEnquiryMessage({ actorId, enquiryId, message } = {}) {
+      if (!validActor(actorId) || typeof enquiryId !== 'string' || enquiryId.length > 128) return fail('MARKETPLACE_MESSAGE_INVALID');
+      const body = clean(message, 1000);
+      if (!body) return fail('MARKETPLACE_MESSAGE_REQUIRED');
+      if (containsMarketplaceContactDetails(body)) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
+      const hash = await actorHash(actorId, encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT listing_id,seller_hash,buyer_hash,record_json,status
+          FROM marketplace_enquiries WHERE enquiry_id=? LIMIT 1`).bind(enquiryId).first();
+        if (!row || (row.seller_hash !== hash && row.buyer_hash !== hash)) return fail('MARKETPLACE_ENQUIRY_NOT_FOUND_OR_NOT_OWNED');
+        const record = await unseal(row.record_json,encryptionSecret,'marketplace:enquiry:'+enquiryId);
+        if (!record || !validActor(record.buyerActorId)) return fail('MARKETPLACE_ENQUIRY_DECRYPTION_FAILED');
+        const messages = Array.isArray(record.messages) ? record.messages : [
+          ...(record.message ? [{ sender:'BUYER', text:record.message, createdAt:row.created_at }] : []),
+          ...(record.reply ? [{ sender:'SELLER', text:record.reply, createdAt:row.updated_at }] : [])
+        ];
+        const sender = row.buyer_hash === hash ? 'BUYER' : 'SELLER';
+        const nextMessages = [...messages, { sender, text:body, createdAt:now() }].slice(-100);
+        const next = await seal({ ...record, messages:nextMessages,
+          message: record.message || (sender === 'BUYER' ? body : null),
+          reply: sender === 'SELLER' ? body : record.reply },encryptionSecret,'marketplace:enquiry:'+enquiryId);
+        if (!next) return fail('MARKETPLACE_ENCRYPTION_FAILED');
+        const status = sender === 'SELLER' ? 'RESPONDED' : 'NEW';
+        await db.prepare(`UPDATE marketplace_enquiries SET status=?,record_json=?,updated_at=?
+          WHERE enquiry_id=? AND (seller_hash=? OR buyer_hash=?)`)
+          .bind(status,next,now(),enquiryId,hash,hash).run();
+        const otherActorId = sender === 'BUYER' ? null : record.buyerActorId;
+        let recipientActorId = otherActorId;
+        if (sender === 'BUYER') {
+          const listing = await db.prepare(`SELECT record_json FROM marketplace_listings WHERE listing_id=?`).bind(row.listing_id).first();
+          const seller = listing ? await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+row.listing_id) : null;
+          recipientActorId = seller?.actorId || null;
+        }
+        return { ok:true, enquiryId, sender, recipientActorId, status };
+      } catch {
+        return fail('MARKETPLACE_MESSAGE_SAVE_FAILED');
       }
     },
 
