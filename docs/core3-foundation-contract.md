@@ -116,3 +116,7 @@ The current branch adds:
 - initial invariant tests.
 
 This is a planning foundation only. It is not wired into the Worker, has no production capability adapters registered, and does not yet execute tasks or consume approvals. The migration and tests have not been run in CI or against D1. No production behavior is changed by this branch.
+
+- Core 3 plan, task and clarification payloads are encrypted with the existing execution-data encryption key before D1 storage. Actor identifiers in searchable metadata are HMAC-pseudonymized with that key; key rotation therefore needs a controlled re-key/migration procedure before the old key is retired.
+- The current planning runtime deliberately refuses BUTTON and LOCATION events until typed evidence adapters are implemented. Voice/image/document text requires source provenance and a bounded extraction-confidence value. This is fail-closed behavior, not a claim that those modalities are already integrated.
+- `scripts/audit-core3-boundary.mjs --enforce` is a source-level release gate. It is expected to report migration required until the real Worker calls Core 3.0 and legacy decision paths are removed. It cannot prove deployed runtime behavior.
