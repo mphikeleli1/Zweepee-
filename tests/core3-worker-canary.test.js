@@ -11,13 +11,37 @@ test("Core 3 canary gate runs before transcription and legacy processing", async
   assert.ok(gate < worker.indexOf("const sessionEngine = new WhatsAppSessionEngine"));
 });
 
-test("Core 3 not-ready response releases the inbound claim as retryable, not completed", async () => {
+test("Core 3 canary enters Core 3 only for typed Green-API messages and fails closed for other modalities", async () => {
   const worker = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
   const gate = worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))");
   const end = worker.indexOf("Acknowledge receipt immediately", gate);
   assert.ok(gate >= 0 && end > gate);
   const block = worker.slice(gate, end);
-  assert.match(block, /failWhatsAppInboundEvent\([\s\S]*?inboundEventClaim\?\.token, true, 'CORE3_RUNTIME_NOT_READY'/);
-  assert.doesNotMatch(block, /inboundResponse\(/);
-  assert.match(block, /status: 503/);
+  assert.match(block, /providerType !== 'GREEN_API'/);
+  assert.match(block, /CORE3_CANARY_MODALITY_NOT_READY/);
+  assert.match(block, /createCore3Runtime\(/);
+  assert.match(block, /core3\.handleInbound\(/);
+  assert.match(block, /senderLock:\{token:senderLock\.token,fence:senderLock\.fence\}/);
+  assert.match(block, /return await retryCore3\(code\)/);
+  assert.doesNotMatch(block, /CORE3_RUNTIME_NOT_READY/);
+});
+
+test("Core 3 canary replies use the encrypted durable outbound ledger before provider send", async () => {
+  const worker = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+  const gate = worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))");
+  const end = worker.indexOf("Acknowledge receipt immediately", gate);
+  const block = worker.slice(gate, end);
+  const enqueue = block.indexOf("core3.outbound.enqueue(");
+  const claim = block.indexOf("core3.outbound.claim(");
+  const send = block.indexOf("core3Transport.sendMessage(");
+  const sent = block.indexOf("core3.outbound.markSent(");
+  assert.ok(enqueue >= 0 && claim > enqueue && send > claim && sent > send);
+  assert.match(block, /core3\.outbound\.markUncertain\(/);
+  assert.match(block, /trackInboundTransport\(/);
+});
+
+test("Core 3 runtime source contains real line breaks, not escaped newline text", async () => {
+  const runtime = await readFile(new URL("../src/core3/runtime.js", import.meta.url), "utf8");
+  assert.doesNotMatch(runtime, /\\\\nimport /);
+  assert.match(runtime, /import \{ createCore3OutboundStore \}/);
 });
