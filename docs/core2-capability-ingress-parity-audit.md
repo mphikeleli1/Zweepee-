@@ -224,7 +224,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `education.applications`
 - Intents: `EDUCATION_APPLICATION`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes — preparation only; the full education profile/application lifecycle remains to be migrated.
 
   - `education.profile_and_application_domain` — Separate guardian, learner and tertiary-student profiles with an application lifecycle contract (PHASE_1_OR_LATER)
     - Legacy modules: `src/education/domain.js`, `src/education/d1EducationStore.js`
