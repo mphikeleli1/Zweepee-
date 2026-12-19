@@ -519,6 +519,7 @@ test('Core runtime composes the D1 project application service only with a trust
   assert.equal(capability.availability, 'PREPARATION_ONLY');
   assert.deepEqual(capability.supportedIntents, ['PROJECT_MANAGEMENT', 'PROJECT_REMINDER_STATUS']);
   assert.equal(typeof runtime.taskAdapters['work.project-management'].start, 'function');
+  assert.ok(runtime.executionRegistry.list().some((item) => item.provider === 'core-projects' && item.domains.includes('other')));
   assert.throws(() => createCoreV2Runtime({
     env,
     resolveWorkspaceAuthorityContext: {}
