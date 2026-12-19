@@ -25,18 +25,23 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
         ...(options?.provider!=null?{provider:options.provider}:{}),
         ...(options?.eventId!=null?{eventId:options.eventId}:{})
       };
+      const assertOwned=options?.assertOwned;
+      if (typeof assertOwned !== "function") throw new Error("CORE3_SCHEDULER_SENDER_FENCE_REQUIRED");
       if (!Number.isSafeInteger(limit) || limit<1 || limit>100 ||
           (scope.eventId!=null && (!scope.provider || !scope.actorId)) ||
           (scope.provider!=null && scope.eventId==null)) {
         throw new Error("CORE3_SCHEDULER_LIMIT_OR_SCOPE_INVALID");
       }
+      await assertOwned();
       const tasks=await store.listRunnableTasks(limit,scope);
       if (!Array.isArray(tasks)) throw new Error("CORE3_RUNNABLE_TASKS_INVALID");
       const staged=[];
       for (const item of tasks) {
         const event={provider:item.provider,eventId:item.eventId,actorId:item.actorId};
         try {
+          await assertOwned();
           if (item.requiresApproval && item.approvalStatus!=="CONSUMED") {
+            await assertOwned();
             const approval=await store.createApproval(event,item.taskId,now()+15*60*1000);
             if (!approval || !safeId(approval.approvalId) ||
                 approval.taskHash!==item.taskHash ||
@@ -50,11 +55,13 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
             });
             continue;
           }
+          await assertOwned();
           const ready=await store.markTaskReady(event,item.taskId,item.requiresApproval?item.approvalId:null);
           if (ready.status!=="READY") {
             staged.push({taskId:item.taskId,status:ready.status,code:ready.code||null});
             continue;
           }
+          await assertOwned();
           const operation=await store.createOperation(event,{
             taskId:item.taskId,capabilityId:item.capabilityId,
             approvalId:item.requiresApproval?item.approvalId:null
@@ -67,7 +74,8 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
           staged.push({taskId:item.taskId,status:"BLOCKED",code:"TASK_STAGING_FAILED"});
         }
       }
-      const dispatched=await executor.dispatchPending(Math.min(limit,25),scope);
+      await assertOwned();
+      const dispatched=await executor.dispatchPending(Math.min(limit,25),{...scope,assertOwned});
       return {scanned:tasks.length,staged,dispatched};
     }
   });
