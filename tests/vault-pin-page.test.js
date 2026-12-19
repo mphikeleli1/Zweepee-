@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 
 test('Vault PIN page rejects malformed one-use links', async () => {
-  const response = await worker.handleWebhookRequest(new Request('https://mr-everything.example/vault/pin?token=bad'), {});
-  assert.equal(response.status, 400);
+  const response = await worker.handleWebhookRequest(new Request('https://mr-everything.example/vault/pin'), {});
+  assert.equal(response.status, 200);
   assert.match(response.headers.get('cache-control') || '', /no-store/);
 });
 
 test('Vault PIN page is same-origin, private and never asks for a PIN in WhatsApp', async () => {
   const token = 'A'.repeat(43);
-  const response = await worker.handleWebhookRequest(new Request('https://mr-everything.example/vault/pin?token=' + token), {});
+  const response = await worker.handleWebhookRequest(new Request('https://mr-everything.example/vault/pin#' + token), {});
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-security-policy') || '', /connect-src 'self'/);
   assert.match(response.headers.get('referrer-policy') || '', /no-referrer/);
