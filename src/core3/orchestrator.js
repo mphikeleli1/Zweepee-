@@ -22,7 +22,11 @@ function interpretationMatchesSource(envelope, sourceText) {
 
 function validateEvent(event) {
   if (!isRecord(event) || !PROVIDERS.has(event.provider) || !safeId(event.eventId) ||
-      !safeId(event.actorId) || !safeId(event.claimToken)) throw new Error("INVALID_CORE3_INBOUND_IDENTITY");
+      !safeId(event.actorId) || !safeId(event.claimToken) ||
+      !isRecord(event.senderLock) || !safeId(event.senderLock.token) ||
+      !Number.isSafeInteger(event.senderLock.fence) || event.senderLock.fence < 1) {
+    throw new Error("INVALID_CORE3_INBOUND_IDENTITY_OR_SENDER_FENCE");
+  }
   if (!isRecord(event.message) || !MESSAGE_KINDS.has(event.message.kind)) throw new Error("INVALID_CORE3_MESSAGE_ENVELOPE");
   const kind = event.message.kind;
   if (["TEXT", "VOICE_TRANSCRIPT", "IMAGE_TEXT", "DOCUMENT_TEXT"].includes(kind)) {
@@ -55,8 +59,10 @@ function validateEvent(event) {
  * - store.savePlan(event, plan): atomically persists plan and all task rows
  * - store.recordClarification(event, result): persists a no-execution outcome
  */
-export function createCore3Orchestrator({ interpreter, registry, claims, journeys, store, now = () => Date.now() }) {
-  for (const [name, fn] of Object.entries({ interpreter, claims: claims?.assertOwned, journeys: journeys?.load, loadPlan: store?.loadPlan, savePlan: store?.savePlan, recordClarification: store?.recordClarification })) {
+export function createCore3Orchestrator({ interpreter, registry, claims, senderLocks, journeys, store, now = () => Date.now() }) {
+  for (const [name, fn] of Object.entries({ interpreter, claims: claims?.assertOwned,
+    senderLock: senderLocks?.assertOwned, journeys: journeys?.load, loadPlan: store?.loadPlan,
+    savePlan: store?.savePlan, recordClarification: store?.recordClarification })) {
     if (typeof fn !== "function") throw new TypeError("CORE3_PORT_REQUIRED:" + name);
   }
   if (!registry || typeof registry.resolve !== "function") throw new TypeError("CORE3_REGISTRY_REQUIRED");
@@ -65,6 +71,7 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
     async plan(event) {
       validateEvent(event);
       await claims.assertOwned(event);
+      await senderLocks.assertOwned(event);
       const existingPlan = await store.loadPlan(event);
       if (existingPlan) {
         return { status: "PLAN_ALREADY_RECORDED", planHash: existingPlan.planHash, taskCount: existingPlan.taskCount };
@@ -201,6 +208,7 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
       };
       const sealed = await sealPlan(plan);
       await claims.assertOwned(event);
+      await senderLocks.assertOwned(event);
       await store.savePlan(event, { ...plan, planHash: sealed.hash, canonical: sealed.canonical });
       return { status: "PLANNED", planHash: sealed.hash, taskCount: prepared.length };
     }
