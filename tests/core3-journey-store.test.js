@@ -155,6 +155,22 @@ test("Core 3 journey advancement replays the same inbound event without advancin
   assert.equal(record.answers["q-1"],4);
 });
 
+
+test("Core 3 persists deterministic adapter state in the same version-fenced journey advance", async () => {
+  const db = fakeDb();
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>650});
+  await store.create(journey());
+  const nextData = { adapter:"employment-onboarding-v1", onboardingState:{ step:"AWAITING_INTENT", data:{ name:"Busani" } } };
+  await store.advance({
+    actorId:"actor-1",journeyId:"journey-1",questionId:"q-1",expectedVersion:1,answer:4,
+    inboundEventId:"inbound-state-1",nextData,
+    nextQuestion:{id:"q-2",prompt:"What role are you seeking?",answerSchema:{type:"string",maxLength:120}}
+  });
+  const record = await store.get("actor-1","journey-1");
+  assert.deepEqual(record.data,nextData);
+  assert.equal(record.version,2);
+});
+
 test("Core 3 rejects reuse of an inbound event ID with a different answer", async () => {
   const db = fakeDb();
   const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>700});
