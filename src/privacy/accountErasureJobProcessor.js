@@ -13,6 +13,7 @@ export function createAccountErasureJobProcessor({ jobStore, eraseAccount, notif
       typeof jobStore.recordOutcome !== 'function' ||
       typeof jobStore.listNotificationPending !== 'function' ||
       typeof jobStore.acknowledgeNotification !== 'function' ||
+      typeof jobStore.recoverExpired !== 'function' ||
       typeof eraseAccount !== 'function' ||
       typeof notify !== 'function') {
     throw new TypeError('Durable erasure job store, erasure service and notification function are required');
