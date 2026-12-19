@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Core3CapabilityRegistry } from "../src/core3/capabilityRegistry.js";
+import { createCore3Executor } from "../src/core3/executor.js";
+
+function descriptor(overrides = {}) {
+  return {
+    id:"orders.create",version:"1.2.3",intents:["FOOD_ORDER"],risk:"HIGH",
+    requiresApproval:true,enabled:true,
+    health:async()=>({ready:true}),
+    authorize:async()=>true,
+    policy:async()=>({allowed:true}),
+    prepare:async()=>({ok:true,payload:{orderId:"order-1"}}),
+    execute:async()=>({ok:true,providerReference:"provider-1"}),
+    ...overrides
+  };
+}
+
+function setup({ capability = descriptor(), operation = {}, claim = {}, execute } = {}) {
+  const calls = [];
+  const store = {
+    loadOperation:async()=>({operationId:"op-1",operationKey:"a".repeat(64),
+      capabilityId:"orders.create",capabilityVersion:"1.2.3",taskHash:"b".repeat(64),
+      status:"PREPARED",task:{taskId:"task-1"},request:{orderId:"order-1"},...operation}),
+    claimOperation:async()=>{calls.push("claim");return {claimed:true,leaseToken:"lease-1",request:{orderId:"order-1"},attemptCount:1,...claim};},
+    completeOperation:async()=>{calls.push("complete");return {status:"COMPLETED",taskState:"COMPLETED"};},
+    markOperationUncertain:async()=>{calls.push("uncertain");return {status:"RECOVERY_REQUIRED"};}
+  };
+  const item = descriptor(execute ? {execute} : {});
+  const registry = new Core3CapabilityRegistry([{...item,...capability}]);
+  return {executor:createCore3Executor({registry,store}),calls};
+}
+
+const identity={provider:"GREEN_API",eventId:"event-1",actorId:"actor-1",operationKey:"a".repeat(64)};
+
+test("Core 3 executor checks exact capability version before claiming",async()=>{
+  const {executor,calls}=setup({operation:{capabilityVersion:"9.9.9"}});
+  const result=await executor.execute(identity);
+  assert.equal(result.code,"CAPABILITY_VERSION_UNAVAILABLE");
+  assert.deepEqual(calls,[]);
+});
+
+test("Core 3 executor never claims an unhealthy capability",async()=>{
+  const {executor,calls}=setup({capability:{health:async()=>({ready:false,code:"OFFLINE"})}});
+  const result=await executor.execute(identity);
+  assert.equal(result.code,"OFFLINE");
+  assert.deepEqual(calls,[]);
+});
+
+test("Core 3 executor passes stable idempotency identity and persists completion",async()=>{
+  let received;
+  const {executor,calls}=setup({execute:async context=>{
+    received=context;
+    return {ok:true,providerReference:"provider-1"};
+  }});
+  const result=await executor.execute(identity);
+  assert.equal(result.status,"COMPLETED");
+  assert.equal(received.idempotencyKey,identity.operationKey);
+  assert.equal(received.leaseToken,"lease-1");
+  assert.deepEqual(calls,["claim","complete"]);
+});
+
+test("Core 3 executor records uncertain provider outcomes and does not retry",async()=>{
+  const {executor,calls}=setup({execute:async()=>{throw new Error("network timeout");}});
+  const result=await executor.execute(identity);
+  assert.equal(result.status,"RECOVERY_REQUIRED");
+  assert.deepEqual(calls,["claim","uncertain"]);
+});
+
+test("Core 3 executor returns a completed result without executing twice",async()=>{
+  const {executor,calls}=setup({operation:{status:"COMPLETED",result:{ok:true}}});
+  const result=await executor.execute(identity);
+  assert.equal(result.status,"COMPLETED");
+  assert.equal(result.duplicate,true);
+  assert.deepEqual(calls,[]);
+});
