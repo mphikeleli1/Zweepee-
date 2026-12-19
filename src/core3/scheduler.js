@@ -1,0 +1,57 @@
+/**
+ * Advances only durable, dependency-ready Core 3 tasks.
+ * Approval requests are task-hash-bound; execution is delegated to the
+ * separate deterministic executor/outbox.
+ */
+export function createCore3Scheduler({ store, executor, now = () => Date.now() } = {}) {
+  for (const [name,fn] of Object.entries({
+    listRunnableTasks:store?.listRunnableTasks,
+    createApproval:store?.createApproval,
+    markTaskReady:store?.markTaskReady,
+    createOperation:store?.createOperation
+  })) {
+    if (typeof fn!=="function") throw new TypeError("CORE3_SCHEDULER_PORT_REQUIRED:"+name);
+  }
+  if (typeof executor?.dispatchPending!=="function") {
+    throw new TypeError("CORE3_SCHEDULER_EXECUTOR_REQUIRED");
+  }
+
+  return Object.freeze({
+    async advance(limit=25) {
+      if (!Number.isSafeInteger(limit) || limit<1 || limit>100) {
+        throw new Error("CORE3_SCHEDULER_LIMIT_INVALID");
+      }
+      const tasks=await store.listRunnableTasks(limit);
+      if (!Array.isArray(tasks)) throw new Error("CORE3_RUNNABLE_TASKS_INVALID");
+      const staged=[];
+      for (const item of tasks) {
+        const event={provider:item.provider,eventId:item.eventId,actorId:item.actorId};
+        try {
+          if (item.requiresApproval && item.approvalStatus!=="CONSUMED") {
+            const approval=await store.createApproval(event,item.taskId,now()+15*60*1000);
+            staged.push({
+              taskId:item.taskId,status:"AWAITING_APPROVAL",
+              approvalId:approval.approvalId,taskHash:approval.taskHash,
+              expiresAt:approval.expiresAt,task:item.task
+            });
+            continue;
+          }
+          const ready=await store.markTaskReady(event,item.taskId,item.requiresApproval?item.approvalId:null);
+          if (ready.status!=="READY") {
+            staged.push({taskId:item.taskId,status:ready.status,code:ready.code||null});
+            continue;
+          }
+          const operation=await store.createOperation(event,{
+            taskId:item.taskId,capabilityId:item.capabilityId,
+            approvalId:item.requiresApproval?item.approvalId:null
+          });
+          staged.push({taskId:item.taskId,status:"PREPARED",operationKey:operation.operationKey});
+        } catch (_) {
+          staged.push({taskId:item.taskId,status:"BLOCKED",code:"TASK_STAGING_FAILED"});
+        }
+      }
+      const dispatched=await executor.dispatchPending(Math.min(limit,25));
+      return {scanned:tasks.length,staged,dispatched};
+    }
+  });
+}
