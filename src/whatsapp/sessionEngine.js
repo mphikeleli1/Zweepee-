@@ -4980,29 +4980,7 @@ export class WhatsAppSessionEngine {
       return { text: bundle.evidenceText };
     }
 
-    // Camera Evidence & Document Pipeline Handler
-    if (session.step === 'AWAITING_CAMERA_CAPTURE' || text.toLowerCase().includes('read photo') || text.toLowerCase().includes('process camera') || text.toLowerCase().includes('photo proof')) {
-      const cameraRecord = {
-        type: 'CAMERA_EVIDENCE_RECORD',
-        geoTagged: true,
-        hashStamped: `sha256_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-        timestamp: Date.now(),
-        wormVaultKey: `vault/${waId}/cam_${Date.now()}.pdf`,
-        status: 'HASH_STAMPED_WORM_PERSISTED'
-      };
-
-      session.step = 'STATE_IDLE';
-      await this.saveSession(waId, session);
-
-      return {
-        text: `📷 *Camera Evidence Captured & Hash-Stamped*\n` +
-          `───────────────\n\n` +
-          `• *Geo-Tag:* -26.2041, 28.0473 (Johannesburg)\n` +
-          `• *SHA-256 Hash:* \`${cameraRecord.hashStamped}\`\n` +
-          `• *Storage:* WORM Encrypted Vault Key: \`${cameraRecord.wormVaultKey}\`\n\n` +
-          `✅ Photo proof secured and court-ready for your complaint or order!`
-      };
-    }
+    // Camera evidence capture is not implemented; never fabricate a hash, location or WORM receipt.
 
     // 1. GPS Location Pin Handler
     if (locationObj && locationObj.latitude && locationObj.longitude) {
@@ -5939,16 +5917,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // 5b. Employer Forward-a-CV Ingestion Intercept
-    if (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae')) {
-      const cvReport = this.jobAggregator.ingestEmployerForwardedCV({
-        employerPhone: waId,
-        rawCvText: text,
-        targetRole: 'Cashier / Admin Staff'
-      });
-
-      return { text: cvReport.summary };
-    }
+    // Employer-forwarded CV ingestion is not part of the current candidate-first employment service.
 
     // Flight-specific handling is allowed only after Core 2.0 classifies a travel request.
     const coreTravelRequest = this._lastAiInterpretation?.text === String(text) &&
