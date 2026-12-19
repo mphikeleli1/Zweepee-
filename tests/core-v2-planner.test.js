@@ -32,6 +32,9 @@ test('registry provides a deterministic typed mapping for every canonical intent
   for (const intent of CORE_INTENTS) {
     assert.ok(DEFAULT_CAPABILITY_REGISTRY.getByIntent(intent), intent);
   }
+  const vault = DEFAULT_CAPABILITY_REGISTRY.getByIntent('PERSONAL_VAULT');
+  assert.equal(vault.capabilityId, 'personal.vault');
+  assert.ok(vault.featureIds.includes('platform.user_vault'));
 });
 
 test('planner rejects plain or forged model output that did not pass the validator', () => {
