@@ -19,7 +19,7 @@ test('system-verified purchases are labelled correctly and users can correct the
  const duplicate=await s.remember('A',{category:'PURCHASE',statement:'Paid order at McDonald’s: Big Mac Meal.',sourceType:'CONNECTED_SERVICE',sourceRef:'order-123',status:'SYSTEM_VERIFIED'});
  assert.equal(duplicate.duplicate,true);
  assert.equal(f.rows.size,1);
- const corrected=await s.correct('A','verified-1',{statement:'Paid order at McDonald’s: Big Mac Meal and coffee.'});
+ const corrected=await s.correct('A',saved.memory.memoryId,{statement:'Paid order at McDonald’s: Big Mac Meal and coffee.'});
  assert.equal(corrected.ok,true);
  assert.equal(corrected.memory.status,'USER_CONFIRMED');
  assert.equal((await s.list('A'))[0].statement,'Paid order at McDonald’s: Big Mac Meal and coffee.');
