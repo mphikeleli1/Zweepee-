@@ -176,7 +176,7 @@ export function validatePricingUpdates(updates) {
   for (const [key, raw] of entries) {
     const rule = PRICING_CONFIG_RULES[key];
     const value = typeof raw === 'number' ? raw
-      : typeof raw === 'string' && /^\\d+(?:\\.\\d+)?$/.test(raw) ? Number(raw) : NaN;
+      : typeof raw === 'string' && /^\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : NaN;
     if (!rule || !Number.isFinite(value) || value < rule.min || value > rule.max ||
         (rule.type !== 'percent' && !Number.isInteger(value))) {
       return { ok: false, code: 'PRICING_VALUE_INVALID', key };
