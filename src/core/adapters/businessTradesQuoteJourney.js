@@ -25,8 +25,7 @@ function entityValue(task, type) {
 // Only a canonical, validated Core entity may select this write-free preparation.
 // Never inspect raw inbound text or fuzzy-match operation names here.
 function isTradesQuoteTask(task) {
-  return entityValue(task, 'business_operation') === 'CREATE_TRADES_QUOTE' &&
-    Boolean(entityValue(task, 'trade'));
+  return entityValue(task, 'business_operation') === 'CREATE_TRADES_QUOTE';
 }
 
 function questionFor(task, stepIndex, profile) {
@@ -176,8 +175,9 @@ export function createBusinessTradesQuoteJourneyAdapter({ taskStore, journeyStor
 
     const trade = entityValue(found.task, 'trade');
     const questions = TRADES.problems[0].questions;
-    const answers = { trade };
-    const stepIndex = 1; // The trade is already a validated Core entity; do not ask twice.
+    const tradeIsUsable = Boolean(trade) && !questions[0].validate(trade);
+    const answers = tradeIsUsable ? { trade } : {};
+    const stepIndex = tradeIsUsable ? 1 : 0; // Ask for the trade if the extracted value fails the Rule Book validator.
     const created = await createJourney(journeyStore, {
       actorId, journeyId, taskId: found.task.taskId, capability: CAPABILITY,
       currentQuestion: questionFor(found.task, stepIndex, profileFor(found.task)),
