@@ -369,7 +369,10 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
           if (!record) return fail('MARKETPLACE_ENQUIRY_DECRYPTION_FAILED');
           enquiries.push({ enquiryId:row.enquiry_id,listingId:row.listing_id,status:row.status,
             listingTitle:record.listingTitle,message:record.message,reply:record.reply,
-            messages:Array.isArray(record.messages) ? record.messages : [],createdAt:row.created_at });
+            messages:Array.isArray(record.messages) ? record.messages : [
+              ...(record.message ? [{ sender:'BUYER', text:record.message, createdAt:row.created_at }] : []),
+              ...(record.reply ? [{ sender:'SELLER', text:record.reply, createdAt:row.updated_at }] : [])
+            ],createdAt:row.created_at });
         }
         return { ok: true, enquiries };
       } catch {
