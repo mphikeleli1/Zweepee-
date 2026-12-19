@@ -64,13 +64,15 @@ function fixture() {
 
 test('permanent CV keys are encrypted and readable only through the matching owner', async () => {
   const f = fixture();
-  const ownerStore = createCvVaultStorage(f.env, '27820000000');
+  const ownerStore = createCvVaultStorage(f.env, '27820000000@c.us');
+  const normalizedStore = createCvVaultStorage(f.env, '27820000000');
   const otherStore = createCvVaultStorage(f.env, '27821111111');
   const key = await ownerStore.put('candidate-cv/cv-token', base64(pdf), {
     fileName: 'Busani_CV.pdf', contentType: 'application/pdf', category: 'CV'
   });
   assert.match(key, /^vault-item\//);
   assert.equal(await ownerStore.get(key), base64(pdf));
+  assert.equal(await normalizedStore.get(key), base64(pdf));
   assert.equal(await otherStore.get(key), null);
   assert.equal(f.kvValues.size, 0);
   const persisted = [...f.objects.values()][0];
