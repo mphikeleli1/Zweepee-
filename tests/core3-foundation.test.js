@@ -117,6 +117,11 @@ test("Core 3 rejects capability ambiguity and missing authorization ports", () =
   }]), /INTENT_HAS_MULTIPLE_CAPABILITY_OWNERS/);
   assert.throws(() => new Core3CapabilityRegistry([capability({ health: undefined })]), /CAPABILITY_HEALTH_CHECK_REQUIRED/);
   assert.throws(() => new Core3CapabilityRegistry([capability({ authorize: undefined })]), /CAPABILITY_AUTHORIZATION_REQUIRED/);
+  assert.throws(() => new Core3CapabilityRegistry([capability({ prepareSideEffectFree: false })]), /CAPABILITY_PREPARE_MUST_BE_SIDE_EFFECT_FREE/);
+  assert.throws(() => new Core3CapabilityRegistry([capability({ idempotencyMode: undefined })]), /CAPABILITY_IDEMPOTENCY_CONTRACT_REQUIRED/);
+  assert.throws(() => new Core3CapabilityRegistry([capability({
+    idempotencyMode: "RECONCILE_BEFORE_RETRY", reconcile: undefined
+  })]), /CAPABILITY_RECONCILIATION_REQUIRED/);
 });
 
 test("task dependency validation rejects unknown nodes and cycles", () => {
