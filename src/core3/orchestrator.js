@@ -101,7 +101,7 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
         const capabilityContext = Object.freeze({
           actorId: event.actorId,
           task: Object.freeze({ ...task }),
-          message: Object.freeze({ kind: event.message.kind, text: event.message.text }),
+          message: Object.freeze({ ...event.message }),
           journey
         });
         const authorized = await capability.authorize(capabilityContext);
