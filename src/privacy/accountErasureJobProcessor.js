@@ -45,6 +45,13 @@ export function createAccountErasureJobProcessor({ jobStore, eraseAccount, notif
     async runOne({ now = Date.now(), leaseMs = 120000 } = {}) {
       if (!Number.isSafeInteger(now) || now < 0) return fail('ERASURE_PROCESSOR_CLOCK_INVALID');
 
+      // Quarantine expired in-flight deletions before looking for new work.
+      // If this durable recovery check fails, do not claim or process another job.
+      const recovered = await jobStore.recoverExpired({ now });
+      if (recovered?.ok !== true) {
+        return fail(recovered?.code || 'ERASURE_JOB_RECOVERY_FAILED');
+      }
+
       // Notifications are retried independently; the destructive erasure is
       // never repeated just because WhatsApp delivery was unavailable.
       const pending = await jobStore.listNotificationPending({ limit: 20 });
