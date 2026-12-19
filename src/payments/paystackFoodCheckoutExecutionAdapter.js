@@ -143,18 +143,23 @@ export class PaystackFoodCheckoutExecutionAdapter {
       error.code = 'PAYSTACK_FOOD_INITIALIZATION_ACKNOWLEDGEMENT_INVALID';
       throw error;
     }
-    const saved = await this.orders.savePaymentInitialization({
-      orderId: operation.orderId,
-      customerPhone: operation.customerPhone,
-      email: operation.email,
-      reference: operation.reference,
-      authorizationUrl: initialized.authorizationUrl,
-      restaurantSubaccount: operation.restaurantSubaccount,
-      courierSubaccount: operation.courierSubaccount,
-      expectedRestaurantShareCents: operation.foodSubtotalCents,
-      expectedCourierShareCents: operation.courierCostCents,
-      expectedPlatformShareCents: operation.courierMarginCents
-    });
+    let saved = false;
+    try {
+      saved = await this.orders.savePaymentInitialization({
+        orderId: operation.orderId,
+        customerPhone: operation.customerPhone,
+        email: operation.email,
+        reference: operation.reference,
+        authorizationUrl: initialized.authorizationUrl,
+        restaurantSubaccount: operation.restaurantSubaccount,
+        courierSubaccount: operation.courierSubaccount,
+        expectedRestaurantShareCents: operation.foodSubtotalCents,
+        expectedCourierShareCents: operation.courierCostCents,
+        expectedPlatformShareCents: operation.courierMarginCents
+      });
+    } catch (_) {
+      saved = false;
+    }
     if (!saved) {
       await this.orders.markPaymentInitializationUncertain(operation.orderId, 'PAYSTACK_LINK_PERSISTENCE_UNCERTAIN');
       const error = new Error('PAYSTACK_FOOD_LINK_PERSISTENCE_UNCERTAIN');
