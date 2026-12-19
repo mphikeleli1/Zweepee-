@@ -65,7 +65,7 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
     savePlan: store?.savePlan, recordClarification: store?.recordClarification })) {
     if (typeof fn !== "function") throw new TypeError("CORE3_PORT_REQUIRED:" + name);
   }
-  if (!registry || typeof registry.resolve !== "function") throw new TypeError("CORE3_REGISTRY_REQUIRED");
+  if (!registry || typeof registry.getById !== "function" || typeof registry.listEnabled !== "function") throw new TypeError("CORE3_REGISTRY_REQUIRED");
 
   return Object.freeze({
     async plan(event) {
@@ -185,15 +185,15 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
         const task = envelope.tasks[index];
         const internalIdHash = await sha256Hex({
           provider: event.provider, eventId: event.eventId, index,
-          intent: task.intent, evidence: task.evidence
+          capabilityId: task.capabilityId, evidence: task.evidence
         });
         internalTaskIds.set(task.taskId, "task_" + internalIdHash.slice(0, 32));
       }
       for (let index = 0; index < envelope.tasks.length; index++) {
         const task = envelope.tasks[index];
-        const capability = registry.resolve(task.intent);
+        const capability = registry.getById(task.capabilityId);
         if (!capability) {
-          await store.recordClarification(event, { code: "CAPABILITY_UNAVAILABLE", taskIndex: index, intent: task.intent });
+          await store.recordClarification(event, { code: "CAPABILITY_UNAVAILABLE", taskIndex: index, capabilityId: task.capabilityId });
           return { status: "NEEDS_CLARIFICATION", code: "CAPABILITY_UNAVAILABLE", taskIndex: index };
         }
         const capabilityContext = Object.freeze({
@@ -229,7 +229,7 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
         const dependsOn = sourceDependencies.map(sourceId => internalTaskIds.get(sourceId) || sourceId);
         prepared.push({
           taskId: internalTaskIds.get(task.taskId),
-          intent: task.intent,
+          capabilityId: task.capabilityId,
           evidence: task.evidence,
           entities: task.entities,
           confidence: task.confidence,
