@@ -1385,7 +1385,7 @@ const worker = {
               text: (purpose === 'SETUP'
                 ? 'Before I can receive your private CV or document, set your six-number Vault PIN on this secure page.'
                 : 'Before I can receive your private CV or document, unlock your Vault on this secure page.') +
-                '\\n' + link.toString() + '\\nThen send the document again.'
+                '\n' + link.toString() + '\nThen send the document again.'
             });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-requires-vault-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
           }
