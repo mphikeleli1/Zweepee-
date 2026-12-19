@@ -439,7 +439,9 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
           SELECT 1 FROM core_v3_plan_tasks t
           WHERE t.provider=core_v3_operations.provider AND t.message_id=core_v3_operations.message_id
             AND t.task_id=core_v3_operations.task_id AND t.actor_id=core_v3_operations.actor_id
-            AND t.task_hash=core_v3_operations.task_hash AND t.status='READY'
+            AND t.task_hash=core_v3_operations.task_hash
+            AND t.capability_id=core_v3_operations.capability_id
+            AND t.capability_version=core_v3_operations.capability_version AND t.status='READY'
             AND ((t.requires_approval=0 AND core_v3_operations.approval_id IS NULL) OR
               (t.requires_approval=1 AND core_v3_operations.approval_id IS NOT NULL AND EXISTS (
                 SELECT 1 FROM core_v3_approvals a WHERE a.actor_id=t.actor_id
@@ -457,9 +459,23 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         ? await decryptInboundPayload(row.request_json,encryptionSecret) : null;
       if (!row || !request) {
         await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',lease_token=NULL,
-          lease_expires_at=NULL,last_error_code='REQUEST_DECRYPTION_FAILED',updated_at=? WHERE operation_key=? AND lease_token=? AND status='EXECUTING'`)
+          lease_expires_at=NULL,last_error_code='REQUEST_DECRYPTION_FAILED',updated_at=?
+          WHERE operation_key=? AND lease_token=? AND status='EXECUTING'`)
           .bind(now(),operationKey,token).run();
+        await db.prepare(`UPDATE core_v3_plan_tasks SET status='RECOVERY_REQUIRED',updated_at=?
+          WHERE provider=? AND message_id=? AND task_id=? AND status='READY'`)
+          .bind(now(),event.provider,event.eventId,row?.task_id || "",).run();
         throw new Error("CORE3_OPERATION_REQUEST_UNAVAILABLE");
+      }
+      const taskStarted = await db.prepare(`UPDATE core_v3_plan_tasks SET status='EXECUTING',updated_at=?
+        WHERE provider=? AND message_id=? AND task_id=? AND task_hash=? AND status='READY'`)
+        .bind(timestamp,event.provider,event.eventId,row.task_id,row.task_hash).run();
+      if (Number(taskStarted?.meta?.changes || 0) !== 1) {
+        await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',lease_token=NULL,
+          lease_expires_at=NULL,last_error_code='TASK_EXECUTION_STATE_CONFLICT',updated_at=?
+          WHERE operation_key=? AND lease_token=? AND status='EXECUTING'`)
+          .bind(now(),operationKey,token).run();
+        throw new Error("CORE3_TASK_EXECUTION_STATE_CONFLICT");
       }
       return {
         claimed: true, operationKey, leaseToken: token, request,
