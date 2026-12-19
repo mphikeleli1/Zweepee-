@@ -56,6 +56,10 @@ Each adapter must be reviewed against its actual source operations and provide:
 - The runtime's current interpreter call is text-centric. BUTTON and LOCATION currently stop for clarification, and media requires provenance. Provider-specific typed adapters and response rendering remain separate release blockers.
 - No capability in this inventory is approved for production activation by virtue of being listed here.
 
+
+- **Confirmed employment adapter contract mismatch:** the inspected Core 2 employment adapter exposes `start()`, `advance()`, and `reconcile()` over Core 2 task/journey stores. Core 3 requires `health()`, `authorize()`, `policy()`, side-effect-free `prepare()`, `execute()`, and `reconcile()` over Core 3's durable operation contract. It cannot be registered directly or wrapped with no-op methods; a real Core 3 employment adapter and journey bridge must be implemented.
+- **Confirmed intent allowlist mismatch:** Core 3 assigns `APPLICATION_PACK_ANSWER` to `employment.candidate`, but the inspected Core 2 employment adapter's declared `supportedIntents` omits it. Application-pack advancement is selected there by journey adapter metadata. This needs an explicit Core 3 mapping and tests.
+
 ## Next implementation sequence
 
 1. Inspect each domain source module and its existing tests to identify the smallest deterministic operation boundary.
