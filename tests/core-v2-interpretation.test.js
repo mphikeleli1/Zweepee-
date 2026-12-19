@@ -379,7 +379,7 @@ test('rejects an unsupported canonical business operation even when its evidence
       taskId: 'business-trades-quote-task-2', intent: 'BUSINESS_HELP',
       evidence: [{ start: 0, end: request.length, text: request }],
       entities: [
-        { type: 'business_operation', value: 'SEND_DOCUMENT', evidence },
+        { type: 'business_operation', value: 'EXECUTE_PAYMENT', evidence },
         { type: 'trade', value: 'plumber', evidence: { start: 10, end: 17, text: 'plumber' } }
       ],
       missing: [], confidence: 0.99
