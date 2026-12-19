@@ -50,8 +50,8 @@ export async function collectCore3BoundaryAudit() {
     workerHasNoCore2InterpretationBridge: !worker.includes("interpretWhatsAppWithCore"),
     workerHasNoLegacyIntentClassifierImports: !worker.includes("classifyActiveJourneyMessage") &&
       !worker.includes("classifyMessage(env,"),
-    workerHasSingleCore3InboundDispatch: count(worker, /core3Runtime\.handleInbound\(/g) === 1 &&
-      worker.includes("createCore3Runtime("),
+    workerHasSingleCore3InboundDispatch: count(worker, /\bcore3\.handleInbound\(/g) === 1 &&
+      count(worker, /createCore3Runtime\(/g) === 1,
     core3RequiresValidatedEnvelope: core3.includes("isValidatedInterpretation"),
     core3RequiresClaimOwnership: core3.includes("claims.assertOwned(event)"),
     core3RequiresCapabilityAuthorization: core3.includes("capability.authorize"),
