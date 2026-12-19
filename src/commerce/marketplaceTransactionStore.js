@@ -258,8 +258,8 @@ export function createMarketplaceTransactionStore(db, {
         return { ok:true, transaction:{ transactionId:row.transaction_id, listingId:row.listing_id,
           status:row.status, salePriceCents:row.sale_price_cents,
           courierBaseCents:row.courier_base_cents, courierMarkupCents:row.courier_markup_cents,
-          courierTotalCents:row.courier_total_cents, inspectionDays:row.inspection_days,
-          tradesafeTransactionId:row.tradesafe_transaction_id, record } };
+          courierTotalCents:row.courier_total_cents, courierQuoteId:row.courier_quote_id,
+          inspectionDays:row.inspection_days, tradesafeTransactionId:row.tradesafe_transaction_id, record } };
       } catch { return fail('MARKETPLACE_TRANSACTION_READ_FAILED'); }
     },
 
