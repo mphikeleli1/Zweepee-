@@ -21,6 +21,7 @@ function setup({ capability = descriptor(), operation = {}, claim = {}, execute,
   const calls = [];
   const store = {
     listPreparedOperations:async()=>[],
+    promoteExpiredExecutionLeases:async()=>({promoted:0}),
     listRecoveryRequiredOperations:async()=>recoveryPending,
     reconcileCompletedOperation:async()=>{calls.push("reconciled-completed");return {status:"COMPLETED"};},
     requeueOperationAfterConfirmedNoEffect:async()=>{calls.push("requeued");return {status:"PREPARED"};},
