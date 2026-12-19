@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMarketplaceFulfillmentService } from '../src/commerce/marketplaceFulfillmentService.js';
 
-function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER', disputeFails = false) {
+function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER', disputeFails = false, existingBooking = true) {
   const calls = [];
   const quote = {
     quoteId:'MPQ-quote1',providerId:'picup',providerName:'Picup',
@@ -15,7 +15,7 @@ function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER', disputeFails = fa
     transaction:{
       transactionId:'MPT-deal1',status,partyRole,courierQuoteId:quote.quoteId,
       record:{
-        courierProviderId:'picup',courierProviderQuoteRef:'provider-quote-1',courierBookingId:'booking-1',
+        courierProviderId:'picup',courierProviderQuoteRef:'provider-quote-1',courierBookingId:existingBooking ? 'booking-1' : null,
         tradesafeAllocationId:'ts-allocation-1',
         fulfilmentDetails:{pickupLocation:'A, Johannesburg',dropoffLocation:'B, Pretoria',items:[{name:'Laptop'}]}
       }
@@ -86,7 +86,7 @@ test('marketplace courier booking is blocked until TradeSafe confirms funds rece
 
 
 test('system books the already-approved courier automatically after TradeSafe funds clear', async () => {
-  const {service,calls}=setup('FUNDS_RECEIVED','BUYER');
+  const {service,calls}=setup('FUNDS_RECEIVED','BUYER',false,false);
   const result=await service.bookDelivery({transactionId:'MPT-deal1',systemAuthorized:true});
   assert.equal(result.ok,true);
   assert.equal(result.bookingId,'booking-1');
@@ -102,7 +102,7 @@ test('buyer cannot initiate courier booking on the seller behalf', async () => {
 });
 
 test('marketplace courier booking uses the selected quote and starts delivery through TradeSafe', async () => {
-  const {service,calls}=setup('FUNDS_RECEIVED','SELLER');
+  const {service,calls}=setup('FUNDS_RECEIVED','SELLER',false,false);
   const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
   assert.equal(result.ok,true);
   assert.equal(result.bookingId,'booking-1');
