@@ -101,10 +101,7 @@ test('Paystack checkout requires customer ownership, accepted order, and exact c
     {userId:'27820000000',action:'food.checkout.initialize'}),/FOOD_PAYMENT_NOT_READY/);
   await assert.rejects(adapter.prepare({orderId:'food-order-123',email:'customer@example.com'},
     {userId:'27820000001',action:'food.checkout.initialize'}),/FOOD_ORDER_NOT_FOUND/);
-  assert.equal(gateway.calls.length,0);
-});
-
-test('Core action-specific approval creates one Paystack split checkout link, not a paid order',async()=>{
+  await assert.rejects(adapter.prepare({orderId:'bad/order/id',email:'customer@example.com'},\n    {userId:'27820000000',action:'food.checkout.initialize'}),/Invalid food order ID/);\n  assert.equal(gateway.calls.length,0);\n});\n\ntest('Core action-specific approval creates one Paystack split checkout link, not a paid order',async()=>{
   const db=foodDb(),gateway=gatewayFixture();
   const adapter=new PaystackFoodCheckoutExecutionAdapter({db,gateway,courierSubaccount:'ACCT_COURIER123'});
   const registry=new ConnectorRegistry().register({provider:'paystack-food',domains:['commerce'],adapter});
