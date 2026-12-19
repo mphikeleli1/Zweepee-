@@ -75,10 +75,10 @@ export function createCore3D1Ports(db, { leaseMs = 120000, clock = () => Date.no
         SELECT ?,?,?,?,'RECORDED',?,?,?
         WHERE EXISTS (
           SELECT 1 FROM core_v3_inbound_events
-          WHERE provider=? AND event_id=? AND actor_id=? AND status='PROCESSING'
+          WHERE provider=? AND event_id=? AND actor_id=? AND status='PROCESSING' AND claim_token=?
         )
       `).bind(planId,identity.provider,identity.eventId,identity.actorId,encoded,now,now,
-        identity.provider,identity.eventId,identity.actorId).run();
+        identity.provider,identity.eventId,identity.actorId,identity.claimToken).run();
       if (Number(result?.meta?.changes || 0) !== 1) return fail('CORE3_PLAN_NOT_PERSISTED');
       return { ok: true, planId };
     },
@@ -91,8 +91,8 @@ export function createCore3D1Ports(db, { leaseMs = 120000, clock = () => Date.no
       const updated = await db.prepare(`
         UPDATE core_v3_inbound_events
         SET status=?,result_json=?,claim_token=NULL,lease_expires_at=NULL,updated_at=?
-        WHERE provider=? AND event_id=? AND actor_id=? AND status='PROCESSING'
-      `).bind(status,encoded,clock(),identity.provider,identity.eventId,identity.actorId).run();
+        WHERE provider=? AND event_id=? AND actor_id=? AND status='PROCESSING' AND claim_token=?
+      `).bind(status,encoded,clock(),identity.provider,identity.eventId,identity.actorId,identity.claimToken).run();
       return Number(updated?.meta?.changes || 0) === 1
         ? { ok: true } : fail('CORE3_INBOUND_RESULT_NOT_RECORDED');
     }
