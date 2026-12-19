@@ -36,8 +36,8 @@ import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './core/payments/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './core/payments/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './core/payments/foodPaymentSettlement.js';
-import { getFoodPaymentSettlementEvidence, isValidFoodSplitPayment } from './core/payments/foodSplitEvidence.js';
-export { getFoodPaymentSettlementEvidence, isValidFoodSplitPayment } from './core/payments/foodSplitEvidence.js';
+import { getFoodPaymentSettlementEvidence, isValidFoodSplitPayment, isValidPaystackSuccessEvent } from './core/payments/foodSplitEvidence.js';
+export { getFoodPaymentSettlementEvidence, isValidFoodSplitPayment, isValidPaystackSuccessEvent } from './core/payments/foodSplitEvidence.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
@@ -381,15 +381,6 @@ export function isSameVerifiedRestaurantPayment(order, amountCents, eventId, tra
 }
 
 
-export function isValidPaystackSuccessEvent(payload) {
-  return payload?.event === 'charge.success' &&
-    typeof payload?.data?.reference === 'string' && payload.data.reference.trim().length > 0 &&
-    Number.isSafeInteger(payload?.data?.amount) && payload.data.amount > 0 &&
-    String(payload?.data?.currency || '').toUpperCase() === 'ZAR' &&
-    payload?.data?.status === 'success' &&
-    ((Number.isSafeInteger(payload?.data?.id) && payload.data.id > 0) ||
-      (typeof payload?.data?.id === 'string' && /^[1-9][0-9]{0,19}$/.test(payload.data.id)));
-}
 
 export function getPaystackDuplicateWebhookResponse(lock) {
   const status = String(lock?.record?.status || 'PROCESSING').toUpperCase();
