@@ -24,6 +24,7 @@ import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { buildCoreInterpretationInput } from './core/transport/whatsappInteractionInput.js';
+import { coordinateCoreWhatsAppInbound } from './core/transport/workerCoreInbound.js';
 import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
@@ -2072,15 +2073,41 @@ const worker = {
           }
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
         }
-        // Test-only composition seam: exercise the real Worker claim, sender lock,
-        // same-isolate validated envelope and Core runtime together. Production does
-        // not supply this dependency; normal legacy service routing remains unchanged.
-        if (frontDoorInterpretation?.ok &&
-            typeof internalDeps.coordinateCoreInboundForTest === 'function') {
-          if (!inboundEventClaim?.token || !inboundMessageId) {
-            throw new Error('CORE_HANDOFF_REQUIRES_WORKER_EVENT_CLAIM');
+        // Production Core 2.0 ingress: adopt the Worker's exact provider-event
+        // claim and validated envelope. Core handles only registered deterministic
+        // adapters; unsupported capabilities and legacy-owned active journeys are
+        // explicitly handed back without completing or consuming the Worker claim.
+        const assertCoreSenderLockOwnership = async () => {
+          if (!senderLock || senderLock.lost) {
+            throw new Error('CORE_HANDOFF_SENDER_LOCK_NOT_OWNED');
           }
-          const coreHandoffResult = await internalDeps.coordinateCoreInboundForTest({
+          const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: senderLock.token })
+          });
+          if (!verified.ok) {
+            senderLock.lost = true;
+            throw new Error('CORE_HANDOFF_SENDER_LOCK_VERIFICATION_FAILED');
+          }
+          const ownership = await verified.json();
+          if (ownership?.fence !== senderLock.fence) {
+            senderLock.lost = true;
+            throw new Error('CORE_HANDOFF_SENDER_LOCK_FENCE_MISMATCH');
+          }
+          return true;
+        };
+        if (frontDoorInterpretation?.ok &&
+            typeof internalDeps.coordinateCoreInboundForTest !== 'function') {
+          if (!inboundEventClaim?.token || !inboundMessageId) {
+            await transportAdapter.sendMessage(sender, {
+              text: 'I cannot safely start that task because the WhatsApp message identity could not be verified. Nothing has been changed.'
+            });
+            return await inboundResponse(JSON.stringify({
+              success: false, handled: 'core-v2-inbound-identity-unavailable'
+            }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+          }
+          const coreHandoff = await coordinateCoreWhatsAppInbound({
             env,
             message: coreInterpretationInput,
             validatedEnvelope: frontDoorInterpretation.validatedEnvelope,
@@ -2088,27 +2115,39 @@ const worker = {
             provider: providerType,
             eventId: inboundMessageId,
             eventClaim: inboundEventClaim,
+            eventTimestamp: inboundStartedAt,
             legacyJourneyContextPresent: coreActiveJourneyContexts.length > 0,
-            assertSenderLockOwnership: async () => {
-              if (!senderLock || senderLock.lost) {
-                throw new Error('CORE_HANDOFF_SENDER_LOCK_NOT_OWNED');
-              }
-              const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token: senderLock.token })
-              });
-              if (!verified.ok) {
-                senderLock.lost = true;
-                throw new Error('CORE_HANDOFF_SENDER_LOCK_VERIFICATION_FAILED');
-              }
-              const ownership = await verified.json();
-              if (ownership?.fence !== senderLock.fence) {
-                senderLock.lost = true;
-                throw new Error('CORE_HANDOFF_SENDER_LOCK_FENCE_MISMATCH');
-              }
-              return true;
+            assertWriteOwnership: assertCoreSenderLockOwnership
+          });
+          if (coreHandoff?.handled === true) {
+            if (coreHandoff.retrySafe === true) {
+              return new Response(JSON.stringify({
+                success: false, retry: true,
+                error: coreHandoff.code || 'CORE_V2_RECOVERY_REQUIRED'
+              }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
             }
+            await transportAdapter.sendMessage(sender, { text: coreHandoff.text });
+            return await inboundResponse(JSON.stringify({
+              success: coreHandoff.ok === true,
+              handled: 'core-v2',
+              outcome: coreHandoff.outcome || coreHandoff.code || null
+            }), { headers: { 'Content-Type': 'application/json' } });
+          }
+        }
+        // Test-only override remains available to exercise the same Worker claim
+        // contract without running production D1 or provider integrations.
+        if (frontDoorInterpretation?.ok &&
+            typeof internalDeps.coordinateCoreInboundForTest === 'function') {
+          if (!inboundEventClaim?.token || !inboundMessageId) {
+            throw new Error('CORE_HANDOFF_REQUIRES_WORKER_EVENT_CLAIM');
+          }
+          const coreHandoffResult = await internalDeps.coordinateCoreInboundForTest({
+            env, message: coreInterpretationInput,
+            validatedEnvelope: frontDoorInterpretation.validatedEnvelope,
+            actorId: sender, provider: providerType, eventId: inboundMessageId,
+            eventClaim: inboundEventClaim,
+            legacyJourneyContextPresent: coreActiveJourneyContexts.length > 0,
+            assertSenderLockOwnership: assertCoreSenderLockOwnership
           });
           if (coreHandoffResult?.handoffToWorker !== true) {
             throw new Error('CORE_HANDOFF_TEST_DID_NOT_RETURN_TO_WORKER');
