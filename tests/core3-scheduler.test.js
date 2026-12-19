@@ -38,7 +38,7 @@ test("Core 3 scheduler stages safe tasks and dispatches the durable outbox",asyn
 test("Core 3 scheduler creates exact approval and does not stage protected work",async()=>{
   const {scheduler,calls}=setup([{
     provider:"GREEN_API",eventId:"event-1",actorId:"actor-1",taskId:"task-2",
-    requiresApproval:true,approvalStatus:"NONE",task:{prepared:{amount:100}},capabilityId:"payments"
+    requiresApproval:true,approvalStatus:"NONE",taskHash:"a".repeat(64),task:{prepared:{amount:100}},capabilityId:"payments"
   }]);
   const result=await scheduler.advance(10);
   assert.equal(result.staged[0].status,"AWAITING_APPROVAL");
@@ -49,7 +49,7 @@ test("Core 3 scheduler creates exact approval and does not stage protected work"
 test("Core 3 scheduler consumes a one-time approval before creating an operation",async()=>{
   const {scheduler,calls}=setup([{
     provider:"GREEN_API",eventId:"event-1",actorId:"actor-1",taskId:"task-3",
-    requiresApproval:true,approvalStatus:"CONSUMED",approvalId:"approval-3",
+    requiresApproval:true,approvalStatus:"CONSUMED",approvalId:"approval-3",taskHash:"a".repeat(64),
     task:{prepared:{recipient:"exact-recipient"}},capabilityId:"payments"
   }]);
   const result=await scheduler.advance(10);
