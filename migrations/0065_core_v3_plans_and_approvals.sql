@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS core_v3_plan_tasks (
   capability_version TEXT NOT NULL,
   intent TEXT NOT NULL,
   task_hash TEXT NOT NULL CHECK (length(task_hash) = 64),
+  requires_approval INTEGER NOT NULL CHECK (requires_approval IN (0,1)),
   status TEXT NOT NULL CHECK (status IN (
     'PLANNED', 'NEEDS_INPUT', 'AWAITING_APPROVAL', 'READY',
     'EXECUTING', 'COMPLETED', 'FAILED_FINAL', 'RECOVERY_REQUIRED', 'BLOCKED'
