@@ -42,35 +42,48 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       return { ok:true, cheapestQuote:saved[0], quotes:saved };
     },
 
-    async bookDelivery({ transactionId, actorId, quoteId } = {}) {
-      const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
+    async bookDelivery({ transactionId, actorId, quoteId, systemAuthorized = false } = {}) {
+      const deal = systemAuthorized
+        ? await transactionStore.getTransactionForSystem({transactionId})
+        : await transactionStore.getTransactionForActor({transactionId,actorId});
       if (!deal.ok) return deal;
-      if (deal.transaction.partyRole !== 'SELLER') return { ok:false,code:'MARKETPLACE_SELLER_ACTION_ONLY' };
-      if (deal.transaction.status !== 'FUNDS_RECEIVED') return { ok:false, code:'MARKETPLACE_ESCROW_NOT_FUNDED' };
-      const quoteResult = await transactionStore.getCourierQuote({quoteId});
+      if (!systemAuthorized && deal.transaction.partyRole !== 'SELLER') {
+        return { ok:false,code:'MARKETPLACE_SELLER_ACTION_ONLY' };
+      }
+      if (!['FUNDS_RECEIVED','COURIER_BOOKING'].includes(deal.transaction.status)) {
+        return { ok:false, code:'MARKETPLACE_ESCROW_NOT_FUNDED' };
+      }
+      const selectedQuoteId = quoteId || deal.transaction.courierQuoteId;
+      const quoteResult = await transactionStore.getCourierQuote({quoteId:selectedQuoteId});
       if (!quoteResult.ok || quoteResult.quote.expired) return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_EXPIRED' };
       const quote = quoteResult.quote;
-      if (quoteId !== deal.transaction.courierQuoteId ||
+      if (selectedQuoteId !== deal.transaction.courierQuoteId ||
           quote.providerId !== deal.transaction.record.courierProviderId ||
           quote.providerQuoteRef !== deal.transaction.record.courierProviderQuoteRef) {
         return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_MISMATCH' };
       }
       const details = deal.transaction.record.fulfilmentDetails;
-      const booking = await transport.bookLiveDelivery({
-        orderId:transactionId,providerId:quote.providerId,providerQuoteId:quote.providerQuoteRef,
-        pickupLocation:details.pickupLocation,dropoffLocation:details.dropoffLocation,items:details.items
-      });
+      let booking = deal.transaction.record.courierBookingId
+        ? {success:true,bookingId:deal.transaction.record.courierBookingId,
+            trackingUrl:deal.transaction.record.courierTrackingUrl || null,
+            etaMinutes:deal.transaction.record.courierEtaMinutes || null,replay:true}
+        : await transport.bookLiveDelivery({
+            orderId:transactionId,providerId:quote.providerId,providerQuoteId:quote.providerQuoteRef,
+            pickupLocation:details.pickupLocation,dropoffLocation:details.dropoffLocation,items:details.items
+          });
       if (!booking?.success) return { ok:false, code:booking?.errorCode || 'MARKETPLACE_COURIER_BOOKING_FAILED' };
-      const saved = await transactionStore.recordCourierBooking({
-        transactionId,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl,etaMinutes:booking.etaMinutes
-      });
-      if (!saved.ok) return { ok:false, code:'MARKETPLACE_COURIER_BOOKING_RECONCILIATION_REQUIRED' };
+      if (!booking.replay) {
+        const saved = await transactionStore.recordCourierBooking({
+          transactionId,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl,etaMinutes:booking.etaMinutes
+        });
+        if (!saved.ok) return { ok:false, code:'MARKETPLACE_COURIER_BOOKING_RECONCILIATION_REQUIRED' };
+      }
       const allocationId = deal.transaction.record.tradesafeAllocationId;
       if (!allocationId) return { ok:false, code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING', bookingRecorded:true };
       try {
         const started = await tradeSafe.startAllocationDelivery(allocationId);
         return { ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
-          etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:started.state };
+          etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:started.state,replay:booking.replay===true };
       } catch {
         return { ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED',bookingRecorded:true };
       }
