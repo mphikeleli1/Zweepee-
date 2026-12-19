@@ -1,6 +1,7 @@
 import { interpretInboundMessage } from "../core/interpretation/interpreter.js";
 import { createCore3D1Store } from "./d1Store.js";
-import { createCore3D1JourneyStore } from "./d1JourneyStore.js";\nimport { createCore3OutboundStore } from "./outboundStore.js";
+import { createCore3D1JourneyStore } from "./d1JourneyStore.js";
+import { createCore3OutboundStore } from "./outboundStore.js";
 import { createCore3Orchestrator } from "./orchestrator.js";
 import { createCore3Executor } from "./executor.js";
 import { Core3CapabilityRegistry } from "./capabilityRegistry.js";
@@ -47,7 +48,8 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
   if (allowPartialCapabilities === true) validateCore3IntentManifest();
   else assertCore3CapabilityCoverage(registry);
   const store = createCore3D1Store(env.DB,{encryptionSecret,identitySecret,now});
-  const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,identitySecret,now});\n  const outbound = createCore3OutboundStore(env.DB,{encryptionSecret,identitySecret,now});
+  const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,identitySecret,now});
+  const outbound = createCore3OutboundStore(env.DB,{encryptionSecret,identitySecret,now});
   const claims = Object.freeze({ assertOwned: event => store.assertOwned(event) });
 
   const resolvedJourneyAdapters = journeyAdapters || createCore3JourneyAdapterResolver();
