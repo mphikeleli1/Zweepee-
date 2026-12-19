@@ -92,6 +92,8 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Da
       taskId: record.taskId,
       questionId: record.question.id,
       stateVersion: record.version,
+      question: record.question.prompt,
+      answerContract: record.question.answerSchema,
       answerSchema: Object.freeze({ validate: value => validateAnswer(record.question.answerSchema, value) })
     });
   }
