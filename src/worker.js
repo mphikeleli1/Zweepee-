@@ -1358,6 +1358,37 @@ const worker = {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
+          // Uploaded CVs are private personal documents. Never accept them before
+          // the user has completed the Vault PIN setup/unlock step.
+          const documentPinGuard = sessionEngine.vaultPinGuard;
+          if (!documentPinGuard) {
+            await transportAdapter.sendMessage(sender, {
+              text: 'Secure document access is not available right now, so I have not saved your file. Please try again later.'
+            });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-blocked', reason: 'VAULT_PIN_UNAVAILABLE' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          if (!(await documentPinGuard.isUnlocked(sender))) {
+            const configured = await documentPinGuard.isConfigured(sender);
+            const purpose = configured ? 'UNLOCK' : 'SETUP';
+            const challenge = await documentPinGuard.issueChallenge(sender, purpose);
+            if (!challenge.ok) {
+              await transportAdapter.sendMessage(sender, {
+                text: 'I have not saved your document. Secure PIN access could not be started. Please try again later.'
+              });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-blocked', reason: challenge.code || 'PIN_CHALLENGE_UNAVAILABLE' }), { headers: { 'Content-Type': 'application/json' } });
+            }
+            const base = env?.MRAI_PUBLIC_URL || 'https://mr-everything.busanigama.workers.dev';
+            const link = new URL('/vault/pin', base);
+            link.searchParams.set('purpose', purpose);
+            link.hash = challenge.token;
+            await transportAdapter.sendMessage(sender, {
+              text: (purpose === 'SETUP'
+                ? 'Before I can receive your private CV or document, set your six-number Vault PIN on this secure page.'
+                : 'Before I can receive your private CV or document, unlock your Vault on this secure page.') +
+                '\\n' + link.toString() + '\\nThen send the document again.'
+            });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-requires-vault-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const stored = await saveJobResume(env, greenMessage.media, sender);
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
