@@ -2128,7 +2128,7 @@ const worker = {
                 remembered = await economicTrack.record(owner, {
                   eventType, amountMinor, currency, occurredAt,
                   dueAt: Number.isFinite(parsedDueDate) ? parsedDueDate : null,
-                  paidAt: obligationTypes.has(eventType) ? occurredAt : null,
+                  paidAt: obligationTypes.has(eventType) && Number.isFinite(parsedDueDate) ? occurredAt : null,
                   counterparty: String(entityValue('counterparty') || '').slice(0, 120)
                 }, { sourceType: 'USER_DECLARED', sourceRef: inboundMessageId });
               } else {
