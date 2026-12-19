@@ -588,6 +588,28 @@ const worker = {
           status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
         });
       }
+      // Once TradeSafe confirms cleared funds, book the already-approved insured
+      // courier quote automatically. The courier adapter uses the transaction ID
+      // as its idempotency key, and the persisted booking is reused on retries.
+      if (result.transactionId) {
+        const current = await store.getTransactionForSystem({transactionId:result.transactionId});
+        if (current.ok && ['FUNDS_RECEIVED','COURIER_BOOKING'].includes(current.transaction.status)) {
+          const fulfillment = createMarketplaceFulfillmentService({
+            transport:new TransportAggregator({env}),
+            marketplaceStore:createMarketplaceStore(env.DB,{encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY}),
+            transactionStore:store,
+            tradeSafe:createTradeSafeClient(env)
+          });
+          const booking = await fulfillment.bookDelivery({
+            transactionId:result.transactionId,systemAuthorized:true
+          });
+          if (!booking.ok) {
+            return new Response(JSON.stringify({error:'Escrow is funded, but courier booking is not yet reconciled.',code:booking.code}),{
+              status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'60'}
+            });
+          }
+        }
+      }
       return new Response(JSON.stringify({ success:true,recorded:result.recorded === true }), {
         status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
       });
