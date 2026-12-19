@@ -544,7 +544,7 @@ const worker = {
     // TradeSafe is the only marketplace escrow authority. This endpoint mirrors
     // signed-by-secret provider state into the marketplace transaction record;
     // it never receives, stores or moves customer funds.
-    const tradeSafeCallbackPath = path.match(/^\\/api\\/v1\\/marketplace\\/tradesafe\\/callback(?:\\/([^/]+))?$/);
+    const tradeSafeCallbackPath = path.match(/^\/api\/v1\/marketplace\/tradesafe\/callback(?:\/([^/]+))?$/);
     if (tradeSafeCallbackPath && method === 'POST') {
       const suppliedSecret = request.headers.get('x-tradesafe-webhook-secret') || tradeSafeCallbackPath[1] || '';
       if (!verifyTradeSafeCallbackSecret(env?.TRADESAFE_WEBHOOK_SECRET, suppliedSecret)) {
