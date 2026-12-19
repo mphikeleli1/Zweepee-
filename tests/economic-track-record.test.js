@@ -60,13 +60,13 @@ test('only provider-confirmed rent payments with due and paid dates contribute t
   assert.equal(profile.creditScoreStatus, 'NOT_CALCULATED');
 });
 
-test('user-supplied text cannot promote an event to provider-confirmed evidence', async () => {
+test('natural-language recording cannot promote an event to provider-confirmed evidence', async () => {
   const saved = [];
   const track = createEconomicTrackRecord({
     memoryStore: { async remember(actor, fact) { saved.push(fact); return { ok: true }; }, async list() { return []; } },
     now: () => NOW
   });
-  await track.record('27820000000', payment({ sourceType: 'PAYMENT_PROVIDER' }));
+  await track.record('27820000000', payment({ sourceType: 'PAYMENT_PROVIDER' }), { sourceType: 'PAYMENT_PROVIDER' });
   assert.equal(saved[0].attributes.economicEvent.evidenceStatus, 'USER_DECLARED');
   assert.equal(saved[0].status, 'USER_PROVIDED');
 });
@@ -100,4 +100,27 @@ test('economic profile reports monthly activity and evidence quality separately'
   assert.equal(profile.evidenceCounts.PROVIDER_CONFIRMED, 1);
   assert.equal(profile.evidenceCounts.USER_DECLARED, 1);
   assert.equal(profile.creditScore, null);
+});
+
+
+test('an unknown event date remains unknown and does not create a false active month', () => {
+  const event = normaliseEconomicEvent({
+    eventType: 'RENT_PAYMENT', amountMinor: null, currency: 'ZAR',
+    occurredAt: null, sourceType: 'USER_DECLARED'
+  }, { now: NOW }).event;
+  const profile = buildEconomicEvidenceProfile([{ attributes: { economicEvent: event } }]);
+  assert.equal(profile.eventCount, 1);
+  assert.equal(profile.activeMonthsByType.RENT_PAYMENT, undefined);
+  assert.deepEqual(profile.monthlyEventCounts, {});
+});
+
+test('only the dedicated trusted-provider path can record provider-confirmed evidence', async () => {
+  const saved = [];
+  const track = createEconomicTrackRecord({
+    memoryStore: { async remember(actor, fact) { saved.push(fact); return { ok: true }; }, async list() { return []; } },
+    now: () => NOW
+  });
+  await track.recordFromTrustedProvider('27820000000', payment(), { sourceRef: 'settlement:123' });
+  assert.equal(saved[0].attributes.economicEvent.evidenceStatus, 'PROVIDER_CONFIRMED');
+  assert.equal(saved[0].status, 'SYSTEM_VERIFIED');
 });
