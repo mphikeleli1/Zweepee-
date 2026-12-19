@@ -301,10 +301,27 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
   async function revokeApproval({ actorId, approvalId }) {
     if (!safeId(actorId) || !safeId(approvalId)) throw new Error("CORE3_APPROVAL_REVOCATION_IDENTITY_INVALID");
     const actorDigest = await actorKey(actorId,encryptionSecret);
+    const approval = await db.prepare(`SELECT provider,message_id,task_id,task_hash
+      FROM core_v3_approvals WHERE actor_id=? AND approval_id=? AND status='PENDING' LIMIT 1`)
+      .bind(actorDigest,approvalId).first();
+    if (!approval) return { status: "UNCHANGED" };
+    const timestamp = now();
     const updated = await db.prepare(`UPDATE core_v3_approvals SET status='REVOKED',updated_at=?
       WHERE actor_id=? AND approval_id=? AND status='PENDING'`)
-      .bind(now(),actorDigest,approvalId).run();
-    return { status: Number(updated?.meta?.changes || 0) === 1 ? "REVOKED" : "UNCHANGED" };
+      .bind(timestamp,actorDigest,approvalId).run();
+    if (Number(updated?.meta?.changes || 0) !== 1) return { status: "UNCHANGED" };
+    await db.prepare(`UPDATE core_v3_plan_tasks SET status='AWAITING_APPROVAL',updated_at=?
+      WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? AND task_hash=? AND status='READY'
+        AND EXISTS (
+          SELECT 1 FROM core_v3_operations o WHERE o.provider=? AND o.message_id=?
+            AND o.task_id=? AND o.actor_id=? AND o.status='PREPARED' AND o.attempt_count=0
+        )`)
+      .bind(timestamp,approval.provider,approval.message_id,approval.task_id,actorDigest,approval.task_hash,
+        approval.provider,approval.message_id,approval.task_id,actorDigest).run();
+    await db.prepare(`UPDATE core_v3_plans SET status='AWAITING_APPROVAL',updated_at=?
+      WHERE provider=? AND message_id=? AND actor_id=? AND status<>'COMPLETED'`)
+      .bind(timestamp,approval.provider,approval.message_id,actorDigest).run();
+    return { status: "REVOKED" };
   }
 
   async function markTaskReady(event, taskId, approvalId = null) {
