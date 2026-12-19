@@ -120,7 +120,7 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
   }
 
   async function recordClarification(event, outcome) {
-    requireEvent(event);
+    await assertOwned(event);
     const status = String(outcome?.code || "");
     const mapped = status === "HELP" ? "HELP"
       : status === "JOURNEY_ANSWER_REQUIRES_VERSIONED_ADVANCE" ? "JOURNEY_ADVANCE_PENDING"
