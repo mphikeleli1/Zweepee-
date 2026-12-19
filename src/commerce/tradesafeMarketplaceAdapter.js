@@ -148,7 +148,7 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
         throw new TypeError('TRADESAFE_TRANSACTION_INPUT_INVALID');
       }
       const data = await graphql(
-        'mutation CreateMarketplaceEscrow { transactionCreate(input: ' + gqlValue(input) + ') { id title createdAt } }'
+        'mutation CreateMarketplaceEscrow { transactionCreate(input: ' + gqlValue(input) + ') { id title reference createdAt } }'
       );
       const transaction = data.transactionCreate;
       if (typeof transaction?.id !== 'string' || !transaction.id) {
