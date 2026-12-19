@@ -53,7 +53,7 @@ function setup({ envelope, descriptor = capability(), prepare, savePlan, recordC
     registry,
     claims: { assertOwned: async () => { calls.push("claim"); if (claim) await claim(); } },
     senderLocks: { assertOwned: async () => { calls.push("sender-lock"); } },
-    journeys: { load: async () => null },
+    journeys: { load: async () => null, findAdvance: async () => null },
     store: {
       loadPlan: async event => { calls.push("load-plan"); return loadPlan ? loadPlan(event) : null; },
       savePlan: async (_event, plan) => { calls.push("persist"); if (savePlan) await savePlan(plan); },
@@ -161,7 +161,7 @@ test("Core 3 resumes a recorded plan without interpreting the duplicate again", 
     interpreter: async () => { interpreted++; return { ok: true, value: validatedEnvelope({}) }; },
     registry,
     claims: { assertOwned: async () => true },
-    journeys: { load: async () => null },
+    journeys: { load: async () => null, findAdvance: async () => null },
     store: {
       loadPlan: async () => ({ planHash: "a".repeat(64), taskCount: 1 }),
       savePlan: async () => { throw new Error("MUST_NOT_OVERWRITE_EXISTING_PLAN"); },
