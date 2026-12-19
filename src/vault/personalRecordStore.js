@@ -40,6 +40,35 @@ async function unseal(value, aes, owner, id) {
 }
 
 /**
+ * Split a complete export into WhatsApp-safe NDJSON messages. Every record is
+ * emitted exactly once; callers send the returned parts after the intro reply.
+ */
+export function formatPersonalRecordExportMessages(exported, maxChars = 2800) {
+  const records = Array.isArray(exported?.records) ? exported.records : [];
+  const limit = Math.max(800, Math.min(3000, Number(maxChars) || 2800));
+  const lines = records.map(record => JSON.stringify(record));
+  const groups = [];
+  let current = [];
+  let length = 0;
+  for (const line of lines) {
+    if (line.length + 1 > limit) throw new Error('PERSONAL_RECORD_EXPORT_RECORD_TOO_LARGE');
+    if (current.length && length + line.length + 1 > limit) {
+      groups.push(current);
+      current = [];
+      length = 0;
+    }
+    current.push(line);
+    length += line.length + 1;
+  }
+  if (current.length || !groups.length) groups.push(current);
+  const total = groups.length;
+  return groups.map((group, index) =>
+    `🔐 mrAI personal-records export — part ${index + 1}/${total}\nFormat: NDJSON (one complete JSON record per line)\nEvidence: USER_REPORTED entries are information you supplied, not proof of payment.\n` +
+    (group.length ? group.join('\n') : '(No records.)')
+  );
+}
+
+/**
  * Encrypted, owner-scoped personal records and explicit memory controls.
  * Evidence is always labelled; inferred or user-reported data is never promoted
  * to provider-confirmed evidence by this module.
