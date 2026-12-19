@@ -74,6 +74,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
             results.push({ status: "RECOVERY_REQUIRED", code: "RECONCILIATION_POLICY_BLOCKED" });
             continue;
           }
+          await scope.assertOwned();
           const outcome = await capability.reconcile(context);
           await scope.assertOwned();
           if (isRecord(outcome) && outcome.status === "COMPLETED" && isRecord(outcome.result)) {
