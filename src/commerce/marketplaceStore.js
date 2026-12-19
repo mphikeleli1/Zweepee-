@@ -96,6 +96,89 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       } catch { return fail('MARKETPLACE_SELLER_PROFILE_READ_FAILED'); }
     },
 
+    async createPromotion({ actorId, listingId = null, promotionType, amountCents, durationDays = 7, targeting = {} } = {}) {
+      if (!validActor(actorId) || !['BOOST','FEATURED','LOCAL','CATEGORY','BUSINESS'].includes(promotionType) ||
+          !Number.isSafeInteger(amountCents) || amountCents < 100 || !Number.isInteger(durationDays) ||
+          durationDays < 1 || durationDays > 30) return fail('MARKETPLACE_PROMOTION_INPUT_INVALID');
+      const sellerHash = await actorHash(actorId,encryptionSecret);
+      try {
+        if (promotionType === 'BUSINESS') {
+          const profile = await db.prepare(`SELECT status,seller_type FROM marketplace_seller_profiles WHERE seller_hash=? LIMIT 1`)
+            .bind(sellerHash).first();
+          if (profile?.status !== 'ACTIVE' || profile.seller_type !== 'BUSINESS') return fail('MARKETPLACE_BUSINESS_PROFILE_REQUIRED');
+        } else {
+          if (typeof listingId !== 'string') return fail('MARKETPLACE_PROMOTION_LISTING_REQUIRED');
+          const listing = await db.prepare(`SELECT listing_id FROM marketplace_listings
+            WHERE listing_id=? AND seller_hash=? AND status='ACTIVE' AND expires_at>? LIMIT 1`)
+            .bind(listingId,sellerHash,now()).first();
+          if (!listing) return fail('MARKETPLACE_PROMOTION_LISTING_NOT_OWNED');
+        }
+        const promotionId = 'MPP-' + crypto.randomUUID();
+        const createdAt = now();
+        const promotionJson = await seal({ durationDays,targeting },encryptionSecret,'marketplace:promotion:'+promotionId);
+        if (!promotionJson) return fail('MARKETPLACE_PROMOTION_ENCRYPTION_FAILED');
+        await db.prepare(`INSERT INTO marketplace_promotions
+          (promotion_id,listing_id,seller_hash,promotion_type,status,starts_at,ends_at,amount_cents,
+           promotion_json,created_at,updated_at)
+          VALUES (?,?,?,?,'PENDING_PAYMENT',?,?,?, ?,?,?)`)
+          .bind(promotionId,listingId,sellerHash,promotionType,createdAt,createdAt+durationDays*86400000,
+            amountCents,promotionJson,createdAt,createdAt).run();
+        return { ok:true,promotionId,amountCents,currency:'ZAR',status:'PENDING_PAYMENT' };
+      } catch { return fail('MARKETPLACE_PROMOTION_CREATE_FAILED'); }
+    },
+
+    async setPromotionPaymentReference({ actorId, promotionId, paymentReference } = {}) {
+      if (!validActor(actorId) || typeof promotionId !== 'string' ||
+          typeof paymentReference !== 'string' || !paymentReference.trim() || paymentReference.length > 180) {
+        return fail('MARKETPLACE_PROMOTION_PAYMENT_REFERENCE_INVALID');
+      }
+      const sellerHash = await actorHash(actorId,encryptionSecret);
+      try {
+        const result = await db.prepare(`UPDATE marketplace_promotions SET payment_reference=?,updated_at=?
+          WHERE promotion_id=? AND seller_hash=? AND status='PENDING_PAYMENT' AND payment_reference IS NULL`)
+          .bind(paymentReference,now(),promotionId,sellerHash).run();
+        return result.meta?.changes ? { ok:true } : fail('MARKETPLACE_PROMOTION_NOT_PENDING');
+      } catch { return fail('MARKETPLACE_PROMOTION_PAYMENT_REFERENCE_SAVE_FAILED'); }
+    },
+
+    async activatePromotionFromVerifiedPayment({ provider, paymentEventId, paymentReference, amountCents } = {}) {
+      if (provider !== 'PAYSTACK' || typeof paymentEventId !== 'string' || !paymentEventId.trim() ||
+          typeof paymentReference !== 'string' || !paymentReference.trim() || !Number.isSafeInteger(amountCents)) {
+        return fail('MARKETPLACE_PROMOTION_PAYMENT_EVIDENCE_INVALID');
+      }
+      try {
+        const row = await db.prepare(`SELECT promotion_id,amount_cents,promotion_json,status
+          FROM marketplace_promotions WHERE payment_reference=? LIMIT 1`).bind(paymentReference).first();
+        if (!row) return fail('MARKETPLACE_PROMOTION_NOT_FOUND');
+        if (row.status === 'ACTIVE') return { ok:true,replay:true,promotionId:row.promotion_id };
+        if (row.status !== 'PENDING_PAYMENT' || row.amount_cents !== amountCents) {
+          return fail('MARKETPLACE_PROMOTION_PAYMENT_MISMATCH');
+        }
+        const details = await unseal(row.promotion_json,encryptionSecret,'marketplace:promotion:'+row.promotion_id);
+        if (!details || !Number.isInteger(details.durationDays)) return fail('MARKETPLACE_PROMOTION_RECORD_INVALID');
+        const startedAt = now();
+        const updated = await db.prepare(`UPDATE marketplace_promotions SET status='ACTIVE',starts_at=?,ends_at=?,
+          payment_provider=?,payment_event_id=?,updated_at=?
+          WHERE promotion_id=? AND status='PENDING_PAYMENT' AND payment_reference=? AND amount_cents=?`)
+          .bind(startedAt,startedAt+details.durationDays*86400000,provider,paymentEventId,startedAt,
+            row.promotion_id,paymentReference,amountCents).run();
+        if (!updated.meta?.changes) return fail('MARKETPLACE_PROMOTION_ACTIVATION_CONFLICT');
+        return { ok:true,promotionId:row.promotion_id,status:'ACTIVE' };
+      } catch { return fail('MARKETPLACE_PROMOTION_ACTIVATION_FAILED'); }
+    },
+
+    async listSellerPromotions({ actorId, limit = 20 } = {}) {
+      if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
+      const sellerHash = await actorHash(actorId,encryptionSecret);
+      const safeLimit = Number.isInteger(limit) ? Math.min(50,Math.max(1,limit)) : 20;
+      try {
+        const rows = await db.prepare(`SELECT promotion_id,listing_id,promotion_type,status,starts_at,ends_at,
+          amount_cents,payment_reference FROM marketplace_promotions WHERE seller_hash=?
+          ORDER BY created_at DESC LIMIT ?`).bind(sellerHash,safeLimit).all();
+        return { ok:true,promotions:rows.results || [] };
+      } catch { return fail('MARKETPLACE_PROMOTION_LIST_FAILED'); }
+    },
+
     async createListing({ actorId, title, category, condition, priceCents, suburb, description, sellerType = 'INDIVIDUAL', province = '', city = '', media = [] } = {}) {
       if (!validActor(actorId)) return fail('MARKETPLACE_ACTOR_INVALID');
       if (!['INDIVIDUAL','BUSINESS'].includes(sellerType)) return fail('MARKETPLACE_SELLER_TYPE_INVALID');
