@@ -4,6 +4,7 @@ import { createCore3D1JourneyStore } from "./d1JourneyStore.js";
 import { createCore3Orchestrator } from "./orchestrator.js";
 import { createCore3Executor } from "./executor.js";
 import { Core3CapabilityRegistry } from "./capabilityRegistry.js";
+import { assertCore3CapabilityCoverage } from "./intentManifest.js";
 
 /**
  * Single Core 3 assembly point. The Worker supplies its already-authenticated
@@ -25,6 +26,7 @@ export function createCore3Runtime({ env, capabilities = [], now = () => Date.no
   const registry = capabilities instanceof Core3CapabilityRegistry
     ? capabilities
     : new Core3CapabilityRegistry(capabilities);
+  assertCore3CapabilityCoverage(registry);
   const store = createCore3D1Store(env.DB,{encryptionSecret,now});
   const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,now});
   const claims = Object.freeze({ assertOwned: event => store.assertOwned(event) });
