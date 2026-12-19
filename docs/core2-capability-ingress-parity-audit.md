@@ -15,6 +15,7 @@ Audit basis: repository source at the current Core 2.0 integration head.
   - `business.administration` → read-only back-office adapter
   - `profile.personal_details` → actor-bound, read-only basic profile view
   - `conversation` → greeting plus explicit resume of one Core-owned parked journey
+  - `clarification` → durable clarification prompt for validated `OTHER`; next inbound message is freshly interpreted by Core
   - `public.procurement` → source-backed tender preparation
   - `services.sa_administration` → Home Affairs, SASSA, NSFAS, SARS, municipal and generic government-service navigation guides
   - `services.legal_navigation` → legal-service navigation/intake guide only
