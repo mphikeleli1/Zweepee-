@@ -17,11 +17,20 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
   }
 
   return Object.freeze({
-    async advance(limit=25) {
-      if (!Number.isSafeInteger(limit) || limit<1 || limit>100) {
-        throw new Error("CORE3_SCHEDULER_LIMIT_INVALID");
+    async advance(input=25) {
+      const options=typeof input==="number"?{limit:input}:input;
+      const limit=options?.limit ?? 25;
+      const scope={
+        ...(options?.actorId!=null?{actorId:options.actorId}:{}),
+        ...(options?.provider!=null?{provider:options.provider}:{}),
+        ...(options?.eventId!=null?{eventId:options.eventId}:{})
+      };
+      if (!Number.isSafeInteger(limit) || limit<1 || limit>100 ||
+          (scope.eventId!=null && (!scope.provider || !scope.actorId)) ||
+          (scope.provider!=null && scope.eventId==null)) {
+        throw new Error("CORE3_SCHEDULER_LIMIT_OR_SCOPE_INVALID");
       }
-      const tasks=await store.listRunnableTasks(limit);
+      const tasks=await store.listRunnableTasks(limit,scope);
       if (!Array.isArray(tasks)) throw new Error("CORE3_RUNNABLE_TASKS_INVALID");
       const staged=[];
       for (const item of tasks) {
@@ -50,7 +59,7 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
           staged.push({taskId:item.taskId,status:"BLOCKED",code:"TASK_STAGING_FAILED"});
         }
       }
-      const dispatched=await executor.dispatchPending(Math.min(limit,25));
+      const dispatched=await executor.dispatchPending(Math.min(limit,25),scope);
       return {scanned:tasks.length,staged,dispatched};
     }
   });
