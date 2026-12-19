@@ -338,7 +338,7 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null, coordinateCoreInboundForTest = null }) {
+async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null, coordinateCoreInboundForTest = null, coreV2ExecutionActors = undefined }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
@@ -362,6 +362,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
+    ...(coreV2ExecutionActors !== undefined ? { CORE_V2_EXECUTION_ACTORS: coreV2ExecutionActors } : {}),
     EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-data-encryption-key-123456789',
     ...(browserBinding ? { BROWSER: browserBinding } : {}),
     ...(googleEnabled ? {
@@ -3138,7 +3139,6 @@ test('real Worker claim hands a genuinely disabled Core marketplace capability b
       });
       assert.equal(coreResult.code, 'CAPABILITY_UNAVAILABLE');
       assert.equal(coreResult.intent, 'SELL_ITEM');
-      assert.equal(coreResult.intent, 'INSURANCE');
       assert.equal(coreResult.handoffToWorker, true);
       return coreResult;
     }
@@ -3291,4 +3291,43 @@ test('unavailable universal intent gate fails closed before any legacy journey c
   assert.match(reply, /could not reliably understand that request/i);
   assert.match(reply, /nothing has been started or changed/i);
   assert.ok(result.aiCalls >= 1, 'the intent gate may try its configured model fallbacks');
+});
+
+
+test('real WhatsApp webhook applies the Core execution actor allowlist before the production handoff', async () => {
+  const cases = [
+    { label: 'unset flag', flag: undefined, expectedCoreProbe: 0 },
+    { label: 'sender explicitly allowed', flag: sender, expectedCoreProbe: 1 },
+    { label: 'different sender allowed', flag: '27829999999', expectedCoreProbe: 0 }
+  ];
+
+  for (const scenario of cases) {
+    const db = makeDb();
+    let coreSchemaProbeCount = 0;
+    const prepare = db.prepare.bind(db);
+    db.prepare = (sql) => {
+      if (String(sql).includes('SELECT core_message_hash, core_prepared_result_json, core_result_json, core_updated_at')) {
+        coreSchemaProbeCount += 1;
+      }
+      return prepare(sql);
+    };
+
+    const message = 'Find me a job as a drone specialist pilot';
+    const result = await sendWhatsAppMessage({
+      text: message,
+      initialState: originalState(),
+      initialSession: { jobOnboardingActive: true, parkedJobOnboarding: false },
+      aiResults: [coreEnvelope(message, 'JOB_SEEKING', { role: 'drone specialist pilot' })],
+      messageId: `core-v2-rollout-${scenario.label.replace(/\s+/g, '-')}`,
+      db,
+      useCoreInterpreter: true,
+      coreV2ExecutionActors: scenario.flag
+    });
+
+    assert.equal(result.response.status, 200, scenario.label);
+    assert.equal(coreSchemaProbeCount, scenario.expectedCoreProbe,
+      `${scenario.label}: only an explicitly allowed sender may enter the real production Core coordinator`);
+    assert.equal(result.savedState.data.targetRole, 'drone specialist pilot',
+      `${scenario.label}: the preserved legacy employment flow must still handle this parity-pending intent`);
+  }
 });
