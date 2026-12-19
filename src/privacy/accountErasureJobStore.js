@@ -157,6 +157,23 @@ export function createD1AccountErasureJobStore(db, { encryptionSecret } = {}) {
         : fail('ERASURE_JOB_STATE_CONFLICT');
     },
 
+    async listNotificationPending({ limit = 20 } = {}) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        return fail('ERASURE_JOB_NOTIFICATION_LIMIT_INVALID');
+      }
+      const rows = await db.prepare(
+        `SELECT job_id, actor_hash, status, version, record_json FROM ${TABLE}
+         WHERE status = 'NOTIFICATION_PENDING' ORDER BY updated_at ASC LIMIT ?`
+      ).bind(limit).all();
+      const jobs = [];
+      for (const row of rows?.results || []) {
+        const job = await decode(row, encryptionSecret);
+        if (!job) return fail('ERASURE_JOB_RECORD_CORRUPT');
+        jobs.push(job);
+      }
+      return { ok: true, jobs };
+    },
+
     async getNotificationPending(jobId) {
       if (!ID.test(jobId || '')) return fail('ERASURE_JOB_ID_INVALID');
       const row = await db.prepare(
