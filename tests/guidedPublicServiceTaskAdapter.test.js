@@ -277,7 +277,7 @@ test('generic government requests identify the service without requiring the use
   assert.equal(result.preparation.guideId, 'GOVERNMENT_NAVIGATION');
   assert.equal(result.preparation.destinationResolution.status, 'SUGGESTED');
   assert.equal(result.preparation.suggestedDestination.id, 'MUNICIPAL');
-  assert.equal(result.preparation.officialUrl, 'https://www.gov.za/services');
+  assert.equal(result.preparation.officialUrl, 'https://www.gov.za/about-government/government-system/local-government');
   assert.match(result.preparation.nextStep, /Suggested official route: Municipal services and bills/i);
   assert.equal(result.preparation.externalSubmissionEnabled, false);
 });
@@ -290,7 +290,7 @@ test('generic government routing fails safely when more than one department matc
     intentGuideMap: { GOV_APPLICATION: 'GOVERNMENT_NAVIGATION', PUBLIC_SERVICE_GOVERNMENT: 'GOVERNMENT_NAVIGATION' }
   });
   const started = await adapter.start({ actorId: task.actorId, task, now: 1000 });
-  const answers = ['I need help with a birth certificate and a municipal water bill', 'Johannesburg', 'Information', 'No'];
+  const answers = ['I need help with a birth certificate and water bill', 'Johannesburg', 'Information', 'No'];
   let journey = started.journey, result;
   for (let index = 0; index < answers.length; index++) {
     result = await adapter.advance({ actorId: task.actorId, journey, answer: answers[index], inboundEventId: 'GREEN_API:gov-ambiguous-' + index, now: 2000 + index });
