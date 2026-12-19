@@ -1263,7 +1263,7 @@ const worker = {
                   throw new Error('SENDER_LOCK_LOST');
                 }
                 const ownership = await verified.json();
-                if (ownership?.fence !== senderLock.fence) {
+                if (ownership?.status !== 'VERIFIED' || ownership?.fence !== senderLock.fence) {
                   senderLock.lost = true;
                   throw new Error('SENDER_FENCE_MISMATCH');
                 }
