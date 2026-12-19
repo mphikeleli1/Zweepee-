@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCoreV2Runtime } from '../src/core/runtime.js';
+import { createD1ProjectWorkspaceAuthority } from '../src/core/projects/d1ProjectWorkspaceAuthority.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
@@ -507,12 +508,8 @@ test('Core runtime composes the D1 project application service only with a trust
     AI: { async run() { return { response: '{}' }; } },
     EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456'
   };
-  const runtime = createCoreV2Runtime({
-    env,
-    resolveWorkspaceAuthorityContext: async ({ actorId, workspaceId }) => ({
-      actorId, workspaceId, organizationId: 'trusted-org'
-    })
-  });
+  const projectWorkspaceAuthority = createD1ProjectWorkspaceAuthority(db);
+  const runtime = createCoreV2Runtime({ env, projectWorkspaceAuthority });
   const capability = runtime.capabilityRegistry.getByIntent('PROJECT_MANAGEMENT');
   assert.equal(capability.availability, 'PREPARATION_ONLY');
   assert.deepEqual(capability.supportedIntents, ['PROJECT_MANAGEMENT', 'PROJECT_REMINDER_STATUS']);
@@ -521,6 +518,10 @@ test('Core runtime composes the D1 project application service only with a trust
     env,
     resolveWorkspaceAuthorityContext: {}
   }), /workspace authority resolver must be a trusted function/);
+  assert.throws(() => createCoreV2Runtime({
+    env,
+    projectWorkspaceAuthority: { resolveWorkspaceAuthorityContext() {} }
+  }), /projectWorkspaceAuthority must expose trusted resolve and bind methods/);
 });
 
 test('Core runtime rejects a project service without all trusted read methods and rejects duplicate adapter composition', () => {
