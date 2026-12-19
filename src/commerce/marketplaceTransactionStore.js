@@ -785,10 +785,12 @@ export function createMarketplaceTransactionStore(db, {
         AWAITING_ACCEPTANCE:['ESCROW_SETUP','CANCELLED']
       };
       if (!(allowed[transaction.status] || []).includes(nextStatus)) {
-        return { ok:true, recorded:true, statusUnchanged:true, invalidTransition:true };
+        return { ok:true, recorded:true, replay:event.replay===true,
+          statusUnchanged:true, invalidTransition:true, status:transaction.status, statusChanged:false };
       }
-      await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
+      const transition = await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
         .bind(nextStatus,now(),transactionId,transaction.status).run();
+      const statusChanged = Number(transition.meta?.changes || 0) === 1;
       if (nextStatus === 'COMPLETED') {
         await db.prepare(`UPDATE marketplace_listings SET status='SOLD',updated_at=?
           WHERE listing_id=(SELECT listing_id FROM marketplace_transactions WHERE transaction_id=?) AND status='ACTIVE'`)
@@ -803,7 +805,7 @@ export function createMarketplaceTransactionStore(db, {
           .bind(now()+30*86400000,now(),transactionId).run();
       }
       if (TERMINAL.has(nextStatus)) await this.closeDealChat(transactionId,nextStatus);
-      return { ok:true, recorded:true, status:nextStatus };
+      return { ok:true, recorded:true, replay:event.replay===true, status:nextStatus, statusChanged };
     }
   });
 }
