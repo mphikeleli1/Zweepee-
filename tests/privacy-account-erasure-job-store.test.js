@@ -31,6 +31,13 @@ function database() {
             Object.assign(row, { status: 'PROCESSING', version, lease_expires_at: lease, record_json: record, updated_at: updated });
             return { meta: { changes: 1 } };
           }
+          if (sql.includes("SET status = 'REVIEW_REQUIRED'") && sql.includes("status = 'NOTIFICATION_PENDING'")) {
+            const [version, record, updated, jobId, oldVersion] = args;
+            const row = rows.get(jobId);
+            if (!row || row.version !== oldVersion || row.status !== 'NOTIFICATION_PENDING') return { meta: { changes: 0 } };
+            Object.assign(row, { status: 'REVIEW_REQUIRED', version, record_json: record, updated_at: updated });
+            return { meta: { changes: 1 } };
+          }
           if (sql.includes("SET status = 'REVIEW_REQUIRED'")) {
             const [version, record, updated, jobId, oldVersion, now] = args;
             const row = rows.get(jobId);
@@ -83,7 +90,7 @@ const SECRET = 'test-account-erasure-key-that-is-at-least-32-characters';
 test('erasure job stores actor identity encrypted and supports idempotent enqueue', async () => {
   const db = database();
   const store = createD1AccountErasureJobStore(db, { encryptionSecret: SECRET });
-  const first = await store.enqueue({ actorId: '27820000000', jobId: 'erase-1', confirmedAt: 100, now: 101 });
+  const first = await store.enqueue({ actorId: '27820000000', provider: 'GREEN_API', jobId: 'erase-1', confirmedAt: 100, now: 101 });
   assert.equal(first.ok, true);
   assert.equal(first.created, true);
   const row = db.rows.get('erase-1');
@@ -92,7 +99,7 @@ test('erasure job stores actor identity encrypted and supports idempotent enqueu
   const replay = await store.enqueue({ actorId: '27820000000', jobId: 'erase-1', confirmedAt: 100, now: 102 });
   assert.equal(replay.ok, true);
   assert.equal(replay.replay, true);
-  const conflict = await store.enqueue({ actorId: '27821111111', jobId: 'erase-1', confirmedAt: 100, now: 103 });
+  const conflict = await store.enqueue({ actorId: '27821111111', provider: 'GREEN_API', jobId: 'erase-1', confirmedAt: 100, now: 103 });
   assert.equal(conflict.code, 'ERASURE_JOB_ID_CONFLICT');
 });
 
