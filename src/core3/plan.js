@@ -15,8 +15,13 @@ function stableJson(value) {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
-  if (!isRecord(value)) throw new Error("NON_SERIALIZABLE_PLAN_VALUE");
+  if (!isRecord(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    throw new Error("NON_SERIALIZABLE_PLAN_VALUE");
+  }
   const keys = Object.keys(value).sort();
+  if (keys.some(key => ["__proto__", "prototype", "constructor"].includes(key))) {
+    throw new Error("UNSAFE_PLAN_PROPERTY");
+  }
   return "{" + keys.map(key => JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}";
 }
 
