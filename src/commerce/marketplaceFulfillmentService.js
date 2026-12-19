@@ -6,7 +6,7 @@
 export function createMarketplaceFulfillmentService({ transport, marketplaceStore, transactionStore, tradeSafe } = {}) {
   if (!transport || typeof transport.getMarketplaceLiveQuotes !== 'function' ||
       typeof transport.bookLiveDelivery !== 'function' ||
-      !marketplaceStore?.saveCourierQuote || !transactionStore?.getTransactionForActor ||
+      !marketplaceStore?.saveCourierQuote || !transactionStore?.getTransactionForActor || !transactionStore?.getTransactionForSystem ||
       !transactionStore?.getCourierQuote || !transactionStore?.recordCourierBooking ||
       !transactionStore?.recordCourierTrackingEvent || !tradeSafe) {
     throw new TypeError('MARKETPLACE_FULFILMENT_DEPENDENCIES_REQUIRED');
@@ -43,7 +43,7 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
     },
 
     async bookDelivery({ transactionId, actorId, quoteId } = {}) {
-      const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
+      const deal = await transactionStore.getTransactionForSystem({transactionId});
       if (!deal.ok) return deal;
       if (deal.transaction.status !== 'FUNDS_RECEIVED') return { ok:false, code:'MARKETPLACE_ESCROW_NOT_FUNDED' };
       const quoteResult = await transactionStore.getCourierQuote({quoteId});
@@ -74,7 +74,7 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       }
     },
 
-    async recordTracking({ transactionId, actorId, providerEventId, eventType, details = {} } = {}) {
+    async recordTracking({ transactionId, providerEventId, eventType, details = {} } = {}) {
       const event = await transactionStore.recordCourierTrackingEvent({transactionId,providerEventId,eventType,details});
       if (!event.ok) return event;
       const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
