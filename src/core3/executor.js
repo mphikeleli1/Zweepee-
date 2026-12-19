@@ -215,7 +215,7 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
           // caller aborts the complete actor pass without retrying the side effect.
           if (isSenderFenceFailure(error)) throw error;
           return { status: recovery.status, code: "CAPABILITY_EXECUTION_OUTCOME_UNKNOWN" };
-        } catch (recoveryError) {
+        } catch (_) {
           if (isSenderFenceFailure(error)) throw error;
           // If the lease expired, another reconciler must inspect the provider
           // before any retry. Never repeat an operation whose outcome is unknown.
