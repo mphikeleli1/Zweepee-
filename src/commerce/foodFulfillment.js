@@ -16,6 +16,13 @@ export function getFoodOrderItems(order) {
 }
 
 
+export function isRetryableCourierBookingFailure(booking) {
+  // Only an explicit provider response that guarantees no booking was created
+  // may be retried. Timeouts, 5xx, malformed acknowledgements and persistence
+  // failures are ambiguous and require reconciliation instead.
+  return booking?.success !== true && booking?.errorCode === 'COURIER_BOOKING_SAFE_TO_RETRY';
+}
+
 export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
   let booking = null;
   // Payment is recorded before courier dispatch. A durable one-time claim
