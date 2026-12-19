@@ -70,11 +70,11 @@ export function createMarketplaceTransactionStore(db, {
     const eventJson = await seal(details, encryptionSecret, 'marketplace:event:' + eventId);
     if (!eventJson) return fail('MARKETPLACE_EVENT_ENCRYPTION_FAILED');
     try {
-      await db.prepare(`INSERT OR IGNORE INTO marketplace_transaction_events
+      const saved = await db.prepare(`INSERT OR IGNORE INTO marketplace_transaction_events
         (event_id,transaction_id,event_type,source,source_event_id,actor_hash,event_json,created_at)
         VALUES (?,?,?,?,?,?,?,?)`)
         .bind(eventId,transactionId,eventType,source,sourceEventId,actorHashValue,eventJson,now()).run();
-      return { ok: true, eventId };
+      return { ok: true, eventId, replay:(saved.meta?.changes || 0) === 0 };
     } catch { return fail('MARKETPLACE_EVENT_SAVE_FAILED'); }
   }
 
@@ -573,7 +573,7 @@ export function createMarketplaceTransactionStore(db, {
       // Delivery evidence can open inspection locally. Loss/damage must not
       // mark a deal disputed until TradeSafe confirms the dispute transition.
       const nextStatus = eventType === 'DELIVERED' ? 'INSPECTION' : null;
-      if (!nextStatus) return { ok:true,eventId:event.eventId,status:current.status };
+      if (!nextStatus) return { ok:true,eventId:event.eventId,status:current.status,replay:event.replay===true };
       const allowed = {
         DISPATCHED:['INSPECTION','DISPUTED'],
         COURIER_BOOKING:['INSPECTION','DISPUTED'],
@@ -582,11 +582,11 @@ export function createMarketplaceTransactionStore(db, {
         DISPUTED:[]
       };
       if (!(allowed[current.status] || []).includes(nextStatus)) {
-        return { ok:true,eventId:event.eventId,status:current.status,statusUnchanged:true };
+        return { ok:true,eventId:event.eventId,status:current.status,statusUnchanged:true,replay:event.replay===true };
       }
       await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
         .bind(nextStatus,now(),transactionId,current.status).run();
-      return { ok:true,eventId:event.eventId,status:nextStatus };
+      return { ok:true,eventId:event.eventId,status:nextStatus,replay:event.replay===true };
     },
 
     async appendChatMessage({ transactionId, actorId, message, inboundEventId = null } = {}) {
