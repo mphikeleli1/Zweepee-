@@ -98,6 +98,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     taskStore, journeyStore, capabilityId: 'services.sa_administration',
     intentGuideMap: {
       SASSA: 'SASSA',
+      NSFAS: 'NSFAS',
       TAX_SARS: 'SARS',
       PROPERTY_MUNICIPAL: 'MUNICIPAL',
       IMMIGRATION_DIASPORA: 'HOME_AFFAIRS',
