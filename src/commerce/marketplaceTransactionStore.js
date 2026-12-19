@@ -1,0 +1,295 @@
+/**
+ * Durable marketplace transaction and temporary deal-chat store.
+ * TradeSafe owns all escrow balances and fund movements; this module stores
+ * only provider references, marketplace state, courier evidence and encrypted chat.
+ */
+import { encryptCoreRecord, decryptCoreRecord } from '../core/persistence/encryptedRecord.js';
+
+const fail = (code) => ({ ok: false, code });
+const validActor = (value) => typeof value === 'string' && value.trim().length >= 5 && value.length <= 160;
+const validMoney = (value) => Number.isSafeInteger(value) && value > 0 && value <= 1000000000000;
+const clean = (value, max) => typeof value === 'string'
+  ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+const TERMINAL = new Set(['COMPLETED','REFUNDED','CANCELLED','EXPIRED']);
+const OPEN_CHAT_STATES = new Set([
+  'AWAITING_ACCEPTANCE','ESCROW_SETUP','AWAITING_PAYMENT','FUNDS_RECEIVED',
+  'COURIER_BOOKING','DISPATCHED','DELIVERED','INSPECTION','ACCEPTED','DISPUTED',
+  'REFUND_PENDING'
+]);
+
+export function containsMarketplaceContactDetails(value) {
+  const text = String(value || '');
+  if (/@[a-z0-9_.-]{2,}/i.test(text) ||
+      /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(text) ||
+      /\bhttps?:\/\/|\bwww\./i.test(text) ||
+      /(?:\+?27|0)\s?(?:\(?\d{2,3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}\b/.test(text) ||
+      /\b(?:whatsapp|telegram|instagram|facebook|facebook\.com|wa\.me)\b/i.test(text)) return true;
+  return false;
+}
+
+async function actorHash(actorId, secret) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const digest = await crypto.subtle.sign('HMAC', key,
+    new TextEncoder().encode('mrAI:marketplace-actor:v1:' + actorId));
+  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+async function seal(record, secret, context) {
+  return await encryptCoreRecord(record, secret, context) || null;
+}
+async function unseal(value, secret, context) {
+  return decryptCoreRecord(value, secret, context);
+}
+function safeTradeSafeUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' &&
+      ['pay-sandbox.tradesafe.dev','pay.tradesafe.co.za','checkout.tradesafe.co.za'].includes(url.hostname) &&
+      !url.username && !url.password ? url.toString() : null;
+  } catch { return null; }
+}
+
+export function createMarketplaceTransactionStore(db, {
+  encryptionSecret, now = () => Date.now(), chatRetentionMs = 30 * 86400000
+} = {}) {
+  if (!db?.prepare || typeof encryptionSecret !== 'string' || encryptionSecret.length < 32) {
+    throw new TypeError('Marketplace transactions require D1 and EXECUTION_DATA_ENCRYPTION_KEY');
+  }
+  if (typeof now !== 'function' || !Number.isSafeInteger(chatRetentionMs) ||
+      chatRetentionMs < 86400000 || chatRetentionMs > 365 * 86400000) {
+    throw new TypeError('Marketplace transaction clock or chat retention is invalid');
+  }
+
+  async function appendEvent({ transactionId, eventType, source, sourceEventId = null, actorHashValue = null, details = {} }) {
+    const eventId = 'MPEV-' + crypto.randomUUID();
+    const eventJson = await seal(details, encryptionSecret, 'marketplace:event:' + eventId);
+    if (!eventJson) return fail('MARKETPLACE_EVENT_ENCRYPTION_FAILED');
+    try {
+      await db.prepare(`INSERT OR IGNORE INTO marketplace_transaction_events
+        (event_id,transaction_id,event_type,source,source_event_id,actor_hash,event_json,created_at)
+        VALUES (?,?,?,?,?,?,?,?)`)
+        .bind(eventId,transactionId,eventType,source,sourceEventId,actorHashValue,eventJson,now()).run();
+      return { ok: true, eventId };
+    } catch { return fail('MARKETPLACE_EVENT_SAVE_FAILED'); }
+  }
+
+  return Object.freeze({
+    async saveCourierQuote({ providerId, providerName, providerQuoteRef, basePriceCents, serviceLevel,
+      etaMinutes = null, expiresAt, quoteDetails = {} } = {}) {
+      const provider = clean(providerId,100), name = clean(providerName,120), ref = clean(providerQuoteRef,180);
+      const service = clean(serviceLevel || 'STANDARD',60);
+      if (!provider || !name || !ref || !validMoney(basePriceCents) ||
+          !Number.isSafeInteger(expiresAt) || expiresAt <= now() ||
+          (etaMinutes !== null && (!Number.isInteger(etaMinutes) || etaMinutes < 1))) {
+        return fail('MARKETPLACE_COURIER_QUOTE_INVALID');
+      }
+      const markupCents = Math.round(basePriceCents * 0.20);
+      const customerPriceCents = basePriceCents + markupCents;
+      const quoteId = 'MPQ-' + crypto.randomUUID();
+      const quoteJson = await seal(quoteDetails, encryptionSecret, 'marketplace:quote:' + quoteId);
+      if (!quoteJson) return fail('MARKETPLACE_QUOTE_ENCRYPTION_FAILED');
+      try {
+        await db.prepare(`INSERT INTO marketplace_courier_quotes
+          (quote_id,provider_id,provider_name,provider_quote_ref,base_price_cents,markup_cents,
+           customer_price_cents,currency,service_level,eta_minutes,expires_at,quote_json,created_at)
+          VALUES (?,?,?,?,?,?,?,'ZAR',?,?,?,?,?)`)
+          .bind(quoteId,provider,name,ref,basePriceCents,markupCents,customerPriceCents,
+            service,etaMinutes,expiresAt,quoteJson,now()).run();
+        return { ok: true, quote: { quoteId, providerId:provider, providerName:name,
+          basePriceCents, markupCents, customerPriceCents, currency:'ZAR', serviceLevel:service,
+          etaMinutes, expiresAt } };
+      } catch { return fail('MARKETPLACE_COURIER_QUOTE_SAVE_FAILED'); }
+    },
+
+    async createDeal({ listingId, buyerActorId, salePriceCents, quoteId, inspectionDays = 3,
+      tradesafeTransactionId, tradesafeReference = null, paymentUrl, inboundEventId = null } = {}) {
+      if (!validActor(buyerActorId) || typeof listingId !== 'string' || !validMoney(salePriceCents) ||
+          typeof quoteId !== 'string' || !Number.isInteger(inspectionDays) ||
+          inspectionDays < 1 || inspectionDays > 30 ||
+          typeof tradesafeTransactionId !== 'string' || !tradesafeTransactionId.trim() ||
+          !safeTradeSafeUrl(paymentUrl)) return fail('MARKETPLACE_DEAL_INPUT_INVALID');
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      const transactionId = 'MPT-' + crypto.randomUUID();
+      const createdAt = now();
+      const chatExpiresAt = createdAt + 30 * 86400000;
+      try {
+        const listing = await db.prepare(`SELECT listing_id,seller_hash,status,title,price_cents,record_json
+          FROM marketplace_listings WHERE listing_id=? AND status='ACTIVE' AND expires_at>?`)
+          .bind(listingId,createdAt).first();
+        if (!listing) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
+        if (listing.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_BUY_OWN_LISTING');
+        if (listing.price_cents !== salePriceCents) return fail('MARKETPLACE_PRICE_CHANGED');
+        const quote = await db.prepare(`SELECT * FROM marketplace_courier_quotes
+          WHERE quote_id=? AND expires_at>?`).bind(quoteId,createdAt).first();
+        if (!quote) return fail('MARKETPLACE_COURIER_QUOTE_EXPIRED');
+        const expectedMarkup = Math.round(quote.base_price_cents * 0.20);
+        if (quote.markup_cents !== expectedMarkup ||
+            quote.customer_price_cents !== quote.base_price_cents + expectedMarkup) {
+          return fail('MARKETPLACE_COURIER_PRICE_INVALID');
+        }
+        const sellerRecord = await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+listingId);
+        if (!validActor(sellerRecord?.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
+        const record = await seal({
+          buyerActorId, sellerActorId:sellerRecord.actorId, listingTitle:listing.title,
+          paymentUrl, tradesafeReference, courierProviderId:quote.provider_id,
+          courierProviderName:quote.provider_name, courierProviderQuoteRef:quote.provider_quote_ref
+        },encryptionSecret,'marketplace:transaction:'+transactionId);
+        if (!record) return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
+        const chatId = 'MPC-' + crypto.randomUUID();
+        const eventId = 'MPEV-' + crypto.randomUUID();
+        const eventJson = await seal({ listingId, salePriceCents, courierTotalCents:quote.customer_price_cents },
+          encryptionSecret,'marketplace:event:'+eventId);
+        const chatPurgeAt = chatExpiresAt + chatRetentionMs;
+        const statements = [
+          db.prepare(`INSERT INTO marketplace_transactions
+            (transaction_id,listing_id,buyer_hash,seller_hash,status,tradesafe_transaction_id,tradesafe_reference,
+             tradesafe_payment_url,courier_quote_id,sale_price_cents,courier_base_cents,courier_markup_cents,
+             courier_total_cents,inspection_days,chat_expires_at,record_json,created_at,updated_at)
+            VALUES (?,?,?,?,'AWAITING_PAYMENT',?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+            .bind(transactionId,listingId,buyerHash,listing.seller_hash,tradesafeTransactionId,
+              tradesafeReference,paymentUrl,quoteId,salePriceCents,quote.base_price_cents,
+              quote.markup_cents,quote.customer_price_cents,inspectionDays,chatExpiresAt,record,createdAt,createdAt),
+          db.prepare(`INSERT INTO marketplace_transaction_chats
+            (chat_id,transaction_id,status,expires_at,created_at,updated_at)
+            VALUES (?,?,'OPEN',?,?,?)`).bind(chatId,transactionId,chatExpiresAt,createdAt,createdAt),
+          db.prepare(`INSERT INTO marketplace_transaction_events
+            (event_id,transaction_id,event_type,source,event_json,created_at)
+            VALUES (?,?,?,'MRAI',?,?)`).bind(eventId,transactionId,'DEAL_CREATED',eventJson,createdAt)
+        ];
+        await db.batch(statements);
+        return { ok:true, transactionId, chatId, status:'AWAITING_PAYMENT',
+          salePriceCents, courierBaseCents:quote.base_price_cents,
+          courierMarkupCents:quote.markup_cents, courierTotalCents:quote.customer_price_cents,
+          inspectionDays, paymentUrl, chatExpiresAt, chatPurgeAt };
+      } catch { return fail('MARKETPLACE_DEAL_SAVE_FAILED'); }
+    },
+
+    async appendChatMessage({ transactionId, actorId, message, inboundEventId = null } = {}) {
+      if (!validActor(actorId) || typeof transactionId !== 'string') return fail('MARKETPLACE_CHAT_INPUT_INVALID');
+      const body = clean(message,2000);
+      if (!body) return fail('MARKETPLACE_CHAT_MESSAGE_REQUIRED');
+      if (containsMarketplaceContactDetails(body)) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
+      const senderHash = await actorHash(actorId,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT t.buyer_hash,t.seller_hash,t.status,t.chat_expires_at,
+          c.chat_id,c.status AS chat_status,c.expires_at
+          FROM marketplace_transactions t JOIN marketplace_transaction_chats c
+          ON c.transaction_id=t.transaction_id WHERE t.transaction_id=? LIMIT 1`)
+          .bind(transactionId).first();
+        if (!row || ![row.buyer_hash,row.seller_hash].includes(senderHash)) return fail('MARKETPLACE_CHAT_NOT_FOUND');
+        if (!OPEN_CHAT_STATES.has(row.status) || row.chat_status !== 'OPEN' ||
+            row.expires_at <= now() || row.chat_expires_at <= now()) return fail('MARKETPLACE_CHAT_CLOSED');
+        if (typeof inboundEventId === 'string' && inboundEventId.length > 0 && inboundEventId.length <= 200) {
+          const prior = await db.prepare(`SELECT message_id FROM marketplace_chat_messages
+            WHERE sender_hash=? AND inbound_event_id=? LIMIT 1`).bind(senderHash,inboundEventId).first();
+          if (prior) return { ok:true, messageId:prior.message_id, replay:true };
+        }
+        const messageId = 'MPM-' + crypto.randomUUID();
+        const messageJson = await seal({ body },encryptionSecret,'marketplace:chat:'+messageId);
+        if (!messageJson) return fail('MARKETPLACE_CHAT_ENCRYPTION_FAILED');
+        await db.prepare(`INSERT INTO marketplace_chat_messages
+          (message_id,chat_id,sender_hash,inbound_event_id,message_json,created_at,purge_at)
+          VALUES (?,?,?,?,?,?,?)`)
+          .bind(messageId,row.chat_id,senderHash,inboundEventId,messageJson,now(),row.expires_at+chatRetentionMs).run();
+        return { ok:true, messageId, createdAt:now() };
+      } catch { return fail('MARKETPLACE_CHAT_MESSAGE_SAVE_FAILED'); }
+    },
+
+    async listChatMessages({ transactionId, actorId, limit = 50 } = {}) {
+      if (!validActor(actorId) || typeof transactionId !== 'string') return fail('MARKETPLACE_CHAT_INPUT_INVALID');
+      const actor = await actorHash(actorId,encryptionSecret);
+      const safeLimit = Number.isInteger(limit) ? Math.min(100,Math.max(1,limit)) : 50;
+      try {
+        const row = await db.prepare(`SELECT t.buyer_hash,t.seller_hash,c.chat_id,c.status
+          FROM marketplace_transactions t JOIN marketplace_transaction_chats c
+          ON c.transaction_id=t.transaction_id WHERE t.transaction_id=? LIMIT 1`)
+          .bind(transactionId).first();
+        if (!row || ![row.buyer_hash,row.seller_hash].includes(actor)) return fail('MARKETPLACE_CHAT_NOT_FOUND');
+        if (row.status === 'PURGED') return { ok:true, messages:[] };
+        const rows = await db.prepare(`SELECT message_id,sender_hash,message_json,created_at
+          FROM marketplace_chat_messages WHERE chat_id=? ORDER BY created_at DESC LIMIT ?`)
+          .bind(row.chat_id,safeLimit).all();
+        const messages = [];
+        for (const item of (rows.results || []).reverse()) {
+          const record = await unseal(item.message_json,encryptionSecret,'marketplace:chat:'+item.message_id);
+          if (!record || typeof record.body !== 'string') return fail('MARKETPLACE_CHAT_DECRYPTION_FAILED');
+          messages.push({ messageId:item.message_id, fromMe:item.sender_hash===actor, text:record.body, createdAt:item.created_at });
+        }
+        return { ok:true, messages, chatStatus:row.status };
+      } catch { return fail('MARKETPLACE_CHAT_READ_FAILED'); }
+    },
+
+    async closeDealChat(transactionId, reason = 'TRANSACTION_CLOSED') {
+      if (typeof transactionId !== 'string') return fail('MARKETPLACE_TRANSACTION_ID_REQUIRED');
+      try {
+        const result = await db.prepare(`UPDATE marketplace_transaction_chats SET status='CLOSED',
+          closed_at=?,updated_at=? WHERE transaction_id=? AND status='OPEN'`)
+          .bind(now(),now(),transactionId).run();
+        if (!result.meta?.changes) return { ok:true, alreadyClosed:true };
+        return appendEvent({ transactionId,eventType:'CHAT_CLOSED',source:'SYSTEM',details:{reason} });
+      } catch { return fail('MARKETPLACE_CHAT_CLOSE_FAILED'); }
+    },
+
+    async purgeExpiredChatMessages(limit = 500) {
+      const safeLimit = Number.isInteger(limit) ? Math.min(2000,Math.max(1,limit)) : 500;
+      try {
+        const rows = await db.prepare(`SELECT chat_id,transaction_id FROM marketplace_transaction_chats
+          WHERE status='CLOSED' AND purged_at IS NULL AND expires_at + ? <= ? LIMIT ?`)
+          .bind(chatRetentionMs,now(),safeLimit).all();
+        let purged = 0;
+        for (const row of rows.results || []) {
+          await db.prepare('DELETE FROM marketplace_chat_messages WHERE chat_id=?').bind(row.chat_id).run();
+          await db.prepare(`UPDATE marketplace_transaction_chats SET status='PURGED',purged_at=?,updated_at=?
+            WHERE chat_id=? AND status='CLOSED'`).bind(now(),now(),row.chat_id).run();
+          purged += 1;
+        }
+        return { ok:true, purged };
+      } catch { return fail('MARKETPLACE_CHAT_PURGE_FAILED'); }
+    },
+
+    async recordProviderEvent({ transactionId, providerEventId, eventType, details = {} } = {}) {
+      if (typeof transactionId !== 'string' || typeof providerEventId !== 'string' ||
+          !providerEventId.trim() || !/^[A-Z0-9_]{2,60}$/.test(String(eventType || ''))) {
+        return fail('MARKETPLACE_PROVIDER_EVENT_INVALID');
+      }
+      const transaction = await db.prepare('SELECT status FROM marketplace_transactions WHERE transaction_id=?')
+        .bind(transactionId).first();
+      if (!transaction) return fail('MARKETPLACE_TRANSACTION_NOT_FOUND');
+      const event = await appendEvent({ transactionId,eventType,source:'TRADESAFE',
+        sourceEventId:providerEventId,details });
+      if (!event.ok) return event;
+      const statusMap = {
+        FUNDS_RECEIVED:'FUNDS_RECEIVED',
+        DELIVERY_STARTED:'DISPATCHED',
+        DELIVERED:'DELIVERED',
+        ACCEPTED:'ACCEPTED',
+        DISPUTED:'DISPUTED',
+        REFUNDED:'REFUNDED',
+        CANCELLED:'CANCELLED'
+      };
+      const nextStatus = statusMap[eventType];
+      if (!nextStatus) return { ok:true, recorded:true, statusUnchanged:true };
+      const allowed = {
+        AWAITING_PAYMENT:['FUNDS_RECEIVED','CANCELLED','REFUNDED'],
+        FUNDS_RECEIVED:['COURIER_BOOKING','DISPATCHED','CANCELLED','REFUNDED'],
+        COURIER_BOOKING:['DISPATCHED','CANCELLED','REFUNDED'],
+        DISPATCHED:['DELIVERED','DISPUTED','CANCELLED','REFUNDED'],
+        DELIVERED:['INSPECTION','ACCEPTED','DISPUTED','REFUNDED'],
+        INSPECTION:['ACCEPTED','DISPUTED','REFUNDED'],
+        ACCEPTED:['COMPLETED','DISPUTED','REFUNDED'],
+        DISPUTED:['REFUNDED','COMPLETED'],
+        REFUND_PENDING:['REFUNDED'],
+        ESCROW_SETUP:['AWAITING_PAYMENT','CANCELLED'],
+        AWAITING_ACCEPTANCE:['ESCROW_SETUP','CANCELLED']
+      };
+      if (!(allowed[transaction.status] || []).includes(nextStatus)) {
+        return { ok:true, recorded:true, statusUnchanged:true, invalidTransition:true };
+      }
+      await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
+        .bind(nextStatus,now(),transactionId,transaction.status).run();
+      if (TERMINAL.has(nextStatus)) await this.closeDealChat(transactionId,nextStatus);
+      return { ok:true, recorded:true, status:nextStatus };
+    }
+  });
+}
