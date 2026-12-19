@@ -67,38 +67,16 @@ const ENTITY_ALIASES = Object.freeze({
   question_number: 'question_number'
 });
 
-function canonicalOperation(intent, field, rawValue) {
-  const value = String(rawValue || '').trim().toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
-  const exact = (values) => values.includes(value);
-  if (field === 'section' && intent === 'CV_REQUEST') {
-    const sections = {
-      'work experience': 'WORK_EXPERIENCE', 'employment history': 'WORK_EXPERIENCE',
-      education: 'EDUCATION', qualifications: 'EDUCATION',
-      'contact details': 'CONTACT_DETAILS', 'contact information': 'CONTACT_DETAILS',
-      presentation: 'PRESENTATION', formatting: 'PRESENTATION',
-      'whole cv': 'WHOLE_CV', 'entire cv': 'WHOLE_CV', other: 'OTHER'
-    };
-    return sections[value] || rawValue;
+function legacyEntities(entities = []) {
+  const result = {};
+  for (const entity of entities) {
+    if (!entity || typeof entity.type !== 'string' || typeof entity.value !== 'string') continue;
+    const key = ENTITY_ALIASES[entity.type] || entity.type;
+    // Preserve the AI-grounded source value. This bridge must not reinterpret
+    // free-form text into operations through phrase tables or exact aliases.
+    result[key] = entity.value.slice(0, 120);
   }
-  if (field !== 'operation') return rawValue;
-  if (['GOOGLE_DRIVE', 'GOOGLE_GMAIL_READ'].includes(intent)) {
-    if (exact(['list', 'show', 'display', 'browse', 'view files', 'list files', 'show files'])) return 'LIST';
-    if (exact(['search', 'find', 'look for', 'locate'])) return 'SEARCH';
-    if (exact(['read', 'open', 'read file', 'open file'])) return 'READ';
-  }
-  if (intent === 'GOOGLE_CALENDAR') {
-    if (exact(['list', 'show', 'check', 'view', 'see'])) return 'LIST';
-    if (exact(['create', 'add', 'schedule', 'book'])) return 'CREATE';
-  }
-  if (intent === 'JOB_SEEKING' && exact(['continue', 'resume', 'carry on', 'continue interview', 'resume interview', 'continue work history', 'resume work history'])) return 'RESUME_WORK_HISTORY';
-  if (intent === 'CV_REQUEST') {
-    if (exact(['create', 'make', 'draft', 'create draft', 'make a draft'])) return 'CREATE_DRAFT';
-    if (exact(['regenerate', 'rebuild', 'new draft', 'regenerate draft'])) return 'REGENERATE_DRAFT';
-    if (exact(['send', 'resend', 'deliver', 'send approved'])) return 'SEND_APPROVED';
-    if (exact(['replace', 'replace document', 'swap'])) return 'REPLACE_DOCUMENT';
-    if (exact(['update', 'edit', 'change', 'fix', 'improve', 'correct', 'rewrite', 'tailor', 'shorten', 'expand', 'format', 'add', 'remove', 'update section'])) return 'UPDATE_SECTION';
-  }
-  return rawValue;
+  return result;
 }
 
 function legacyEntities(entities = [], intent = '') {
@@ -186,7 +164,7 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
     intent: task.intent,
     summary: task.evidence.map((span) => span.text).join(' ').slice(0, 160),
     evidence: task.evidence.map((span) => span.text).join(' ').slice(0, 200),
-    entities: legacyEntities(task.entities, task.intent),
+    entities: legacyEntities(task.entities),
     missing: task.missing.slice(0, 5),
     confidence: task.confidence
   }));
