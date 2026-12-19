@@ -126,3 +126,17 @@ test('TradeSafe delivery initiation is not mislabeled as courier dispatch', () =
   assert.ok(transactionStore.includes("INITIATED:'COURIER_BOOKING'"));
   assert.ok(fulfillment.includes("['COURIER_BOOKING','DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)"));
 });
+
+
+test('buyer enquiries are created and seller-notified before TradeSafe checkout is configured', () => {
+  const enquiryTarget=session.slice(session.indexOf("if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET')"),
+    session.indexOf("if (session.step === 'AWAITING_P2P_BUYER_SETUP')"));
+  assert.match(enquiryTarget,/marketplaceEnquiryListingId=listingId/);
+  assert.match(enquiryTarget,/AWAITING_P2P_ENQUIRY_MESSAGE/);
+  assert.doesNotMatch(enquiryTarget,/marketplaceDeals|TRADESAFE_MARKETPLACE_AGENT_TOKEN_ID|continueMarketplaceBuyerSetup/);
+  const enquiryMessage=session.slice(session.indexOf("if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE')"),
+    session.indexOf("if (session.step === 'AWAITING_P2P_BUYER_SETUP')"));
+  assert.match(enquiryMessage,/createEnquiry\(/);
+  assert.match(enquiryMessage,/marketplaceTransport\.sendMessage\(enquiry\.sellerActorId/);
+  assert.match(enquiryMessage,/No transaction or payment has been created/);
+});
