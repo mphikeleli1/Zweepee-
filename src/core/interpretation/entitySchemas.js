@@ -26,7 +26,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   BUSINESS_HELP: ['operation', 'document_type', 'business_name', 'customer', 'amount', 'currency', 'trade', 'service'],
   BUSINESS_REGISTRATION: ['entity_type', 'business_name', 'service', 'operation'],
   WORK_ASSISTANT: ['operation', 'document_type', 'date', 'recipient'],
-  PERSONAL_MEMORY: ['subject', 'category'],
+  PERSONAL_MEMORY: ['subject', 'category', 'event_type', 'amount', 'currency', 'date', 'due_date', 'counterparty'],
   PROJECT_MANAGEMENT: ['operation', 'project_id', 'actor_id', 'work_item_id'],
   WHATSAPP_ACCOUNT_LINK: ['project_id', 'actor_id', 'invitation_code'],
   WHATSAPP_ACCOUNT_UNLINK: [],
