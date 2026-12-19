@@ -61,7 +61,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       typeof eventStore.reclaimRecovery !== 'function') {
     throw new TypeError('Core 2.0 inboundEventStore must implement the durable inbound-event lifecycle contract');
   }
-  const approvalStore = createD1ApprovalStore(db);
+  const approvalStore = createD1ApprovalStore(db, { encryptionSecret: coreRecordEncryptionSecret });
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
   // This preserves legacy checkout state without taking over order/payment execution.
