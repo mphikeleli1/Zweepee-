@@ -78,7 +78,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
   entry('business.profiles_ledger', 'Business profiles, customer records and ledgers', ['BUSINESS_HELP'],
     ['src/agents/businessAgent.js', 'src/whatsapp/sessionEngine.js', 'src/lib/bizProfile.js', 'src/lib/bizLedger.js'],
     ['tests/biz-profile-storage.test.js', 'tests/biz-ledger-storage.test.js']),
-  entry('business.quote_preparation', 'General quotes and trades quotes prepared by a business for its own customers', ['BUSINESS_HELP'],
+  entry('business.quote_preparation', 'Legacy quote and trades-quote preparation for a business own customers; Core execution adapter not yet migrated', ['BUSINESS_HELP'],
     ['src/whatsapp/sessionEngine.js', 'src/whatsapp/regressionHandlers.js', 'src/agents/businessAgent.js', 'src/lib/quoteRuleBook.js', 'src/lib/tradesRuleBook.js', 'src/lib/tradesIntent.js'],
     ['tests/adaptive-trades.test.js', 'tests/trades-intent-routing.test.js', 'tests/trades-quote-prefill-regressions.test.js']),
   entry('business.invoice_preparation', 'Invoice preparation and business documents', ['BUSINESS_HELP'],
