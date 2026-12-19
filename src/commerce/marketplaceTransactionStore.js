@@ -237,10 +237,19 @@ export function createMarketplaceTransactionStore(db, {
           !Number.isSafeInteger(quoteDetails?.insuranceCoverageCents) || quoteDetails.insuranceCoverageCents < insuredValueCents) {
         return fail('MARKETPLACE_COURIER_QUOTE_INVALID');
       }
-      const markupCents = Math.round(basePriceCents * 0.20);
+      let courierMarkupRateBps;
+      try {
+        const pricingRow = await db.prepare('SELECT value FROM pricing_config WHERE key=? LIMIT 1')
+          .bind('MARKETPLACE_COURIER_MARKUP_BPS').first();
+        courierMarkupRateBps = Number(pricingRow?.value);
+      } catch { return fail('MARKETPLACE_COURIER_PRICING_UNAVAILABLE'); }
+      if (!Number.isInteger(courierMarkupRateBps) || courierMarkupRateBps < 0 || courierMarkupRateBps > 10000) {
+        return fail('MARKETPLACE_COURIER_PRICING_NOT_CONFIGURED');
+      }
+      const markupCents = Math.round(basePriceCents * courierMarkupRateBps / 10000);
       const customerPriceCents = basePriceCents + markupCents;
       const quoteId = 'MPQ-' + crypto.randomUUID();
-      const quoteJson = await seal(quoteDetails, encryptionSecret, 'marketplace:quote:' + quoteId);
+      const quoteJson = await seal({ ...quoteDetails, pricingRateBps:courierMarkupRateBps }, encryptionSecret, 'marketplace:quote:' + quoteId);
       if (!quoteJson) return fail('MARKETPLACE_QUOTE_ENCRYPTION_FAILED');
       try {
         await db.prepare(`INSERT INTO marketplace_courier_quotes
@@ -328,7 +337,11 @@ export function createMarketplaceTransactionStore(db, {
         }
         const sellerRecord = await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+listingId);
         if (!validActor(sellerRecord?.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
-        const expectedMarkup = Math.round(quote.base_price_cents * 0.20);
+        const quotedMarkupRateBps = quoteDetails.pricingRateBps;
+        if (!Number.isInteger(quotedMarkupRateBps) || quotedMarkupRateBps < 0 || quotedMarkupRateBps > 10000) {
+          return fail('MARKETPLACE_COURIER_PRICE_INVALID');
+        }
+        const expectedMarkup = Math.round(quote.base_price_cents * quotedMarkupRateBps / 10000);
         if (quote.markup_cents !== expectedMarkup ||
             quote.customer_price_cents !== quote.base_price_cents + expectedMarkup) {
           return fail('MARKETPLACE_COURIER_PRICE_INVALID');
@@ -452,7 +465,11 @@ export function createMarketplaceTransactionStore(db, {
         if (!buyerParty?.tradesafe_token_id || !sellerParty?.tradesafe_token_id) {
           return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_NOT_REGISTERED');
         }
-        const expectedMarkup = Math.round(quote.base_price_cents * 0.20);
+        const quotedMarkupRateBps = quoteDetails.pricingRateBps;
+        if (!Number.isInteger(quotedMarkupRateBps) || quotedMarkupRateBps < 0 || quotedMarkupRateBps > 10000) {
+          return fail('MARKETPLACE_COURIER_PRICE_INVALID');
+        }
+        const expectedMarkup = Math.round(quote.base_price_cents * quotedMarkupRateBps / 10000);
         if (quote.markup_cents !== expectedMarkup ||
             quote.customer_price_cents !== quote.base_price_cents + expectedMarkup) {
           return fail('MARKETPLACE_COURIER_PRICE_INVALID');
