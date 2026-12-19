@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProjectCommandExecutionAdapter } from '../src/core/projects/projectCommandExecutionAdapter.js';
+import { prepareCoreAction, executeCoreAction } from '../src/core/execution/executionGateway.js';
 
 function fixture(overrides = {}) {
   const calls = [];
@@ -122,4 +123,77 @@ test('unsupported project operations that lack a project-service approval verifi
       projectId: 'project-1', command: { type }
     }, { userId: 'actor-1' }), /PROJECT_COMMAND_INPUT_INVALID/);
   }
+});
+
+
+test('project command runs through Core single-use action approval before the project service write', async () => {
+  const f = fixture();
+  const adapter = new ProjectCommandExecutionAdapter({ projectService: f.service, now: () => 100 });
+  const items = new Map();
+  const registry = { resolve() { return { adapter }; } };
+  const executionService = {
+    registry,
+    store: { async get(id) { return items.has(id) ? structuredClone(items.get(id)) : null; } },
+    async prepare(input) {
+      const prepared = await adapter.prepare(input.input, { userId: input.userId, action: input.action });
+      const item = {
+        id: 'execution-core-1', userId: input.userId, provider: input.provider,
+        domain: input.domain, action: input.action, accountId: null,
+        state: 'PREPARED', previewVersion: 1,
+        preview: prepared.preview, operation: prepared.operation
+      };
+      items.set(item.id, structuredClone(item));
+      return { id: item.id, state: item.state, previewVersion: 1, preview: item.preview };
+    },
+    async approveAndExecute({ executionId, userId, approval, previewVersion }) {
+      const item = items.get(executionId);
+      assert.equal(approval, true);
+      assert.equal(item.userId, userId);
+      assert.equal(item.previewVersion, previewVersion);
+      const submission = await adapter.execute(item.operation, { userId, executionId });
+      const verification = await adapter.verify(submission, { userId, executionId });
+      const result = { ...item, state: verification.verified ? 'SUCCEEDED' : 'UNKNOWN',
+        submission, evidence: verification.evidence };
+      items.set(executionId, structuredClone(result));
+      return result;
+    }
+  };
+  const approvals = new Map();
+  const approvalStore = {
+    async insert(record) {
+      const key = record.actorId + ':' + record.approvalId;
+      if (approvals.has(key)) return false;
+      approvals.set(key, structuredClone(record));
+      return true;
+    },
+    async get(actorId, approvalId) {
+      const item = approvals.get(actorId + ':' + approvalId);
+      return item ? structuredClone(item) : null;
+    },
+    async compareAndSwap(actorId, approvalId, version, next) {
+      const key = actorId + ':' + approvalId;
+      const item = approvals.get(key);
+      if (!item || item.version !== version || item.status !== 'PENDING') return false;
+      approvals.set(key, structuredClone(next));
+      return true;
+    }
+  };
+  const prepared = await prepareCoreAction({
+    executionService, approvalStore, actorId: 'actor-1', taskId: 'task-project-1',
+    approvalId: 'approval-project-1', expiresAt: 5000,
+    provider: 'core-projects', domain: 'other', action: 'project.command.apply',
+    input: { projectId: 'project-1', command: {
+      type: 'WORK_ITEM_CREATE',
+      workItem: { workItemId: 'task-1', type: 'TASK', title: 'Inspect unit' }
+    } }, now: 100
+  });
+  assert.equal(prepared.ok, true);
+  assert.equal(f.calls.some(([name]) => name === 'applyCommand'), false);
+  const executed = await executeCoreAction({
+    executionService, approvalStore, actorId: 'actor-1', taskId: 'task-project-1',
+    executionId: 'execution-core-1', approvalId: 'approval-project-1', now: 200
+  });
+  assert.equal(executed.ok, true);
+  assert.equal(executed.outcome, 'VERIFIED_SUCCESS');
+  assert.equal(f.calls.some(([name]) => name === 'applyCommand'), true);
 });
