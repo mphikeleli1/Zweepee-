@@ -2595,6 +2595,27 @@ export class WhatsAppSessionEngine {
     // job/food/Google journey cannot consume a PIN or a private-record request.
     const vaultText = rawInboundText;
     const vaultSession = await this.getSession(waId);
+    // First-contact PIN prompt. Users may defer setup, but private records remain
+    // inaccessible until they create and verify their own PIN.
+    if (this.vaultPinGuard && !vaultSession.vaultPinOnboardingChecked &&
+        !vaultSession.vaultPinSetupPending && !vaultSession.vaultPinVerifyPending) {
+      const isSetupRequest = /^(?:set up my pin|set my vault pin|create my vault pin)[.! ]*$/i.test(vaultText);
+      const isDeferral = /^(?:later|not now|skip for now)[.! ]*$/i.test(vaultText);
+      if (isDeferral) {
+        vaultSession.vaultPinOnboardingChecked = true;
+        vaultSession.vaultPinSetupDeferred = true;
+        await this.saveSession(waId, vaultSession);
+      } else {
+        const configured = await this.vaultPinGuard.isConfigured(waId);
+        vaultSession.vaultPinOnboardingChecked = true;
+        if (!configured) {
+          vaultSession.vaultPinSetupPending = true;
+          await this.saveSession(waId, vaultSession);
+          return { text: 'Welcome to mrAI. Set a six-number PIN to protect your private records. Do not reuse your banking PIN. Send six numbers now, or say “later” to continue without opening the Vault.' };
+        }
+        await this.saveSession(waId, vaultSession);
+      }
+    }
     const vaultCommand = /^(?:my records|my vault|show my records|open my vault)[.! ]*$/i.test(vaultText);
     const vaultSetupCommand = /^(?:set up my pin|set my vault pin|create my vault pin)[.! ]*$/i.test(vaultText);
     const vaultConsentOn = /^(?:turn on my memory|enable my memory|start saving my records)[.! ]*$/i.test(vaultText);
@@ -2628,6 +2649,8 @@ export class WhatsAppSessionEngine {
         const setup = await this.vaultPinGuard.setup(waId, vaultText);
         delete vaultSession.vaultPinSetupPending;
         if (!setup.ok) { await this.saveSession(waId, vaultSession); return { text: setup.code === 'PIN_ALREADY_SET' ? 'A Vault PIN already exists. Say “my records” and enter it to continue.' : 'That PIN could not be saved. Please try again.' }; }
+        vaultSession.vaultPinOnboardingChecked = true;
+        vaultSession.vaultSetupDeferred = false;
         vaultSession.vaultUnlockedUntil = Date.now() + 5 * 60 * 1000;
         await this.saveSession(waId, vaultSession);
         return { text: 'Your private Vault PIN is set. Your records are protected. You can now say “my records”.' };
@@ -2671,8 +2694,8 @@ export class WhatsAppSessionEngine {
         if (vaultHistoryCommand) {
           const history = await this.personalRecordStore.history(waId);
           if (!history.recordCount) return { text: 'You do not have any saved activity records yet.' };
-          const totals = history.totals.map(item => `${item.evidence.replace(/_/g, ' ').toLowerCase()}: ${item.currency} ${(item.amountCents / 100).toFixed(2)} across ${item.entries} records`).join('\\n');
-          return { text: `*Your recorded financial history*\\n${history.recordCount} saved records.\\n${totals || 'No amounts recorded.'}\\n\\nThese are totals of entries you or a provider recorded, not a credit score or a judgement about your ability to repay.` };
+          const totals = history.totals.map(item => `${item.evidence.replace(/_/g, ' ').toLowerCase()}: ${item.currency} ${(item.amountCents / 100).toFixed(2)} across ${item.entries} records`).join('\n');
+          return { text: `*Your recorded financial history*\n${history.recordCount} saved records.\n${totals || 'No amounts recorded.'}\n\nThese are totals of entries you or a provider recorded, not a credit score or a judgement about your ability to repay.` };
         }
         if (vaultDeleteCommand) {
           vaultSession.pendingVaultRecordDeletion = true; await this.saveSession(waId, vaultSession);
@@ -2685,7 +2708,7 @@ export class WhatsAppSessionEngine {
           return { text: 'Your personal activity records and memory settings have been deleted. Your private documents and mrAI account remain.' };
         }
         const exported = await this.personalRecordStore.export(waId);
-        return { text: 'Your records export is ready below. These entries are not proof of payment unless marked provider confirmed.\\n' + JSON.stringify(exported.records, null, 2).slice(0, 12000) };
+        return { text: 'Your records export is ready below. These entries are not proof of payment unless marked provider confirmed.\n' + JSON.stringify(exported.records, null, 2).slice(0, 12000) };
       }
       if (vaultRecordMatch) {
         if (Number(vaultSession.vaultUnlockedUntil || 0) < Date.now()) return { text: 'Please open your private records first by saying “my records” and entering your PIN.' };
