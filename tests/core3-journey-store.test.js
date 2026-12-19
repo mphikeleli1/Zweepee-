@@ -137,3 +137,34 @@ test("Core 3 parks and resumes a journey only with the exact current version", a
   assert.deepEqual(resumed,{status:"ACTIVE",version:3,questionId:"q-1"});
   await assert.rejects(() => store.resume({actorId:"actor-1",journeyId:"journey-1",expectedVersion:2}),/RESUME_VERSION_CONFLICT/);
 });
+test("Core 3 journey advancement replays the same inbound event without advancing twice", async () => {
+  const db = fakeDb();
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>600});
+  await store.create(journey());
+  const input = {
+    actorId:"actor-1",journeyId:"journey-1",questionId:"q-1",expectedVersion:1,
+    answer:4,inboundEventId:"inbound-answer-1",
+    nextQuestion:{id:"q-2",prompt:"Anything else?",answerSchema:{type:"boolean"}}
+  };
+  const first = await store.advance(input);
+  const replay = await store.advance(input);
+  assert.deepEqual(first,{status:"ACTIVE",version:2,questionId:"q-2"});
+  assert.deepEqual(replay,{status:"ACTIVE",version:2,questionId:"q-2",replay:true});
+  const record = await store.get("actor-1","journey-1");
+  assert.equal(record.version,2);
+  assert.equal(record.answers["q-1"],4);
+});
+
+test("Core 3 rejects reuse of an inbound event ID with a different answer", async () => {
+  const db = fakeDb();
+  const store = createCore3D1JourneyStore(db,{encryptionSecret:secret,identitySecret:secret,now:()=>700});
+  await store.create(journey());
+  const input = {
+    actorId:"actor-1",journeyId:"journey-1",questionId:"q-1",expectedVersion:1,
+    answer:4,inboundEventId:"inbound-answer-2",
+    nextQuestion:{id:"q-2",prompt:"Anything else?",answerSchema:{type:"boolean"}}
+  };
+  await store.advance(input);
+  await assert.rejects(() => store.advance({...input,answer:5}),/EVENT_IDEMPOTENCY_CONFLICT/);
+  assert.equal((await store.get("actor-1","journey-1")).version,2);
+});
