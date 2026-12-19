@@ -137,3 +137,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_core_v3_one_active_journey_per_actor
 
 CREATE INDEX IF NOT EXISTS idx_core_v3_journeys_actor_status
   ON core_v3_journeys(actor_id,status,updated_at DESC);
+
+-- Bounded scheduler scans use plan ownership and task status/order.
+CREATE INDEX IF NOT EXISTS idx_core_v3_plan_tasks_plan_status
+  ON core_v3_plan_tasks(provider,message_id,status,task_order);
