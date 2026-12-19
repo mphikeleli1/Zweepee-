@@ -10,11 +10,11 @@ const validActor = value => typeof value === 'string' && value.trim().length >= 
 const validMoney = value => Number.isSafeInteger(value) && value > 0 && value <= 1000000000000;
 const validTransactionId = value => typeof value === 'string' && /^MPT-[A-Za-z0-9-]{12,80}$/.test(value);
 
-export function createMarketplaceDealService({ transactionStore, tradeSafe, agentTokenId, commissionRateBps, pricingConfig, env } = {}) {
+export function createMarketplaceDealService({ transactionStore, tradeSafe, agentTokenId, commissionRateBps, pricingConfig, db, env } = {}) {
   const rawCommissionRate = commissionRateBps ?? pricingConfig?.MARKETPLACE_COMMISSION_BPS ?? env?.MARKETPLACE_COMMISSION_BPS;
   const configuredCommissionRateBps = typeof rawCommissionRate === 'number'
     ? rawCommissionRate
-    : typeof rawCommissionRate === 'string' && /^\\d+$/.test(rawCommissionRate)
+    : typeof rawCommissionRate === 'string' && /^\d+$/.test(rawCommissionRate)
       ? Number(rawCommissionRate) : NaN;
   if (!transactionStore?.getTradeSafeDealPreparation ||
       !transactionStore?.getDealByInboundEvent ||
@@ -42,7 +42,17 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
       }
       // Configure as integer basis points (200 = 2.00%). No implicit default:
       // an unset or invalid commercial rate must stop checkout, not guess.
-      if (!Number.isInteger(configuredCommissionRateBps) || configuredCommissionRateBps < 0 || configuredCommissionRateBps > 10000) {
+      let effectiveCommissionRateBps = configuredCommissionRateBps;
+      if (db?.prepare) {
+        try {
+          const pricingRow = await db.prepare('SELECT value FROM pricing_config WHERE key=? LIMIT 1')
+            .bind('MARKETPLACE_COMMISSION_BPS').first();
+          effectiveCommissionRateBps = Number(pricingRow?.value);
+        } catch {
+          return {ok:false,code:'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED'};
+        }
+      }
+      if (!Number.isInteger(effectiveCommissionRateBps) || effectiveCommissionRateBps < 0 || effectiveCommissionRateBps > 10000) {
         return {ok:false,code:'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED'};
       }
       if (inboundEventId !== null) {
@@ -93,7 +103,7 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
           parties:{create:[
             {token:prepared.buyerTokenId,role:'BUYER'},
             {token:prepared.sellerTokenId,role:'SELLER'},
-            {token:agentTokenId,role:'AGENT',fee:configuredCommissionRateBps/100,
+            {token:agentTokenId,role:'AGENT',fee:effectiveCommissionRateBps/100,
               feeType:'PERCENT',feeAllocation:'SELLER'}
           ]}
         });
