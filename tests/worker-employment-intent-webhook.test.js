@@ -418,7 +418,7 @@ test('new WhatsApp users must set and confirm a vault PIN before any AI or servi
   const confirmed = await sendWhatsAppMessage({ text: '482719', initialState: {}, senderNamespace });
   assert.equal(confirmed.aiCalls, 0);
   assert.equal(confirmed.result.processed, 1);
-  assert.match(String(confirmed.outbound.at(-1)?.body?.message || ''), /personal vault is ready/i);
+  assert.match(String(confirmed.outbound.at(-1)?.body?.message || ''), /private vault is ready/i);
 
   const next = await sendWhatsAppMessage({ text: 'Find me a job', initialState: {}, senderNamespace });
   assert.ok(next.aiCalls > 0, 'ordinary requests resume after PIN setup');
