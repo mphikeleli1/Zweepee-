@@ -77,11 +77,21 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
       return {status:"RECOVERY_REQUIRED",pending:unresolved.length,
         code:"PRIOR_PROVIDER_OUTCOME_UNRESOLVED"};
     }
+    // A provider-confirmed no-effect result may have safely re-prepared an
+    // operation. Dispatch that actor's durable outbox while the same lock is
+    // held, before this new inbound request can overtake it.
+    const recoveredDispatch=await executor.dispatchPending(10,{actorId:event.actorId});
+    const dispatchUnresolved=(recoveredDispatch.results||[])
+      .filter(item=>item.status==="RECOVERY_REQUIRED");
+    if (dispatchUnresolved.length) {
+      return {status:"RECOVERY_REQUIRED",pending:dispatchUnresolved.length,
+        code:"RETRIED_OPERATION_OUTCOME_UNRESOLVED"};
+    }
 
     const approvalResult=await handleCore3ApprovalButton({
       event,claims,senderLocks:senderLockPort,store,scheduler
     });
-    if (approvalResult.handled) return approvalResult;
+    if (approvalResult.handled) return {...approvalResult,recovery:{reconciled:recovery.scanned,dispatched:recoveredDispatch.scanned}};
 
     const plan=await orchestrator.plan(event);
     if (!["PLANNED","PLAN_ALREADY_RECORDED"].includes(plan.status)) return {plan};
@@ -89,7 +99,7 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     const scheduled=await scheduler.advance({
       limit:25,actorId:event.actorId,provider:event.provider,eventId:event.eventId
     });
-    return {plan,scheduled};
+    return {plan,scheduled,recovery:{reconciled:recovery.scanned,dispatched:recoveredDispatch.scanned}};
   }
 
   return Object.freeze({
