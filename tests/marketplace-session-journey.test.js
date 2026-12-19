@@ -56,3 +56,8 @@ test('buyer inspection acceptance and disputes are sent to TradeSafe, never sett
   assert.match(fulfillment,/tradeSafe\.disputeAllocationDelivery/);
   assert.doesNotMatch(fulfillment,/UPDATE marketplace_transactions SET status='COMPLETED'/);
 });
+
+
+test('transaction chat command accepts ordinary whitespace before the deal reference', () => {
+  assert.match(session,/match\(\/\^CHAT\\s\+/);
+});
