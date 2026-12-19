@@ -119,6 +119,12 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
 
   return Object.freeze({
     mode,
+    async getApiProfile() {
+      const data = await graphql('query MarketplaceApiProfile { apiProfile { name token } }');
+      if (!data.apiProfile?.token) throw new Error('TRADESAFE_API_OWNER_TOKEN_NOT_FOUND');
+      return { name:data.apiProfile.name || null, token:data.apiProfile.token };
+    },
+
     async createUserToken({ user, organization, bankAccount, settings } = {}) {
       if (!user || typeof user !== 'object') throw new TypeError('TRADESAFE_USER_DETAILS_REQUIRED');
       for (const key of ['givenName', 'familyName', 'email', 'mobile', 'idNumber', 'idType', 'idCountry']) {
@@ -167,6 +173,8 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
     async createTransaction(input) {
       if (!input || typeof input !== 'object' || !Array.isArray(input.allocations?.create) ||
           !Array.isArray(input.parties?.create) || input.currency !== 'ZAR' ||
+          !['STANDARD','MILESTONE','DRAWDOWN'].includes(input.workflow) ||
+          !['BUYER','SELLER','AGENT'].includes(input.feeAllocation) ||
           typeof input.reference !== 'string' || !input.reference.trim() ||
           !input.parties.create.some(party=>party.role==='BUYER') ||
           !input.parties.create.some(party=>party.role==='SELLER')) {
@@ -250,10 +258,11 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
       if (!id) throw new TypeError('TRADESAFE_TRANSACTION_ID_REQUIRED');
       const data = await graphql(
         'query MarketplaceTransaction { transaction(id: ' + JSON.stringify(id) +
-        ') { id title state createdAt reference allocations { id state updatedAt } } }'
+        ') { id title auxiliaryData parties { id role } allocations { id title description value state deliverBy inspectBy } deposits { id method value processed paymentLink } } }'
       );
-      if (!data.transaction) throw new Error('TRADESAFE_TRANSACTION_NOT_FOUND');
-      return data.transaction;
+      const transaction = data.transaction?.data?.[0] || data.transaction;
+      if (!transaction?.id) throw new Error('TRADESAFE_TRANSACTION_NOT_FOUND');
+      return transaction;
     },
 
   });
