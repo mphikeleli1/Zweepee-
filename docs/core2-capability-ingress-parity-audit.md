@@ -552,3 +552,12 @@ A source inspection of the exact PR head confirms that production ingress is not
 - A workspace can be bound only once through this API. Rebinding requires a separately audited revoke/reprovision workflow.
 - This is a trusted authority foundation, not a completed production project-management cutover. The default Worker still does not compose Core as its execution runtime; production must provision bindings through a trusted server workflow and pass the resolver into Core. Project write commands remain outside Core's action-specific approval lifecycle.
 - New tests cover denied provisioning, business-scope validation, active membership resolution and invalid identifiers. They have been added but not run against this branch.
+
+
+## Personal memory capture
+
+- Registered a Core task adapter for the validated `PERSONAL_MEMORY` intent only. It accepts high-confidence, user-grounded facts explicitly about the authenticated user, checks the existing Personal Vault Durable Object's consent and category settings, and writes through the existing encrypted personal-memory store.
+- Economic activity is recorded through the dedicated economic evidence recorder and remains explicitly `USER_DECLARED`; natural-language capture cannot mark an event provider-confirmed or paid.
+- The Core task stores only the capture outcome and opaque memory ID, not the fact text or PIN. Stable inbound-event references preserve idempotent retries.
+- `PERSONAL_MEMORY_MANAGEMENT` remains unsupported by this adapter. The existing management flow requires a PIN and explicit confirmation; migrating it through an ordinary persisted Core journey would risk retaining the PIN, so it is not enabled until a secret-safe one-shot handoff is implemented.
+- New adapter tests cover consent/category gating, self/high-confidence restrictions, economic evidence classification and replay. They have been added but not run against this branch.
