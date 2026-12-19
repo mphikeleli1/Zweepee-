@@ -1,0 +1,57 @@
+const ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
+const RISK = new Set(["LOW", "STANDARD", "HIGH", "CRITICAL"]);
+
+function isFunction(value) { return typeof value === "function"; }
+
+/**
+ * Immutable allowlist of deterministic domain adapters.
+ * A descriptor never receives authority from model-generated names or code.
+ */
+export class Core3CapabilityRegistry {
+  #byIntent = new Map();
+  #byId = new Map();
+
+  constructor(descriptors = []) {
+    if (!Array.isArray(descriptors)) throw new TypeError("CAPABILITY_DESCRIPTORS_REQUIRED");
+    for (const raw of descriptors) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new TypeError("INVALID_CAPABILITY_DESCRIPTOR");
+      const id = String(raw.id || "");
+      const version = String(raw.version || "");
+      if (!ID.test(id) || !/^\d+\.\d+\.\d+$/.test(version)) throw new TypeError("INVALID_CAPABILITY_ID_OR_VERSION");
+      if (this.#byId.has(id)) throw new Error("DUPLICATE_CAPABILITY_ID");
+      if (!Array.isArray(raw.intents) || !raw.intents.length || raw.intents.some(x => typeof x !== "string" || !/^[A-Z][A-Z0-9_]{1,79}$/.test(x))) {
+        throw new TypeError("INVALID_CAPABILITY_INTENTS");
+      }
+      if (!RISK.has(raw.risk)) throw new TypeError("INVALID_CAPABILITY_RISK");
+      if (!isFunction(raw.prepare)) throw new TypeError("CAPABILITY_PREPARE_REQUIRED");
+      if (!isFunction(raw.execute)) throw new TypeError("CAPABILITY_EXECUTE_REQUIRED");
+      if (typeof raw.enabled !== "boolean") throw new TypeError("CAPABILITY_ENABLED_FLAG_REQUIRED");
+      const descriptor = Object.freeze({
+        id, version, intents: Object.freeze([...new Set(raw.intents)]),
+        risk: raw.risk, requiresApproval: raw.requiresApproval === true,
+        enabled: raw.enabled, prepare: raw.prepare, execute: raw.execute,
+        buildDependencies: isFunction(raw.buildDependencies) ? raw.buildDependencies : null
+      });
+      this.#byId.set(id, descriptor);
+      for (const intent of descriptor.intents) {
+        if (this.#byIntent.has(intent)) throw new Error("INTENT_HAS_MULTIPLE_CAPABILITY_OWNERS");
+        this.#byIntent.set(intent, descriptor);
+      }
+    }
+    Object.freeze(this);
+  }
+
+  resolve(intent) {
+    const descriptor = this.#byIntent.get(intent);
+    return descriptor?.enabled ? descriptor : null;
+  }
+
+  getById(id) {
+    const descriptor = this.#byId.get(id);
+    return descriptor?.enabled ? descriptor : null;
+  }
+
+  listEnabled() {
+    return [...this.#byId.values()].filter(item => item.enabled).map(({ prepare, execute, buildDependencies, ...safe }) => safe);
+  }
+}
