@@ -89,6 +89,7 @@ The Core 3.0 branch now contains:
 - Additive columns on the existing Worker event ledger for Core actor/hash binding and encrypted prepared/completion/recovery results.
 - D1 callbacks that bind, fence and complete the exact existing Worker event.
 - A Core 3.0 composition root that reuses the existing validated Core runtime and exposes one inbound-envelope entry point with no fallback.
+- Core task, journey and approval records are encrypted at rest with authenticated row identity (actor, record ID, version and status).
 - The current default adapter set is deliberately limited to `JOB_SEEKING`, `CV_REQUEST`, `APPLICATION_ANSWER_CORRECTION`, `FOOD_GROCERY_ORDER` and `RETAIL_SHOPPING`; these are marked `PREPARATION_ONLY`. Food/retail adapters are discovery/preparation, not live checkout. Other capabilities remain `DISABLED` until a deterministic adapter and parity evidence exist. No full-service cutover is implied.
 - Source-bound validated interpretations can be passed from the existing Worker front door into the coordinator without making a second model call. The validator binds each branded envelope to its exact source string in memory; a different message cannot reuse it.
 - Core 3.0 rejects answer/help/mixed journey dispositions unless the exact Core-owned journey ID, question ID and version match. Legacy synthetic journey references are not accepted as Core state.
