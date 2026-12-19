@@ -84,6 +84,16 @@ test('marketplace courier booking is blocked until TradeSafe confirms funds rece
 });
 
 
+
+test('system books the already-approved courier automatically after TradeSafe funds clear', async () => {
+  const {service,calls}=setup('FUNDS_RECEIVED','BUYER');
+  const result=await service.bookDelivery({transactionId:'MPT-deal1',systemAuthorized:true});
+  assert.equal(result.ok,true);
+  assert.equal(result.bookingId,'booking-1');
+  assert.ok(calls.some(c=>c[0]==='book'));
+  assert.ok(calls.some(c=>c[0]==='startDelivery'));
+});
+
 test('buyer cannot initiate courier booking on the seller behalf', async () => {
   const {service,calls}=setup('FUNDS_RECEIVED','BUYER');
   const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
