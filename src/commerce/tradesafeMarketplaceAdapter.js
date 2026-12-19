@@ -270,7 +270,7 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
       if (!id) throw new TypeError('TRADESAFE_TRANSACTION_ID_REQUIRED');
       const data = await graphql(
         'query MarketplaceTransaction { transaction(id: ' + JSON.stringify(id) +
-        ') { id title auxiliaryData parties { id role } allocations { id title description value state deliverBy inspectBy } deposits { id method value processed paymentLink } } }'
+        ') { id title state auxiliaryData parties { id role } allocations { id title description value state deliverBy inspectBy } deposits { id method value processed paymentLink } } }'
       );
       const transaction = data.transaction?.data?.[0] || data.transaction;
       if (!transaction?.id) throw new Error('TRADESAFE_TRANSACTION_NOT_FOUND');
