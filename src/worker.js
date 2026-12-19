@@ -566,7 +566,7 @@ const worker = {
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
-      const resumeStore = getCvStorage(env, sender);
+      const resumeStore = getCvStorage(env);
       const isDocx = cvDownloadMatch[1] === 'docx';
       const encoded = await resumeStore?.get?.(`${isDocx ? 'generated-cv-docx' : 'generated-cv'}/${cvDownloadMatch[2]}`);
       if (!encoded) return new Response('This CV link has expired.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
@@ -1987,7 +1987,7 @@ const worker = {
                 }
               } catch {}
             }
-            if (providerType !== 'GREEN_API' || !env?.USERS_KV?.put || !getCvStorage(env)?.put) {
+            if (providerType !== 'GREEN_API' || !env?.USERS_KV?.put || !getCvStorage(env, sender)?.put) {
               return { delivered: false, reason: 'SECURE_FILE_DELIVERY_UNAVAILABLE' };
             }
             let savedProfile = {};
@@ -2048,7 +2048,7 @@ const worker = {
             for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) pdfBinary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
             for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
             const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-            const resumeStore = getCvStorage(env);
+            const resumeStore = getCvStorage(env, sender);
             await resumeStore.put(`generated-cv/${token}`, btoa(pdfBinary), { expirationTtl: 7 * 24 * 60 * 60 });
             await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 7 * 24 * 60 * 60 });
             await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download/${token}`, request.url).toString(),
@@ -2473,7 +2473,7 @@ const worker = {
           } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' && onboardingState.data?.cvReplacementPending === true && /^cv$/i.test(incoming.trim())) {
             const pending = onboardingState.data?.pendingCvDocument || {};
             const pendingKey = String(pending.objectKey || '');
-            const resumeStore = getCvStorage(env);
+            const resumeStore = getCvStorage(env, sender);
             const uploadedCv = (pendingKey.startsWith('job-resumes/') || pendingKey.startsWith('vault-item/')) ? await resumeStore?.get?.(pendingKey) : null;
             if (!uploadedCv || !pending.replacement) {
               employmentReply = 'I could not retrieve the uploaded replacement CV safely. Your existing CV and its approval status are unchanged. Please send *replace my CV* to try again.';
@@ -2555,7 +2555,7 @@ const worker = {
               employmentReply = 'Before I build the CV, I need to clarify a few important details. I will ask no more than four questions, one at a time. ' + getCvClarificationQuestion(clarificationItems[0]);
             } else if (!audit.passed) {
               employmentReply = 'I cannot create a reliable replacement CV yet. Your existing saved CV has not been changed. Please complete these missing essentials first: ' + audit.issues.filter(issue => issue.severity === 'blocker').map(issue => issue.message).join(' ');
-            } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
+            } else if (providerType !== 'GREEN_API' || !getCvStorage(env, sender)?.put) {
               employmentReply = 'Your saved profile is ready, but secure PDF and Word delivery is not configured for this WhatsApp connection. Your existing CV remains unchanged.';
             } else {
               try {
@@ -2565,8 +2565,8 @@ const worker = {
                 for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
                 for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
                 const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-                const resumeStore = getCvStorage(env), pendingKey = `candidate-cv/${token}`;
-                await resumeStore.put(pendingKey, btoa(binary));
+                const resumeStore = getCvStorage(env, sender), requestedPendingKey = `candidate-cv/${token}`;
+                const pendingKey = await resumeStore.put(requestedPendingKey, btoa(binary));
                 await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                 await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
                 const pendingAt = Date.now();
@@ -2599,7 +2599,7 @@ const worker = {
               employmentReply = 'Your current CV is not approved for use yet, so I will not resend it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
             } else {
             const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
-            const resumeStore = getCvStorage(env);
+            const resumeStore = getCvStorage(env, sender);
             const savedCv = (savedCvKey.startsWith('candidate-cv/') || savedCvKey.startsWith('vault-item/'))
               ? await resumeStore?.get?.(savedCvKey)
               : null;
@@ -2767,7 +2767,7 @@ const worker = {
                     seekerType: cvProfileForDocument.seekerType
                   });
                   let cvDelivered = false;
-                  if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
+                  if (providerType === 'GREEN_API' && getCvStorage(env, sender)?.put) {
                     try {
                       const pdfBytes = renderCvPdf(cvText);
                       const docxBytes = renderCvDocx(cvText);
@@ -2781,7 +2781,7 @@ const worker = {
                       }
                       const token = [...crypto.getRandomValues(new Uint8Array(32))]
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
-                      const resumeStore = getCvStorage(env);
+                      const resumeStore = getCvStorage(env, sender);
                       const cvBytesBase64 = btoa(binary);
                       const requestedDurableCvKey = `candidate-cv/${token}`;
                       const durableCvKey = await resumeStore.put(requestedDurableCvKey, cvBytesBase64);
