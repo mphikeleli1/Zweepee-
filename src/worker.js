@@ -2,6 +2,9 @@ import { createPersonalMemoryStore } from './memory/personalMemoryStore.js';
 import { createEconomicTrackRecord } from './memory/economicTrackRecord.js';
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
+import { erasePersonalAccount } from './privacy/accountErasure.js';
+import { createD1AccountErasureJobStore } from './privacy/accountErasureJobStore.js';
+import { createAccountErasureJobProcessor } from './privacy/accountErasureJobProcessor.js';
 import { createD1ProjectApplicationService } from './core/projects/d1ProjectApplicationService.js';
 import { runProjectReminderReconciliationPage } from './core/projects/projectReminderScheduler.js';
 import { runGreenApiProjectReminderDeliveryPage } from './core/projects/projectReminderDeliveryRunner.js';
@@ -2083,6 +2086,71 @@ const worker = {
             handled: 'intent-gate-unavailable',
             status: 'SAFE_FAILURE'
           }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        // Account deletion is a two-step, actor-specific operation. The exact
+        // confirmation is persisted as a durable encrypted job before we acknowledge it.
+        const accountManagementTasks = frontDoorTasks.filter(task => task.intent === 'ACCOUNT_MANAGEMENT');
+        if (accountManagementTasks.length && !buttonPayload && !locationObj) {
+          const task = accountManagementTasks[0];
+          const operation = String(Array.isArray(task.entities)
+            ? task.entities.find(entity => entity?.type === 'operation')?.value || ''
+            : task.entities?.operation || '').toLowerCase();
+          const pending = vaultSession.pendingAccountErasure;
+          const exactConfirmation = ['CONFIRM DELETE MY ACCOUNT', 'CONFIRM ACCOUNT DELETION']
+            .includes(String(messageText || '').trim().toUpperCase());
+          if (pending && Number(pending.expiresAt || 0) > Date.now()) {
+            if (exactConfirmation) {
+              const jobStore = createD1AccountErasureJobStore(env?.DB, {
+                encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY
+              });
+              const digest = new Uint8Array(await crypto.subtle.digest(
+                'SHA-256', new TextEncoder().encode(providerType + ':' + inboundMessageId)
+              ));
+              const jobId = 'acct-' + Array.from(digest.slice(0, 20), byte => byte.toString(16).padStart(2, '0')).join('');
+              const queued = await jobStore.enqueue({
+                actorId: sender, provider: providerType, jobId,
+                confirmedAt: Date.now()
+              });
+              if (queued?.ok !== true) {
+                await transportAdapter.sendMessage(sender, {
+                  text: 'I could not safely queue your account deletion. Nothing has been deleted. Please try again later.'
+                });
+              } else {
+                delete vaultSession.pendingAccountErasure;
+                await sessionEngine.saveSession(sender, vaultSession);
+                await transportAdapter.sendMessage(sender, {
+                  text: 'Your account deletion is confirmed and securely queued. I will message you here when it has finished. Your account data is not deleted yet.'
+                });
+              }
+            } else {
+              await transportAdapter.sendMessage(sender, {
+                text: 'Your account deletion request is waiting. To proceed, reply exactly: CONFIRM DELETE MY ACCOUNT. Any other reply will not delete anything.'
+              });
+            }
+            frontDoorTasks = frontDoorTasks.filter(item => item.intent !== 'ACCOUNT_MANAGEMENT');
+            const remaining = frontDoorTasks.filter(item => !['OTHER', 'SMALL_TALK_GREETING'].includes(item.intent));
+            if (!remaining.length) {
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'account-erasure-confirmation' }), {
+                headers: { 'Content-Type': 'application/json' }
+              });
+            }
+          } else if (/delete|erase|close|remove/.test(operation)) {
+            vaultSession.pendingAccountErasure = {
+              stage: 'CONFIRM', createdAt: Date.now(),
+              expiresAt: Date.now() + 10 * 60 * 1000
+            };
+            await sessionEngine.saveSession(sender, vaultSession);
+            await transportAdapter.sendMessage(sender, {
+              text: 'You asked to permanently delete your mrAI account and personal data. Financial records that must be retained by law may be anonymised and kept. This cannot be undone. To confirm, reply exactly: CONFIRM DELETE MY ACCOUNT. Nothing will be deleted before that exact confirmation.'
+            });
+            frontDoorTasks = frontDoorTasks.filter(item => item.intent !== 'ACCOUNT_MANAGEMENT');
+            const remaining = frontDoorTasks.filter(item => !['OTHER', 'SMALL_TALK_GREETING'].includes(item.intent));
+            if (!remaining.length) {
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'account-erasure-confirmation-requested' }), {
+                headers: { 'Content-Type': 'application/json' }
+              });
+            }
+          }
         }
         // Memory controls are first-class intent-gated requests. The model only
         // identifies the requested operation and any named area; the Worker maps
@@ -5402,6 +5470,40 @@ const worker = {
         });
         tasks.push(projectReminderDeliveryTask);
       }
+      const accountErasureTask = await runScheduledTask({
+        db: env?.DB, runId, taskName: 'privacy_account_erasure', scheduledAt,
+        work: async () => {
+          if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') throw new Error('D1_UNAVAILABLE');
+          const jobStore = createD1AccountErasureJobStore(env.DB, {
+            encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY
+          });
+          const processor = createAccountErasureJobProcessor({
+            jobStore,
+            eraseAccount: async ({ actorId }) => {
+              const executionRuntime = createUniversalExecutionRuntime(env);
+              return erasePersonalAccount({
+                env, waId: actorId, googleOAuth: executionRuntime.googleOAuth || null
+              });
+            },
+            notify: async ({ actorId, provider, outcome }) => {
+              const transport = new WhatsAppTransportAdapter(provider, env);
+              const text = outcome === 'ERASED'
+                ? 'Your mrAI account and personal data have been deleted. Some financial records may remain in anonymised form where legally required.'
+                : outcome === 'ERASED_GOOGLE_REVOCATION_UNCONFIRMED'
+                  ? 'Your mrAI account data has been deleted, but Google did not confirm every access revocation. Please also remove mrAI from your Google Account security settings.'
+                  : 'Your account deletion was only partially completed and needs a secure review. Please contact mrAI support; do not resend your request.';
+              const sent = await transport.sendMessage(actorId, { text });
+              return sent ? { ok: true } : { ok: false };
+            }
+          });
+          const result = await processor.runOne({ now: Date.now() });
+          if (result?.ok !== true && result?.code !== 'ERASURE_NOTIFICATION_PENDING') {
+            throw new Error(result?.code || 'ACCOUNT_ERASURE_PROCESSING_FAILED');
+          }
+          return result;
+        }
+      });
+      tasks.push(accountErasureTask);
       console.log('[scheduled] five-minute recovery and project reminder processing completed', JSON.stringify({
         runId,
         dedupeCleanupSuccess: inboundDedupeCleanupTask.success,
