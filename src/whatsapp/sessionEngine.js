@@ -5764,6 +5764,14 @@ export class WhatsAppSessionEngine {
           ? 'TradeSafe may have created this escrow transaction, but I could not safely finish checkout. I have reserved the listing to prevent a duplicate sale. Support must reconcile transaction '+draft.transactionId+'. Do not pay or create another deal.'
           : 'I could not create the TradeSafe escrow transaction ('+created.code+'). No payment link has been issued. Please try again later.'};
       }
+      try {
+        await this.marketplaceTransport.sendMessage(listing.listing.sellerActorId,{
+          text:'*A buyer has started a protected mrAI Marketplace deal*\\nDeal: '+created.transactionId+
+            '\\nItem: '+listing.listing.title+
+            '\\nThe buyer is arranging TradeSafe escrow. No dispatch is allowed until TradeSafe confirms cleared funds. '+
+            'Reply *CHAT '+created.transactionId+'* to open the temporary private deal chat. No phone numbers or external links are shared.'
+        });
+      } catch {}
       session.marketplacePendingTransactionId=created.transactionId;
       delete session.marketplacePurchaseDraft;
       session.step='AWAITING_P2P_BUYER_PAYMENT_APPROVAL';
