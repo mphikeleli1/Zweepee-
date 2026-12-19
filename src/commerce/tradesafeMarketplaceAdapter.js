@@ -149,31 +149,27 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
 
     async createTransaction(input) {
       if (!input || typeof input !== 'object' || !Array.isArray(input.allocations?.create) ||
-          !Array.isArray(input.parties?.create) || input.currency !== 'ZAR') {
+          !Array.isArray(input.parties?.create) || input.currency !== 'ZAR' ||
+          typeof input.reference !== 'string' || !input.reference.trim() ||
+          !input.parties.create.some(party=>party.role==='BUYER') ||
+          !input.parties.create.some(party=>party.role==='SELLER')) {
         throw new TypeError('TRADESAFE_TRANSACTION_INPUT_INVALID');
       }
       const data = await graphql(
-        'mutation CreateMarketplaceEscrow { transactionCreate(input: ' + gqlValue(input) + ') { id title reference createdAt } }'
+        'mutation CreateMarketplaceEscrow { transactionCreate(input: ' + gqlValue(input) + ') { id title createdAt } }'
       );
       const transaction = data.transactionCreate;
       if (typeof transaction?.id !== 'string' || !transaction.id) {
         throw new Error('TRADESAFE_TRANSACTION_ID_NOT_RETURNED');
       }
-      return transaction;
+      return { ...transaction, reference:transaction.reference || input.reference };
     },
 
-    async createCheckoutLink(transactionId, { paymentMethods, embed = false } = {}) {
+    async createCheckoutLink(transactionId) {
       const id = safeText(transactionId, 128);
       if (!id) throw new TypeError('TRADESAFE_TRANSACTION_ID_REQUIRED');
-      const methods = Array.isArray(paymentMethods) && paymentMethods.length
-        ? ', paymentMethods: [' + paymentMethods.map(value => {
-          if (!['EFT','OZOW','CARD','SNAP','PJN'].includes(value)) throw new TypeError('TRADESAFE_PAYMENT_METHOD_INVALID');
-          return value;
-        }).join(',') + ']'
-        : '';
       const data = await graphql(
-        'mutation MarketplaceCheckoutLink { checkoutLink(transactionId: ' + JSON.stringify(id) +
-        ', embed: ' + (embed ? 'true' : 'false') + methods + ') }'
+        'mutation MarketplaceCheckoutLink { checkoutLink(transactionId: ' + JSON.stringify(id) + ') }'
       );
       const url = data.checkoutLink;
       let parsed;
@@ -243,16 +239,6 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
       return data.transaction;
     },
 
-    async cancelTransaction(transactionId, comment) {
-      const id = safeText(transactionId, 128);
-      const reason = safeText(comment, 500);
-      if (!id || !reason) throw new TypeError('TRADESAFE_CANCELLATION_DETAILS_REQUIRED');
-      const data = await graphql(
-        'mutation CancelMarketplaceTransaction { transactionCancel(id: ' +
-        JSON.stringify(id) + ', comment: ' + JSON.stringify(reason) + ') { state } }'
-      );
-      return data.transactionCancel;
-    }
   });
 }
 
