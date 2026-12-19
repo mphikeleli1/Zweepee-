@@ -85,8 +85,10 @@ export async function prepareCoreAction({
       userId: actorId, provider, domain, action, input, accountId, executionId
     });
     stored = await executionService.store.get(prepared.id);
-  } catch (_) {
-    return { ok: false, code: 'ACTION_PREPARATION_FAILED' };
+  } catch (error) {
+    const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
+      ? error.code : 'ACTION_PREPARATION_FAILED';
+    return { ok: false, code };
   }
   if (!stored || stored.userId !== actorId || stored.state !== 'PREPARED') {
     return { ok: false, code: 'PREPARED_ACTION_NOT_DURABLE' };
