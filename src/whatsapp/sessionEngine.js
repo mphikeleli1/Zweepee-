@@ -2585,7 +2585,8 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatch = null) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatch = null, inboundEventId = null) {
+    if (typeof inboundEventId === 'string' && inboundEventId) this._currentInboundEventId = inboundEventId;
     // Account-erasure requests and confirmations are dispatched only after the Core gate below.
 
     // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
@@ -5652,7 +5653,8 @@ export class WhatsAppSessionEngine {
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
       const result = await this.marketplaceStore?.createEnquiry({
-        actorId: waId, listingId: session.marketplaceEnquiryListingId, message: text
+        actorId: waId, listingId: session.marketplaceEnquiryListingId, message: text,
+        inboundEventId: this._currentInboundEventId || null
       });
       delete session.marketplaceEnquiryListingId;
       session.step = 'STATE_IDLE';
@@ -6612,7 +6614,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'You have new buyer enquiries:\n\n' + pending.map(item => item.enquiryId + ' — ' + item.listingTitle + ': ' + item.message).join('\n\n') + '\n\nSend the enquiry ID you want to answer.' };
       }
-      const ownListings = await this.marketplaceStore.listSellerListings({ actorId: waId });
+      const ownListings = await this.marketplaceStore.listSellerListings({ actorId: waId, includeInactive: true });
       if (ownListings.ok && ownListings.listings.length) {
         session.step = 'AWAITING_P2P_LISTING_MANAGEMENT_ID';
         await this.saveSession(waId, session);
