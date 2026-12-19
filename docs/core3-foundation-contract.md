@@ -94,3 +94,25 @@ Do not enable production traffic until:
 7. Deployed commit, schema version, Worker version and canary message trace are independently verified.
 
 Until these gates pass, Core 3.0 is not production-ready and must not be globally enabled.
+
+
+## 11. Verified production baseline and migration implications
+
+Inspection of production commit 21bf80b confirms:
+- The production Worker already defaults its natural-language classifier to the Core 2 interpretation bridge. This is an interpretation gate, not a single orchestration/dispatch boundary.
+- Production already has the `whatsapp_inbound_events` claim lifecycle and `whatsapp_inbound_actions` side-effect ledger. Core 3 must reuse these authorities rather than create a competing inbound deduplication ledger.
+- Production has sender fencing, voice transcription, document intake, menu-image extraction, session state and service handlers. These must be mapped to typed ingress/media ports and deterministic capability adapters.
+- Core 2 migration tables for journeys, approvals, tasks and inbound events exist as a separate data model. Their existence alone does not prove that the Worker uses them as the authoritative runtime.
+- The existing architecture audit identifies direct Worker dispatches and multiple execution authorities as migration work. A default AI classifier alone does not eliminate those bypasses.
+
+## 12. Current Core 3 implementation status
+
+The current branch adds:
+- an immutable capability allowlist with mandatory authorization, policy, side-effect-free preparation and deterministic execution ports;
+- task-graph validation and canonical plan hashing;
+- an interpretation-to-plan orchestrator that accepts only envelopes validated by the existing strict interpretation validator;
+- a D1 plan store that is fenced by the existing production inbound claim and verifies the exact persisted task set;
+- additive plan, task, approval, inbound-outcome and operation-ledger tables linked to the existing inbound event;
+- initial invariant tests.
+
+This is a planning foundation only. It is not wired into the Worker, has no production capability adapters registered, and does not yet execute tasks or consume approvals. The migration and tests have not been run in CI or against D1. No production behavior is changed by this branch.
