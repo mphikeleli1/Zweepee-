@@ -111,3 +111,12 @@ test('TradeSafe final-state callbacks notify both parties once for completion, r
   assert.ok(worker.includes("TradeSafe has confirmed release of the escrow funds"));
   assert.ok(worker.includes("TradeSafe retains control of the escrow funds"));
 });
+
+
+test('pre-checkout cancellation retains the deal reference until TradeSafe confirms its final state', () => {
+  const paymentApproval=session.slice(session.indexOf("if (session.step === 'AWAITING_P2P_BUYER_PAYMENT_APPROVAL')"));
+  assert.ok(paymentApproval.includes("if (decision==='CANCEL')"));
+  assert.ok(paymentApproval.includes("session.step='AWAITING_P2P_CANCELLATION_CONFIRMATION'"));
+  assert.ok(paymentApproval.includes("keep this deal reference active until TradeSafe confirms"));
+  assert.ok(!paymentApproval.slice(0,paymentApproval.indexOf("if (decision!=='PAY')")).includes("delete session.marketplacePendingTransactionId"));
+});
