@@ -112,6 +112,8 @@ export function buildEconomicEvidenceProfile(memories = []) {
   const counts = {};
   const monthsByType = {};
   const totalsByTypeAndCurrency = {};
+  const monthlyEventCounts = {};
+  const evidenceCounts = { PROVIDER_CONFIRMED: 0, DOCUMENT_SUPPLIED: 0, USER_DECLARED: 0 };
   const verifiedObligations = [];
   let providerConfirmedCount = 0;
   let userDeclaredCount = 0;
@@ -121,6 +123,9 @@ export function buildEconomicEvidenceProfile(memories = []) {
     const month = date.getUTCFullYear() + '-' + String(date.getUTCMonth() + 1).padStart(2, '0');
     if (!monthsByType[event.eventType]) monthsByType[event.eventType] = new Set();
     monthsByType[event.eventType].add(month);
+    const monthKey = month + ':' + event.eventType;
+    monthlyEventCounts[monthKey] = (monthlyEventCounts[monthKey] || 0) + 1;
+    if (Object.hasOwn(evidenceCounts, event.evidenceStatus)) evidenceCounts[event.evidenceStatus]++;
     const key = event.eventType + ':' + event.currency;
     if (Number.isSafeInteger(event.amountMinor)) {
       totalsByTypeAndCurrency[key] = (totalsByTypeAndCurrency[key] || 0) + event.amountMinor;
@@ -144,6 +149,8 @@ export function buildEconomicEvidenceProfile(memories = []) {
     counts,
     activeMonthsByType: Object.fromEntries(Object.entries(monthsByType).map(([type, months]) => [type, months.size])),
     totalsMinorByTypeAndCurrency: totalsByTypeAndCurrency,
+    monthlyEventCounts,
+    evidenceCounts,
     providerConfirmedCount,
     userDeclaredCount,
     verifiedPaymentCommitments: verifiedObligations.length,
