@@ -1558,6 +1558,73 @@ const worker = {
             headers: { 'Content-Type': 'application/json' }
           });
         }
+        // A requested vault operation is held in the sender's session until
+        // the person supplies their PIN. The PIN is handled here, before AI.
+        const vaultSession = await sessionEngine.getSession(sender) || {};
+        const pendingVaultAction = vaultSession.pendingVaultMemoryAction;
+        const rawVaultPin = !greenMessage?.audio && !greenMessage?.unsupportedMedia && !buttonPayload && !locationObj
+          ? String(messageText || '').trim() : '';
+        if (pendingVaultAction && Number(pendingVaultAction.expiresAt || 0) > Date.now() &&
+            /^\d{6}$/.test(rawVaultPin)) {
+          const result = await vaultStub.fetch('https://user-passport-do/vault/memory', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: pendingVaultAction.action,
+              category: pendingVaultAction.category || undefined,
+              ownerId: String(sender).replace(/[^0-9]/g, ''),
+              pin: rawVaultPin,
+              limit: 100
+            })
+          });
+          let payload = null;
+          try { payload = await result.json(); } catch {}
+          if (result.ok && payload?.success) {
+            delete vaultSession.pendingVaultMemoryAction;
+            await sessionEngine.saveSession(sender, vaultSession);
+            if (pendingVaultAction.action === 'list') {
+              const records = Array.isArray(payload.records) ? payload.records : [];
+              const lines = records.slice(0, 12).map((record, index) =>
+                `${index + 1}. ${String(record.category || 'memory').replace(/_/g, ' ')}: ${String(record.statement || '').slice(0, 240)} [${record.status === 'SYSTEM_VERIFIED' ? 'provider-confirmed' : 'provided by you'}]`
+              );
+              const message = records.length
+                ? 'Your private records:\n' + lines.join('\n') + (records.length > 12 ? `\nShowing 12 of ${records.length}. Ask me to narrow the list.` : '')
+                : 'Your private vault is empty. You can tell me what you would like mrAI to remember.';
+              await transportAdapter.sendMessage(sender, { text: message });
+            } else {
+              await transportAdapter.sendMessage(sender, {
+                text: payload.enabled === false
+                  ? 'Done. I will stop saving this area in your private vault. Existing records are not deleted.'
+                  : 'Done. I will remember this area again, as long as your overall memory consent remains on.'
+              });
+            }
+          } else {
+            const locked = result.status === 429;
+            await transportAdapter.sendMessage(sender, {
+              text: locked
+                ? 'Your vault is temporarily locked after too many incorrect PIN attempts. Please wait before trying again.'
+                : result.status === 401
+                ? 'That PIN was not correct. Please try again, or wait if your vault becomes temporarily locked.'
+                : 'I could not open your private vault. Nothing has been changed. Please try again.'
+            });
+          }
+          return await inboundResponse(JSON.stringify({
+            success: result.ok, handled: 'personal-vault-memory-control', status: result.status
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (pendingVaultAction && Number(pendingVaultAction.expiresAt || 0) <= Date.now()) {
+          delete vaultSession.pendingVaultMemoryAction;
+          await sessionEngine.saveSession(sender, vaultSession);
+        }
+        // Never send a bare six-digit PIN to the intent model.
+        if (/^\d{6}$/.test(rawVaultPin)) {
+          await transportAdapter.sendMessage(sender, {
+            text: 'I have not asked for your PIN. Only send it when mrAI requests it to open your private vault.'
+          });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'personal-vault-pin-not-requested' }), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
         let menuImageExtractionFailure = null;
         if (greenMessage?.media && greenMessage.media.kind === 'image') {
           const ownerSession = await sessionEngine.getSession(sender);
@@ -2064,6 +2131,59 @@ const worker = {
             handled: 'intent-gate-unavailable',
             status: 'SAFE_FAILURE'
           }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        // Memory controls are first-class intent-gated requests. The model only
+        // identifies the requested operation and any named area; the Worker maps
+        // those values to a small allowlist and requires the vault PIN.
+        const memoryControlTasks = frontDoorTasks.filter(task => task.intent === 'PERSONAL_MEMORY_MANAGEMENT');
+        if (memoryControlTasks.length && !buttonPayload && !locationObj) {
+          const task = memoryControlTasks[0];
+          const entityValue = type => Array.isArray(task.entities)
+            ? task.entities.find(entity => entity?.type === type)?.value
+            : task.entities?.[type];
+          const operationText = String(entityValue('operation') || '').toLowerCase();
+          const action = /pause|stop|switch off|turn off|disable/.test(operationText) ? 'pause'
+            : /resume|restart|switch on|turn on|enable/.test(operationText) ? 'resume'
+            : /show|list|view|see|check/.test(operationText) ? 'list' : null;
+          const categoryText = String(entityValue('category') || '').toLowerCase();
+          const categoryAliases = [
+            ['home_and_property', /home|house|property|rent|apartment/],
+            ['purchases_and_orders', /purchase|purchases|order|orders|shopping/],
+            ['work_and_career', /work|career|job|employment/],
+            ['education_and_skills', /education|study|studies|school|skills/],
+            ['business', /business/],
+            ['travel', /travel|trip|holiday/],
+            ['preferences', /preference/],
+            ['goals_and_opportunities', /goal|goals|opportunit/],
+            ['family_and_household', /family|household/],
+            ['economic_activity', /economic|airtime|data|income|payment|payments|stokvel/]
+          ];
+          const category = categoryText
+            ? categoryAliases.find(([, pattern]) => pattern.test(categoryText))?.[0] || null
+            : null;
+          if (!action || (action !== 'list' && !category)) {
+            await transportAdapter.sendMessage(sender, {
+              text: !action
+                ? 'I can show your saved records, or pause or resume one area. Which would you like?'
+                : 'Which area should I pause or resume: purchases, work, home, education, business, travel, family, preferences, goals or economic activity?'
+            });
+          } else {
+            vaultSession.pendingVaultMemoryAction = {
+              action, ...(category ? { category } : {}),
+              expiresAt: Date.now() + 10 * 60 * 1000
+            };
+            await sessionEngine.saveSession(sender, vaultSession);
+            await transportAdapter.sendMessage(sender, {
+              text: 'To protect your private records, please send your 6-digit vault PIN. Do not use your bank card PIN.'
+            });
+          }
+          frontDoorTasks = frontDoorTasks.filter(item => item.intent !== 'PERSONAL_MEMORY_MANAGEMENT');
+          const remaining = frontDoorTasks.filter(item => !['OTHER', 'SMALL_TALK_GREETING'].includes(item.intent));
+          if (!remaining.length) {
+            return await inboundResponse(JSON.stringify({
+              success: true, handled: 'personal-vault-memory-control-requested'
+            }), { headers: { 'Content-Type': 'application/json' } });
+          }
         }
         // Save only high-confidence, user-grounded, non-sensitive facts that the
         // classifier identifies as being about the user themselves. The model
