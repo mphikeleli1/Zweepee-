@@ -784,10 +784,15 @@ export function createD1ProjectApplicationService({
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
         return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
       }
-      const readAccess = await authority.authorize({
-        actorId, organizationId: resolved.organizationId,
-        businessId: resolved.businessId ?? null, permissionKey: 'project.read', now: timestamp
-      });
+      let readAccess;
+      try {
+        readAccess = await authority.authorize({
+          actorId, organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null, permissionKey: 'project.read', now: timestamp
+        });
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      }
       if (readAccess.ok !== true || readAccess.allowed !== true) {
         return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
       }
