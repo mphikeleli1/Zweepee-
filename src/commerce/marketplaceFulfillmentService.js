@@ -109,7 +109,7 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
     async cancelDeal({ transactionId, actorId, reason } = {}) {
       const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
       if (!deal.ok) return deal;
-      if (['COMPLETED','REFUNDED','DISPUTED'].includes(deal.transaction.status)) {
+      if (!['AWAITING_PAYMENT','FUNDS_RECEIVED','COURIER_BOOKING'].includes(deal.transaction.status)) {
         return { ok:false,code:'MARKETPLACE_CANCELLATION_NOT_AVAILABLE' };
       }
       try {
