@@ -2107,10 +2107,10 @@ const worker = {
                 };
                 const eventType = eventTypeAliases[rawType] || rawType;
                 const amountText = String(entityValue('amount') || '');
-                const amountMatch = amountText.match(/(?:R|ZAR)?\\s*([0-9][0-9\\s,]*(?:[.,][0-9]{1,2})?)/i);
+                const amountMatch = amountText.match(/(?:R|ZAR)?\s*([0-9][0-9\s,]*(?:[.,][0-9]{1,2})?)/i);
                 let amountMinor = null;
                 if (amountMatch) {
-                  let numeric = amountMatch[1].replace(/\\s/g, '');
+                  let numeric = amountMatch[1].replace(/\s/g, '');
                   if (/,[0-9]{2}$/.test(numeric) && !numeric.includes('.')) numeric = numeric.replace(',', '.');
                   else numeric = numeric.replace(/,/g, '');
                   const amount = Number(numeric);
@@ -3739,8 +3739,8 @@ const worker = {
                 : result.status === 'NOT_REPORTABLE'
                   ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your external submission.'
                   : 'I could not find an approved application awaiting your external submission. Check the reference and try again.';
-                          } else if (/^reapply\\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
-              const previousRef = incoming.match(/^reapply\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+                          } else if (/^reapply\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
+              const previousRef = incoming.match(/^reapply\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const result = await employment.reapplyToVacancy(sender, previousRef);
               if (result.success) {
                 const pending = await employment.getPendingApplications(sender, { limit: 20 });
