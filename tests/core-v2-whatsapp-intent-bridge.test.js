@@ -163,3 +163,18 @@ test('WhatsApp Core bridge exposes safe failure diagnostics without model respon
   assert.match(result.reason, /response/);
   assert.equal(result.reason.includes(secret), false);
 });
+
+
+test('WhatsApp Core bridge asks an open useful question for a vague help request', async () => {
+  const message = 'Hi please help me';
+  const envelope = {
+    schemaVersion: '2.0',
+    interpretationId: 'unclear-help',
+    language: 'en',
+    tasks: [],
+    journey: { disposition: 'UNCLEAR' }
+  };
+  const result = await interpretWhatsAppWithCore({ AI: aiFor(envelope) }, message);
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.clarifying_question, 'Of course. What would you like help with? You can tell me in your own words.');
+});
