@@ -23,3 +23,14 @@ test('buyer checkout retrieves private pickup details server-side and stores del
   assert.match(sessionEngine,/getListingFulfilmentForBuyer\(/);
   assert.match(sessionEngine,/fulfilmentDetails:\{dropoffLocation:address,items\}/);
 });
+
+
+test('seller can edit only their own active or withdrawn listing fields from WhatsApp', () => {
+  assert.match(marketplaceStore,/async updateListingDetails\(/);
+  assert.match(marketplaceStore,/WHERE listing_id=\? AND seller_hash=\? AND status IN \('ACTIVE','WITHDRAWN'\)/);
+  assert.match(marketplaceStore,/containsMarketplaceContactDetails\(nextValue\)/);
+  assert.match(sessionEngine,/AWAITING_P2P_LISTING_EDIT_FIELD/);
+  assert.match(sessionEngine,/AWAITING_P2P_LISTING_EDIT_VALUE/);
+  assert.match(sessionEngine,/updateListingDetails\(/);
+  assert.match(sessionEngine,/Reply EDIT, SOLD, WITHDRAWN/);
+});
