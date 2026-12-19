@@ -189,7 +189,7 @@ test('Core approval gateway binds Stitch request to exact actor, task, merchant 
     approvalId:'payment-approval-1', now:1200
   });
   assert.equal(executed.ok, true);
-  assert.equal(executed.outcome, 'VERIFIED_SUCCESS');
+  assert.equal(executed.outcome, 'PAYMENT_REQUEST_CREATED');
   assert.equal(executed.completionEvidence, null,
     'payment-request creation must not issue proof that money was paid');
   assert.equal(gateway.calls.length, 1);
