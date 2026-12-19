@@ -309,6 +309,34 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Education pathway, institution and intended grade/course', 'Province or town and intended intake year/term', 'Current entry requirements and closing dates checked directly with the institution or provincial education department', 'Relevant results and prior qualifications, kept ready for the official application channel', 'Application acknowledgement and any response, with personal identifiers removed', 'Funding needs checked separately through the official funding provider; NSFAS is a separate process'],
     nextStep: 'Application routes differ. School placement is handled through the relevant provincial education department or school. University applicants must verify the institution’s own requirements and apply through its official channel; some KwaZulu-Natal institutions use the Central Applications Office (CAO). TVET applicants should confirm the route directly with the college. Check current dates, fees, entry requirements and programme availability on the official provider site. International applicants must verify study-permit and qualification-evaluation requirements. This guide does not decide admission or funding eligibility, submit an application, or guarantee a place.'
   },
+  MARKETPLACE_SELL: {
+    steps: [
+      { key: 'item', question: 'What item are you selling? Include the make, model or useful identifying details.' },
+      { key: 'condition', question: 'What condition is it in, and are there any faults or missing parts?' },
+      { key: 'price', question: 'What price are you asking, in rand? You can say negotiable.' },
+      { key: 'location', question: 'Which town or suburb is the item in?' },
+      { key: 'photos', question: 'Can you provide clear photos of the item when a listing service becomes available? Do not send identity documents or private account details.' }
+    ],
+    officialUrl: null,
+    providerPending: true,
+    prompt: 'I can prepare your item details for a marketplace listing. The live marketplace listing service is not connected yet, so your item will not be published or offered for sale by mrAI.',
+    checklist: ['Item description and identifying details', 'Honest condition and disclosed faults', 'Asking price in rand', 'Town or suburb', 'Clear item photos ready for the listing service'],
+    nextStep: 'Your seller listing draft can be prepared and saved. It is not published, no buyer has been contacted, and no payment or handover is arranged. A live listing and safe transaction flow require a connected marketplace service.'
+  },
+  MARKETPLACE_BUY: {
+    steps: [
+      { key: 'item', question: 'What used item are you looking for? Include the make, model or important specifications.' },
+      { key: 'condition', question: 'What condition would you accept, and are there any faults you would not accept?' },
+      { key: 'budget', question: 'What is your maximum budget in rand?' },
+      { key: 'location', question: 'Which town or suburb should the search cover, and how far are you willing to travel?' },
+      { key: 'requirements', question: 'What else matters: preferred brands, size, age, proof of ownership or other requirements?' }
+    ],
+    officialUrl: null,
+    providerPending: true,
+    prompt: 'I can prepare your used-item search request. Live marketplace listings and seller contact are not connected yet, so I cannot show verified available stock or arrange a purchase.',
+    checklist: ['Item and required specifications', 'Acceptable condition and exclusions', 'Maximum budget in rand', 'Search area and travel range', 'Other buyer requirements'],
+    nextStep: 'Your buyer request can be prepared and saved. No live listings have been searched or verified, no seller has been contacted, and no payment or collection is arranged until a marketplace service is connected.'
+  },
   COURIER_DELIVERY: {
     steps: [
       { key: 'item', question: 'What exactly needs to be collected and delivered?' },
