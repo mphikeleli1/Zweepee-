@@ -183,6 +183,90 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { planHash: persisted.plan_hash, status: persisted.status };
   }
 
+  async function createApproval(event, taskId, expiresAt) {
+    requireOperationEvent(event);
+    if (!safeId(taskId) || !Number.isSafeInteger(expiresAt) ||
+        expiresAt <= now() || expiresAt > now() + 24 * 60 * 60 * 1000) {
+      throw new Error("CORE3_APPROVAL_REQUEST_INVALID");
+    }
+    const actorDigest = await actorKey(event.actorId, encryptionSecret);
+    const task = await db.prepare(`SELECT task_hash,requires_approval,status
+      FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
+      .bind(event.provider,event.eventId,taskId,actorDigest).first();
+    if (!task || Number(task.requires_approval) !== 1 ||
+        !["PLANNED","AWAITING_APPROVAL"].includes(task.status)) {
+      throw new Error("CORE3_TASK_NOT_APPROVABLE");
+    }
+    const approvalId = crypto.randomUUID();
+    const timestamp = now();
+    await db.prepare(`INSERT INTO core_v3_approvals
+      (approval_id,actor_id,provider,message_id,task_id,task_hash,status,expires_at,created_at,updated_at)
+      SELECT ?,?,?,?,?,?,'PENDING',?,?,?
+      FROM core_v3_plan_tasks t
+      WHERE t.provider=? AND t.message_id=? AND t.task_id=? AND t.actor_id=?
+        AND t.task_hash=? AND t.requires_approval=1
+        AND t.status IN ('PLANNED','AWAITING_APPROVAL')`)
+      .bind(approvalId,actorDigest,event.provider,event.eventId,taskId,task.task_hash,
+        expiresAt,timestamp,timestamp,event.provider,event.eventId,taskId,actorDigest,task.task_hash).run();
+    const saved = await db.prepare(`SELECT task_hash,status,expires_at FROM core_v3_approvals
+      WHERE actor_id=? AND approval_id=? LIMIT 1`).bind(actorDigest,approvalId).first();
+    if (!saved || saved.task_hash !== task.task_hash || saved.status !== "PENDING" ||
+        Number(saved.expires_at) !== expiresAt) throw new Error("CORE3_APPROVAL_PERSISTENCE_NOT_CONFIRMED");
+    await db.prepare(`UPDATE core_v3_plan_tasks SET status='AWAITING_APPROVAL',updated_at=?
+      WHERE provider=? AND message_id=? AND task_id=? AND actor_id=?
+        AND task_hash=? AND requires_approval=1 AND status IN ('PLANNED','AWAITING_APPROVAL')`)
+      .bind(timestamp,event.provider,event.eventId,taskId,actorDigest,task.task_hash).run();
+    await db.prepare(`UPDATE core_v3_plans SET status='AWAITING_APPROVAL',updated_at=?
+      WHERE provider=? AND message_id=? AND actor_id=? AND status='PLANNED'`)
+      .bind(timestamp,event.provider,event.eventId,actorDigest).run();
+    return {
+      approvalId, taskId, taskHash: task.task_hash,
+      expiresAt, status: "PENDING"
+    };
+  }
+
+  async function consumeApproval({ provider, eventId, actorId, taskId, taskHash, approvalId }) {
+    if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) ||
+        !safeId(taskId) || !/^[a-f0-9]{64}$/.test(String(taskHash || "")) || !safeId(approvalId)) {
+      throw new Error("CORE3_APPROVAL_CONSUMPTION_IDENTITY_INVALID");
+    }
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const timestamp = now();
+    const updated = await db.prepare(`UPDATE core_v3_approvals SET status='CONSUMED',
+      consumed_at=?,updated_at=?
+      WHERE actor_id=? AND approval_id=? AND provider=? AND message_id=?
+        AND task_id=? AND task_hash=? AND status='PENDING' AND expires_at>?
+        AND EXISTS (
+          SELECT 1 FROM core_v3_plan_tasks t
+          WHERE t.provider=core_v3_approvals.provider
+            AND t.message_id=core_v3_approvals.message_id
+            AND t.task_id=core_v3_approvals.task_id
+            AND t.actor_id=core_v3_approvals.actor_id
+            AND t.task_hash=core_v3_approvals.task_hash
+            AND t.requires_approval=1
+            AND t.status='AWAITING_APPROVAL'
+        )`)
+      .bind(timestamp,timestamp,actorDigest,approvalId,provider,eventId,taskId,taskHash,timestamp).run();
+    if (Number(updated?.meta?.changes || 0) === 1) return { status: "CONSUMED", approvalId, taskId };
+    const existing = await db.prepare(`SELECT status,task_hash,expires_at,provider,message_id,task_id
+      FROM core_v3_approvals WHERE actor_id=? AND approval_id=? LIMIT 1`)
+      .bind(actorDigest,approvalId).first();
+    if (existing?.status === "CONSUMED" && existing.task_hash === taskHash &&
+        existing.provider === provider && existing.message_id === eventId && existing.task_id === taskId) {
+      return { status: "CONSUMED", approvalId, taskId, duplicate: true };
+    }
+    throw new Error("CORE3_APPROVAL_INVALID_EXPIRED_REUSED_OR_MISMATCHED");
+  }
+
+  async function revokeApproval({ actorId, approvalId }) {
+    if (!safeId(actorId) || !safeId(approvalId)) throw new Error("CORE3_APPROVAL_REVOCATION_IDENTITY_INVALID");
+    const actorDigest = await actorKey(actorId,encryptionSecret);
+    const updated = await db.prepare(`UPDATE core_v3_approvals SET status='REVOKED',updated_at=?
+      WHERE actor_id=? AND approval_id=? AND status='PENDING'`)
+      .bind(now(),actorDigest,approvalId).run();
+    return { status: Number(updated?.meta?.changes || 0) === 1 ? "REVOKED" : "UNCHANGED" };
+  }
+
   async function markTaskReady(event, taskId, approvalId = null) {
     requireOperationEvent(event);
     if (typeof taskId !== "string" || !taskId) throw new Error("CORE3_TASK_ID_REQUIRED");
@@ -443,5 +527,5 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { status: saved.status };
   }
 
-  return Object.freeze({ assertOwned, loadPlan, savePlan, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, recordClarification });
+  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, recordClarification });
 }
