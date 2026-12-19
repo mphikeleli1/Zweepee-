@@ -14,10 +14,20 @@ jobs:
         with:
           node-version: 20
       - name: Run focused Vault and universal-intent tests
-        run: node --test tests/vault-pin-guard.test.js tests/personal-record-store.test.js tests/vault-pin-page.test.js tests/core-v2-planner.test.js tests/ai.test.js
+        run: node --test tests/vault-pin-guard.test.js tests/personal-record-store.test.js tests/vault-pin-page.test.js tests/core-v2-planner.test.js tests/ai.test.js 2>&1 | tee /tmp/mrai-focused-tests.log
         continue-on-error: true
       - name: Run full repository test suite
-        run: npm test
+        run: npm test 2>&1 | tee /tmp/mrai-full-tests.log
       - name: Validate complete SQL migration history
         if: always()
-        run: npm run validate:migrations
+        run: npm run validate:migrations 2>&1 | tee /tmp/mrai-migrations.log
+      - name: Save test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrai-test-diagnostics
+          path: |
+            /tmp/mrai-focused-tests.log
+            /tmp/mrai-full-tests.log
+            /tmp/mrai-migrations.log
+          if-no-files-found: ignore
