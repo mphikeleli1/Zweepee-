@@ -16,7 +16,7 @@ Production `main` already contains substantial foundations that Core 3.0 must re
 - `src/core/transport/typedInboundCoordinator.js` and `src/core/transport/inboundEnvelope.js`: typed media/button/location event contracts.
 - `src/core/transport/ownershipGuardedDatabase.js`: D1 operations fenced by the current WhatsApp sender lease.
 
-The missing architectural step is the production boundary. The Worker currently authenticates and claims inbound WhatsApp events, preprocesses media, invokes the Core interpretation bridge, then continues to route many branches through Worker logic and `WhatsAppSessionEngine.handleIncomingMessage()`. The full Core runtime is not yet the single production coordinator. The existing Worker also owns sender locks, outbound action ledger entries, media intake, voice transcription, and provider recovery. Those controls must be preserved.
+The missing architectural step is the production boundary. The Worker already invokes `interpretWhatsAppWithCore` for its front-door text classification, but then continues to route many branches through Worker logic and `WhatsAppSessionEngine.handleIncomingMessage()`. The full Core runtime is not yet the single production coordinator. The Worker also owns sender locks, outbound action ledger entries, media intake, voice transcription, and provider recovery. Those controls must be preserved. The Core 2 D1 journey store is separate from legacy WhatsApp session/journey state; the compatibility bridge currently creates synthetic legacy journey references. Core 3.0 must not treat those as Core-owned journey IDs or advance them until a versioned state adapter has reconciled ownership.
 
 ## Non-negotiable authority boundary
 
@@ -89,14 +89,17 @@ The Core 3.0 branch now contains:
 - Additive columns on the existing Worker event ledger for Core actor/hash binding and encrypted prepared/completion/recovery results.
 - D1 callbacks that bind, fence and complete the exact existing Worker event.
 - A Core 3.0 composition root that reuses the existing validated Core runtime and exposes one inbound-envelope entry point with no fallback.
+- Source-bound validated interpretations can be passed from the existing Worker front door into the coordinator without making a second model call. The validator binds each branded envelope to its exact source string in memory; a different message cannot reuse it.
+- Core 3.0 rejects answer/help/mixed journey dispositions unless the exact Core-owned journey ID, question ID and version match. Legacy synthetic journey references are not accepted as Core state.
 
 These are foundation components only. The Worker has not yet been changed to call this entry point. The current production Worker still contains legacy orchestration paths. No Core 3.0 production canary, test run, merge or deployment is claimed.
 
 ## Remaining implementation sequence
 
-1. Wire the authenticated Worker ingress to build the canonical envelope and call the Core 3.0 entry point after the existing sender lock and provider event claim.
-2. Preserve and connect the outbound action ledger, event phases, voice/document/image/location preprocessing, and recovery callbacks without double-claiming or double-sending.
-3. Move every Worker direct natural-language branch behind a typed capability adapter. The session engine must cease to be an independent request orchestrator.
-4. Complete adapter parity for all existing mrAI services and their durable state owners. Keep incomplete capabilities disabled; do not silently fall back.
-5. Add architecture tests that fail if the production Worker invokes legacy raw-message orchestration after Core owns the event.
+1. Wire the authenticated Worker ingress to build the canonical envelope and call the Core 3.0 entry point after the existing sender lock and provider event claim, passing the exact `coreEnvelope` already validated by the front-door interpreter so there is only one interpretation pass.
+2. Reconcile or explicitly adapt legacy session journeys to Core's durable journey IDs/questions/versions. Until then, any request whose ownership depends on an unreconciled legacy journey must fail closed rather than advance either state engine.
+3. Preserve and connect the outbound action ledger, event phases, voice/document/image/location preprocessing, and recovery callbacks without double-claiming or double-sending.
+4. Move every Worker direct natural-language branch behind a typed capability adapter. The session engine must cease to be an independent request orchestrator.
+5. Complete adapter parity for all existing mrAI services and their durable state owners. Keep incomplete capabilities disabled; do not silently fall back.
+6. Add architecture tests that fail if the production Worker invokes legacy raw-message orchestration after Core owns the event.
 6. Run the full test/migration/build gates when GitHub Actions capacity is available; then conduct a controlled canary and verify live WhatsApp behavior before expansion.
