@@ -49,68 +49,39 @@ export class P2PCommerceEngine {
   }
 
   /**
-   * Calculate 24-Hour Inspection Window Escrow Hold & 6-Digit Escrow Unlock PIN
+   * Retired legacy escrow surface. mrAI never takes custody of customer funds.
+   * Payment holds and releases must be performed and confirmed by an authorised
+   * payment provider; this compatibility method deliberately creates no state.
    */
-  createP2PEscrowHold({ transactionId, buyerId, sellerId, amountCents }) {
-    const holdHours = 24;
-    const releaseTimestamp = Date.now() + (holdHours * 60 * 60 * 1000);
-    const hold = {
-      transactionId,
-      buyerId,
-      sellerId,
-      amountCents,
-      status: 'ESCROW_HELD',
-      releaseTimestamp,
-      inspectionWindowHours: holdHours,
-      noticeText: `🛡️ *Paystack Pure Escrow Active:* Your payment of R${(amountCents / 100).toFixed(2)} is held safely in escrow.\n\n` +
-        `📍 *Safe Meeting Location:* Meet at a safe public spot (Police Station or Shopping Mall).\n` +
-        `🚚 *Delivery:* This transaction must use an approved courier. Self-collection and face-to-face cash/PIN handover are not supported.\n\n` +
-        `🔐 Escrow release follows the recorded transaction workflow and verified delivery evidence.`
+  createP2PEscrowHold({ transactionId } = {}) {
+    return {
+      success: false,
+      status: 'PROVIDER_LED_PAYMENT_REQUIRED',
+      transactionId: transactionId || null,
+      message: 'mrAI does not hold customer funds or operate escrow. Use an authorised payment provider.'
     };
-
-    this.escrowHolds.set(transactionId, hold);
-    return hold;
   }
 
-  /**
-   * Validates 6-Digit Escrow Release PIN entered by Seller face-to-face
-   */
+  /** Self-collection PIN release is retired and always fails closed. */
   verifySelfCollectEscrowPin() {
     return {
       success: false,
       status: 'SELF_COLLECTION_RETIRED',
-      message: 'Self-collection and face-to-face escrow PIN release are not supported. mrAI uses courier-fulfilled Pay & Collect only.'
+      message: 'Self-collection and face-to-face escrow PIN release are not supported. Use an authorised provider and courier-fulfilled workflow.'
     };
   }
 
   /**
-   * Allows buyer to override the 24-hour inspection hold immediately if satisfied with goods.
+   * Retired compatibility method. A buyer message cannot release funds held by
+   * a payment provider, and this engine must never claim that it has done so.
    */
-  buyerReleaseEscrowEarly(transactionId, buyerId) {
-    const hold = this.escrowHolds.get(transactionId);
-    if (!hold) {
-      return {
-        success: false,
-        message: 'Escrow transaction record not found.'
-      };
-    }
-
-    if (hold.buyerId !== buyerId) {
-      return {
-        success: false,
-        message: 'Unauthorized: Only the buyer can release escrow funds early.'
-      };
-    }
-
-    hold.status = 'ESCROW_RELEASED_EARLY_BY_BUYER';
-    hold.releasedAt = Date.now();
-    this.recordCompletedDeal(hold.sellerId);
-
+  buyerReleaseEscrowEarly(transactionId) {
     return {
-      success: true,
-      transactionId,
-      status: hold.status,
-      message: `🎉 *Escrow Funds Released!* You have approved early release of R${(hold.amountCents / 100).toFixed(2)} to seller (${hold.sellerId}). Thank you for confirming!`
+      success: false,
+      status: 'PROVIDER_LED_PAYMENT_REQUIRED',
+      transactionId: transactionId || null,
+      message: 'mrAI cannot release or transfer customer funds. Check payment status with the authorised payment provider.'
     };
   }
+
 }

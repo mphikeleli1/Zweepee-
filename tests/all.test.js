@@ -421,7 +421,7 @@ test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', async () => {
   assert.ok(rateCheck.message.includes('break'));
 });
 
-test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
+test('18. P2P provider-led payment boundary and seller trust score', () => {
   const p2pEngine = new P2PCommerceEngine();
 
   const escrowHold = p2pEngine.createP2PEscrowHold({
@@ -431,14 +431,14 @@ test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
     amountCents: 350000
   });
 
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
-  assert.equal(escrowHold.inspectionWindowHours, 24);
-  assert.equal('escrowPin' in escrowHold, false, 'Courier-only fulfilment must not create a face-to-face release PIN');
+  assert.equal(escrowHold.success, false);
+  assert.equal(escrowHold.status, 'PROVIDER_LED_PAYMENT_REQUIRED');
+  assert.equal(p2pEngine.escrowHolds.size, 0, 'mrAI must not create an internal customer-funds hold');
 
   const retiredPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', '123456');
   assert.equal(retiredPinResult.success, false);
   assert.equal(retiredPinResult.status, 'SELF_COLLECTION_RETIRED');
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
+  assert.equal(escrowHold.success, false, 'No internal escrow state may be created');
 
   for (let i = 0; i < 5; i++) {
     p2pEngine.recordCompletedDeal('seller_trusted_1');
@@ -606,7 +606,7 @@ test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
   assert.equal(jobPricingSenior.jobMatchingFeeCents, 0, 'Phase 1 must not charge a senior placement fee');
 });
 
-test('27. Dynamic Affiliate Referral Commissions & Buyer Early Escrow Release Override', async () => {
+test('27. Dynamic Affiliate Referral Commissions & provider-led payment boundary', async () => {
   // 1. Dynamic Per-Affiliate Referral Commission
   const defaultRef = calculatePricing({
     intentMode: 'SERVICE_REFERRAL',
@@ -627,35 +627,17 @@ test('27. Dynamic Affiliate Referral Commissions & Buyer Early Escrow Release Ov
   await sessionEngine.handleIncomingMessage('buyer_john', 'Sandton');
   await sessionEngine.handleIncomingMessage('buyer_john', 'John');
 
-  sessionEngine.p2pEngine.createP2PEscrowHold({
-    transactionId: 'tx_escrow_101',
-    buyerId: 'buyer_john',
-    sellerId: 'seller_mary',
-    amountCents: 200000
+  const hold = sessionEngine.p2pEngine.createP2PEscrowHold({
+    transactionId: 'tx_escrow_101', buyerId: 'buyer_john', sellerId: 'seller_mary', amountCents: 200000
   });
-
-  const unauthorizedRelease = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_fake');
-  assert.equal(unauthorizedRelease.success, false);
-
-  const authorizedRelease = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_john');
-  assert.equal(authorizedRelease.success, true);
-  assert.equal(authorizedRelease.status, 'ESCROW_RELEASED_EARLY_BY_BUYER');
-
-  // Re-create hold for session engine test
-  sessionEngine.p2pEngine.createP2PEscrowHold({
-    transactionId: 'tx_escrow_102',
-    buyerId: 'buyer_john',
-    sellerId: 'seller_mary',
-    amountCents: 200000
-  });
-
-  // Seed session with tx
-  const session = await sessionEngine.getSession('buyer_john');
-  session.transactionId = 'tx_escrow_102';
-  await sessionEngine.saveSession('buyer_john', session);
+  assert.equal(hold.success, false);
+  const release = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_john');
+  assert.equal(release.success, false);
+  assert.equal(release.status, 'PROVIDER_LED_PAYMENT_REQUIRED');
+  assert.equal(sessionEngine.p2pEngine.escrowHolds.size, 0);
 
   const response = await sessionEngine.handleIncomingMessage('buyer_john', 'Release escrow now');
-  assert.ok(response.text.includes('Escrow Funds Released'));
+  assert.doesNotMatch(response.text, /Escrow Funds Released|released .* to seller/i);
 });
 
 test('28. Multi-Stop Tour Splitting (>3 Pickups) & Partial Fulfillment Refunds', async () => {
@@ -1103,7 +1085,7 @@ test('38. Legacy agent-network hiring returns no matches without a verified cand
   assert.equal(result.status, 'NO_VERIFIED_MATCHES');
 });
 
-test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', async () => {
+test('39. SA vacancy ingestion remains available; employer CV intake and reputation scoring stay out of Phase 1', async () => {
   const aggregator = new SAJobAggregator();
 
   // 1. External Vacancy Ingestion (< 5-minute push window)
@@ -1124,34 +1106,19 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   assert.equal(vac.vacancy.company, 'Woolworths SA');
   assert.equal(vac.vacancy.sourceVerified, true);
 
-  // 2. Employer "Forward-a-CV" WhatsApp Endpoint
-  const rawCv = 'Curriculum Vitae for Thabo Mokoena. Passed Matric 2021. Worked as Cashier at Pick n Pay for 2 years. Code 8 Driver License.';
-  const cvReport = aggregator.ingestEmployerForwardedCV({
-    employerPhone: '27829998888',
-    rawCvText: rawCv,
-    targetRole: 'Cashier'
-  });
+  // Employer-forwarded CV intake and candidate reputation scoring are employer-side
+  // recruitment features, not candidate-owned Phase 1 services.
+  assert.equal(typeof aggregator.ingestEmployerForwardedCV, 'undefined');
+  assert.equal(typeof aggregator.recordInterviewAttendance, 'undefined');
 
-  assert.equal(cvReport.success, true);
-  assert.ok(cvReport.keywordScore >= 75);
-  assert.match(cvReport.summary, /not an independently validated ATS score/i);
-  assert.equal(cvReport.isRecommended, false);
-
-  // 3. Candidate Interview Attendance Reputation Graph
-  const rep1 = aggregator.recordInterviewAttendance('cand_thabo_1', true);
-  assert.equal(rep1.reputationScore, 100);
-
-  const rep2 = aggregator.recordInterviewAttendance('cand_thabo_1', false);
-  assert.equal(rep2.reputationScore, 50, '1 attended out of 2 total interviews = 50% score');
-
-  // 4. Session Engine CV Forwarding Intercept
+  // A candidate WhatsApp message must not activate employer CV intake.
   const sessionEngine = new WhatsAppSessionEngine();
   await sessionEngine.handleIncomingMessage('27829998888', 'hi');
   await sessionEngine.handleIncomingMessage('27829998888', 'Sandton');
   await sessionEngine.handleIncomingMessage('27829998888', 'Manager');
-
+  const rawCv = 'Curriculum Vitae for Thabo Mokoena. Passed Matric 2021. Worked as Cashier at Pick n Pay for 2 years. Code 8 Driver License.';
   const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
-  assert.match(forwardResponse.text, /keyword overlap indicator|not an independently validated ATS score/i);
+  assert.doesNotMatch(forwardResponse.text, /keyword overlap indicator|ATS score|candidate recommended/i);
 });
 
 test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-application mandate', async () => {
@@ -1343,33 +1310,14 @@ test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Re
   assert.ok(bundle.evidenceText.includes('ECTA Act 25 of 2002'));
   assert.ok(bundle.evidenceText.includes(signRes.record.sha256DigitalSignature));
 
-  // 4. WhatsApp Session Engine "MY CONTRACTS" & "EXPORT CONTRACT" Commands
+  // 4. Employer contracts must not be exposed through candidate WhatsApp journeys.
   const sessionEngine = new WhatsAppSessionEngine();
-  await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'hi');
-  await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'Sandton');
-  await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'Woolworths Manager');
-
-  // Seed contract into session engine contract engine map
-  sessionEngine.contractEngine.acceptedContracts.set(signRes.contractId, signRes.record);
-
-  const listScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'MY CONTRACTS');
-  assert.ok(listScreen.text.includes('Signed Legal Contracts'));
-  assert.ok(listScreen.text.includes(signRes.contractId));
-
-  const exportScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', `EXPORT CONTRACT ${signRes.contractId}`);
-  assert.ok(exportScreen.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
-  assert.ok(exportScreen.text.includes('102.165.20.1'));
-
-  const otherEmployerSession = new WhatsAppSessionEngine();
-  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'hi');
-  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'Cape Town');
-  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'Other Employer');
-  otherEmployerSession.contractEngine.acceptedContracts.set(signRes.contractId, signRes.record);
-  const crossEmployerExport = await otherEmployerSession.handleIncomingMessage(
-    'emp_other_company', `EXPORT CONTRACT ${signRes.contractId}`
+  const listScreen = await sessionEngine.handleIncomingMessage('candidate_whatsapp_1', 'MY CONTRACTS');
+  assert.doesNotMatch(listScreen.text, /Signed Legal Contracts|COURT-ADMISSIBLE MSA|msa_/i);
+  const exportScreen = await sessionEngine.handleIncomingMessage(
+    'candidate_whatsapp_1', `EXPORT CONTRACT ${signRes.contractId}`
   );
-  assert.ok(!crossEmployerExport.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
-  assert.match(crossEmployerExport.text, /not found under your employer record/i);
+  assert.doesNotMatch(exportScreen.text, /COURT-ADMISSIBLE MSA|102\.165\.20\.1/);
 });
 
 test('45. Flight concierge never fabricates payment links or booking confirmations', async () => {

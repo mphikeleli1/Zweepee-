@@ -8,7 +8,6 @@
 export class SAJobAggregator {
   constructor() {
     this.externalVacancies = new Map();
-    this.reputationGraph = new Map();
   }
 
   ingestExternalVacancy(vacancyData = {}) {
@@ -49,52 +48,4 @@ export class SAJobAggregator {
     return { success: true, vacancy: record };
   }
 
-  /**
-   * Employer-forwarded CV intake. This is a basic keyword signal only; it does
-   * not verify qualifications, certify an ATS score, or recommend a candidate.
-   */
-  ingestEmployerForwardedCV({ employerPhone, rawCvText, targetRole = 'Cashier' } = {}) {
-    if (!rawCvText) {
-      return {
-        success: false,
-        status: 'DECLARED_GAP',
-        message: 'A CV is required before a keyword comparison can be prepared.'
-      };
-    }
-    const text = String(rawCvText).toLowerCase();
-    const role = String(targetRole || 'General Staff').toLowerCase();
-
-    let matchPoints = 50;
-    if (text.includes('matric') || text.includes('grade 12')) matchPoints += 20;
-    if (text.includes('experience') || text.includes('worked at')) matchPoints += 15;
-    if (text.includes('license') || text.includes('driver')) matchPoints += 10;
-    if (text.includes(role)) matchPoints += 10;
-
-    const keywordScore = Math.min(100, matchPoints);
-    return {
-      success: true,
-      employerPhone,
-      targetRole: targetRole || 'General Role',
-      keywordScore,
-      summary: `Keyword overlap indicator: ${keywordScore}%. This is not an independently validated ATS score or a hiring recommendation.`,
-      isRecommended: false
-    };
-  }
-
-  recordInterviewAttendance(candidateId, showedUp = true) {
-    const record = this.reputationGraph.get(candidateId) || {
-      candidateId,
-      interviewsAttended: 0,
-      interviewsMissed: 0,
-      reputationScore: 100
-    };
-
-    if (showedUp) record.interviewsAttended += 1;
-    else record.interviewsMissed += 1;
-
-    const total = record.interviewsAttended + record.interviewsMissed;
-    record.reputationScore = Math.round((record.interviewsAttended / total) * 100);
-    this.reputationGraph.set(candidateId, record);
-    return record;
-  }
 }
