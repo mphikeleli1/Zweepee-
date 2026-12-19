@@ -2684,7 +2684,7 @@ export class WhatsAppSessionEngine {
         const history = await this.personalRecordStore.history(waId);
         if (!history.recordCount) return { text: 'You do not have any saved activity records yet.' };
         const totals = history.totals.map(item => `${item.evidence.replace(/_/g, ' ').toLowerCase()}: ${item.currency} ${(item.amountCents / 100).toFixed(2)} across ${item.entries} records`).join('\n');
-        return { text: `*Your recorded financial history*\n${history.recordCount} saved records.\n${totals || 'No amounts recorded.'}\n\nThese are totals of information you reported, not a credit score or a judgement about your ability to repay.` };
+        return { text: `*Your recorded financial history — latest ${history.recordCount} records (maximum 200)*\n${history.recordCount} saved records in this history view.\n${totals || 'No amounts recorded.'}\n\nThese are totals of information you reported, not a credit score or a judgement about your ability to repay.` };
       }
       if (vaultDeleteCommand) {
         vaultSession.pendingVaultRecordDeletion = true; await this.saveSession(waId, vaultSession);
