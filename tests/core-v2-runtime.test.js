@@ -501,7 +501,7 @@ test('Core runtime registers only the read-only project intents when a trusted p
   assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_UNLINK').supportedIntents.includes('WHATSAPP_ACCOUNT_UNLINK'), false);
 });
 
-test('Core runtime composes the D1 project application service only with a trusted workspace authority resolver', () => {
+test('Core runtime composes the D1 project application service only with a trusted workspace authority source', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const env = {
     DB: db,
