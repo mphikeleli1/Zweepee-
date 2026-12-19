@@ -252,8 +252,8 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     const operationId = crypto.randomUUID();
     await db.prepare(`INSERT OR IGNORE INTO core_v3_operations
       (operation_id,provider,message_id,actor_id,task_id,capability_id,task_hash,
-       operation_key,request_hash,status,request_json,attempt_count,created_at,updated_at)
-      SELECT ?,?,?,?,?,?,?,?,?,'PREPARED',?,0,?,?
+       operation_key,request_hash,approval_id,status,request_json,attempt_count,created_at,updated_at)
+      SELECT ?,?,?,?,?,?,?,?,?,?,'PREPARED',?,0,?,?
       FROM core_v3_plan_tasks t
       JOIN whatsapp_inbound_events e ON e.provider=t.provider AND e.message_id=t.message_id
       WHERE t.provider=? AND t.message_id=? AND t.task_id=? AND t.actor_id=?
@@ -269,15 +269,15 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
           ))
         )`)
       .bind(operationId,event.provider,event.eventId,actorDigest,taskId,capabilityId,task.task_hash,
-        operationKey,requestHash,encryptedRequest,timestamp,timestamp,
+        operationKey,requestHash,approvalId,encryptedRequest,timestamp,timestamp,
         event.provider,event.eventId,taskId,actorDigest,task.task_hash,capabilityId,event.claimToken,
         approvalId,actorDigest,approvalId,event.provider,event.eventId,taskId,task.task_hash,now()).run();
     const saved = await db.prepare(`SELECT operation_id,actor_id,task_id,capability_id,task_hash,
-        request_hash,status,attempt_count FROM core_v3_operations WHERE operation_key=? LIMIT 1`)
+        request_hash,approval_id,status,attempt_count FROM core_v3_operations WHERE operation_key=? LIMIT 1`)
       .bind(operationKey).first();
     if (!saved || saved.actor_id !== actorDigest || saved.task_id !== taskId ||
         saved.capability_id !== capabilityId || saved.task_hash !== task.task_hash ||
-        saved.request_hash !== requestHash) throw new Error("CORE3_OPERATION_IDENTITY_CONFLICT");
+        saved.request_hash !== requestHash || saved.approval_id !== approvalId) throw new Error("CORE3_OPERATION_IDENTITY_CONFLICT");
     return { operationId: saved.operation_id, operationKey, status: saved.status, attemptCount: Number(saved.attempt_count) };
   }
 
@@ -292,8 +292,21 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     const timestamp = now();
     const claimed = await db.prepare(`UPDATE core_v3_operations
       SET status='EXECUTING',lease_token=?,lease_expires_at=?,attempt_count=attempt_count+1,updated_at=?
-      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='PREPARED'`)
-      .bind(token,timestamp+leaseMs,timestamp,operationKey,event.provider,event.eventId,actorDigest).run();
+      WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? AND status='PREPARED'
+        AND EXISTS (
+          SELECT 1 FROM core_v3_plan_tasks t
+          WHERE t.provider=core_v3_operations.provider AND t.message_id=core_v3_operations.message_id
+            AND t.task_id=core_v3_operations.task_id AND t.actor_id=core_v3_operations.actor_id
+            AND t.task_hash=core_v3_operations.task_hash AND t.status='READY'
+            AND ((t.requires_approval=0 AND core_v3_operations.approval_id IS NULL) OR
+              (t.requires_approval=1 AND core_v3_operations.approval_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM core_v3_approvals a WHERE a.actor_id=t.actor_id
+                  AND a.approval_id=core_v3_operations.approval_id AND a.provider=t.provider
+                  AND a.message_id=t.message_id AND a.task_id=t.task_id AND a.task_hash=t.task_hash
+                  AND a.status='CONSUMED' AND a.expires_at>?
+              )))
+        )`)
+      .bind(token,timestamp+leaseMs,timestamp,operationKey,event.provider,event.eventId,actorDigest,timestamp).run();
     if (Number(claimed?.meta?.changes || 0) === 1) {
       const row = await db.prepare(`SELECT request_json,task_id,capability_id,task_hash,attempt_count
         FROM core_v3_operations WHERE operation_key=? AND lease_token=? LIMIT 1`)
@@ -312,10 +325,11 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         taskHash: row.task_hash, attemptCount: Number(row.attempt_count)
       };
     }
-    const row = await db.prepare(`SELECT status,lease_expires_at,attempt_count,provider_reference
+    const row = await db.prepare(`SELECT status,lease_expires_at,attempt_count,provider_reference,approval_id
       FROM core_v3_operations WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? LIMIT 1`)
       .bind(operationKey,event.provider,event.eventId,actorDigest).first();
     if (!row) throw new Error("CORE3_OPERATION_NOT_FOUND");
+    if (row.status === "PREPARED" && row.approval_id) return { claimed: false, status: "APPROVAL_EXPIRED_OR_REVOKED" };
     if (row.status === "EXECUTING" && Number(row.lease_expires_at || 0) <= timestamp) {
       await db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
         lease_token=NULL,lease_expires_at=NULL,last_error_code='OPERATION_LEASE_EXPIRED',updated_at=?
