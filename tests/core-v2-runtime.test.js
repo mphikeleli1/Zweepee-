@@ -6,6 +6,7 @@ import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js'
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
 import { createBusinessBackOfficeReadAdapter } from '../src/core/adapters/businessBackOfficeReadAdapter.js';
 import { createPersonalProfileReadAdapter } from '../src/core/adapters/personalProfileReadAdapter.js';
+import { getHeavyweightGuide } from '../src/lib/heavyweightGuides.js';
 
 test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
@@ -144,6 +145,15 @@ test('Core 2.0 exposes only implemented capabilities and keeps unsupported inten
   assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_REGISTRATION').supportedIntents.includes('BUSINESS_REGISTRATION'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('ACCOMMODATION').supportedIntents.includes('ACCOMMODATION'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').availability, 'PREPARATION_ONLY');
+  assert.equal(runtime.capabilityRegistry.getByIntent('MONEY_PAYMENTS').capabilityId, 'payments');
+  assert.equal(runtime.capabilityRegistry.getByIntent('MONEY_PAYMENTS').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('MONEY_PAYMENTS').supportedIntents, ['MONEY_PAYMENTS', 'GROUPS_STOKVELS']);
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('GROUPS_STOKVELS').supportedIntents, ['MONEY_PAYMENTS', 'GROUPS_STOKVELS']);
+  const paymentGuide = getHeavyweightGuide('PAYMENTS');
+  assert.ok(paymentGuide && paymentGuide.steps.length >= 5);
+  assert.match(paymentGuide.nextStep, /No payment has been initiated/);
+  assert.equal(paymentGuide.checklist.some(item => /card number|CVV|PIN|OTP/i.test(item)), false);
+
 });
 
 test('Core 2.0 enables a non-employment capability only when its exact adapter is registered', () => {
@@ -248,7 +258,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its seventeen implemented capability domains', () => {
+test('Core 2.0 default runtime exposes only its eighteen implemented capability domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
@@ -264,6 +274,7 @@ test('Core 2.0 default runtime exposes only its seventeen implemented capability
     'employment.candidate',
     'employment.cv',
     'profile.personal_details',
+    'payments',
     'public.procurement',
     'services.health_navigation',
     'services.insurance_navigation',
@@ -290,7 +301,7 @@ test('Core 2.0 default runtime exposes only its seventeen implemented capability
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('SMALL_TALK_GREETING').supportedIntents, ['SMALL_TALK_GREETING', 'RESUME_SAVED_TASK']);
   assert.equal(runtime.capabilityRegistry.getByIntent('OTHER').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('OTHER').supportedIntents, ['OTHER']);
-  assert.equal(disabled.length, 9);
+  assert.equal(disabled.length, 8);
   assert.equal(runtime.capabilityRegistry.getByIntent('COMPLAINT_DISPUTE').supportedIntents.includes('COMPLAINT_DISPUTE'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('SAFETY_SECURITY').supportedIntents.includes('SAFETY_SECURITY'), false);
   for (const item of runtimeDomains) {
