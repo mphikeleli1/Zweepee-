@@ -802,10 +802,13 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
             AND task_id=? ORDER BY created_at DESC LIMIT 1`)
           .bind(row.actor_id,row.provider,row.message_id,row.task_id).first();
         if (approval && approval.task_hash!==row.task_hash) continue;
-        if (approval && approval.status==="PENDING" && Number(approval.expires_at)<=now()) {
-          await db.prepare(`UPDATE core_v3_approvals SET status='EXPIRED',updated_at=?
-            WHERE actor_id=? AND approval_id=? AND status='PENDING' AND expires_at<=?`)
-            .bind(now(),row.actor_id,approval.approval_id,now()).run();
+        if (approval && Number(approval.expires_at)<=now()) {
+          if (approval.status==="PENDING") {
+            const timestamp=now();
+            await db.prepare(`UPDATE core_v3_approvals SET status='EXPIRED',updated_at=?
+              WHERE actor_id=? AND approval_id=? AND status='PENDING' AND expires_at<=?`)
+              .bind(timestamp,row.actor_id,approval.approval_id,timestamp).run();
+          }
           approval={...approval,status:"EXPIRED"};
         }
       }
