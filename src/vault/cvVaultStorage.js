@@ -49,7 +49,11 @@ export function createCvVaultStorage(env, actorId) {
       if (!vault) throw new Error('CV_VAULT_STORAGE_UNAVAILABLE');
       const meta = details(name);
       const saved = await vault.put(actorId, {
-        ...meta, bytes: fromBase64(value), description: 'Private employment document'
+        ...meta,
+        ...(typeof options?.fileName === 'string' ? { fileName: options.fileName } : {}),
+        ...(typeof options?.contentType === 'string' ? { contentType: options.contentType } : {}),
+        ...(typeof options?.category === 'string' ? { category: options.category } : {}),
+        bytes: fromBase64(value), description: 'Private employment document'
       });
       if (!saved.ok) throw new Error(saved.code || 'CV_VAULT_SAVE_FAILED');
       return 'vault-item/' + saved.item.itemId;
