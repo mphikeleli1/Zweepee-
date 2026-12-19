@@ -112,7 +112,7 @@ test('Core 2.0 rejects modality adapters that cannot prepare interpretation inpu
   }), /deterministic interpret\(\), handle\(\) and reconcile\(\)/);
 });
 
-test('Core 2.0 exposes built-in merchant discovery as preparation-only and disables unconnected domains', () => {
+test('Core 2.0 exposes only implemented capabilities and keeps unsupported intents disabled', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
@@ -123,7 +123,15 @@ test('Core 2.0 exposes built-in merchant discovery as preparation-only and disab
   assert.equal(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_DRIVE').availability, 'DISABLED');
   assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_GMAIL_REPLY').availability, 'DISABLED');
-  assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').availability, 'DISABLED');
+  assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').availability, 'PREPARATION_ONLY');
+  assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').supportedIntents.includes('PUBLIC_TENDERS'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('SASSA').supportedIntents.includes('SASSA'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('NSFAS').supportedIntents.includes('NSFAS'), false,
+    'NSFAS must stay unavailable until its dedicated source-backed guide and adapter are complete');
+  assert.equal(runtime.capabilityRegistry.getByIntent('LEGAL_HELP').supportedIntents.includes('LEGAL_HELP'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('HEALTH_REFERRAL').supportedIntents.includes('HEALTH_REFERRAL'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_REGISTRATION').supportedIntents.includes('BUSINESS_REGISTRATION'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('ACCOMMODATION').supportedIntents.includes('ACCOMMODATION'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').availability, 'PREPARATION_ONLY');
 });
 
@@ -229,17 +237,23 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its five implemented capability adapter registrations', () => {
+test('Core 2.0 default runtime exposes only its eleven implemented capability adapter registrations', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   const expectedRegistered = [
     'business.administration',
+    'business.registration',
     'commerce.food',
     'commerce.retail',
     'employment.candidate',
-    'employment.cv'
+    'employment.cv',
+    'public.procurement',
+    'services.health_navigation',
+    'services.legal_navigation',
+    'services.sa_administration',
+    'travel.booking'
   ];
   const defaultDomains = DEFAULT_CAPABILITY_REGISTRY.list().map((item) => item.capabilityId).sort();
   const runtimeDomains = runtime.capabilityRegistry.list();
@@ -255,7 +269,7 @@ test('Core 2.0 default runtime exposes only its five implemented capability adap
   assert.equal(defaultDomains.length, 26);
   assert.equal(runtimeDomains.length, 26);
   assert.deepEqual(registered, expectedRegistered);
-  assert.equal(disabled.length, 21);
+  assert.equal(disabled.length, 15);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
