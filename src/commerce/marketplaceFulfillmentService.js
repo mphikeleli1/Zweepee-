@@ -62,6 +62,40 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
           quote.providerQuoteRef !== deal.transaction.record.courierProviderQuoteRef) {
         return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_MISMATCH' };
       }
+      const allocationId = deal.transaction.record.tradesafeAllocationId;
+      if (!allocationId) return { ok:false, code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
+
+      // Start the TradeSafe allocation before releasing the parcel to a courier.
+      // This guarantees the dispute path is available even if a courier webhook
+      // arrives immediately after booking. It does not call either 24-hour
+      // auto-accept mutation (allocationInTransit / allocationCompleteDelivery).
+      let deliveryState;
+      try {
+        const providerTransaction = await tradeSafe.getTransaction(deal.transaction.tradesafeTransactionId);
+        const allocation = providerTransaction?.allocations?.find(item=>item.id===allocationId);
+        const currentState=String(allocation?.state || '').toUpperCase();
+        if (currentState === 'INITIATED') {
+          deliveryState=allocation.state;
+        } else if (currentState === 'CREATED') {
+          const started=await tradeSafe.startAllocationDelivery(allocationId);
+          deliveryState=started.state;
+        } else {
+          return {ok:false,code:'TRADESAFE_ALLOCATION_NOT_READY_FOR_DELIVERY',providerState:currentState || null};
+        }
+      } catch {
+        // Resolve an ambiguous start response before deciding whether to stop.
+        try {
+          const current=await tradeSafe.getTransaction(deal.transaction.tradesafeTransactionId);
+          const allocation=current?.allocations?.find(item=>item.id===allocationId);
+          if (String(allocation?.state || '').toUpperCase() !== 'INITIATED') {
+            return {ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED'};
+          }
+          deliveryState=allocation.state;
+        } catch {
+          return {ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED'};
+        }
+      }
+
       const details = deal.transaction.record.fulfilmentDetails;
       let booking = deal.transaction.record.courierBookingId
         ? {success:true,bookingId:deal.transaction.record.courierBookingId,
@@ -71,34 +105,17 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
             orderId:transactionId,providerId:quote.providerId,providerQuoteId:quote.providerQuoteRef,
             pickupLocation:details.pickupLocation,dropoffLocation:details.dropoffLocation,items:details.items
           });
-      if (!booking?.success) return { ok:false, code:booking?.errorCode || 'MARKETPLACE_COURIER_BOOKING_FAILED' };
+      if (!booking?.success) return { ok:false, code:booking?.errorCode || 'MARKETPLACE_COURIER_BOOKING_FAILED',
+        tradeSafeDeliveryStarted:true,tradeSafeDeliveryState:deliveryState };
       if (!booking.replay) {
         const saved = await transactionStore.recordCourierBooking({
           transactionId,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl,etaMinutes:booking.etaMinutes
         });
-        if (!saved.ok) return { ok:false, code:'MARKETPLACE_COURIER_BOOKING_RECONCILIATION_REQUIRED' };
+        if (!saved.ok) return { ok:false, code:'MARKETPLACE_COURIER_BOOKING_RECONCILIATION_REQUIRED',
+          bookingRecordedByProvider:true,tradeSafeDeliveryStarted:true };
       }
-      const allocationId = deal.transaction.record.tradesafeAllocationId;
-      if (!allocationId) return { ok:false, code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING', bookingRecorded:true };
-      try {
-        const started = await tradeSafe.startAllocationDelivery(allocationId);
-        return { ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
-          etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:started.state,replay:booking.replay===true };
-      } catch {
-        // A retried callback may arrive after TradeSafe accepted the first start
-        // request but before our Worker received its response. Re-read TradeSafe
-        // before reporting an uncertain start or attempting another courier booking.
-        try {
-          const current = await tradeSafe.getTransaction(deal.transaction.tradesafeTransactionId);
-          const allocation = current?.allocations?.find(item=>item.id===allocationId);
-          if (['INITIATED','IN_TRANSIT','DELIVERED','ACCEPTED'].includes(String(allocation?.state || '').toUpperCase())) {
-            return {ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
-              etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:allocation.state,reconciled:true,
-              replay:booking.replay===true};
-          }
-        } catch {}
-        return { ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED',bookingRecorded:true };
-      }
+      return { ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
+        etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:deliveryState,replay:booking.replay===true };
     },
 
     async acceptDelivery({ transactionId, actorId } = {}) {
