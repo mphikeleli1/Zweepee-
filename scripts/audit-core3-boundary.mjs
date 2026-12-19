@@ -19,7 +19,7 @@ const read = async relative => {
 const count = (source, pattern) => [...source.matchAll(pattern)].length;
 
 export async function collectCore3BoundaryAudit() {
-  const [worker, session, round2, regression, router, core3, runtime, d1Store, journeyStore, executor, manifest, senderLock] = await Promise.all([
+  const [worker, session, round2, regression, router, core3, runtime, d1Store, journeyStore, executor, manifest, senderLock, inboundEvent] = await Promise.all([
     read("src/worker.js"),
     read("src/whatsapp/sessionEngine.js"),
     read("src/whatsapp/round2Handlers.js"),
@@ -31,7 +31,8 @@ export async function collectCore3BoundaryAudit() {
     read("src/core3/d1JourneyStore.js"),
     read("src/core3/executor.js"),
     read("src/core3/intentManifest.js"),
-    read("src/core3/senderLockPort.js")
+    read("src/core3/senderLockPort.js"),
+    read("src/core3/inboundEvent.js")
   ]);
 
   const requiredCore3Markers = {
@@ -47,6 +48,8 @@ export async function collectCore3BoundaryAudit() {
     runtimeRequiresCompleteIntentCoverage: runtime.includes("assertCore3CapabilityCoverage(registry)"),
     runtimeUsesExistingSenderLock: runtime.includes("createCore3SenderLockPort(env.USER_PASSPORT_DO)"),
     senderLockChecksDurableFence: senderLock.includes("grant?.fence !== fence"),
+    inboundNormalizerPreservesTypedModalities: ["VOICE_TRANSCRIPT","IMAGE_TEXT","DOCUMENT_TEXT","BUTTON","LOCATION"].every(kind => inboundEvent.includes(kind)),
+    inboundNormalizerRequiresMediaProvenance: inboundEvent.includes("CORE3_MEDIA_PROVENANCE_REQUIRED"),
     runtimeUsesProductionEncryptionKey: runtime.includes("env.EXECUTION_DATA_ENCRYPTION_KEY"),
     d1EncryptsDurablePlans: d1Store.includes("encryptInboundPayload(durablePlan, encryptionSecret)"),
     d1BindsApprovalToTaskHash: d1Store.includes("a.task_hash=?"),
