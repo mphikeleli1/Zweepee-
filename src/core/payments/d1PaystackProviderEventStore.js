@@ -67,7 +67,7 @@ export class D1PaystackProviderEventStore {
     const leaseToken = requiredText(this.createToken(), 'Lease token', 200);
     const leaseExpiresAt = now + this.leaseMs;
 
-    await this.db.prepare(`INSERT INTO core_payment_provider_events
+    const inserted = await this.db.prepare(`INSERT INTO core_payment_provider_events
       (provider, provider_event_id, event_type, provider_transaction_id, payment_reference,
        amount_cents, currency, status, lease_token, lease_expires_at, attempt_count,
        created_at, updated_at)
@@ -79,6 +79,14 @@ export class D1PaystackProviderEventStore {
     let row = await this.db.prepare(`SELECT * FROM core_payment_provider_events
       WHERE provider=? AND provider_event_id=?`).bind(PROVIDER, eventId).first();
     if (!row) throw new Error('PAYMENT_EVENT_CLAIM_PERSISTENCE_FAILED');
+
+    // D1 reports one changed row for a newly inserted claim. Also compare the
+    // unique lease token for adapters/mocks that omit meta.changes. Without
+    // this check, the fresh PROCESSING row would be mistaken for another
+    // isolate's live lease and every first delivery would be rejected.
+    if (Number(inserted?.meta?.changes || 0) === 1 || row.lease_token === leaseToken) {
+      return { claimed: true, leaseToken, record: decode(row) };
+    }
 
     if (row.status === 'COMPLETED') {
       return { claimed: false, duplicate: true, completed: true, record: decode(row) };
