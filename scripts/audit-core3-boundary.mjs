@@ -19,7 +19,7 @@ const read = async relative => {
 const count = (source, pattern) => [...source.matchAll(pattern)].length;
 
 export async function collectCore3BoundaryAudit() {
-  const [worker, session, round2, regression, router, core3, runtime, d1Store, journeyStore, executor, manifest, senderLock, inboundEvent, scheduler] = await Promise.all([
+  const [worker, session, round2, regression, router, core3, runtime, d1Store, journeyStore, executor, manifest, senderLock, inboundEvent, scheduler, approvalButton] = await Promise.all([
     read("src/worker.js"),
     read("src/whatsapp/sessionEngine.js"),
     read("src/whatsapp/round2Handlers.js"),
@@ -33,7 +33,8 @@ export async function collectCore3BoundaryAudit() {
     read("src/core3/intentManifest.js"),
     read("src/core3/senderLockPort.js"),
     read("src/core3/inboundEvent.js"),
-    read("src/core3/scheduler.js")
+    read("src/core3/scheduler.js"),
+    read("src/core3/approvalButton.js")
   ]);
 
   const requiredCore3Markers = {
@@ -65,6 +66,9 @@ export async function collectCore3BoundaryAudit() {
     schedulerUsesDurableOutbox: scheduler.includes("executor.dispatchPending"),
     schedulerScopesLiveRequests: scheduler.includes("store.listRunnableTasks(limit,scope)") &&
       executor.includes("store.listPreparedOperations(limit,scope)"),
+    approvalButtonRequiresExactApprovalId: approvalButton.includes("/^mrai:approve:[0-9a-f-]{36}$/"),
+    approvalButtonSchedulesOriginalTaskEvent: approvalButton.includes("eventId:approval.eventId"),
+    approvalButtonNeverAcceptsPlainYes: approvalButton.includes("event.message.kind!==\"BUTTON\""),
     manifestMapsAllCanonicalIntents: manifest.includes("validateCore3IntentManifest")
   };
 
