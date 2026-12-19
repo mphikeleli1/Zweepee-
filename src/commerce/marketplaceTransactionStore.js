@@ -141,18 +141,24 @@ export function createMarketplaceTransactionStore(db, {
         return fail('MARKETPLACE_TRADESAFE_ONBOARDING_COMPLETION_INVALID');
       }
       try {
-        await db.batch([
-          db.prepare(`INSERT INTO marketplace_tradesafe_party_tokens
-            (actor_hash,party_role,tradesafe_token_id,status,created_at,updated_at)
-            VALUES (?,?,?,'ACTIVE',?,?)
-            ON CONFLICT(actor_hash,party_role) DO UPDATE SET
-              tradesafe_token_id=excluded.tradesafe_token_id,status='ACTIVE',updated_at=excluded.updated_at`)
-            .bind(actorHashValue,role,providerTokenId,now(),now()),
+        const results = await db.batch([
           db.prepare(`UPDATE marketplace_tradesafe_onboarding_sessions SET status='COMPLETED',
             provider_token_id=?,completed_at=?,updated_at=? WHERE token_hash=? AND actor_hash=?
             AND party_role=? AND status='PROCESSING'`)
-            .bind(providerTokenId,now(),now(),tokenHash,actorHashValue,role)
+            .bind(providerTokenId,now(),now(),tokenHash,actorHashValue,role),
+          db.prepare(`INSERT INTO marketplace_tradesafe_party_tokens
+            (actor_hash,party_role,tradesafe_token_id,status,created_at,updated_at)
+            SELECT ?,?,?,'ACTIVE',?,? WHERE EXISTS (
+              SELECT 1 FROM marketplace_tradesafe_onboarding_sessions
+              WHERE token_hash=? AND actor_hash=? AND party_role=? AND status='COMPLETED'
+                AND provider_token_id=?
+            )
+            ON CONFLICT(actor_hash,party_role) DO UPDATE SET
+              tradesafe_token_id=excluded.tradesafe_token_id,status='ACTIVE',updated_at=excluded.updated_at`)
+            .bind(actorHashValue,role,providerTokenId,now(),now(),tokenHash,actorHashValue,role,providerTokenId)
         ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[1]?.meta?.changes || 0) !== 1) return fail('MARKETPLACE_TRADESAFE_ONBOARDING_COMPLETION_CONFLICT');
         return { ok:true,role,completed:true };
       } catch { return fail('MARKETPLACE_TRADESAFE_ONBOARDING_COMPLETION_FAILED'); }
     },
