@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [session,worker,dealService,fulfillment] = await Promise.all([
+const [session,worker,dealService,fulfillment,transactionStore] = await Promise.all([
   readFile(new URL('../src/whatsapp/sessionEngine.js',import.meta.url),'utf8'),
   readFile(new URL('../src/worker.js',import.meta.url),'utf8'),
   readFile(new URL('../src/commerce/marketplaceDealService.js',import.meta.url),'utf8'),
-  readFile(new URL('../src/commerce/marketplaceFulfillmentService.js',import.meta.url),'utf8')
+  readFile(new URL('../src/commerce/marketplaceFulfillmentService.js',import.meta.url),'utf8'),
+  readFile(new URL('../src/commerce/marketplaceTransactionStore.js',import.meta.url),'utf8')
 ]);
 
 test('buyer purchase journey requires TradeSafe setup, live insured courier quote and explicit payment approval', () => {
@@ -102,7 +103,9 @@ test('TradeSafe final-state callbacks notify both parties once for completion, r
   for (const state of ['COMPLETED','REFUNDED','CANCELLED','DISPUTED']) {
     assert.ok(worker.includes(state+':{'));
   }
-  assert.ok(worker.includes("result.replay !== true"));
+  assert.ok(worker.includes("result.statusChanged === true"));
+  assert.ok(transactionStore.includes("statusChanged = Number(transition.meta?.changes || 0) === 1"));
+  assert.ok(transactionStore.includes("statusChanged:false"));
   assert.ok(worker.includes("finalDeal.transaction.record.buyerActorId"));
   assert.ok(worker.includes("finalDeal.transaction.record.sellerActorId"));
   assert.ok(worker.includes("TradeSafe has confirmed release of the escrow funds"));
