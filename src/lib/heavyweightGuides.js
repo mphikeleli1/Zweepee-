@@ -40,6 +40,19 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Grant type and whether application, status, review or appeal', 'Any notice or message received (remove personal numbers)', 'Relevant supporting documents for the grant type; official SASSA may request identity and financial evidence'],
     nextStep: 'Use the official SASSA Services Portal. For identity verification, continue only on SASSA’s official channel.'
   },
+  NSFAS: {
+    steps: [
+      { key: 'issue', question: 'What is happening with your NSFAS: application outcome, missing allowance, accommodation payment, appeal, academic progression or something else?' },
+      { key: 'academicYear', question: 'Which academic year does this concern?' },
+      { key: 'institution', question: 'Which university or college are you registered at?' },
+      { key: 'notice', question: 'Have you received a myNSFAS status or decision message? Summarise the wording without names, ID numbers or reference numbers.' },
+      { key: 'outcome', question: 'What would you like to happen next: understand a status, prepare an appeal draft, follow up a payment or organise a query for your institution?' }
+    ],
+    officialUrl: 'https://www.nsfas.org.za/',
+    prompt: 'I can help organise your NSFAS issue and prepare a checklist or draft from your answers. Tell me the issue, academic year and institution. Do not send your ID number, password, OTP, bank details or student number here.',
+    checklist: ['Issue type and academic year', 'University or TVET college', 'Redacted myNSFAS status or decision wording', 'Relevant dates and supporting documents, with personal identifiers removed', 'The outcome you are asking NSFAS or your institution to consider'],
+    nextStep: 'Use the official NSFAS website and your myNSFAS account to verify current requirements, appeal eligibility, deadlines and submission steps. mrAI does not decide funding eligibility, access your account or submit an appeal. Keep a copy of anything you submit and its official acknowledgement.'
+  },
   SARS: {
     steps: [
       { key: 'taxType', question: 'Is this personal income tax, company tax, VAT, PAYE, tax compliance or customs?' },
