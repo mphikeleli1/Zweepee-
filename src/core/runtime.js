@@ -97,7 +97,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const publicAdministration = createGuidedPublicServiceTaskAdapter({
     taskStore, journeyStore, capabilityId: 'services.sa_administration',
     intentGuideMap: {
-      GOV_APPLICATION: 'HOME_AFFAIRS',
       SASSA: 'SASSA',
       TAX_SARS: 'SARS',
       PROPERTY_MUNICIPAL: 'MUNICIPAL',
