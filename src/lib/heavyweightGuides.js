@@ -310,6 +310,21 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     nextStep: 'Application routes differ. School placement is handled through the relevant provincial education department or school. University applicants must verify the institution’s own requirements and apply through its official channel; some KwaZulu-Natal institutions use the Central Applications Office (CAO). TVET applicants should confirm the route directly with the college. Check current dates, fees, entry requirements and programme availability on the official provider site. International applicants must verify study-permit and qualification-evaluation requirements. This guide does not decide admission or funding eligibility, submit an application, or guarantee a place.'
   },
 ,
+  COURIER_DELIVERY: {
+    steps: [
+      { key: 'item', question: 'What exactly needs to be collected and delivered?' },
+      { key: 'pickup', question: 'What is the full collection address, including business or contact name if relevant?' },
+      { key: 'dropoff', question: 'What is the full delivery address and who should receive it?' },
+      { key: 'timing', question: 'When should it be collected or delivered? Give a date and preferred time window.' },
+      { key: 'sizeWeight', question: 'What are the approximate dimensions and weight, and how many parcels are there?' },
+      { key: 'handling', question: 'Are there any handling requirements, access instructions or delivery notes?' }
+    ],
+    officialUrl: null,
+    providerPending: true,
+    prompt: 'I can prepare the delivery request and keep its details safely in your mrAI task. A courier provider is not connected yet, so I cannot quote, take payment, book collection or provide live tracking.',
+    checklist: ['Item description and parcel count', 'Collection address and contact', 'Delivery address and recipient', 'Requested collection/delivery date and time window', 'Parcel dimensions and weight', 'Handling and access instructions'],
+    nextStep: 'Your delivery request can be prepared and saved. No courier provider is connected yet, so this is not a quote or booking. mrAI will not collect payment, promise collection, dispatch a courier or claim tracking is available until an authorised provider is connected and the full payment-and-booking flow is verified.'
+  },
   GOVERNMENT_NAVIGATION: {
     steps: [
       { key: 'serviceNeed', question: 'What are you trying to get done with government? Describe the problem or outcome in your own words. You do not need to know the department.' },
