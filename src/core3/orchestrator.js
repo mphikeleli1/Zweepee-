@@ -1,0 +1,129 @@
+import { isValidatedInterpretation } from "../core/interpretation/validator.js";
+import { sealPlan, validateTaskGraph } from "./plan.js";
+
+const PROVIDERS = new Set(["GREEN_API", "META_WEBHOOK"]);
+const MESSAGE_KINDS = new Set(["TEXT", "VOICE_TRANSCRIPT", "IMAGE_TEXT", "DOCUMENT_TEXT", "BUTTON", "LOCATION"]);
+const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const safeId = value => typeof value === "string" && value.length > 0 && value.length <= 256;
+
+function validateEvent(event) {
+  if (!isRecord(event) || !PROVIDERS.has(event.provider) || !safeId(event.eventId) ||
+      !safeId(event.actorId) || !safeId(event.claimToken)) throw new Error("INVALID_CORE3_INBOUND_IDENTITY");
+  if (!isRecord(event.message) || !MESSAGE_KINDS.has(event.message.kind)) throw new Error("INVALID_CORE3_MESSAGE_ENVELOPE");
+  if (typeof event.message.text !== "string" || !event.message.text.trim() || event.message.text.length > 12000) {
+    throw new Error("INVALID_CORE3_MESSAGE_TEXT");
+  }
+}
+
+/**
+ * Core 3.0 owns interpretation-to-plan authority.
+ * This stage has no side-effect executor: it only validates, prepares and
+ * durably records the complete plan. Execution is a separate guarded phase.
+ *
+ * Required ports:
+ * - interpreter(event, journeyContext): returns the Core validated envelope
+ * - claims.assertOwned(event): verifies the existing production inbound claim
+ * - journeys.load(actorId): returns authoritative durable journey context
+ * - store.savePlan(event, plan): atomically persists plan and all task rows
+ * - store.recordClarification(event, result): persists a no-execution outcome
+ */
+export function createCore3Orchestrator({ interpreter, registry, claims, journeys, store, now = () => Date.now() }) {
+  for (const [name, fn] of Object.entries({ interpreter, claims: claims?.assertOwned, journeys: journeys?.load, savePlan: store?.savePlan, recordClarification: store?.recordClarification })) {
+    if (typeof fn !== "function") throw new TypeError("CORE3_PORT_REQUIRED:" + name);
+  }
+  if (!registry || typeof registry.resolve !== "function") throw new TypeError("CORE3_REGISTRY_REQUIRED");
+
+  return Object.freeze({
+    async plan(event) {
+      validateEvent(event);
+      await claims.assertOwned(event);
+      const journey = await journeys.load(event.actorId);
+      const interpreted = await interpreter(event, journey);
+      if (!interpreted?.ok || !isValidatedInterpretation(interpreted.value)) {
+        await store.recordClarification(event, { code: interpreted?.code || "INTERPRETATION_UNTRUSTED" });
+        return { status: "NEEDS_CLARIFICATION", code: interpreted?.code || "INTERPRETATION_UNTRUSTED" };
+      }
+
+      const envelope = interpreted.value;
+      const disposition = envelope.journey.disposition;
+      if (["HELP", "UNCLEAR"].includes(disposition)) {
+        await store.recordClarification(event, { code: disposition });
+        return { status: disposition === "HELP" ? "HELP" : "NEEDS_CLARIFICATION" };
+      }
+      if (disposition === "ANSWER") {
+        if (envelope.tasks.length !== 0 || !journey ||
+            envelope.journey.journeyId !== journey.journeyId ||
+            envelope.journey.questionId !== journey.questionId ||
+            envelope.journey.stateVersion !== journey.stateVersion) {
+          await store.recordClarification(event, { code: "ACTIVE_JOURNEY_STALE_OR_MIXED" });
+          return { status: "NEEDS_CLARIFICATION", code: "ACTIVE_JOURNEY_STALE_OR_MIXED" };
+        }
+        // Journey mutation is deliberately not performed here. It requires a
+        // separately version-fenced deterministic journey port in the execution phase.
+        await store.recordClarification(event, { code: "JOURNEY_ANSWER_REQUIRES_VERSIONED_ADVANCE" });
+        return { status: "JOURNEY_ADVANCE_PENDING" };
+      }
+      if (!["NONE", "NEW_REQUEST", "MIXED"].includes(disposition)) {
+        await store.recordClarification(event, { code: "UNSUPPORTED_DISPOSITION" });
+        return { status: "NEEDS_CLARIFICATION", code: "UNSUPPORTED_DISPOSITION" };
+      }
+      if (!envelope.tasks.length) {
+        await store.recordClarification(event, { code: "NO_ACTIONABLE_TASKS" });
+        return { status: "NEEDS_CLARIFICATION", code: "NO_ACTIONABLE_TASKS" };
+      }
+
+      const prepared = [];
+      for (let index = 0; index < envelope.tasks.length; index++) {
+        const task = envelope.tasks[index];
+        const capability = registry.resolve(task.intent);
+        if (!capability) {
+          await store.recordClarification(event, { code: "CAPABILITY_UNAVAILABLE", taskIndex: index, intent: task.intent });
+          return { status: "NEEDS_CLARIFICATION", code: "CAPABILITY_UNAVAILABLE", taskIndex: index };
+        }
+        const preparedResult = await capability.prepare(Object.freeze({
+          actorId: event.actorId,
+          task: Object.freeze({ ...task }),
+          message: Object.freeze({ kind: event.message.kind, text: event.message.text }),
+          journey
+        }));
+        if (!isRecord(preparedResult) || preparedResult.ok !== true || !isRecord(preparedResult.payload)) {
+          await store.recordClarification(event, { code: preparedResult?.code || "TASK_PREPARATION_REJECTED", taskIndex: index });
+          return { status: "NEEDS_CLARIFICATION", code: preparedResult?.code || "TASK_PREPARATION_REJECTED", taskIndex: index };
+        }
+        const dependsOn = capability.buildDependencies
+          ? await capability.buildDependencies({ task, index, allTasks: envelope.tasks, prepared: preparedResult.payload })
+          : [];
+        prepared.push({
+          taskId: task.taskId,
+          intent: task.intent,
+          evidence: task.evidence,
+          entities: task.entities,
+          confidence: task.confidence,
+          capability: { id: capability.id, version: capability.version },
+          risk: capability.risk,
+          requiresApproval: capability.requiresApproval || capability.risk === "HIGH" || capability.risk === "CRITICAL",
+          dependsOn,
+          prepared: preparedResult.payload,
+          status: "PLANNED"
+        });
+      }
+
+      validateTaskGraph(prepared);
+      const plan = {
+        schemaVersion: "3.0",
+        provider: event.provider,
+        eventId: event.eventId,
+        actorId: event.actorId,
+        createdAt: now(),
+        interpretationId: envelope.interpretationId,
+        journeyDisposition: disposition,
+        journeyVersion: journey?.stateVersion ?? null,
+        tasks: prepared
+      };
+      const sealed = await sealPlan(plan);
+      await claims.assertOwned(event);
+      await store.savePlan(event, { ...plan, planHash: sealed.hash, canonical: sealed.canonical });
+      return { status: "PLANNED", planHash: sealed.hash, taskCount: prepared.length };
+    }
+  });
+}
