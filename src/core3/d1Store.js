@@ -55,11 +55,18 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
 
   async function assertOwned(event) {
     requireEvent(event);
-    const row = await db.prepare(`SELECT status, processing_token
+    const row = await db.prepare(`SELECT status, processing_token,payload_json
       FROM whatsapp_inbound_events WHERE provider=? AND message_id=? LIMIT 1`)
       .bind(event.provider, event.eventId).first();
     if (row?.status !== "PROCESSING" || row.processing_token !== event.claimToken) {
       throw new Error("CORE3_INBOUND_CLAIM_NOT_OWNED");
+    }
+    if (typeof row.payload_json !== "string" || !row.payload_json.startsWith("enc:v1:")) {
+      throw new Error("CORE3_INBOUND_ACTOR_BINDING_UNAVAILABLE");
+    }
+    const payload = await decryptInboundPayload(row.payload_json,encryptionSecret);
+    if (!payload || typeof payload.sender !== "string" || payload.sender !== event.actorId) {
+      throw new Error("CORE3_INBOUND_ACTOR_BINDING_FAILED");
     }
     return true;
   }
