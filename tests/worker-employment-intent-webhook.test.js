@@ -430,7 +430,7 @@ test('new WhatsApp users must set and confirm a vault PIN before any AI or servi
 });
 test('a paused vault category is not saved even when the person shares a clear fact', async () => {
   const db = makeDb();
-  const senderNamespace = makeSenderNamespace({ vaultReady: true, db, vaultCategories: { life_events: false } });
+  const senderNamespace = makeSenderNamespace({ vaultReady: true, db, vaultCategories: { home_and_property: false } });
   const message = 'I moved into a new apartment';
   const span = value => {
     const start = message.indexOf(value);
