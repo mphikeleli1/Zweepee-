@@ -65,7 +65,7 @@ The `BUSINESS_HELP` intent is mapped by `src/core/planning/capabilityRegistry.js
 **Not ready for Core-only production cutover.** The interpretation bridge is in production; full Core runtime adoption and capability parity are not.
 
 Required next work:
-1. Implement real deterministic adapters for the 13 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
+1. Implement real deterministic adapters for the 11 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
 2. Complete end-to-end parity for all fourteen registered adapter domains, especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
 3. Implement and test modality adapters for buttons, locations, audio, documents and images while retaining provider event identity, sender fencing, idempotency and recovery.
 4. Reconcile legacy KV, D1, Durable Object, queue and provider state before ownership changes.
@@ -81,7 +81,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `business.administration`
 - Intents: `BUSINESS_HELP`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes (limited; read-only profile, quote, invoice, customer and outstanding-invoice views; writes remain on legacy path)
 
   - `business.profiles_ledger` — Business profiles, customer records and ledgers (PHASE_1_OR_LATER)
     - Legacy modules: `src/agents/businessAgent.js`, `src/whatsapp/sessionEngine.js`, `src/lib/bizProfile.js`, `src/lib/bizLedger.js`
@@ -110,7 +110,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `business.registration`
 - Intents: `BUSINESS_REGISTRATION`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes — CIPC preparation guide only; no filing or registration submission.
 
   - `business.cipc_compliance` — CIPC company registration, annual returns and beneficial ownership (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saApiStack.js`, `src/commerce/saSubmissionChannels.js`
@@ -121,7 +121,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `clarification`
 - Intents: `OTHER`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `communication.whatsapp` — WhatsApp inbound/outbound, onboarding, branding and interactive UI (PHASE_1_OR_LATER)
     - Legacy modules: `src/worker.js`, `src/intentLayer.js`, `src/whatsapp/aiReply.js`, `src/whatsapp/transport.js`, `src/whatsapp/onboarding.js`, `src/whatsapp/branding.js`, `src/whatsapp/uiBuilder.js`, `src/whatsapp/inboundActionLedger.js`, `src/whatsapp/inboundQuarantine.js`, `src/whatsapp/inboundRecovery.js`, `src/whatsapp/inboundPayloadCrypto.js`, `src/whatsapp/journeyCheckpoint.js`, `src/whatsapp/regressionHandlers.js`, `src/whatsapp/round2Handlers.js`, `src/whatsapp/ruleBookRender.js`, `src/whatsapp/sessionEngine.js`, `src/whatsapp/sessionLock.js`
@@ -135,7 +135,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `commerce.delivery`
 - Intents: `GIFT_OR_DELIVERY_TO_OTHER`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `food.delivery_checkout` — Food cart, pricing, courier delivery, checkout and order fulfilment (PHASE_1_OR_LATER)
     - Legacy modules: `src/commerce/foodPricing.js`, `src/commerce/foodOrderOperations.js`, `src/commerce/foodPreferences.js`, `src/commerce/changeHandler.js`, `src/commerce/aggregator.js`, `src/commerce/adapters/interface.js`, `src/commerce/adapters/onecart.js`, `src/commerce/adapters/universal.js`, `src/transport/aggregator.js`
@@ -166,7 +166,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `commerce.marketplace`
 - Intents: `BUY_USED_ITEM`, `SELL_ITEM`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `commerce.marketplace` — Buy/sell listings and retail shopping (PHASE_1_OR_LATER)
     - Legacy modules: `src/commerce/aggregator.js`, `src/agents/catalogExtractor.js`
@@ -182,7 +182,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `commerce.trades`
 - Intents: `TRADES_HIRE`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `business.quote_preparation` — General quotes and trades quotes (PHASE_1_OR_LATER)
     - Legacy modules: `src/whatsapp/sessionEngine.js`, `src/whatsapp/regressionHandlers.js`, `src/agents/businessAgent.js`, `src/lib/quoteRuleBook.js`, `src/lib/tradesRuleBook.js`, `src/lib/tradesIntent.js`
@@ -240,7 +240,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `payments`
 - Intents: `MONEY_PAYMENTS`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `food.payments_refunds` — Food payment settlement, refunds and reconciliation (PHASE_1_OR_LATER)
     - Legacy modules: `src/commerce/foodPaymentSettlement.js`, `src/commerce/foodRefunds.js`, `src/commerce/foodSettlementReconciliation.js`, `src/payments/paystack.js`
@@ -260,7 +260,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `privacy.account_management`
 - Intents: `ACCOUNT_MANAGEMENT`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `privacy.account_management` — Personal account deletion and data erasure (PHASE_1_OR_LATER)
     - Legacy modules: `src/privacy/accountErasure.js`, `src/whatsapp/sessionEngine.js`
@@ -268,7 +268,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `productivity.work_assistant`
 - Intents: `GOOGLE_ACCOUNT_CONNECT`, `GOOGLE_ACCOUNT_STATUS`, `GOOGLE_CALENDAR`, `GOOGLE_DOCS_CREATE`, `GOOGLE_DRIVE`, `GOOGLE_GMAIL_ARCHIVE`, `GOOGLE_GMAIL_READ`, `GOOGLE_GMAIL_REPLY`, `GOOGLE_GMAIL_TRASH`, `WORK_ASSISTANT`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `google.gmail` — Gmail read, draft and send workflows (PHASE_1_OR_LATER)
     - Legacy modules: `src/integrations/gmail.js`
@@ -302,7 +302,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `services.health_navigation`
 - Intents: `HEALTH_REFERRAL`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes — health-service navigation/intake only; no medical advice.
 
   - `services.health_registers` — Health-service navigation and professional-register referrals (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/lib/professionalAdvicePolicy.js`
@@ -313,7 +313,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `services.insurance_navigation`
 - Intents: `INSURANCE`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes — provider verification and complaint-preparation guide only.
 
   - `services.financial_referrals` — Insurance and regulated financial-service referrals (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/lib/professionalAdvicePolicy.js`
@@ -321,7 +321,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `services.legal_navigation`
 - Intents: `LEGAL_HELP`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes — legal-service navigation/intake only; no legal advice.
 
   - `housing.rental_disputes` — Rental Housing Tribunal and tenant/landlord dispute preparation (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/accommodationRuleBook.js`, `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`
@@ -338,7 +338,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `services.sa_administration`
 - Intents: `GOV_APPLICATION`, `NSFAS`, `SASSA`, `TAX_SARS`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes — guided public-service navigation/preparation only.
 
   - `services.home_affairs` — Home Affairs / DHA identity, civil registration, passport, visa and record services (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/homeAffairsRuleBook.js`, `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/saSubmissionChannels.js`
@@ -367,7 +367,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `transport.ground`
 - Intents: `MOVING_TRANSPORT`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `transport.ground` — Transport discovery, multi-stop trips and provider aggregation (PHASE_1_OR_LATER)
     - Legacy modules: `src/transport/aggregator.js`, `src/transport/multistop.js`, `src/commerce/tripManagement.js`
@@ -378,7 +378,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `travel.booking`
 - Intents: `TRAVEL_BOOKING`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: Yes — accommodation preparation only; booking and payment execution remain outside Core.
 
   - `transport.ground` — Transport discovery, multi-stop trips and provider aggregation (PHASE_1_OR_LATER)
     - Legacy modules: `src/transport/aggregator.js`, `src/transport/multistop.js`, `src/commerce/tripManagement.js`
@@ -392,7 +392,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `trust.disputes`
 - Intents: `COMPLAINT_DISPUTE`
-- Built-in runtime adapter: No
+- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
 
   - `housing.rental_disputes` — Rental Housing Tribunal and tenant/landlord dispute preparation (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/accommodationRuleBook.js`, `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`
@@ -416,7 +416,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `public.procurement`
 - Intents: `PUBLIC_TENDERS`
-- Built-in runtime adapter: No — capability remains `DISABLED`.
+- Built-in runtime adapter: Yes — source-backed tender preparation only; no tender submission or procurement transaction.
 - `public.tenders` — Public tender discovery, supplier readiness and bid submission preparation (PHASE_1_OR_LATER)
   - Legacy modules: `src/commerce/saApiStack.js`, `src/lib/destinationRegistry.js`, `src/lib/heavyweightGuides.js`
   - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`, `tests/all.test.js`
@@ -442,7 +442,7 @@ The same evidence rule applies platform-wide to every destination and service fa
 - Added `public.procurement` as its own capability domain and `public.tenders` as a source-backed feature catalogue entry, referencing the existing eTenders declaration, destination catalogue, heavyweight guide and regression suites.
 - Added explicit interpretation guidance to preserve buyer/tender/date/category/supplier facts only when stated or evidenced, and to avoid invented eligibility, returnables, prices, declarations or submission receipts.
 - The Core runtime intentionally has **no tender adapter**. The new capability is therefore `DISABLED` in the runtime and planning fails closed. The existing legacy eTenders guide remains preparation-only behind the current Core interpretation bridge; it is not a Core task-runtime migration or a connected eTenders integration.
-- The canonical schema now contains **53 intents mapped to 26 capability domains**. The default runtime has fourteen registered capability domains, including a read-only basic personal-profile view and preparation-only adapters for public tenders, Home Affairs/SASSA/NSFAS/SARS/municipal and generic government navigation, legal and health navigation, CIPC, accommodation, FSCA financial-services navigation and education applications. Personal-vault management remains disabled in Core until the trusted vault PIN-verification boundary is integrated; it must not be exposed through an ordinary task without that proof. Generic government application and public-service intents now use a separate broad government-navigation guide. It asks what outcome the person needs without requiring the department name, suggests a specific supported destination only when the deterministic destination resolver finds one unambiguous government match, and otherwise falls back to the official gov.za services directory. Ambiguous matches are not auto-selected. The remaining 12 capability domains stay disabled until their deterministic adapters exist and pass parity tests.
+- The canonical schema contains **53 intents mapped to 26 capability domains**. The current runtime registers **15 domains** (14 distinct adapter instances, because employment CV and candidate tasks share one adapter); **11 domains remain disabled**: `clarification`, `commerce.delivery`, `commerce.marketplace`, `commerce.trades`, `payments`, `privacy.account_management`, `productivity.work_assistant`, `memory.personal_vault`, `transport.ground`, `trust.disputes` and `work.project-management`. The registered adapters are limited in scope: they do not establish full feature parity or production cutover. Personal-vault management remains disabled until trusted PIN verification is integrated; it must not be exposed through an ordinary task. Public-service navigation and education/CIPC/accommodation/tender/financial-referral adapters prepare information and direct users to official destinations; they do not submit applications, file returns, transact, determine eligibility or provide professional advice. The business-administration adapter is read-only; business writes remain on the legacy path pending full Core approval, execution and recovery migration.
 - This addition does not change the platform-wide rule: one Core ingress and task owner for every service, with capability-specific deterministic adapters and no independent natural-language gates.
 
 ### Tender destination crosswalk correction (18 December 2026)
