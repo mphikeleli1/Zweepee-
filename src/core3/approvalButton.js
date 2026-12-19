@@ -16,7 +16,8 @@ export async function handleCore3ApprovalButton({event,claims,senderLocks,store,
   });
   await senderLocks.assertOwned(event);
   const scheduled=await scheduler.advance({
-    limit:25,actorId:event.actorId,provider:approval.provider,eventId:approval.eventId
+    limit:25,actorId:event.actorId,provider:approval.provider,eventId:approval.eventId,
+    assertOwned:()=>senderLocks.assertOwned(event)
   });
   return {
     handled:true,
