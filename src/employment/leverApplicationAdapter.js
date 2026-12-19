@@ -1,3 +1,4 @@
+import { createCvVaultStorage } from '../vault/cvVaultStorage.js';
 /**
  * Employer-authorised Lever ATS application adapter.
  *
@@ -243,6 +244,7 @@ export class LeverApplicationAdapter {
       return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
     }
 
+    const candidateCvStore = candidate?.profile?.phone ? createCvVaultStorage(this.env, candidate.profile.phone) : null;
     const applicationCvMap = isObject(candidate?.profile?.applicationCvDocuments)
       ? candidate.profile.applicationCvDocuments : {};
     const applicationCv = applicationCvMap[clean(vacancy?.application_ref)];
@@ -356,7 +358,7 @@ export class LeverApplicationAdapter {
       if (!key) continue;
       let uploaded = uploadedByKey.get(key);
       if (!uploaded) {
-        uploaded = await uploadStoredCandidateDocument(this.resumesStore, matchingDoc, headers, this.fetch, controller.signal);
+        uploaded = await uploadStoredCandidateDocument(candidateCvStore, matchingDoc, headers, this.fetch, controller.signal);
         if (!uploaded.success) {
           clearTimeout(timeout);
           return { success: false, status: uploaded.status, httpStatus: uploaded.httpStatus, uncertain: uploaded.uncertain, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments, uploaded.uncertain ? [matchingDoc] : []) };
