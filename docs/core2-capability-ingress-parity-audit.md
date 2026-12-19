@@ -275,15 +275,15 @@ This crosswalk is generated from the canonical intent registry and the feature c
 ### `privacy.account_management`
 - Intents: `ACCOUNT_MANAGEMENT`
 - Built-in runtime adapter: No — capability remains `DISABLED` until the typed Core task/action route and durable completion/recovery bridge are implemented and tested.
-- New foundation: migration `0078_privacy_account_erasure_jobs.sql` and `src/privacy/accountErasureJobStore.js` provide an encrypted durable tombstone that survives account cleanup. Only an actor hash is stored in clear text; actor identity stays encrypted until the completion notification is acknowledged and the tombstone is purged.
+- New foundation: migration `0078_privacy_account_erasure_jobs.sql`, `src/privacy/accountErasureJobStore.js` and `src/privacy/accountErasureJobProcessor.js` provide an encrypted durable tombstone and deterministic processor that survive account cleanup. Only an actor hash is stored in clear text; actor identity stays encrypted until the completion notification is acknowledged and the tombstone is purged.
 - Expired erasure claims move to `REVIEW_REQUIRED`; they are never automatically replayed because Google revocation or local deletion may already have occurred.
 - Critical lifecycle constraint: `erasePersonalAccount()` currently deletes Core inbound-event, task, approval and execution rows. It must therefore run as a separately queued, post-acknowledgement job, not inside the synchronous Core inbound handler or universal execution adapter. Otherwise the active event/action can delete its own completion record.
-- Not yet implemented: queue consumer, notification retry, typed Core task/action bridge, and end-to-end interruption/recovery tests.
+- The processor retries only the completion notification; it never repeats the destructive erasure just because WhatsApp delivery failed. Expired in-flight erasures move to manual review, not automatic replay. The durable scheduler/queue trigger, outbound WhatsApp transport binding, typed Core task/action bridge, and end-to-end Worker interruption/recovery tests remain outstanding.
 
   - `privacy.account_management` — Personal account deletion and data erasure (PHASE_1_OR_LATER)
     - Legacy modules: `src/privacy/accountErasure.js`, `src/whatsapp/sessionEngine.js`
-    - Core migration foundation: `src/privacy/accountErasureJobStore.js`, `src/core/persistence/encryptedRecord.js`, `migrations/0078_privacy_account_erasure_jobs.sql`
-    - Regression tests: `tests/privacy-account-erasure.test.js`, `tests/privacy-account-erasure-job-store.test.js`
+    - Core migration foundation: `src/privacy/accountErasureJobStore.js`, `src/privacy/accountErasureJobProcessor.js`, `src/core/persistence/encryptedRecord.js`, `migrations/0078_privacy_account_erasure_jobs.sql`
+    - Regression tests: `tests/privacy-account-erasure.test.js`, `tests/privacy-account-erasure-job-store.test.js`, `tests/privacy-account-erasure-job-processor.test.js`
 
 ### `productivity.work_assistant`
 - Intents: `GOOGLE_ACCOUNT_CONNECT`, `GOOGLE_ACCOUNT_STATUS`, `GOOGLE_CALENDAR`, `GOOGLE_DOCS_CREATE`, `GOOGLE_DRIVE`, `GOOGLE_GMAIL_ARCHIVE`, `GOOGLE_GMAIL_READ`, `GOOGLE_GMAIL_REPLY`, `GOOGLE_GMAIL_TRASH`, `WORK_ASSISTANT`
