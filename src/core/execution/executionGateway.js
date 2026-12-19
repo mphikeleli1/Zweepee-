@@ -201,10 +201,13 @@ export async function executeCoreAction({
       execution: result,
       outcome: result?.state === 'SUCCEEDED' && result.evidence?.status === 'REQUEST_CREATED'
         ? 'PAYMENT_REQUEST_CREATED'
-        : result?.state === 'SUCCEEDED' ? 'VERIFIED_SUCCESS' :
+        : result?.state === 'SUCCEEDED' && result.evidence?.status === 'PAYMENT_LINK_CREATED'
+          ? 'PAYMENT_LINK_CREATED'
+          : result?.state === 'SUCCEEDED' ? 'VERIFIED_SUCCESS' :
         result?.state === 'UNKNOWN' ? 'UNCERTAIN_REQUIRES_RECONCILIATION' :
         result?.state === 'FAILED' ? 'FAILED' : 'NOT_VERIFIED',
       completionEvidence: result?.state === 'SUCCEEDED' &&
+        !['REQUEST_CREATED', 'PAYMENT_LINK_CREATED'].includes(result.evidence?.status) &&
         typeof (result.evidence?.reference || result.evidence?.receiptId) === 'string'
         ? issueVerifiedCompletionEvidence({
             kind: 'provider_receipt',
