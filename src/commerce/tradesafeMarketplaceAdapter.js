@@ -124,6 +124,23 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
       for (const key of ['givenName', 'familyName', 'email', 'mobile', 'idNumber', 'idType', 'idCountry']) {
         if (!safeText(user[key], 300)) throw new TypeError('TRADESAFE_USER_' + key.toUpperCase() + '_REQUIRED');
       }
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(user.email) ||
+          !/^\\+?[0-9][0-9\\s()-]{7,24}$/.test(user.mobile) ||
+          !['ID','PASSPORT'].includes(user.idType) || !/^[A-Z]{2,3}$/.test(user.idCountry) ||
+          !/^[A-Za-z0-9/-]{5,40}$/.test(user.idNumber)) {
+        throw new TypeError('TRADESAFE_USER_DETAILS_INVALID');
+      }
+      if (bankAccount && (typeof bankAccount !== 'object' ||
+          !/^[A-Z0-9_]{3,30}$/.test(String(bankAccount.bank || '')) ||
+          !/^[0-9]{6,24}$/.test(String(bankAccount.accountNumber || '')) ||
+          !['CHEQUE','SAVINGS','TRANSMISSION'].includes(bankAccount.accountType))) {
+        throw new TypeError('TRADESAFE_BANK_ACCOUNT_DETAILS_INVALID');
+      }
+      if (organization && (typeof organization !== 'object' ||
+          !safeText(organization.name,160) || !safeText(organization.registrationNumber,80) ||
+          !['PRIVATE','PUBLIC','PARTNERSHIP','TRUST'].includes(organization.type))) {
+        throw new TypeError('TRADESAFE_ORGANIZATION_DETAILS_INVALID');
+      }
       const input = { user, organization, bankAccount, settings };
       const data = await graphql(
         'mutation CreateMarketplaceUserToken { tokenCreate(input: ' + gqlValue(input) + ') { id name reference } }'
