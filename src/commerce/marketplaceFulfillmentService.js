@@ -49,7 +49,8 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       const quoteResult = await transactionStore.getCourierQuote({quoteId});
       if (!quoteResult.ok || quoteResult.quote.expired) return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_EXPIRED' };
       const quote = quoteResult.quote;
-      if (quote.providerId !== deal.transaction.record.courierProviderId ||
+      if (quoteId !== deal.transaction.courierQuoteId ||
+          quote.providerId !== deal.transaction.record.courierProviderId ||
           quote.providerQuoteRef !== deal.transaction.record.courierProviderQuoteRef) {
         return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_MISMATCH' };
       }
@@ -76,12 +77,18 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
 
     async recordTracking({ transactionId, providerEventId, eventType, details = {} } = {}) {
       const normalizedEventType = String(eventType || '').trim().toUpperCase();
+      const deal = await transactionStore.getTransactionForSystem({transactionId});
+      if (!deal.ok) return deal;
+      if (details.providerId && details.providerId !== deal.transaction.record.courierProviderId) {
+        return { ok:false,code:'MARKETPLACE_COURIER_PROVIDER_MISMATCH' };
+      }
+      if (details.bookingId && details.bookingId !== deal.transaction.record.courierBookingId) {
+        return { ok:false,code:'MARKETPLACE_COURIER_BOOKING_MISMATCH' };
+      }
       const event = await transactionStore.recordCourierTrackingEvent({
         transactionId,providerEventId,eventType:normalizedEventType,details
       });
       if (!event.ok) return event;
-      const deal = await transactionStore.getTransactionForSystem({transactionId});
-      if (!deal.ok) return deal;
       const allocationId = deal.transaction.record.tradesafeAllocationId;
       if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
       try {
@@ -93,7 +100,10 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
           const result = await tradeSafe.completeAllocationDelivery(allocationId);
           return { ok:true,providerState:result.state,inspectionManagedBy:'TRADESAFE' };
         }
-        if (['DELIVERY_FAILED','LOST','DAMAGED'].includes(normalizedEventType)) {
+        if (normalizedEventType === 'DELIVERY_FAILED') {
+          return { ok:true,recorded:true,nextAction:'COURIER_FAILURE_REQUIRES_RECONCILIATION' };
+        }
+        if (['LOST','DAMAGED'].includes(normalizedEventType)) {
           const result = await tradeSafe.disputeAllocationDelivery(allocationId);
           return { ok:true,providerState:result.state,disputeManagedBy:'TRADESAFE' };
         }
