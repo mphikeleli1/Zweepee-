@@ -22,6 +22,7 @@ const PERSONAL_MEMORY_SELF_SUBJECTS = new Set([
   'i', "i'm", "i’m", "i've", "i’ve", 'me', 'my', 'mine', 'myself',
   'we', 'us', 'our', 'ours', 'ourselves'
 ]);
+const STRUCTURED_BUSINESS_OPERATIONS = new Set(['CREATE_TRADES_QUOTE']);
 
 
 export function isValidatedInterpretation(value) {
@@ -169,6 +170,10 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
       if (structuredMemoryCategory && !PERSONAL_MEMORY_CATEGORIES.has(entity.value)) {
         return failure('INVALID_PERSONAL_MEMORY_CATEGORY', entity.value);
       }
+      const structuredBusinessOperation = rawTask.intent === 'BUSINESS_HELP' && entity.type === 'business_operation';
+      if (structuredBusinessOperation && !STRUCTURED_BUSINESS_OPERATIONS.has(entity.value)) {
+        return failure('INVALID_BUSINESS_OPERATION', entity.value);
+      }
       if (!validateSpan(entity.evidence, message)) {
         const span = isRecord(entity.evidence) ? entity.evidence : null;
         const offsetsValid = !!span && isInteger(span.start) && isInteger(span.end) &&
@@ -182,7 +187,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
             span.text === message.slice(span.start, span.end)
         });
       }
-      if (!structuredMemoryCategory && entity.value !== entity.evidence.text) return failure('ENTITY_VALUE_NOT_EXACT_EVIDENCE', {
+      if (!structuredMemoryCategory && !structuredBusinessOperation && entity.value !== entity.evidence.text) return failure('ENTITY_VALUE_NOT_EXACT_EVIDENCE', {
         entityIndex: entities.length,
         type: entity.type,
         valueMatchesEvidence: false
