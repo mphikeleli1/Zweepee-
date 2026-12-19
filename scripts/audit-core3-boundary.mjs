@@ -64,7 +64,7 @@ export async function collectCore3BoundaryAudit() {
     journeyUsesVersionCompareAndSwap: journeyStore.includes("expectedVersion") && journeyStore.includes("CORE3_JOURNEY_CONCURRENT_ADVANCE"),
     executorPinsCapabilityVersion: executor.includes("capability.version !== operation.capabilityVersion"),
     executorNeverInterpretsMessages: !executor.includes("interpretInboundMessage"),
-    executorHasSingleRecoveryImplementation: count(executor,/async reconcilePending\\(/g) === 1,
+    executorHasSingleRecoveryImplementation: count(executor,/async reconcilePending\(/g) === 1,
     executorRequiresExplicitNoSideEffectProof: executor.includes("outcome.noSideEffectConfirmed === true"),
     schedulerRequiresExactApprovalForProtectedTasks: scheduler.includes("item.requiresApproval && item.approvalStatus!==\"CONSUMED\""),
     schedulerUsesDurableOutbox: scheduler.includes("executor.dispatchPending"),
