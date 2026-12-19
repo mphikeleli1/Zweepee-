@@ -19,6 +19,7 @@ import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
 import { A2ACommerceEngine } from '../trust/a2aCommerce.js';
 import { P2PCommerceEngine } from '../trust/p2pFeatures.js';
 import { createMarketplaceStore } from '../commerce/marketplaceStore.js';
+import { WhatsAppTransportAdapter } from './transport.js';
 import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
@@ -136,8 +137,9 @@ export class WhatsAppSessionEngine {
     this.aiOptimizer = new AICostCurtailmentEngine(kvCatalog);
     this.a2aEngine = new A2ACommerceEngine();
     this.p2pEngine = new P2PCommerceEngine(db);
-    this.marketplaceStore = db?.prepare && typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string'
+    this.marketplaceStore = db?.prepare && typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string' && env.EXECUTION_DATA_ENCRYPTION_KEY.length >= 32
       ? createMarketplaceStore(db, { encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY }) : null;
+    this.marketplaceTransport = new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API', env);
     this.agentFactory = new AgentFactory(db);
     this.discovery = new NetworkDiscovery();
     this.matchingEngine = new AgentMatchingEngine(this.discovery);
@@ -5624,7 +5626,19 @@ export class WhatsAppSessionEngine {
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
       if (!result?.ok) return { text: 'I could not save that reply. Check that the enquiry belongs to one of your listings.' };
-      return { text: 'Your reply has been saved to the buyer’s mrAI inbox. No payment or transaction has been created.' };
+      let buyerNotified = false;
+      try {
+        if (result.buyerActorId) {
+          await this.marketplaceTransport.sendMessage(result.buyerActorId, {
+            text: 'The seller has replied to your mrAI Marketplace enquiry ' + result.enquiryId +
+              '. Message mrAI and search for the item again to view the response.'
+          });
+          buyerNotified = true;
+        }
+      } catch {}
+      return { text: 'Your reply has been saved.' +
+        (buyerNotified ? ' The buyer has been notified on WhatsApp.' : ' The buyer can see it in their mrAI inbox when they next search.') +
+        ' No payment or transaction has been created.' };
     }
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
@@ -5644,7 +5658,19 @@ export class WhatsAppSessionEngine {
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
       if (!result?.ok) return { text: 'I could not send that enquiry. The listing may have closed or the message could not be saved.' };
-      return { text: 'Your enquiry ' + result.enquiryId + ' has been delivered to the seller\\'s mrAI inbox. No payment or purchase has taken place.' };
+      let sellerNotified = false;
+      try {
+        if (result.sellerActorId) {
+          await this.marketplaceTransport.sendMessage(result.sellerActorId, {
+            text: 'You have a new buyer enquiry on mrAI Marketplace for listing ' + result.listingId +
+              '. Open mrAI and choose Sell an Item to review and reply. Do not request OTPs, passwords or card details.'
+          });
+          sellerNotified = true;
+        }
+      } catch {}
+      return { text: 'Your enquiry ' + result.enquiryId + ' has been saved.' +
+        (sellerNotified ? ' The seller has been notified on WhatsApp.' : ' The seller can see it in their mrAI inbox when they next open the marketplace.') +
+        ' No payment or purchase has taken place.' };
     }
 
     if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
