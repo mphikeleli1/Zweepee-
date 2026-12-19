@@ -120,16 +120,19 @@ export function createCore3Runtime({
 
   async function handle(event, context = {}) {
     if (!validateIdentity(event)) return fail('INBOUND_EVENT_INVALID');
-    const identity = Object.freeze({
+    const messageHash = await sha256(JSON.stringify(event.message));
+    const baseIdentity = {
       actorId: text(event.actorId, 256),
       provider: text(event.provider, 64),
-      eventId: text(event.eventId, 256)
-    });
-    const claim = await ledger.claim(identity);
+      eventId: text(event.eventId, 256),
+      messageHash
+    };
+    const claim = await ledger.claim(baseIdentity);
     if (!claim?.ok) {
       if (claim?.duplicate && claim.result) return { ...claim.result, duplicate: true };
       return fail(claim?.code || 'INBOUND_CLAIM_UNAVAILABLE', { retrySafe: true });
     }
+    const identity = Object.freeze({ ...baseIdentity, claimToken: claim.token });
 
     const messageText = text(event.message.text, 12000);
     const interpretation = await interpreter.interpret(event, {
