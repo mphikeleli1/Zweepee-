@@ -125,6 +125,9 @@ test("Core 3 rejects capability ambiguity and missing authorization ports", () =
   assert.throws(() => new Core3CapabilityRegistry([capability({
     idempotencyMode: "RECONCILE_BEFORE_RETRY", reconcile: undefined
   })]), /CAPABILITY_RECONCILIATION_REQUIRED/);
+  assert.doesNotThrow(() => new Core3CapabilityRegistry([capability({
+    idempotencyMode: "PROVIDER_KEY", reconcile: undefined
+  })]));
 });
 
 test("task dependency validation rejects unknown nodes and cycles", () => {
