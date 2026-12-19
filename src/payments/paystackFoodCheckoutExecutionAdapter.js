@@ -42,7 +42,8 @@ export class PaystackFoodCheckoutExecutionAdapter {
     if (context.action !== 'food.checkout.initialize') {
       throw new Error('PAYSTACK_FOOD_ACTION_NOT_SUPPORTED');
     }
-    const orderId = required(input.orderId, 'Order ID', 100);
+    const orderId = required(input.orderId, 'Order ID', 80);
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(orderId)) throw new TypeError('Invalid food order ID');
     const email = required(input.email, 'Customer email', 254).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new TypeError('A valid customer email is required');
