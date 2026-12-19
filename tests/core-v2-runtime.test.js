@@ -8,7 +8,7 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } }
   });
   assert.equal(typeof runtime.coordinateInbound, 'function');
   assert.equal(typeof runtime.journeyStore.listByActor, 'function');
@@ -45,7 +45,7 @@ test('Core 2.0 rechecks the sender fence immediately before its D1 writes', asyn
     }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } },
     assertWriteOwnership: async () => {
       ownershipChecks += 1;
       throw new Error('SENDER_FENCE_LOST');
@@ -71,7 +71,7 @@ test('Core 2.0 runtime refuses to start without isolated D1 and AI bindings', ()
 test('Core 2.0 exposes built-in merchant discovery as preparation-only and disables unconnected domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } }
   });
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').availability, 'PREPARATION_ONLY');
   assert.equal(runtime.capabilityRegistry.getByIntent('RETAIL_SHOPPING').availability, 'PREPARATION_ONLY');
@@ -92,7 +92,7 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
     async reconcile() { return { ok: true, outcome: 'FOOD_TASK_RECONCILED' }; }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } },
     capabilityAdapters: { 'commerce.food': foodAdapter }
   });
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').availability, 'PREPARATION_ONLY');
@@ -100,15 +100,15 @@ test('Core 2.0 enables a non-employment capability only when its exact adapter i
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').supportedIntents, ['FOOD_GROCERY_ORDER']);
   assert.equal(runtime.capabilityRegistry.getByIntent('FOOD_GROCERY_ORDER').supportedIntents.includes('RETAIL_SHOPPING'), false);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } },
     capabilityAdapters: { 'commerce.unknown': foodAdapter }
   }), /Unknown Core 2.0 capability adapter/);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } },
     capabilityAdapters: { 'commerce.food': { capabilityId: 'commerce.food', async start() {}, async advance() {} } }
   }), /exact supportedIntents allowlist/);
   assert.throws(() => createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } },
     capabilityAdapters: { 'commerce.food': {
       capabilityId: 'commerce.food',
       async start() {}, async advance() {}, async reconcile() {}
@@ -136,7 +136,7 @@ test('Core 2.0 exposes a read-only legacy state reader without replacing legacy 
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } }
   });
   const snapshot = await runtime.legacyStateReader.readSnapshot('+27 82 123 4567');
   assert.equal(snapshot.ok, true);
@@ -166,7 +166,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { DB: db, EXECUTION_DATA_ENCRYPTION_KEY: 'core-test-encryption-key-32-bytes-minimum', AI: { async run() { return { response: '{}' }; } } }
   });
   const inventory = await runtime.inspectLegacyState('+27 82 123 4567');
   assert.equal(inventory.ok, true);
