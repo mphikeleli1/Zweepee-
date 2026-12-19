@@ -545,7 +545,7 @@ const worker = {
     // signed-by-secret provider state into the marketplace transaction record;
     // it never receives, stores or moves customer funds.
     if (path === '/api/v1/marketplace/tradesafe/callback' && method === 'POST') {
-      const suppliedSecret = url.searchParams.get('secret') || request.headers.get('x-tradesafe-webhook-secret') || '';
+      const suppliedSecret = request.headers.get('x-tradesafe-webhook-secret') || '';
       if (!verifyTradeSafeCallbackSecret(env?.TRADESAFE_WEBHOOK_SECRET, suppliedSecret)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
