@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { PaystackFoodCheckoutExecutionAdapter } from '../src/payments/paystackFoodCheckoutExecutionAdapter.js';
 import { ConnectorRegistry, ExecutionService, MemoryExecutionStore } from '../src/execution/index.js';
 import { prepareCoreAction, executeCoreAction } from '../src/core/execution/executionGateway.js';
+import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 
 function foodDb({ status = 'ACCEPTED_BY_RESTAURANT', paymentStatus = 'NOT_STARTED',
   initState = 'NOT_STARTED', gatewaySave = true } = {}) {
@@ -145,4 +146,19 @@ test('ambiguous Paystack initialization is quarantined and never retried by the 
   await assert.rejects(adapter.execute(prepared.operation),/PAYSTACK_FOOD_INITIALIZATION_OUTCOME_UNCERTAIN/);
   assert.equal(db.order.payment_initialization_state,'UNCERTAIN');
   assert.equal(gateway.calls.length,1);
+});
+
+test('universal Core execution runtime registers food checkout only with Paystack, courier and encryption configuration',()=>{
+  const db={prepare(){return {};},batch(){return Promise.resolve([]);}};
+  const disabled=createUniversalExecutionRuntime({DB:db,EXECUTION_DATA_ENCRYPTION_KEY:'x'.repeat(40)});
+  assert.equal(disabled.registry.list().some(item=>item.provider==='paystack-food'),false);
+  const enabled=createUniversalExecutionRuntime({
+    DB:db,EXECUTION_DATA_ENCRYPTION_KEY:'x'.repeat(40),
+    PAYSTACK_SECRET_KEY:'sk_live_test_secret',
+    PAYSTACK_FOOD_COURIER_SUBACCOUNT_CODE:'ACCT_COURIER123'
+  });
+  assert.deepEqual(enabled.registry.list().find(item=>item.provider==='paystack-food'),{
+    provider:'paystack-food',domains:['commerce']
+  });
+  assert.ok(enabled.paystackFoodCheckout);
 });
