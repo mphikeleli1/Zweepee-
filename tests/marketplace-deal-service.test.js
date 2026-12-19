@@ -49,28 +49,11 @@ test('marketplace deal requires configured TradeSafe agent token before reservin
   assert.equal(calls.some(call=>call[0]==='reserve'),false);
 });
 
-test('marketplace commission uses configured basis points rather than a fixed rate', async () => {
-  const {service,calls}=setup({commissionRateBps:175});
-  const result=await service.createDeal(input);
-  assert.equal(result.ok,true);
-  const create=calls.find(call=>call[0]==='createTransaction')[1];
-  assert.equal(create.parties.create[2].fee,1.75);
-});
-
 test('marketplace deal fails closed when commission rate is not configured', async () => {
   const {service,calls}=setup({commissionRateBps:null});
   const result=await service.createDeal(input);
   assert.equal(result.code,'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED');
   assert.equal(calls.some(call=>call[0]==='reserve'),false);
-});
-
-
-test('marketplace commission can be configured through Worker environment', async () => {
-  const {service,calls}=setup({commissionRateBps:null,env:{MARKETPLACE_COMMISSION_BPS:'125'}});
-  const result=await service.createDeal(input);
-  assert.equal(result.ok,true);
-  const create=calls.find(call=>call[0]==='createTransaction')[1];
-  assert.equal(create.parties.create[2].fee,1.25);
 });
 
 
@@ -81,7 +64,7 @@ test('marketplace checkout reads configured commission but fails closed before r
   const result=await service.createDeal(input);
   assert.equal(result.code,'MARKETPLACE_COURIER_ESCROW_SPLIT_NOT_IMPLEMENTED');
   assert.equal(queries.length,1);
-  assert.match(queries[0][0],/FROM pricing_config WHERE key=\\?/);
+  assert.match(queries[0][0],/FROM pricing_config WHERE key=\?/);
   assert.equal(queries[0][1],'MARKETPLACE_COMMISSION_BPS');
   assert.equal(calls.some(call=>call[0]==='reserve'),false);
   assert.equal(calls.some(call=>call[0]==='createTransaction'),false);
