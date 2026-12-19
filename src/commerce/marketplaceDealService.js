@@ -1,0 +1,109 @@
+/**
+ * Creates the one and only marketplace escrow through TradeSafe.
+ * mrAI stores references and workflow evidence; it never holds customer funds.
+ *
+ * Delivery economics: the TradeSafe AGENT fee is the full customer courier
+ * charge. mrAI pays the courier's base invoice from that allocation and
+ * retains only the 20% courier markup. No product-sale commission is charged.
+ */
+const validActor = value => typeof value === 'string' && value.trim().length >= 5 && value.length <= 160;
+const validMoney = value => Number.isSafeInteger(value) && value > 0 && value <= 1000000000000;
+const validTransactionId = value => typeof value === 'string' && /^MPT-[A-Za-z0-9-]{12,80}$/.test(value);
+
+export function createMarketplaceDealService({ transactionStore, tradeSafe, agentTokenId } = {}) {
+  if (!transactionStore?.getTradeSafeDealPreparation ||
+      !transactionStore?.reserveListingForDeal ||
+      !transactionStore?.releaseListingReservation ||
+      !transactionStore?.createDeal ||
+      !tradeSafe?.createTransaction || !tradeSafe?.createCheckoutLink || !tradeSafe?.getTransaction) {
+    throw new TypeError('MARKETPLACE_DEAL_SERVICE_DEPENDENCIES_REQUIRED');
+  }
+
+  return Object.freeze({
+    async createDeal({ listingId,buyerActorId,salePriceCents,quoteId,inspectionDays=3,
+      fulfilmentDetails={},inboundEventId=null,transactionId } = {}) {
+      if (!validActor(buyerActorId) || typeof listingId !== 'string' ||
+          !validMoney(salePriceCents) || typeof quoteId !== 'string' ||
+          !Number.isInteger(inspectionDays) || inspectionDays < 1 || inspectionDays > 30 ||
+          !validTransactionId(transactionId) ||
+          !fulfilmentDetails?.pickupLocation || !fulfilmentDetails?.dropoffLocation ||
+          !Array.isArray(fulfilmentDetails?.items) || !fulfilmentDetails.items.length) {
+        return {ok:false,code:'MARKETPLACE_DEAL_INPUT_INVALID'};
+      }
+      if (typeof agentTokenId !== 'string' || !agentTokenId.trim()) {
+        return {ok:false,code:'TRADESAFE_MARKETPLACE_AGENT_TOKEN_NOT_CONFIGURED'};
+      }
+
+      const prepared = await transactionStore.getTradeSafeDealPreparation({
+        listingId,buyerActorId,salePriceCents,quoteId
+      });
+      if (!prepared.ok) return prepared;
+      const reservation = await transactionStore.reserveListingForDeal({
+        listingId,buyerActorId,transactionId,ttlMs:7*86400000
+      });
+      if (!reservation.ok) return reservation;
+      if (reservation.replay) {
+        return {ok:false,code:'MARKETPLACE_DEAL_SETUP_REQUIRES_RECONCILIATION',
+          transactionId,providerTransactionId:reservation.providerTransactionId || null};
+      }
+
+      const title = prepared.listing.title.slice(0,160);
+      const description = 'mrAI Marketplace sale. Approved courier delivery only. ' +
+        'Buyer inspection period: '+inspectionDays+' day(s). ' +
+        'Courier delivery is coordinated by mrAI; personal collection is not supported.';
+      let providerTransaction;
+      try {
+        providerTransaction = await tradeSafe.createTransaction({
+          title,description,industry:'GENERAL_GOODS_SERVICES',currency:'ZAR',
+          workflow:'STANDARD',reference:transactionId,feeAllocation:'BUYER',
+          allocations:{create:[{
+            title,description:'Sale proceeds payable to seller after buyer acceptance.',
+            value:salePriceCents/100,daysToDeliver:7,daysToInspect:inspectionDays
+          }]},
+          parties:{create:[
+            {token:prepared.buyerTokenId,role:'BUYER'},
+            {token:prepared.sellerTokenId,role:'SELLER'},
+            {token:agentTokenId,role:'AGENT',fee:prepared.quote.customerPriceCents/100,
+              feeType:'FIXED',feeAllocation:'BUYER'}
+          ]}
+        });
+      } catch {
+        // A network timeout may happen after TradeSafe created the transaction.
+        // Keep the listing reserved; never risk a second escrow for the same item.
+        return {ok:false,code:'TRADESAFE_CREATE_OUTCOME_UNCERTAIN',transactionId,
+          listingReserved:true,manualReconciliationRequired:true};
+      }
+
+      let paymentUrl, providerRecord;
+      try {
+        paymentUrl = await tradeSafe.createCheckoutLink(providerTransaction.id);
+        providerRecord = await tradeSafe.getTransaction(providerTransaction.id);
+      } catch {
+        return {ok:false,code:'TRADESAFE_CHECKOUT_RECONCILIATION_REQUIRED',transactionId,
+          providerTransactionId:providerTransaction.id,listingReserved:true,
+          manualReconciliationRequired:true};
+      }
+      const allocations = Array.isArray(providerRecord?.allocations) ? providerRecord.allocations : [];
+      if (allocations.length !== 1 || typeof allocations[0]?.id !== 'string' ||
+          !Number.isFinite(Number(allocations[0]?.value)) ||
+          Math.round(Number(allocations[0].value)*100) !== salePriceCents) {
+        return {ok:false,code:'TRADESAFE_ALLOCATION_RECONCILIATION_REQUIRED',transactionId,
+          providerTransactionId:providerTransaction.id,listingReserved:true,
+          manualReconciliationRequired:true};
+      }
+
+      const saved = await transactionStore.createDeal({
+        listingId,buyerActorId,salePriceCents,quoteId,inspectionDays,
+        tradesafeTransactionId:providerTransaction.id,tradesafeAllocationId:allocations[0].id,
+        tradesafeReference:providerTransaction.reference || transactionId,paymentUrl,
+        fulfilmentDetails,inboundEventId,transactionId
+      });
+      if (!saved.ok) {
+        return {ok:false,code:'MARKETPLACE_LOCAL_ESCROW_RECONCILIATION_REQUIRED',transactionId,
+          providerTransactionId:providerTransaction.id,listingReserved:true,
+          manualReconciliationRequired:true};
+      }
+      return saved;
+    }
+  });
+}
