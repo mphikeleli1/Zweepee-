@@ -88,11 +88,13 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     }
     const sealed = await sealPlan(decrypted);
     if (sealed.hash !== row.plan_hash) throw new Error("CORE3_PLAN_HASH_VERIFICATION_FAILED");
-    const taskRows = await db.prepare(`SELECT actor_id,task_id,task_hash,task_order FROM core_v3_plan_tasks
+    const taskRows = await db.prepare(`SELECT actor_id,task_id,task_hash,task_order,capability_id,capability_version,intent,requires_approval FROM core_v3_plan_tasks
       WHERE provider=? AND message_id=? ORDER BY task_order ASC`).bind(event.provider,event.eventId).all();
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
     const expected = decrypted.tasks.map(async (task, index) => ({
-      taskId: task.taskId, taskHash: await sha256Hex(task), taskOrder: index
+      taskId: task.taskId, taskHash: await sha256Hex(task), taskOrder: index,
+      capabilityId: task.capability.id, capabilityVersion: task.capability.version,
+      intent: task.intent, requiresApproval: task.requiresApproval ? 1 : 0
     }));
     const expectedRows = await Promise.all(expected);
     const actualRows = taskRows.results || [];
@@ -100,7 +102,11 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       actualRows[index]?.actor_id !== actorDigest ||
       actualRows[index]?.task_id !== item.taskId ||
       actualRows[index]?.task_hash !== item.taskHash ||
-      Number(actualRows[index]?.task_order) !== item.taskOrder
+      Number(actualRows[index]?.task_order) !== item.taskOrder ||
+      actualRows[index]?.capability_id !== item.capabilityId ||
+      actualRows[index]?.capability_version !== item.capabilityVersion ||
+      actualRows[index]?.intent !== item.intent ||
+      Number(actualRows[index]?.requires_approval) !== item.requiresApproval
     )) throw new Error("CORE3_PLAN_TASK_INTEGRITY_FAILED");
     return {
       planHash: row.plan_hash,
@@ -152,7 +158,10 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       if (typeof encryptedTask !== "string" || !encryptedTask.startsWith("enc:v1:")) {
         throw new Error("CORE3_TASK_ENCRYPTION_FAILED");
       }
-      expectedTasks.push({ taskId: task.taskId, taskHash, taskOrder: index });
+      expectedTasks.push({ taskId: task.taskId, taskHash, taskOrder: index,
+        actorId: actorDigest, capabilityId: task.capability.id,
+        capabilityVersion: task.capability.version, intent: task.intent,
+        requiresApproval: task.requiresApproval ? 1 : 0 });
       statements.push(db.prepare(`INSERT OR IGNORE INTO core_v3_plan_tasks
         (provider,message_id,actor_id,task_id,task_order,capability_id,capability_version,
          intent,task_hash,requires_approval,status,task_json,created_at,updated_at)
@@ -172,13 +181,18 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     if (persisted?.plan_hash !== durablePlan.planHash || persisted?.actor_id !== actorDigest) {
       throw new Error("CORE3_PLAN_PERSISTENCE_NOT_CONFIRMED");
     }
-    const rows = await db.prepare(`SELECT task_id,task_hash,task_order FROM core_v3_plan_tasks
+    const rows = await db.prepare(`SELECT actor_id,task_id,task_hash,task_order,capability_id,capability_version,intent,requires_approval FROM core_v3_plan_tasks
       WHERE provider=? AND message_id=? ORDER BY task_order ASC`).bind(event.provider,event.eventId).all();
     const actualTasks = rows.results || [];
     if (actualTasks.length !== expectedTasks.length || expectedTasks.some((expected, index) =>
       actualTasks[index]?.task_id !== expected.taskId ||
+      actualTasks[index]?.actor_id !== expected.actorId ||
       actualTasks[index]?.task_hash !== expected.taskHash ||
-      Number(actualTasks[index]?.task_order) !== expected.taskOrder
+      Number(actualTasks[index]?.task_order) !== expected.taskOrder ||
+      actualTasks[index]?.capability_id !== expected.capabilityId ||
+      actualTasks[index]?.capability_version !== expected.capabilityVersion ||
+      actualTasks[index]?.intent !== expected.intent ||
+      Number(actualTasks[index]?.requires_approval) !== expected.requiresApproval
     )) throw new Error("CORE3_PLAN_TASK_SET_INCOMPLETE");
     return { planHash: persisted.plan_hash, status: persisted.status };
   }
