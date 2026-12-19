@@ -51,7 +51,7 @@ export function createCore3OutboundStore(db, {
     if (typeof encrypted !== "string" || !encrypted.startsWith("enc:v1:")) {
       throw new Error("CORE3_OUTBOUND_ENCRYPTION_FAILED");
     }
-    await db.prepare(`INSERT OR IGNORE INTO core_v3_outbound_messages
+    const inserted = await db.prepare(`INSERT OR IGNORE INTO core_v3_outbound_messages
       (provider,message_id,actor_id,payload_hash,payload_json,status,created_at,updated_at)
       SELECT ?,?,?,?,?, 'PENDING',?,?
       WHERE EXISTS (SELECT 1 FROM whatsapp_inbound_events
@@ -63,7 +63,7 @@ export function createCore3OutboundStore(db, {
     if (!row || row.actor_id !== actorDigest || row.payload_hash !== payloadHash) {
       throw new Error("CORE3_OUTBOUND_PERSISTENCE_CONFLICT");
     }
-    return { status: row.status, replay: row.status !== "PENDING" };
+    return { status: row.status, replay: Number(inserted?.meta?.changes || 0) !== 1 };
   }
 
   async function claim({ provider, eventId, actorId }) {
@@ -128,7 +128,7 @@ export function createCore3OutboundStore(db, {
     return { status:"UNCERTAIN" };
   }
 
-  // Only call this after the provider explicitly confirms that no message was sent.
+  async function quarantineExpiredClaims() {\n    const timestamp = now();\n    const result = await db.prepare(`UPDATE core_v3_outbound_messages\n      SET status='UNCERTAIN',last_error_code='OUTBOUND_SEND_LEASE_EXPIRED',updated_at=?,lease_token=NULL,lease_expires_at=NULL\n      WHERE status='SENDING' AND lease_expires_at<=?`)\n      .bind(timestamp,timestamp).run();\n    return { quarantined: Number(result?.meta?.changes || 0) };\n  }\n\n  // Only call this after the provider explicitly confirms that no message was sent.
   async function requeueAfterConfirmedNoSend({ provider,eventId,actorId,token }) {
     if (!PROVIDERS.has(provider) || !safeId(eventId) || !safeId(actorId) || !safeId(token)) {
       throw new Error("CORE3_OUTBOUND_REQUEUE_INPUT_INVALID");
@@ -142,5 +142,5 @@ export function createCore3OutboundStore(db, {
     return { status:"PENDING" };
   }
 
-  return Object.freeze({ enqueue,claim,markSent,markUncertain,requeueAfterConfirmedNoSend });
+  return Object.freeze({ enqueue,claim,markSent,markUncertain,requeueAfterConfirmedNoSend,quarantineExpiredClaims });
 }
