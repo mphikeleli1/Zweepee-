@@ -34,6 +34,20 @@ export function createD1ProjectWorkspaceAuthority(db) {
         return { ok: false, code: 'PROJECT_WORKSPACE_BINDING_NOT_AUTHORIZED' };
       }
 
+      // A workspace ID alone is not proof of ownership. Bind only a workspace
+      // whose existing project records all belong to the authorising actor.
+      const ownership = await db.prepare(`
+        SELECT COUNT(*) AS project_count,
+               COUNT(DISTINCT owner_actor_id) AS owner_count,
+               MIN(owner_actor_id) AS owner_actor_id
+        FROM core_v2_projects WHERE workspace_id = ?
+      `).bind(workspaceId).first();
+      if (Number(ownership?.project_count || 0) < 1 ||
+          Number(ownership?.owner_count || 0) !== 1 ||
+          ownership?.owner_actor_id !== actorId) {
+        return { ok: false, code: 'PROJECT_WORKSPACE_OWNER_MISMATCH' };
+      }
+
       if (businessId !== null) {
         const business = await db.prepare(`
           SELECT business_id FROM core_v2_businesses
