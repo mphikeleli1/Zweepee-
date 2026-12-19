@@ -202,3 +202,22 @@ test('declining personal memory keeps records off while allowing PIN protection'
   assert.equal(db.writes.some(item => item.sql.includes('INSERT INTO mrai_memory_consents')), false);
   assert.ok(state.values.get('vault_security').pinHash);
 });
+
+
+test('personal vault requires explicit confirmation before deleting all records', async () => {
+  const state = makeVaultState();
+  const durable = new UserPassportDO(state, {
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789',
+    DB: makeMemoryDb()
+  });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'accept_memory_consent' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719', ownerId: '27820000000' });
+
+  const response = await vaultRequest(durable, '/vault/memory', 'POST', {
+    action: 'forget_all', ownerId: '27820000000', pin: '482719', confirm: false
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, 'EXPLICIT_CONFIRMATION_REQUIRED');
+});
