@@ -62,6 +62,8 @@ export async function collectCore3BoundaryAudit() {
     executorNeverInterpretsMessages: !executor.includes("interpretInboundMessage"),
     schedulerRequiresExactApprovalForProtectedTasks: scheduler.includes("item.requiresApproval && item.approvalStatus!==\"CONSUMED\""),
     schedulerUsesDurableOutbox: scheduler.includes("executor.dispatchPending"),
+    schedulerScopesLiveRequests: scheduler.includes("store.listRunnableTasks(limit,scope)") &&
+      executor.includes("store.listPreparedOperations(limit,scope)"),
     manifestMapsAllCanonicalIntents: manifest.includes("validateCore3IntentManifest")
   };
 
