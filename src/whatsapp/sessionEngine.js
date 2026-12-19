@@ -5669,11 +5669,16 @@ export class WhatsAppSessionEngine {
       session.marketplaceManageListingId = value;
       session.step = 'AWAITING_P2P_LISTING_STATUS';
       await this.saveSession(waId, session);
-      return { text: 'What should happen to this listing? Reply SOLD, WITHDRAWN, ACTIVE to republish it, or PROMOTE for paid visibility.' };
+      return { text: 'What should happen to this listing? Reply EDIT, SOLD, WITHDRAWN, ACTIVE to republish it, or PROMOTE for paid visibility.' };
     }
 
     if (session.step === 'AWAITING_P2P_LISTING_STATUS') {
       const status = String(text || '').trim().toUpperCase();
+      if (status==='EDIT') {
+        session.step='AWAITING_P2P_LISTING_EDIT_FIELD';
+        await this.saveSession(waId,session);
+        return {text:'Which listing detail should I change? Reply TITLE, CATEGORY, CONDITION, PRICE, SUBURB, CITY, PROVINCE or DESCRIPTION.'};
+      }
       if (status==='PROMOTE') {
         session.marketplacePromotionListingId=session.marketplaceManageListingId;
         delete session.marketplaceManageListingId;
@@ -5690,6 +5695,40 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       if (!result?.ok) return { text: 'I could not update that listing. Check that it belongs to you.' };
       return { text: 'Your listing status is now ' + status + '.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_LISTING_EDIT_FIELD') {
+      const field=String(text||'').trim().toUpperCase();
+      const fields={TITLE:'title',CATEGORY:'category',CONDITION:'condition',PRICE:'priceCents',
+        SUBURB:'suburb',CITY:'city',PROVINCE:'province',DESCRIPTION:'description'};
+      if (!fields[field]) return {text:'Choose TITLE, CATEGORY, CONDITION, PRICE, SUBURB, CITY, PROVINCE or DESCRIPTION.'};
+      session.marketplaceListingEditField=fields[field];
+      session.step='AWAITING_P2P_LISTING_EDIT_VALUE';
+      await this.saveSession(waId,session);
+      return {text:field==='PRICE'?'What is the new total item price in rand?': 'Send the new '+field.toLowerCase()+'. Do not include phone numbers, email addresses or external contact details.'};
+    }
+
+    if (session.step === 'AWAITING_P2P_LISTING_EDIT_VALUE') {
+      const field=session.marketplaceListingEditField;
+      let value=text;
+      if (field==='priceCents') {
+        const amount=String(text||'').trim().replace(/^R\s*/i,'').replace(/,/g,'');
+        if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount)<=0 || !Number.isSafeInteger(Math.round(Number(amount)*100))) {
+          return {text:'Enter a valid price in rand, for example 1250 or 1250.50.'};
+        }
+        value=Math.round(Number(amount)*100);
+      }
+      const result=await this.marketplaceStore?.updateListingDetails({
+        actorId:waId,listingId:session.marketplaceManageListingId,field,value
+      });
+      delete session.marketplaceManageListingId;
+      delete session.marketplaceListingEditField;
+      session.step='STATE_IDLE';
+      await this.saveSession(waId,session);
+      if (!result?.ok) return {text:result?.code==='MARKETPLACE_CONTACT_DETAILS_BLOCKED'
+        ? 'That edit contains contact details. Keep all communication and payments inside mrAI.'
+        : 'I could not update that listing ('+(result?.code||'MARKETPLACE_UNAVAILABLE')+'). It has not been changed.'};
+      return {text:'Your listing '+field+' has been updated successfully.'};
     }
 
     if (session.step === 'AWAITING_P2P_PROMOTION_TYPE') {
