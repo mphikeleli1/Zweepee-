@@ -4638,6 +4638,40 @@ const worker = {
       }
 
       try {
+      // Marketplace promotion activation uses the same verified Paystack
+      // signature and idempotency lock. No browser or WhatsApp claim can activate it.
+      if (typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string' &&
+          env.EXECUTION_DATA_ENCRYPTION_KEY.length >= 32 && String(payload.data.currency).toUpperCase() === 'ZAR') {
+        const marketplacePromotions = createMarketplaceStore(env.DB,{
+          encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+        });
+        const promotionResult = await marketplacePromotions.activatePromotionFromVerifiedPayment({
+          provider:'PAYSTACK',paymentEventId:String(eventId),paymentReference:String(txId),amountCents
+        });
+        if (promotionResult.ok) {
+          await idempotency.complete(`paystack_${eventId}`,{
+            processed:true,marketplacePromotionActivated:true,promotionId:promotionResult.promotionId
+          });
+          return new Response(JSON.stringify({
+            status:'marketplace_promotion_activated',promotionId:promotionResult.promotionId
+          }),{status:200,headers:{'Content-Type':'application/json'}});
+        }
+        if (promotionResult.code !== 'MARKETPLACE_PROMOTION_NOT_FOUND') {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider,provider_event_id,payment_reference,amount_cents,currency,status,received_at,resolution_note)
+            VALUES ('PAYSTACK',?,?,?,'ZAR','NEEDS_RECONCILIATION',?,?)
+            ON CONFLICT(provider,provider_event_id) DO NOTHING`)
+            .bind(String(eventId),String(txId),amountCents,Date.now(),
+              'Marketplace promotion payment could not be activated: '+String(promotionResult.code || 'unknown')).run();
+          await idempotency.complete(`paystack_${eventId}`,{
+            processed:false,reconciliationRequired:true,reason:promotionResult.code
+          });
+          return new Response(JSON.stringify({
+            status:'accepted',paymentRecorded:false,reconciliationRequired:true,reason:promotionResult.code
+          }),{status:202,headers:{'Content-Type':'application/json'}});
+        }
+      }
+
       // Restaurant payments are matched to the persisted order and exact total.
       // Paystack's signed charge.success event is the payment evidence; no
       // generic ledger split or caller-supplied amount is trusted.
