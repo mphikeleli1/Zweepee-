@@ -110,12 +110,17 @@ export function buildEconomicEvidenceProfile(memories = []) {
     .map(memory => memory?.attributes?.economicEvent)
     .filter(event => event && EVENT_TYPES.has(event.eventType));
   const counts = {};
+  const monthsByType = {};
   const totalsByTypeAndCurrency = {};
   const verifiedObligations = [];
   let providerConfirmedCount = 0;
   let userDeclaredCount = 0;
   for (const event of events) {
     counts[event.eventType] = (counts[event.eventType] || 0) + 1;
+    const date = new Date(event.occurredAt);
+    const month = date.getUTCFullYear() + '-' + String(date.getUTCMonth() + 1).padStart(2, '0');
+    if (!monthsByType[event.eventType]) monthsByType[event.eventType] = new Set();
+    monthsByType[event.eventType].add(month);
     const key = event.eventType + ':' + event.currency;
     totalsByTypeAndCurrency[key] = (totalsByTypeAndCurrency[key] || 0) + event.amountMinor;
     if (event.evidenceStatus === 'PROVIDER_CONFIRMED') providerConfirmedCount++;
@@ -135,6 +140,7 @@ export function buildEconomicEvidenceProfile(memories = []) {
   return {
     eventCount: events.length,
     counts,
+    activeMonthsByType: Object.fromEntries(Object.entries(monthsByType).map(([type, months]) => [type, months.size])),
     totalsMinorByTypeAndCurrency: totalsByTypeAndCurrency,
     providerConfirmedCount,
     userDeclaredCount,
