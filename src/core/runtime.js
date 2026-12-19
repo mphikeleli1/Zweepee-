@@ -218,6 +218,17 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     adapterId: 'core.guided-work-assistant.v1',
     preparationKind: 'GUIDED_WORK_ASSISTANT_PREPARATION'
   });
+  // Marketplace seller and buyer requests are prepared in encrypted Core journeys.
+  // Live publication, listing search, seller contact and transactions await a real marketplace service.
+  const marketplacePreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'commerce.marketplace',
+    intentGuideMap: {
+      SELL_ITEM: 'MARKETPLACE_SELL',
+      BUY_USED_ITEM: 'MARKETPLACE_BUY'
+    },
+    adapterId: 'core.guided-marketplace.v1',
+    preparationKind: 'MARKETPLACE_REQUEST_PREPARATION'
+  });
   // Delivery requests are enabled for safe, encrypted preparation now. Live
   // quotes, payment, courier booking and tracking remain unavailable until a
   // real provider is connected and its end-to-end contract is verified.
@@ -248,7 +259,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'employment.cv': employment,
     'commerce.food': publicFoodDiscovery,
     'commerce.retail': publicRetailDiscovery,
+    'commerce.marketplace': marketplacePreparation,
     'commerce.delivery': courierDeliveryPreparation,
+    'commerce.marketplace': marketplacePreparation,
     'commerce.delivery': courierDeliveryPreparation,
     'business.administration': businessBackOffice,
     'profile.personal_details': personalProfileRead,
@@ -651,7 +664,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters,
         journeyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveBusinessTradesQuoteAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-work-assistant.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-courier-delivery.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveBusinessTradesQuoteAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-work-assistant.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-courier-delivery.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-marketplace.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, now } = {}) {
