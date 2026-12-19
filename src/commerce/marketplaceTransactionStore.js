@@ -107,12 +107,14 @@ export function createMarketplaceTransactionStore(db, {
     },
 
     async saveCourierQuote({ providerId, providerName, providerQuoteRef, basePriceCents, serviceLevel,
-      etaMinutes = null, expiresAt, quoteDetails = {} } = {}) {
+      etaMinutes = null, expiresAt, quoteDetails = {}, insuredValueCents = null } = {}) {
       const provider = clean(providerId,100), name = clean(providerName,120), ref = clean(providerQuoteRef,180);
       const service = clean(serviceLevel || 'STANDARD',60);
       if (!provider || !name || !ref || !validMoney(basePriceCents) ||
           !Number.isSafeInteger(expiresAt) || expiresAt <= now() ||
-          (etaMinutes !== null && (!Number.isInteger(etaMinutes) || etaMinutes < 1))) {
+          (etaMinutes !== null && (!Number.isInteger(etaMinutes) || etaMinutes < 1)) ||
+          quoteDetails?.insuranceIncluded !== true || !validMoney(insuredValueCents) ||
+          !Number.isSafeInteger(quoteDetails?.insuranceCoverageCents) || quoteDetails.insuranceCoverageCents < insuredValueCents) {
         return fail('MARKETPLACE_COURIER_QUOTE_INVALID');
       }
       const markupCents = Math.round(basePriceCents * 0.20);
@@ -134,12 +136,15 @@ export function createMarketplaceTransactionStore(db, {
     },
 
     async createDeal({ listingId, buyerActorId, salePriceCents, quoteId, inspectionDays = 3,
-      tradesafeTransactionId, tradesafeReference = null, paymentUrl, inboundEventId = null } = {}) {
+      tradesafeTransactionId, tradesafeAllocationId, tradesafeReference = null, paymentUrl,
+      fulfilmentDetails = {}, inboundEventId = null } = {}) {
       if (!validActor(buyerActorId) || typeof listingId !== 'string' || !validMoney(salePriceCents) ||
           typeof quoteId !== 'string' || !Number.isInteger(inspectionDays) ||
           inspectionDays < 1 || inspectionDays > 30 ||
           typeof tradesafeTransactionId !== 'string' || !tradesafeTransactionId.trim() ||
-          !safeTradeSafeUrl(paymentUrl)) return fail('MARKETPLACE_DEAL_INPUT_INVALID');
+          typeof tradesafeAllocationId !== 'string' || !tradesafeAllocationId.trim() ||
+          !safeTradeSafeUrl(paymentUrl) || !fulfilmentDetails?.pickupLocation ||
+          !fulfilmentDetails?.dropoffLocation || !Array.isArray(fulfilmentDetails?.items) || !fulfilmentDetails.items.length) return fail('MARKETPLACE_DEAL_INPUT_INVALID');
       const buyerHash = await actorHash(buyerActorId,encryptionSecret);
       if (inboundEventId !== null && (typeof inboundEventId !== 'string' || !inboundEventId.trim() || inboundEventId.length > 200)) {
         return fail('MARKETPLACE_DEAL_IDEMPOTENCY_KEY_INVALID');
@@ -177,7 +182,8 @@ export function createMarketplaceTransactionStore(db, {
         if (!validActor(sellerRecord?.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
         const record = await seal({
           buyerActorId, sellerActorId:sellerRecord.actorId, listingTitle:listing.title,
-          paymentUrl, tradesafeReference, courierProviderId:quote.provider_id,
+          paymentUrl, tradesafeReference, tradesafeAllocationId,
+          fulfilmentDetails, courierProviderId:quote.provider_id,
           courierProviderName:quote.provider_name, courierProviderQuoteRef:quote.provider_quote_ref
         },encryptionSecret,'marketplace:transaction:'+transactionId);
         if (!record) return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
@@ -208,6 +214,71 @@ export function createMarketplaceTransactionStore(db, {
           courierMarkupCents:quote.markup_cents, courierTotalCents:quote.customer_price_cents,
           inspectionDays, paymentUrl, chatExpiresAt, chatPurgeAt };
       } catch { return fail('MARKETPLACE_DEAL_SAVE_FAILED'); }
+    },
+
+    async getCourierQuote({ quoteId } = {}) {
+      if (typeof quoteId !== 'string') return fail('MARKETPLACE_COURIER_QUOTE_ID_REQUIRED');
+      try {
+        const row = await db.prepare('SELECT * FROM marketplace_courier_quotes WHERE quote_id=? LIMIT 1')
+          .bind(quoteId).first();
+        if (!row) return fail('MARKETPLACE_COURIER_QUOTE_NOT_FOUND');
+        const details = await unseal(row.quote_json,encryptionSecret,'marketplace:quote:'+quoteId);
+        if (!details) return fail('MARKETPLACE_COURIER_QUOTE_DECRYPTION_FAILED');
+        return { ok:true, quote:{ quoteId:row.quote_id, providerId:row.provider_id,
+          providerName:row.provider_name, providerQuoteRef:row.provider_quote_ref,
+          basePriceCents:row.base_price_cents, markupCents:row.markup_cents,
+          customerPriceCents:row.customer_price_cents, expiresAt:row.expires_at,
+          details, expired:row.expires_at<=now() } };
+      } catch { return fail('MARKETPLACE_COURIER_QUOTE_READ_FAILED'); }
+    },
+
+    async getTransactionForActor({ transactionId, actorId } = {}) {
+      if (typeof transactionId !== 'string' || !validActor(actorId)) return fail('MARKETPLACE_TRANSACTION_LOOKUP_INVALID');
+      const actor = await actorHash(actorId,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT * FROM marketplace_transactions
+          WHERE transaction_id=? AND (buyer_hash=? OR seller_hash=?) LIMIT 1`)
+          .bind(transactionId,actor,actor).first();
+        if (!row) return fail('MARKETPLACE_TRANSACTION_NOT_FOUND');
+        const record = await unseal(row.record_json,encryptionSecret,'marketplace:transaction:'+transactionId);
+        if (!record) return fail('MARKETPLACE_TRANSACTION_DECRYPTION_FAILED');
+        return { ok:true, transaction:{ transactionId:row.transaction_id, listingId:row.listing_id,
+          status:row.status, salePriceCents:row.sale_price_cents,
+          courierBaseCents:row.courier_base_cents, courierMarkupCents:row.courier_markup_cents,
+          courierTotalCents:row.courier_total_cents, inspectionDays:row.inspection_days,
+          tradesafeTransactionId:row.tradesafe_transaction_id, record } };
+      } catch { return fail('MARKETPLACE_TRANSACTION_READ_FAILED'); }
+    },
+
+    async recordCourierBooking({ transactionId, bookingId, trackingUrl, etaMinutes } = {}) {
+      if (typeof transactionId !== 'string' || typeof bookingId !== 'string' || !bookingId.trim() ||
+          (trackingUrl && (() => { try { return new URL(trackingUrl).protocol !== 'https:'; } catch { return true; } })()) ||
+          !Number.isInteger(etaMinutes) || etaMinutes < 1) return fail('MARKETPLACE_COURIER_BOOKING_INVALID');
+      try {
+        const row = await db.prepare('SELECT record_json,status FROM marketplace_transactions WHERE transaction_id=?')
+          .bind(transactionId).first();
+        if (!row) return fail('MARKETPLACE_TRANSACTION_NOT_FOUND');
+        if (!['FUNDS_RECEIVED','COURIER_BOOKING'].includes(row.status)) return fail('MARKETPLACE_ESCROW_NOT_FUNDED');
+        const record = await unseal(row.record_json,encryptionSecret,'marketplace:transaction:'+transactionId);
+        if (!record) return fail('MARKETPLACE_TRANSACTION_DECRYPTION_FAILED');
+        const next = await seal({ ...record, courierBookingId:bookingId,
+          courierTrackingUrl:trackingUrl || null, courierEtaMinutes:etaMinutes },
+          encryptionSecret,'marketplace:transaction:'+transactionId);
+        if (!next) return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
+        await db.prepare(`UPDATE marketplace_transactions SET courier_booking_id=?,courier_tracking_url=?,
+          status='COURIER_BOOKING',record_json=?,updated_at=? WHERE transaction_id=? AND status IN ('FUNDS_RECEIVED','COURIER_BOOKING')`)
+          .bind(bookingId,trackingUrl || null,next,now(),transactionId).run();
+        return appendEvent({ transactionId,eventType:'COURIER_BOOKED',source:'COURIER',
+          sourceEventId:bookingId,details:{bookingId,trackingUrl:trackingUrl || null,etaMinutes} });
+      } catch { return fail('MARKETPLACE_COURIER_BOOKING_SAVE_FAILED'); }
+    },
+
+    async recordCourierTrackingEvent({ transactionId, providerEventId, eventType, details = {} } = {}) {
+      if (typeof transactionId !== 'string' || typeof providerEventId !== 'string' ||
+          !/^(PICKED_UP|IN_TRANSIT|DELIVERED|DELIVERY_FAILED|LOST|DAMAGED)$/.test(String(eventType || ''))) {
+        return fail('MARKETPLACE_COURIER_EVENT_INVALID');
+      }
+      return appendEvent({ transactionId,eventType,source:'COURIER',sourceEventId:providerEventId,details });
     },
 
     async appendChatMessage({ transactionId, actorId, message, inboundEventId = null } = {}) {
