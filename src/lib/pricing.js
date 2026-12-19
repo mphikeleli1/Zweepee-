@@ -143,3 +143,71 @@ export function calculatePricing({
     totalCustomerPaysCents
   };
 }
+
+export const PRICING_CONFIG_RULES = Object.freeze({
+  STORE_GOODS_MARKUP_PERCENT: { type: 'percent', min: 0, max: 100 },
+  STORE_TRANSPORT_MARGIN_LOW_PERCENT: { type: 'percent', min: 0, max: 100 },
+  STORE_TRANSPORT_MARGIN_HIGH_PERCENT: { type: 'percent', min: 0, max: 100 },
+  STORE_CART_THRESHOLD_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  P2P_GOODS_COMMISSION_PERCENT: { type: 'percent', min: 0, max: 100 },
+  P2P_TRANSPORT_MARGIN_PERCENT: { type: 'percent', min: 0, max: 100 },
+  TRANSPORT_ONLY_MARGIN_PERCENT: { type: 'percent', min: 0, max: 100 },
+  JOB_MATCHING_FLAT_FEE_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  SERVICE_REFERRAL_COMMISSION_PERCENT: { type: 'percent', min: 0, max: 100 },
+  NON_AFFILIATE_SERVICE_FEE_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  CONCIERGE_FLIGHT_FEE_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  PAYMENT_PROCESSING_FEE_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  PAYFAST_ZERO_FEE_THRESHOLD_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_COMMISSION_BPS: { type: 'basis_points', min: 0, max: 10000 },
+  MARKETPLACE_PROMOTION_BOOST_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_PROMOTION_FEATURED_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_PROMOTION_LOCAL_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_PROMOTION_CATEGORY_CENTS: { type: 'cents', min: 0, max: 1000000000000 },
+  MARKETPLACE_PROMOTION_BUSINESS_CENTS: { type: 'cents', min: 0, max: 1000000000000 }
+});
+
+export function validatePricingUpdates(updates) {
+  if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+    return { ok: false, code: 'PRICING_UPDATES_INVALID' };
+  }
+  const entries = Object.entries(updates);
+  if (!entries.length || entries.length > 40) return { ok: false, code: 'PRICING_UPDATES_INVALID' };
+  const validated = {};
+  for (const [key, raw] of entries) {
+    const rule = PRICING_CONFIG_RULES[key];
+    const value = typeof raw === 'number' ? raw
+      : typeof raw === 'string' && /^\\d+(?:\\.\\d+)?$/.test(raw) ? Number(raw) : NaN;
+    if (!rule || !Number.isFinite(value) || value < rule.min || value > rule.max ||
+        (rule.type !== 'percent' && !Number.isInteger(value))) {
+      return { ok: false, code: 'PRICING_VALUE_INVALID', key };
+    }
+    validated[key] = value;
+  }
+  return { ok: true, updates: validated };
+}
+
+export async function updatePricingConfig(db, { updates, actorId, reason, now = Date.now() } = {}) {
+  if (!db?.batch || !db?.prepare) return { ok: false, code: 'PRICING_DATABASE_UNAVAILABLE' };
+  if (typeof actorId !== 'string' || actorId.trim().length < 3 || actorId.length > 120 ||
+      typeof reason !== 'string' || reason.trim().length < 5 || reason.length > 500) {
+    return { ok: false, code: 'PRICING_AUDIT_DETAILS_REQUIRED' };
+  }
+  const checked = validatePricingUpdates(updates);
+  if (!checked.ok) return checked;
+  const auditId = crypto.randomUUID();
+  const statements = Object.entries(checked.updates).map(([key, value]) =>
+    db.prepare(`INSERT INTO pricing_config (key,value,description,updated_at)
+      VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`)
+      .bind(key, String(value), PRICING_CONFIG_RULES[key].type, now)
+  );
+  statements.push(db.prepare(`INSERT INTO pricing_config_audit
+    (audit_id,actor_id,reason,changes_json,created_at) VALUES (?,?,?,?,?)`)
+    .bind(auditId, actorId.trim(), reason.trim(), JSON.stringify(checked.updates), now));
+  try {
+    await db.batch(statements);
+    return { ok: true, auditId, updates: checked.updates };
+  } catch {
+    return { ok: false, code: 'PRICING_CONFIG_SAVE_FAILED' };
+  }
+}
+
