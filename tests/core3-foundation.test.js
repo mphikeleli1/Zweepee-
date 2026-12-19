@@ -28,6 +28,7 @@ function capability(overrides = {}) {
   return {
     id: "general.other", version: "1.0.0", intents: ["OTHER"],
     risk: "LOW", requiresApproval: false, enabled: true,
+    health: async () => ({ ready: true }),
     authorize: async () => true,
     policy: async () => ({ allowed: true }),
     prepare: async ({ task }) => ({ ok: true, payload: { intent: task.intent } }),
@@ -113,6 +114,7 @@ test("Core 3 rejects capability ambiguity and missing authorization ports", () =
   assert.throws(() => new Core3CapabilityRegistry([capability(), {
     ...capability(), id: "other.capability"
   }]), /INTENT_HAS_MULTIPLE_CAPABILITY_OWNERS/);
+  assert.throws(() => new Core3CapabilityRegistry([capability({ health: undefined })]), /CAPABILITY_HEALTH_CHECK_REQUIRED/);
   assert.throws(() => new Core3CapabilityRegistry([capability({ authorize: undefined })]), /CAPABILITY_AUTHORIZATION_REQUIRED/);
 });
 
