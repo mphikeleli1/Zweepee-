@@ -7,7 +7,7 @@ The Vault has two protected parts:
 - **Private documents:** CVs, qualifications, proof of address and other supported documents. File contents and descriptive details are encrypted before storage.
 - **Personal records:** user-approved activity notes such as rent, purchases, bills, income and airtime. Each entry is encrypted and carries an evidence label.
 
-The WhatsApp session now recognises commands for opening records, recording activity, reviewing history, correcting entries, exporting records, pausing memory and deleting activity records. Account erasure also removes the new Vault records, PIN verifier and consent settings when the configured Vault storage is available.
+The WhatsApp session routes personal Vault requests through mrAI’s universal intent interpreter before deterministic PIN, consent and record checks. The interpreter identifies the request; it cannot unlock the Vault, approve a deletion, or write a record. The WhatsApp session handles the currently supported Vault operations only after that validated intent. Account erasure also removes the new Vault records, PIN verifier and consent settings when the configured Vault storage is available.
 
 ## PIN protection
 
