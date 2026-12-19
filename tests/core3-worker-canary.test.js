@@ -23,6 +23,8 @@ test("Core 3 canary enters Core 3 only for typed Green-API messages and fails cl
   assert.match(block, /core3\.handleInbound\(/);
   assert.match(block, /plan\.code === 'CAPABILITY_UNAVAILABLE'/);
   assert.match(block, /'JOURNEY_UNCHANGED'/);
+  assert.match(block, /'PLANNED','PLAN_ALREADY_RECORDED'/);
+  assert.match(block, /I have received and recorded your request/);
   assert.match(block, /that service is not connected to Core 3 yet/);
   assert.match(block, /senderLock:\{token:senderLock\.token,fence:senderLock\.fence\}/);
   assert.match(block, /ownership\?\.status !== 'VERIFIED'/);
