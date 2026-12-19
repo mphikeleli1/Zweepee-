@@ -1,0 +1,111 @@
+import { sha256Hex } from "./plan.js";
+
+const PROVIDERS = new Set(["GREEN_API", "META_WEBHOOK"]);
+const OUTCOME_STATUS = new Set(["HELP", "NEEDS_CLARIFICATION", "JOURNEY_ADVANCE_PENDING"]);
+
+function requireDb(db) {
+  if (!db?.prepare || typeof db.batch !== "function") throw new Error("CORE3_D1_UNAVAILABLE");
+}
+
+function requireEvent(event) {
+  if (!event || !PROVIDERS.has(event.provider) ||
+      typeof event.eventId !== "string" || !event.eventId ||
+      typeof event.actorId !== "string" || !event.actorId ||
+      typeof event.claimToken !== "string" || !event.claimToken) {
+    throw new Error("CORE3_INVALID_EVENT_IDENTITY");
+  }
+}
+
+/**
+ * D1 persistence adapter. It reuses whatsapp_inbound_events as the only
+ * inbound claim authority; Core 3.0 never creates a competing event ledger.
+ */
+export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
+  requireDb(db);
+
+  async function assertOwned(event) {
+    requireEvent(event);
+    const row = await db.prepare(`SELECT status, processing_token
+      FROM whatsapp_inbound_events WHERE provider=? AND message_id=? LIMIT 1`)
+      .bind(event.provider, event.eventId).first();
+    if (row?.status !== "PROCESSING" || row.processing_token !== event.claimToken) {
+      throw new Error("CORE3_INBOUND_CLAIM_NOT_OWNED");
+    }
+    return true;
+  }
+
+  async function savePlan(event, plan) {
+    requireEvent(event);
+    if (!plan || plan.provider !== event.provider || plan.eventId !== event.eventId ||
+        plan.actorId !== event.actorId || typeof plan.planHash !== "string" ||
+        !/^[a-f0-9]{64}$/.test(plan.planHash) || !Array.isArray(plan.tasks) || !plan.tasks.length) {
+      throw new Error("CORE3_INVALID_DURABLE_PLAN");
+    }
+    const createdAt = Number.isSafeInteger(plan.createdAt) ? plan.createdAt : now();
+    const statements = [
+      db.prepare(`INSERT OR IGNORE INTO core_v3_plans
+        (provider,message_id,actor_id,plan_hash,status,plan_json,created_at,updated_at)
+        SELECT ?,?,?,?,'PLANNED',?,?,?
+        FROM whatsapp_inbound_events
+        WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+        .bind(event.provider,event.eventId,event.actorId,plan.planHash,plan.canonical,createdAt,createdAt,
+          event.provider,event.eventId,event.claimToken)
+    ];
+
+    for (let index = 0; index < plan.tasks.length; index++) {
+      const task = plan.tasks[index];
+      if (!task || typeof task.taskId !== "string" || !task.capability?.id || !task.capability?.version) {
+        throw new Error("CORE3_INVALID_PLAN_TASK");
+      }
+      const taskHash = await sha256Hex(task);
+      statements.push(db.prepare(`INSERT OR IGNORE INTO core_v3_plan_tasks
+        (provider,message_id,actor_id,task_id,task_order,capability_id,capability_version,
+         intent,task_hash,status,task_json,created_at,updated_at)
+        SELECT ?,?,?,?,?,?,?,?,?, 'PLANNED',?,?,?
+        FROM core_v3_plans p
+        JOIN whatsapp_inbound_events e ON e.provider=p.provider AND e.message_id=p.message_id
+        WHERE p.provider=? AND p.message_id=? AND p.actor_id=? AND p.plan_hash=?
+          AND e.status='PROCESSING' AND e.processing_token=?`)
+        .bind(event.provider,event.eventId,event.actorId,task.taskId,index,task.capability.id,
+          task.capability.version,task.intent,taskHash,JSON.stringify(task),createdAt,createdAt,
+          event.provider,event.eventId,event.actorId,plan.planHash,event.claimToken));
+    }
+
+    await db.batch(statements);
+    const persisted = await db.prepare(`SELECT plan_hash,actor_id,status FROM core_v3_plans
+      WHERE provider=? AND message_id=? LIMIT 1`).bind(event.provider,event.eventId).first();
+    if (persisted?.plan_hash !== plan.planHash || persisted?.actor_id !== event.actorId) {
+      throw new Error("CORE3_PLAN_PERSISTENCE_NOT_CONFIRMED");
+    }
+    const count = await db.prepare(`SELECT COUNT(*) AS count FROM core_v3_plan_tasks
+      WHERE provider=? AND message_id=?`).bind(event.provider,event.eventId).first();
+    if (Number(count?.count) !== plan.tasks.length) throw new Error("CORE3_PLAN_TASK_SET_INCOMPLETE");
+    return { planHash: persisted.plan_hash, status: persisted.status };
+  }
+
+  async function recordClarification(event, outcome) {
+    requireEvent(event);
+    const status = String(outcome?.code || "");
+    const mapped = status === "HELP" ? "HELP"
+      : status === "JOURNEY_ANSWER_REQUIRES_VERSIONED_ADVANCE" ? "JOURNEY_ADVANCE_PENDING"
+      : "NEEDS_CLARIFICATION";
+    if (!OUTCOME_STATUS.has(mapped)) throw new Error("CORE3_INVALID_OUTCOME_STATUS");
+    const timestamp = now();
+    const serialized = JSON.stringify(outcome || {});
+    await db.prepare(`INSERT OR IGNORE INTO core_v3_inbound_outcomes
+      (provider,message_id,actor_id,status,outcome_json,created_at,updated_at)
+      SELECT ?,?,?,?,?,?,?
+      FROM whatsapp_inbound_events
+      WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+      .bind(event.provider,event.eventId,event.actorId,mapped,serialized,timestamp,timestamp,
+        event.provider,event.eventId,event.claimToken).run();
+    const saved = await db.prepare(`SELECT actor_id,status,outcome_json FROM core_v3_inbound_outcomes
+      WHERE provider=? AND message_id=? LIMIT 1`).bind(event.provider,event.eventId).first();
+    if (!saved || saved.actor_id !== event.actorId || saved.status !== mapped || saved.outcome_json !== serialized) {
+      throw new Error("CORE3_OUTCOME_PERSISTENCE_NOT_CONFIRMED");
+    }
+    return { status: saved.status };
+  }
+
+  return Object.freeze({ assertOwned, savePlan, recordClarification });
+}
