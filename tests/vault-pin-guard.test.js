@@ -30,7 +30,7 @@ function fixture() {
         if (sql.startsWith('INSERT')) {
           const [owner, salt, hash, iterations, failed, locked, created, updated] = values;
           if (rows.has(owner)) throw new Error('UNIQUE constraint failed');
-          rows.set(owner, { salt, pin_hash: hash, iterations, failed_attempts: failed, locked_until: locked, created_at: created, updated_at: updated });
+          rows.set(owner, { salt, pin_hash: hash, iterations, failed_attempts: 0, locked_until: 0, created_at: failed, updated_at: locked });
         } else if (sql.includes('SET failed_attempts = 0, locked_until = 0')) {
           const row = rows.get(values[1]);
           if (row && row.locked_until <= values[2]) { row.failed_attempts = 0; row.locked_until = 0; }
