@@ -77,7 +77,7 @@ export function createEconomicTrackRecord({ memoryStore, now = () => Date.now() 
   if (!memoryStore || typeof memoryStore.remember !== 'function' || typeof memoryStore.list !== 'function') {
     throw new TypeError('MRAI_PERSONAL_MEMORY_STORE_REQUIRED');
   }
-    async function saveEvent(actor, input, sourceType, sourceRef) {
+  async function saveEvent(actor, input, sourceType, sourceRef) {
     const trustedInput = { ...input, sourceType, sourceRef };
     const parsed = normaliseEconomicEvent(trustedInput, { now: now() });
     if (!parsed.ok) return parsed;
@@ -127,12 +127,15 @@ export function buildEconomicEvidenceProfile(memories = []) {
   let userDeclaredCount = 0;
   for (const event of events) {
     counts[event.eventType] = (counts[event.eventType] || 0) + 1;
-    const date = new Date(event.occurredAt);
-    const month = date.getUTCFullYear() + '-' + String(date.getUTCMonth() + 1).padStart(2, '0');
-    if (!monthsByType[event.eventType]) monthsByType[event.eventType] = new Set();
-    monthsByType[event.eventType].add(month);
-    const monthKey = month + ':' + event.eventType;
-    monthlyEventCounts[monthKey] = (monthlyEventCounts[monthKey] || 0) + 1;
+    // Unknown dates remain in the record but never create a fabricated month.
+    if (validDate(event.occurredAt)) {
+      const date = new Date(event.occurredAt);
+      const month = date.getUTCFullYear() + '-' + String(date.getUTCMonth() + 1).padStart(2, '0');
+      if (!monthsByType[event.eventType]) monthsByType[event.eventType] = new Set();
+      monthsByType[event.eventType].add(month);
+      const monthKey = month + ':' + event.eventType;
+      monthlyEventCounts[monthKey] = (monthlyEventCounts[monthKey] || 0) + 1;
+    }
     if (Object.hasOwn(evidenceCounts, event.evidenceStatus)) evidenceCounts[event.evidenceStatus]++;
     const key = event.eventType + ':' + event.currency;
     if (Number.isSafeInteger(event.amountMinor)) {
