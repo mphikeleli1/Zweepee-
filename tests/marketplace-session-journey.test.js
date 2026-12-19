@@ -18,6 +18,14 @@ test('buyer purchase journey requires TradeSafe setup, live insured courier quot
   assert.match(session,/decision==='CANCEL'/);
 });
 
+test('paid promotions require a configured price and verified Paystack payment event', () => {
+  assert.match(session,/createPromotion\(/);
+  assert.match(session,/MARKETPLACE_PROMOTION_BOOST_CENTS/);
+  assert.match(session,/setPromotionPaymentReference\(/);
+  assert.match(session,/promotion activates only after mrAI receives and verifies Paystack/);
+  assert.match(worker,/activatePromotionFromVerifiedPayment\(/);
+});
+
 test('seller and buyer use temporary transaction-specific chat with contact blocking', () => {
   assert.match(session,/match\\(\/\\^CHAT/);
   assert.match(session,/AWAITING_P2P_TRANSACTION_CHAT/);
