@@ -39,6 +39,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   BUSINESS_REGISTRATION: 'business.registration',
   WORK_ASSISTANT: 'productivity.work_assistant',
   PERSONAL_MEMORY: 'memory.personal_vault',
+  PERSONAL_MEMORY_MANAGEMENT: 'memory.personal_vault',
   PROJECT_MANAGEMENT: 'work.project-management',
   WHATSAPP_ACCOUNT_LINK: 'work.project-management',
   WHATSAPP_ACCOUNT_UNLINK: 'work.project-management',
