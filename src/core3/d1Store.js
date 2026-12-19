@@ -223,8 +223,12 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         WHERE provider=? AND message_id=? AND task_id=? AND actor_id=?
           AND task_hash=? AND requires_approval=1 AND status IN ('PLANNED','AWAITING_APPROVAL')`)
         .bind(timestamp,event.provider,event.eventId,taskId,actorDigest,task.task_hash).run();
-      await db.prepare(`UPDATE core_v3_plans SET status='AWAITING_APPROVAL',updated_at=?
-        WHERE provider=? AND message_id=? AND actor_id=? AND status='PLANNED'`)
+      await db.prepare(`UPDATE core_v3_plans SET status=CASE
+          WHEN EXISTS (SELECT 1 FROM core_v3_plan_tasks t
+            WHERE t.provider=core_v3_plans.provider AND t.message_id=core_v3_plans.message_id
+              AND t.actor_id=core_v3_plans.actor_id AND t.status='EXECUTING')
+          THEN 'EXECUTING' ELSE 'AWAITING_APPROVAL' END,updated_at=?
+        WHERE provider=? AND message_id=? AND actor_id=? AND status<>'COMPLETED'`)
         .bind(timestamp,event.provider,event.eventId,actorDigest).run();
       return { approvalId: pending.approval_id, taskId, taskHash: task.task_hash,
         expiresAt: Number(pending.expires_at), status: "PENDING", reused: true };
@@ -318,7 +322,11 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         )`)
       .bind(timestamp,approval.provider,approval.message_id,approval.task_id,actorDigest,approval.task_hash,
         approval.provider,approval.message_id,approval.task_id,actorDigest).run();
-    await db.prepare(`UPDATE core_v3_plans SET status='AWAITING_APPROVAL',updated_at=?
+    await db.prepare(`UPDATE core_v3_plans SET status=CASE
+        WHEN EXISTS (SELECT 1 FROM core_v3_plan_tasks t
+          WHERE t.provider=core_v3_plans.provider AND t.message_id=core_v3_plans.message_id
+            AND t.actor_id=core_v3_plans.actor_id AND t.status='EXECUTING')
+        THEN 'EXECUTING' ELSE 'AWAITING_APPROVAL' END,updated_at=?
       WHERE provider=? AND message_id=? AND actor_id=? AND status<>'COMPLETED'`)
       .bind(timestamp,approval.provider,approval.message_id,actorDigest).run();
     return { status: "REVOKED" };
