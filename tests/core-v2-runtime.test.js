@@ -259,7 +259,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its eighteen implemented capability domains', () => {
+test('Core 2.0 default runtime exposes only its twenty implemented capability domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
@@ -274,6 +274,7 @@ test('Core 2.0 default runtime exposes only its eighteen implemented capability 
     'education.applications',
     'employment.candidate',
     'employment.cv',
+    'memory.personal_vault',
     'payments',
     'productivity.work_assistant',
     'profile.personal_details',
@@ -303,7 +304,11 @@ test('Core 2.0 default runtime exposes only its eighteen implemented capability 
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('SMALL_TALK_GREETING').supportedIntents, ['SMALL_TALK_GREETING', 'RESUME_SAVED_TASK']);
   assert.equal(runtime.capabilityRegistry.getByIntent('OTHER').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('OTHER').supportedIntents, ['OTHER']);
-  assert.equal(disabled.length, 7);
+  assert.equal(disabled.length, 6);
+  assert.equal(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY').supportedIntents, ['PERSONAL_MEMORY']);
+  assert.equal(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY_MANAGEMENT').supportedIntents.includes('PERSONAL_MEMORY_MANAGEMENT'), false,
+    'PIN-protected vault management remains disabled until its secret-safe flow is migrated');
   assert.equal(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').supportedIntents, ['WORK_ASSISTANT']);
   assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_DRIVE').availability, 'DISABLED',
