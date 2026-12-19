@@ -9,7 +9,7 @@ Audit basis: repository source at the current Core 2.0 integration head.
 
 - The canonical interpretation schema contains 53 intents.
 - The deterministic intent-to-capability registry maps those intents to 26 capability domains.
-- The runtime now has sixteen built-in capability domain registrations (fifteen distinct adapter instances because candidate CV and employment share one adapter):
+- The runtime now has seventeen built-in capability domain registrations (sixteen distinct adapter instances because candidate CV and employment share one adapter):
   - `employment.candidate` and `employment.cv` → candidate-facing employment task adapter
   - `commerce.food` and `commerce.retail` → public click-and-collect discovery adapters
   - `business.administration` → read-only back-office adapter
@@ -24,7 +24,10 @@ Audit basis: repository source at the current Core 2.0 integration head.
   - `travel.booking` → accommodation preparation guide only
   - `services.insurance_navigation` → FSCA financial-services provider verification and complaint-preparation guide only
   - `education.applications` → school, university, TVET and post-school application preparation guide only
-- Therefore, 16 of 26 capability domains have a built-in adapter registration. The remaining 10 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
+  - `trust.disputes` → source-backed rental housing, CCMA, subscription cancellation and general legal-support dispute preparation only
+- Therefore, 17 of 26 capability domains have a built-in adapter registration. The remaining 9 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
+- The dispute adapter supports only the validated `COMPLAINT_DISPUTE` intent. `SAFETY_SECURITY`, dispute filing and provider-side actions remain disabled.
+- A read-only `work.project-management` adapter is available through an explicit trusted `projectService` injection. It is not part of the default registration because the production composition still lacks the trusted workspace-authority resolver; project creation, write commands, WhatsApp account linking and reminder dispatch remain disabled.
 - The conversation resume adapter restores only one actor-owned Core `PARKED` journey. It preserves that journey's exact pending question, reconciles a retry after the journey transition, and fails closed if multiple saved journeys require the user to choose. Legacy KV/session checkpoints are not migrated by this adapter.
 - The public-service, financial-referral and education adapters use source-backed guides and Core's encrypted D1 task/journey stores. They ask one bounded question at a time and prepare an information/checklist record with the official destination. They do not determine eligibility, give legal/medical/tax advice, access government accounts, submit applications or claim that a filing has been lodged.
 - Adapter registration is not proof that every feature within a domain is production-complete. Food and retail adapters still cover discovery/preparation, not full legacy ordering, delivery, payment and fulfilment. Employment adapters do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
@@ -66,8 +69,8 @@ The `BUSINESS_HELP` intent is mapped by `src/core/planning/capabilityRegistry.js
 **Not ready for Core-only production cutover.** The interpretation bridge is in production; full Core runtime adoption and capability parity are not.
 
 Required next work:
-1. Implement real deterministic adapters for the 10 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
-2. Complete end-to-end parity for all sixteen registered capability domains (fifteen distinct adapter instances), especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
+1. Implement real deterministic adapters for the 9 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
+2. Complete end-to-end parity for all seventeen registered capability domains (sixteen distinct adapter instances), especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
 3. Implement and test modality adapters for buttons, locations, audio, documents and images while retaining provider event identity, sender fencing, idempotency and recovery.
 4. Reconcile legacy KV, D1, Durable Object, queue and provider state before ownership changes.
 5. Wire the authenticated production Worker to Core runtime only after every preserved feature has a tested adapter and no legacy orchestration fallback remains.
