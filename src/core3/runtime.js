@@ -9,6 +9,7 @@ import { createCore3SenderLockPort } from "./senderLockPort.js";
 import { normalizeCore3InboundEvent } from "./inboundEvent.js";
 import { createCore3Scheduler } from "./scheduler.js";
 import { handleCore3ApprovalButton } from "./approvalButton.js";
+import { prepareCore3ActorForInbound } from "./actorRecovery.js";
 
 /**
  * Single Core 3 assembly point. The Worker supplies its already-authenticated
@@ -65,33 +66,15 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
   const scheduler = createCore3Scheduler({ store,executor,now });
   async function handleInbound(input) {
     const event=normalizeCore3InboundEvent(input);
-    await claims.assertOwned(event);
-    await senderLockPort.assertOwned(event);
-
-    // Reconcile this actor's older uncertain operations while their sender
-    // lease is held. Do not allow a new consequential action to overtake an
-    // unresolved provider outcome.
-    const recovery=await executor.reconcilePending(10,{actorId:event.actorId});
-    const unresolved=(recovery.results||[]).filter(item=>item.status==="RECOVERY_REQUIRED");
-    if (unresolved.length) {
-      return {status:"RECOVERY_REQUIRED",pending:unresolved.length,
-        code:"PRIOR_PROVIDER_OUTCOME_UNRESOLVED"};
-    }
-    // A provider-confirmed no-effect result may have safely re-prepared an
-    // operation. Dispatch that actor's durable outbox while the same lock is
-    // held, before this new inbound request can overtake it.
-    const recoveredDispatch=await executor.dispatchPending(10,{actorId:event.actorId});
-    const dispatchUnresolved=(recoveredDispatch.results||[])
-      .filter(item=>item.status==="RECOVERY_REQUIRED");
-    if (dispatchUnresolved.length) {
-      return {status:"RECOVERY_REQUIRED",pending:dispatchUnresolved.length,
-        code:"RETRIED_OPERATION_OUTCOME_UNRESOLVED"};
-    }
+    const recovery=await prepareCore3ActorForInbound({
+      event,claims,senderLocks:senderLockPort,executor
+    });
+    if (!recovery.ready) return recovery;
 
     const approvalResult=await handleCore3ApprovalButton({
       event,claims,senderLocks:senderLockPort,store,scheduler
     });
-    if (approvalResult.handled) return {...approvalResult,recovery:{reconciled:recovery.scanned,dispatched:recoveredDispatch.scanned}};
+    if (approvalResult.handled) return {...approvalResult,recovery:{reconciled:recovery.reconciled,dispatched:recovery.dispatched}};
 
     const plan=await orchestrator.plan(event);
     if (!["PLANNED","PLAN_ALREADY_RECORDED"].includes(plan.status)) return {plan};
@@ -99,7 +82,7 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     const scheduled=await scheduler.advance({
       limit:25,actorId:event.actorId,provider:event.provider,eventId:event.eventId
     });
-    return {plan,scheduled,recovery:{reconciled:recovery.scanned,dispatched:recoveredDispatch.scanned}};
+    return {plan,scheduled,recovery:{reconciled:recovery.reconciled,dispatched:recovery.dispatched}};
   }
 
   return Object.freeze({
