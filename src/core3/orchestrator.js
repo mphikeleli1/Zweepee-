@@ -59,7 +59,7 @@ function validateEvent(event) {
  * - store.savePlan(event, plan): atomically persists plan and all task rows
  * - store.recordClarification(event, result): persists a no-execution outcome
  */
-export function createCore3Orchestrator({ interpreter, registry, claims, senderLocks, journeys, store, now = () => Date.now() }) {
+export function createCore3Orchestrator({ interpreter, registry, claims, senderLocks, journeys, journeyAdapters = null, store, now = () => Date.now() }) {
   for (const [name, fn] of Object.entries({ interpreter, claims: claims?.assertOwned,
     senderLock: senderLocks?.assertOwned, journeys: journeys?.load, loadPlan: store?.loadPlan,
     savePlan: store?.savePlan, recordClarification: store?.recordClarification })) {
@@ -117,10 +117,55 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
           await store.recordClarification(event, { code: "ACTIVE_JOURNEY_STALE_OR_MIXED" });
           return { status: "NEEDS_CLARIFICATION", code: "ACTIVE_JOURNEY_STALE_OR_MIXED" };
         }
-        // Journey mutation is deliberately not performed here. It requires a
-        // separately version-fenced deterministic journey port in the execution phase.
-        await store.recordClarification(event, { code: "JOURNEY_ANSWER_REQUIRES_VERSIONED_ADVANCE" });
-        return { status: "JOURNEY_ADVANCE_PENDING" };
+        if (!journeys.get || typeof journeyAdapters?.resolve !== "function") {
+          await store.recordClarification(event, { code: "JOURNEY_ADAPTER_NOT_REGISTERED" });
+          return { status: "NEEDS_CLARIFICATION", code: "JOURNEY_ADAPTER_NOT_REGISTERED" };
+        }
+        const current = await journeys.get(event.actorId, journey.journeyId);
+        if (!current || current.status !== "ACTIVE" || current.version !== journey.stateVersion ||
+            current.question?.id !== journey.questionId) {
+          await store.recordClarification(event, { code: "ACTIVE_JOURNEY_STALE_OR_MIXED" });
+          return { status: "NEEDS_CLARIFICATION", code: "ACTIVE_JOURNEY_STALE_OR_MIXED" };
+        }
+        const adapter = await journeyAdapters.resolve(current);
+        if (!adapter || typeof adapter.prepareAnswer !== "function") {
+          await store.recordClarification(event, { code: "JOURNEY_ADAPTER_NOT_REGISTERED" });
+          return { status: "NEEDS_CLARIFICATION", code: "JOURNEY_ADAPTER_NOT_REGISTERED" };
+        }
+        const transition = await adapter.prepareAnswer(Object.freeze({
+          actorId: event.actorId, journey: current, answer: envelope.journey.answer.value,
+          evidence: envelope.journey.answer.evidence, inboundEventId: event.eventId
+        }));
+        if (!isRecord(transition) || transition.ok !== true) {
+          const code = transition?.code || "JOURNEY_ANSWER_REJECTED";
+          await store.recordClarification(event, { code });
+          return { status: "NEEDS_CLARIFICATION", code };
+        }
+        if (transition.accepted === false) {
+          await store.recordClarification(event, { code: transition.code || "JOURNEY_ANSWER_NOT_ACCEPTED" });
+          return { status: "JOURNEY_UNCHANGED", code: transition.code || "JOURNEY_ANSWER_NOT_ACCEPTED",
+            response: transition.response || current.question.prompt };
+        }
+        const complete = transition.complete === true;
+        if (!complete && (!isRecord(transition.nextQuestion) ||
+            !safeId(transition.nextQuestion.id) || typeof transition.nextQuestion.prompt !== "string" ||
+            !transition.nextQuestion.prompt.trim() || !isRecord(transition.nextQuestion.answerSchema))) {
+          throw new Error("CORE3_JOURNEY_ADAPTER_NEXT_QUESTION_INVALID");
+        }
+        await claims.assertOwned(event);
+        await senderLocks.assertOwned(event);
+        const advanced = await journeys.advance({
+          actorId: event.actorId, journeyId: current.journeyId, questionId: current.question.id,
+          expectedVersion: current.version, answer: envelope.journey.answer.value,
+          nextQuestion: complete ? null : transition.nextQuestion, complete,
+          inboundEventId: event.eventId
+        });
+        return {
+          status: complete ? "JOURNEY_COMPLETED" : "JOURNEY_ADVANCED",
+          journeyId: current.journeyId, version: advanced.version,
+          questionId: advanced.questionId, replay: advanced.replay === true,
+          response: transition.response || transition.nextQuestion?.prompt || null
+        };
       }
       if (!["NONE", "NEW_REQUEST", "MIXED"].includes(disposition)) {
         await store.recordClarification(event, { code: "UNSUPPORTED_DISPOSITION" });
