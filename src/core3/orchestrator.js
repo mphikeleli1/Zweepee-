@@ -91,7 +91,7 @@ function validateInterpretation(result, messageText, registry, minimumConfidence
  * - interpreter.interpret(event, context): structured proposal only
  * - registry.getByIntent(intent), registry.getHandler(intent)
  * - ledger.claim(identity), ledger.savePlan(identity, plan), ledger.finish(identity, result)
- * - approvals.consumeExact({actorId, approvalId, taskHash, now}) for side effects
+ * - approvals.consumeExactBatch([{actorId, approvalId, taskHash, now}]) atomically
  *
  * Handler contract:
  * - prepare({actorId, task, context}) is side-effect free
@@ -111,7 +111,7 @@ export function createCore3Runtime({
       !ledger || typeof ledger.claim !== 'function' ||
       typeof ledger.savePlan !== 'function' ||
       typeof ledger.finish !== 'function' ||
-      !approvals || typeof approvals.consumeExact !== 'function') {
+      !approvals || typeof approvals.consumeExactBatch !== 'function') {
     throw new TypeError('Core 3.0 requires interpreter, registry, durable ledger and exact-approval ports');
   }
   if (!Number.isFinite(minimumConfidence) || minimumConfidence < 0 || minimumConfidence > 1) {
@@ -136,7 +136,7 @@ export function createCore3Runtime({
     }
     const identity = Object.freeze({ ...baseIdentity, claimToken: claim.token });
 
-    const messageText = text(event.message.text, 12000);
+    const messageText = text(event.message.text || event.message.transcriptText || event.message.extractedText, 12000);
     let interpretation;
     try {
       interpretation = await interpreter.interpret(event, {
@@ -156,6 +156,12 @@ export function createCore3Runtime({
       return result;
     }
 
+    if (!messageText && event.message.kind !== 'TEXT' && event.message.kind !== 'VOICE_TRANSCRIPT') {
+      const result = { ok: true, outcome: 'CLARIFICATION_REQUIRED',
+        question: 'I need the message content in readable form before I can safely act on it.' };
+      await ledger.finish(identity, result);
+      return result;
+    }
     const validated = validateInterpretation(
       interpretation.value, messageText, registry, minimumConfidence
     );
@@ -203,8 +209,9 @@ export function createCore3Runtime({
         return result;
       }
       const taskHash = await sha256(JSON.stringify({
-        actorId: identity.actorId, intent: task.intent,
-        entities: task.entities, prepared: prepared.value ?? null
+        version: 1, actorId: identity.actorId, provider: identity.provider,
+        eventId: identity.eventId, capabilityId: task.capabilityId,
+        intent: task.intent, entities: task.entities, prepared: prepared.value ?? null
       }));
       preparedTasks.push({ task, prepared: prepared.value ?? null, taskHash });
     }
@@ -228,25 +235,39 @@ export function createCore3Runtime({
       return result;
     }
 
+    // Approval is a plan-wide precondition. Never execute task 1 while task 2
+    // is still awaiting approval. Consumption must be one atomic DB operation.
+    const protectedTasks = preparedTasks.filter(item => item.task.requiresApproval);
+    const approvalRequests = [];
+    for (const item of protectedTasks) {
+      const approvalId = text(context.approvalIds?.[item.task.index], 256);
+      if (!approvalId) {
+        const result = { ok: true, outcome: 'AWAITING_APPROVAL',
+          planId: saved.planId ?? null,
+          tasks: preparedTasks.map(entry => ({
+            index: entry.task.index, intent: entry.task.intent,
+            status: entry.task.requiresApproval ? 'AWAITING_EXACT_APPROVAL' : 'BLOCKED_BY_PLAN_APPROVAL',
+            taskHash: entry.task.requiresApproval ? entry.taskHash : undefined
+          })) };
+        await ledger.finish(identity, result);
+        return result;
+      }
+      approvalRequests.push({ actorId: identity.actorId, approvalId,
+        taskHash: item.taskHash, now: clock() });
+    }
+    if (approvalRequests.length) {
+      let consumed;
+      try { consumed = await approvals.consumeExactBatch(approvalRequests); }
+      catch (_) { consumed = fail('APPROVAL_STORE_UNAVAILABLE'); }
+      if (!consumed?.ok) {
+        const result = fail(consumed?.code || 'APPROVAL_BATCH_REJECTED', { retrySafe: true });
+        await ledger.finish(identity, result);
+        return result;
+      }
+    }
+
     const outcomes = [];
     for (const item of preparedTasks) {
-      if (item.task.requiresApproval) {
-        const approvalId = text(context.approvalIds?.[item.task.index], 256);
-        if (!approvalId) {
-          outcomes.push({ index: item.task.index, intent: item.task.intent,
-            status: 'AWAITING_EXACT_APPROVAL', taskHash: item.taskHash });
-          continue;
-        }
-        const approved = await approvals.consumeExact({
-          actorId: identity.actorId, approvalId,
-          taskHash: item.taskHash, now: clock()
-        });
-        if (!approved?.ok) {
-          outcomes.push({ index: item.task.index, intent: item.task.intent,
-            status: 'APPROVAL_REJECTED' });
-          continue;
-        }
-      }
       let executed;
       try {
         executed = await item.task.handler.execute({
@@ -262,7 +283,13 @@ export function createCore3Runtime({
         result: executed?.ok ? (executed.value ?? null) : null,
         code: executed?.ok ? null : (executed?.code || 'EXECUTION_OUTCOME_UNCERTAIN')
       });
-      if (!executed?.ok && executed?.retrySafe !== true) break;
+      if (!executed?.ok) {
+        for (const remaining of preparedTasks.slice(item.task.index + 1)) {
+          outcomes.push({ index: remaining.task.index, intent: remaining.task.intent,
+            status: 'NOT_EXECUTED_AFTER_UNCERTAIN_OUTCOME' });
+        }
+        break;
+      }
     }
     const result = { ok: true, outcome: 'PLAN_PROCESSED',
       planId: saved.planId ?? null, tasks: outcomes };
