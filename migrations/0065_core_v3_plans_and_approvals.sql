@@ -67,6 +67,9 @@ CREATE TABLE IF NOT EXISTS core_v3_approvals (
 CREATE INDEX IF NOT EXISTS idx_core_v3_approvals_pending
   ON core_v3_approvals(actor_id, status, expires_at);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_core_v3_one_pending_approval_per_task
+  ON core_v3_approvals(provider,message_id,task_id) WHERE status='PENDING';
+
 CREATE TABLE IF NOT EXISTS core_v3_inbound_outcomes (
   provider TEXT NOT NULL,
   message_id TEXT NOT NULL,
