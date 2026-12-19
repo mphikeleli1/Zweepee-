@@ -24,6 +24,7 @@ import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
+import { createVaultPinGuard } from './vault/vaultPinGuard.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
