@@ -48,6 +48,13 @@ function executionService(overrides = {}) {
         preview: { to: 'client@example.com', subject: 'Quote', body: 'Approved quote' },
         operation: { recipient: 'client@example.com', documentId: 'doc-1', send: true, payload: input.input || {} }
       };
+      const existing = items.get(item.id);
+      if (existing) {
+        if (JSON.stringify(existing.operation) !== JSON.stringify(item.operation)) {
+          throw new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+        }
+        return { id: existing.id, state: existing.state, previewVersion: existing.previewVersion, preview: existing.preview };
+      }
       items.set(item.id, structuredClone(item));
       return { id: item.id, state: item.state, previewVersion: item.previewVersion, preview: item.preview };
     },
