@@ -152,7 +152,7 @@ export class UserPassportDO {
         }
         setup = { step: 'CONSENT', expiresAt: now + 10 * 60 * 1000 };
         await this.state.storage.put('vault_setup', setup);
-        return jsonNoStore({ success: true, step: 'CREATE_PIN' });
+        return jsonNoStore({ success: true, step: 'CONSENT' });
       }
       if (!setup || Number(setup.expiresAt) <= now) {
         await this.state.storage.delete('vault_setup');
