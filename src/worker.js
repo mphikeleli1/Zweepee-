@@ -1193,7 +1193,7 @@ const worker = {
               }
             };
             const core3 = createCore3Runtime({
-              env,capabilities:[],allowPartialCapabilities:true,senderLocks:core3SenderLocks
+              env,capabilities:[],senderLocks:core3SenderLocks
             });
             const result = await core3.handleInbound({
               provider:providerType,eventId:inboundMessageId,actorId:sender,
