@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMarketplaceDealService } from '../src/commerce/marketplaceDealService.js';
 
-function setup({createFails=false,agentTokenId='mrai-agent-token',commissionRateBps=200}={}) {
+function setup({createFails=false,agentTokenId='mrai-agent-token',commissionRateBps=200,env}={}) {
   const calls=[];
   const transactionStore={
     async getDealByInboundEvent(){ return {ok:false,code:'MARKETPLACE_DEAL_NOT_FOUND'}; },
@@ -22,7 +22,7 @@ function setup({createFails=false,agentTokenId='mrai-agent-token',commissionRate
     async createCheckoutLink(id){ calls.push(['checkout',id]); return 'https://pay-sandbox.tradesafe.dev/checkout/test'; },
     async getTransaction(id){ calls.push(['getTransaction',id]); return {id,allocations:[{id:'ts-allocation-1',value:1000}]}; }
   };
-  return {service:createMarketplaceDealService({transactionStore,tradeSafe,agentTokenId,commissionRateBps}),calls};
+  return {service:createMarketplaceDealService({transactionStore,tradeSafe,agentTokenId,commissionRateBps,env}),calls};
 }
 
 const input={
@@ -84,4 +84,13 @@ test('marketplace deal fails closed when commission rate is not configured', asy
   const result=await service.createDeal(input);
   assert.equal(result.code,'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED');
   assert.equal(calls.some(call=>call[0]==='reserve'),false);
+});
+
+
+test('marketplace commission can be configured through Worker environment', async () => {
+  const {service,calls}=setup({commissionRateBps:null,env:{MARKETPLACE_COMMISSION_BPS:'125'}});
+  const result=await service.createDeal(input);
+  assert.equal(result.ok,true);
+  const create=calls.find(call=>call[0]==='createTransaction')[1];
+  assert.equal(create.parties.create[2].fee,1.25);
 });
