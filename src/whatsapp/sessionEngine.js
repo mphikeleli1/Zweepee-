@@ -5674,7 +5674,14 @@ export class WhatsAppSessionEngine {
 
     if (session.step === 'AWAITING_P2P_LISTING_STATUS') {
       const status = String(text || '').trim().toUpperCase();
-      if (!['ACTIVE','SOLD','WITHDRAWN'].includes(status)) return { text: 'Choose one: ACTIVE, SOLD or WITHDRAWN.' };
+      if (status==='PROMOTE') {
+        session.marketplacePromotionListingId=session.marketplaceManageListingId;
+        delete session.marketplaceManageListingId;
+        session.step='AWAITING_P2P_PROMOTION_TYPE';
+        await this.saveSession(waId,session);
+        return {text:'Choose a paid promotion for this listing: BOOST, FEATURED, LOCAL or CATEGORY. Promotion prices are shown only when configured.'};
+      }
+      if (!['ACTIVE','SOLD','WITHDRAWN'].includes(status)) return { text: 'Choose ACTIVE, SOLD, WITHDRAWN or PROMOTE.' };
       const result = await this.marketplaceStore?.updateListingStatus({
         actorId: waId, listingId: session.marketplaceManageListingId, status
       });
@@ -5683,6 +5690,54 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       if (!result?.ok) return { text: 'I could not update that listing. Check that it belongs to you.' };
       return { text: 'Your listing status is now ' + status + '.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_PROMOTION_TYPE') {
+      const type=String(text||'').trim().toUpperCase();
+      const configKey={
+        BOOST:'MARKETPLACE_PROMOTION_BOOST_CENTS',
+        FEATURED:'MARKETPLACE_PROMOTION_FEATURED_CENTS',
+        LOCAL:'MARKETPLACE_PROMOTION_LOCAL_CENTS',
+        CATEGORY:'MARKETPLACE_PROMOTION_CATEGORY_CENTS'
+      }[type];
+      if (!configKey) return {text:'Choose BOOST, FEATURED, LOCAL or CATEGORY.'};
+      const amountCents=Number(this.env?.[configKey]);
+      if (!Number.isSafeInteger(amountCents) || amountCents < 100) {
+        return {text:'That promotion package is not priced or enabled yet. No promotion or payment request has been created.'};
+      }
+      const promotion=await this.marketplaceStore.createPromotion({
+        actorId:waId,listingId:session.marketplacePromotionListingId,
+        promotionType:type,amountCents,durationDays:7
+      });
+      if (!promotion.ok) return {text:'I could not create that promotion ('+promotion.code+'). Your listing remains unchanged.'};
+      let payment;
+      try {
+        payment=await this.paystack.createPaymentRequest({
+          waId,sessionRef:promotion.promotionId,amountCents,
+          description:'mrAI Marketplace '+type+' promotion — 7 days'
+        });
+      } catch {
+        return {text:'The promotion was prepared, but Paystack did not confirm a payment link. No promotion has been activated. Reference: '+promotion.promotionId};
+      }
+      if (!payment?.authorizationUrl || !payment?.reference) {
+        return {text:'Paystack did not return a verified promotion checkout link. No promotion has been activated. Reference: '+promotion.promotionId};
+      }
+      const referenceSaved=await this.marketplaceStore.setPromotionPaymentReference({
+        actorId:waId,promotionId:promotion.promotionId,paymentReference:payment.reference
+      });
+      if (!referenceSaved.ok) {
+        return {text:'Paystack created a checkout link, but mrAI could not safely bind it to the promotion. Do not pay this link; support must reconcile reference '+promotion.promotionId};
+      }
+      session.marketplacePendingPromotionId=promotion.promotionId;
+      session.step='AWAITING_P2P_PROMOTION_PAYMENT';
+      await this.saveSession(waId,session);
+      return {text:'*Your '+type+' promotion is ready*\\nDuration: 7 days\\nPrice: R'+(amountCents/100).toFixed(2)+
+        '\\n\\nPay securely through Paystack: '+payment.authorizationUrl+
+        '\\n\\nThe promotion activates only after mrAI receives and verifies Paystack’s successful payment event. Reference: '+promotion.promotionId};
+    }
+
+    if (session.step === 'AWAITING_P2P_PROMOTION_PAYMENT') {
+      return {text:'Your promotion is not active until Paystack confirms cleared payment to mrAI. Promotion reference: '+session.marketplacePendingPromotionId+'.'};
     }
 
     if (session.step === 'AWAITING_P2P_SELLER_REPLY_TARGET') {
