@@ -404,7 +404,11 @@ test('new WhatsApp users must set and confirm a vault PIN before any AI or servi
   assert.equal(first.response.status, 200);
   assert.equal(first.result.success, true);
   assert.equal(first.result.processed, 1);
-  assert.match(String(first.outbound.at(-1)?.body?.message || ''), /6-digit PIN/i);
+  assert.match(String(first.outbound.at(-1)?.body?.message || ''), /I AGREE or NOT NOW/i);
+
+  const consent = await sendWhatsAppMessage({ text: 'I AGREE', initialState: {}, senderNamespace });
+  assert.equal(consent.aiCalls, 0);
+  assert.match(String(consent.outbound.at(-1)?.body?.message || ''), /choose a private 6-digit PIN/i);
 
   const created = await sendWhatsAppMessage({ text: '482719', initialState: {}, senderNamespace });
   assert.equal(created.aiCalls, 0);
