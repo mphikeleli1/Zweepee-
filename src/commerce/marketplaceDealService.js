@@ -28,7 +28,7 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
           !validMoney(salePriceCents) || typeof quoteId !== 'string' ||
           !Number.isInteger(inspectionDays) || inspectionDays < 1 || inspectionDays > 30 ||
           !validTransactionId(transactionId) ||
-          !fulfilmentDetails?.pickupLocation || !fulfilmentDetails?.dropoffLocation ||
+          !fulfilmentDetails?.dropoffLocation ||
           !Array.isArray(fulfilmentDetails?.items) || !fulfilmentDetails.items.length) {
         return {ok:false,code:'MARKETPLACE_DEAL_INPUT_INVALID'};
       }
@@ -45,6 +45,10 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
         listingId,buyerActorId,salePriceCents,quoteId
       });
       if (!prepared.ok) return prepared;
+      if (typeof prepared.listing.pickupAddress !== 'string' || prepared.listing.pickupAddress.trim().length < 8) {
+        return {ok:false,code:'MARKETPLACE_SELLER_PICKUP_ADDRESS_UNAVAILABLE'};
+      }
+      const privateFulfilmentDetails = { ...fulfilmentDetails, pickupLocation:prepared.listing.pickupAddress };
       const reservation = await transactionStore.reserveListingForDeal({
         listingId,buyerActorId,transactionId,ttlMs:7*86400000
       });
@@ -111,7 +115,7 @@ export function createMarketplaceDealService({ transactionStore, tradeSafe, agen
         listingId,buyerActorId,salePriceCents,quoteId,inspectionDays,
         tradesafeTransactionId:providerTransaction.id,tradesafeAllocationId:allocations[0].id,
         tradesafeReference:providerTransaction.reference || transactionId,paymentUrl,
-        fulfilmentDetails,inboundEventId,transactionId
+        fulfilmentDetails:privateFulfilmentDetails,inboundEventId,transactionId
       });
       if (!saved.ok) {
         return {ok:false,code:'MARKETPLACE_LOCAL_ESCROW_RECONCILIATION_REQUIRED',transactionId,
