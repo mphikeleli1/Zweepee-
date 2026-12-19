@@ -568,12 +568,20 @@ const worker = {
       const store = createMarketplaceTransactionStore(env.DB, {
         encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
       });
+      let providerTransaction;
+      try {
+        providerTransaction = await createTradeSafeClient(env).getTransaction(payload.id);
+      } catch {
+        return new Response(JSON.stringify({ error:'TradeSafe state could not be reconciled yet.' }), {
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
+        });
+      }
       const result = await store.recordTradeSafeCallback({
         providerTransactionId: payload.id,
         reference: payload.reference,
         state: payload.state,
         updatedAt: payload.updated_at,
-        allocations: Array.isArray(payload.allocations) ? payload.allocations : []
+        allocations: Array.isArray(providerTransaction.allocations) ? providerTransaction.allocations : []
       });
       if (!result.ok && result.code !== 'MARKETPLACE_TRADESAFE_TRANSACTION_NOT_FOUND') {
         return new Response(JSON.stringify({ error: 'TradeSafe callback processing failed', code: result.code }), {
