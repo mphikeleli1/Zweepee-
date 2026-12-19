@@ -199,8 +199,9 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
 
   async function createApproval(event, taskId, expiresAt) {
     requireOperationEvent(event);
+    const timestamp = now();
     if (!safeId(taskId) || !Number.isSafeInteger(expiresAt) ||
-        expiresAt <= now() || expiresAt > now() + 24 * 60 * 60 * 1000) {
+        expiresAt <= timestamp || expiresAt > timestamp + 24 * 60 * 60 * 1000) {
       throw new Error("CORE3_APPROVAL_REQUEST_INVALID");
     }
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
@@ -211,8 +212,23 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         !["PLANNED","AWAITING_APPROVAL"].includes(task.status)) {
       throw new Error("CORE3_TASK_NOT_APPROVABLE");
     }
+
+    let pending = await db.prepare(`SELECT approval_id,task_hash,status,expires_at
+      FROM core_v3_approvals
+      WHERE actor_id=? AND provider=? AND message_id=? AND task_id=? AND status='PENDING'
+      LIMIT 1`).bind(actorDigest,event.provider,event.eventId,taskId).first();
+    if (pending && Number(pending.expires_at) > timestamp) {
+      if (pending.task_hash !== task.task_hash) throw new Error("CORE3_PENDING_APPROVAL_TASK_HASH_CONFLICT");
+      return { approvalId: pending.approval_id, taskId, taskHash: task.task_hash,
+        expiresAt: Number(pending.expires_at), status: "PENDING", reused: true };
+    }
+    if (pending) {
+      await db.prepare(`UPDATE core_v3_approvals SET status='EXPIRED',updated_at=?
+        WHERE actor_id=? AND approval_id=? AND status='PENDING' AND expires_at<=?`)
+        .bind(timestamp,actorDigest,pending.approval_id,timestamp).run();
+    }
+
     const approvalId = crypto.randomUUID();
-    const timestamp = now();
     await db.prepare(`INSERT INTO core_v3_approvals
       (approval_id,actor_id,provider,message_id,task_id,task_hash,status,expires_at,created_at,updated_at)
       SELECT ?,?,?,?,?,?,'PENDING',?,?,?
@@ -222,10 +238,12 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         AND t.status IN ('PLANNED','AWAITING_APPROVAL')`)
       .bind(approvalId,actorDigest,event.provider,event.eventId,taskId,task.task_hash,
         expiresAt,timestamp,timestamp,event.provider,event.eventId,taskId,actorDigest,task.task_hash).run();
-    const saved = await db.prepare(`SELECT task_hash,status,expires_at FROM core_v3_approvals
-      WHERE actor_id=? AND approval_id=? LIMIT 1`).bind(actorDigest,approvalId).first();
-    if (!saved || saved.task_hash !== task.task_hash || saved.status !== "PENDING" ||
-        Number(saved.expires_at) !== expiresAt) throw new Error("CORE3_APPROVAL_PERSISTENCE_NOT_CONFIRMED");
+    pending = await db.prepare(`SELECT approval_id,task_hash,status,expires_at FROM core_v3_approvals
+      WHERE actor_id=? AND provider=? AND message_id=? AND task_id=? AND status='PENDING'
+      LIMIT 1`).bind(actorDigest,event.provider,event.eventId,taskId).first();
+    if (!pending || pending.task_hash !== task.task_hash || Number(pending.expires_at) <= timestamp) {
+      throw new Error("CORE3_APPROVAL_PERSISTENCE_NOT_CONFIRMED");
+    }
     await db.prepare(`UPDATE core_v3_plan_tasks SET status='AWAITING_APPROVAL',updated_at=?
       WHERE provider=? AND message_id=? AND task_id=? AND actor_id=?
         AND task_hash=? AND requires_approval=1 AND status IN ('PLANNED','AWAITING_APPROVAL')`)
@@ -234,8 +252,9 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       WHERE provider=? AND message_id=? AND actor_id=? AND status='PLANNED'`)
       .bind(timestamp,event.provider,event.eventId,actorDigest).run();
     return {
-      approvalId, taskId, taskHash: task.task_hash,
-      expiresAt, status: "PENDING"
+      approvalId: pending.approval_id, taskId, taskHash: task.task_hash,
+      expiresAt: Number(pending.expires_at), status: "PENDING",
+      reused: pending.approval_id !== approvalId
     };
   }
 
