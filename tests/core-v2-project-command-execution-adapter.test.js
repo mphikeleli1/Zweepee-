@@ -60,8 +60,8 @@ test('Core-approved project commands apply through trusted project service and v
   const prepared = await adapter.prepare({
     projectId: 'project-1',
     command: { type: 'WORK_ITEM_CREATE', workItem: { workItemId: 'task-1', type: 'TASK', title: 'Inspect unit' } }
-  }, { userId: 'actor-1' });
-  const submission = await adapter.execute(prepared.operation, { userId: 'actor-1', executionId: 'execution-1' });
+  }, { userId: 'actor-1', action: 'project.command.apply' });
+  const submission = await adapter.execute(prepared.operation, { userId: 'actor-1', executionId: 'execution-1', action: 'project.command.apply' });
   assert.equal(submission.status, 'COMMAND_APPLIED');
   assert.equal(submission.projectVersion, 8);
   assert.equal(f.calls.some(([name]) => name === 'issueApproval'), false);
@@ -82,8 +82,8 @@ test('schedule baseline command consumes its separate project-specific approval'
   const prepared = await adapter.prepare({
     projectId: 'project-1',
     command: { type: 'SCHEDULE_BASELINE_SET', baseline: { baselineId: 'baseline-1' } }
-  }, { userId: 'actor-1' });
-  await adapter.execute(prepared.operation, { userId: 'actor-1', executionId: 'execution-1' });
+  }, { userId: 'actor-1', action: 'project.command.apply' });
+  await adapter.execute(prepared.operation, { userId: 'actor-1', executionId: 'execution-1', action: 'project.command.apply' });
   const issue = f.calls.find(([name]) => name === 'issueApproval')?.[1];
   assert.equal(issue.action, 'project.schedule.baseline');
   assert.equal(issue.approvalRef, prepared.operation.command.commandId);
@@ -100,8 +100,8 @@ test('project-specific approval failure prevents baseline command application', 
   const prepared = await adapter.prepare({
     projectId: 'project-1',
     command: { type: 'SCHEDULE_BASELINE_SET', baseline: { baselineId: 'baseline-1' } }
-  }, { userId: 'actor-1' });
-  await assert.rejects(adapter.execute(prepared.operation, { userId: 'actor-1', executionId: 'execution-1' }),
+  }, { userId: 'actor-1', action: 'project.command.apply' });
+  await assert.rejects(adapter.execute(prepared.operation, { userId: 'actor-1', executionId: 'execution-1', action: 'project.command.apply' }),
     /PROJECT_ACTION_NOT_AUTHORIZED/);
   assert.equal(f.calls.some(([name]) => name === 'applyCommand'), false);
 });
@@ -156,7 +156,7 @@ test('project command runs through Core single-use action approval before the pr
       assert.equal(approval, true);
       assert.equal(item.userId, userId);
       assert.equal(item.previewVersion, previewVersion);
-      const submission = await adapter.execute(item.operation, { userId, executionId });
+      const submission = await adapter.execute(item.operation, { userId, executionId, action: item.action });
       const verification = await adapter.verify(submission, { userId, executionId });
       const result = { ...item, state: verification.verified ? 'SUCCEEDED' : 'UNKNOWN',
         submission, evidence: verification.evidence };
