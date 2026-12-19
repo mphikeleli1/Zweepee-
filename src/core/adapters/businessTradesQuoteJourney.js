@@ -15,7 +15,6 @@ const PREPARED_KIND = 'BUSINESS_TRADES_QUOTE_DRAFT';
 const CAPABILITY = 'business.administration';
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const normalize = (value) => String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function entityValue(task, type) {
   const entity = Array.isArray(task?.entities) ? task.entities.find((item) => item?.type === type) : null;
