@@ -22,8 +22,8 @@ function setup({ capability = descriptor(), operation = {}, claim = {}, execute,
   const store = {
     listPreparedOperations:async()=>[],
     listRecoveryRequiredOperations:async()=>recoveryPending,
-    reconcileCompletedOperation:async()=>({status:"COMPLETED"}),
-    requeueOperationAfterConfirmedNoEffect:async()=>({status:"PREPARED"}),
+    reconcileCompletedOperation:async()=>{calls.push("reconciled-completed");return {status:"COMPLETED"};},
+    requeueOperationAfterConfirmedNoEffect:async()=>{calls.push("requeued");return {status:"PREPARED"};},
     loadOperation:async()=>({operationId:"op-1",operationKey:"a".repeat(64),
       capabilityId:"orders.create",capabilityVersion:"1.2.3",taskHash:"b".repeat(64),
       status:"PREPARED",task:{taskId:"task-1"},request:{orderId:"order-1"},...operation}),
@@ -99,4 +99,28 @@ test("Core 3 leaves unknown provider outcomes in recovery without retrying",asyn
   assert.equal(result.scanned,1);
   assert.equal(result.results[0].status,"RECOVERY_REQUIRED");
   assert.equal(executed,false);
+});
+
+test("Core 3 marks an operation completed only after the provider confirms it",async()=>{
+  const {executor,calls}=setup({
+    operation:{status:"RECOVERY_REQUIRED"},
+    recoveryPending:[identity],
+    capability:{reconcile:async()=>({status:"COMPLETED",result:{ok:true,receipt:"R-1"}})}
+  });
+  const result=await executor.reconcilePending(5);
+  assert.equal(result.results[0].status,"COMPLETED");
+  assert.ok(calls.includes("reconciled-completed"));
+  assert.ok(!calls.includes("claim"));
+});
+
+test("Core 3 requeues only when the provider confirms no side effect occurred",async()=>{
+  const {executor,calls}=setup({
+    operation:{status:"RECOVERY_REQUIRED"},
+    recoveryPending:[identity],
+    capability:{reconcile:async()=>({status:"NOT_EXECUTED",noSideEffectConfirmed:true})}
+  });
+  const result=await executor.reconcilePending(5);
+  assert.equal(result.results[0].status,"PREPARED");
+  assert.ok(calls.includes("requeued"));
+  assert.ok(!calls.includes("claim"));
 });
