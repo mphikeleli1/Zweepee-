@@ -14,11 +14,11 @@ The WhatsApp session now recognises commands for opening records, recording acti
 - Six digits, stored only as a salted PBKDF2-HMAC-SHA256 verifier.
 - The owner key is the same keyed pseudonym used by the encrypted document Vault.
 - Five failed attempts trigger a 15-minute lock.
+- PIN setup and unlock happen on a same-origin HTTPS page opened from WhatsApp; the PIN is never sent as a WhatsApp message.
+- The page uses a short-lived, one-use token. The token is consumed on the first submission and is not retained in the WhatsApp session.
 - A successful PIN check opens the records for five minutes.
 - The PIN is a local Vault gate, not identity proof and not permission to share documents.
 - Do not reuse a banking PIN.
-
-**Security rollout note:** a PIN entered as an ordinary WhatsApp message can remain visible in the chat history. For a public launch, replace in-chat PIN entry with a short-lived, one-use secure enrollment page and ensure PIN messages are not retained in logs. Until that is implemented and reviewed, do not advertise the PIN flow as production-grade security.
 
 ## WhatsApp commands
 
@@ -53,10 +53,9 @@ This branch only accepts user-entered activity and labels it USER_REPORTED. It d
 
 ## Required before production use
 
-1. Apply migrations `0064_mrai_user_vault.sql`, `0065_mrai_vault_pin.sql` and `0066_mrai_personal_records.sql`.
+1. Apply migrations `0064_mrai_user_vault.sql`, `0065_mrai_vault_pin.sql`, `0066_mrai_personal_records.sql` and `0067_mrai_vault_pin_challenges.sql`.
 2. Provision the private R2 bucket and bind it as `MRAI_VAULT_BUCKET`.
 3. Provision a strong dedicated `VAULT_DATA_ENCRYPTION_KEY` Worker secret.
-4. Replace in-chat PIN entry with one-use secure enrollment before public launch.
-5. Connect document upload and download to authenticated WhatsApp actions; this branch does not silently migrate existing CVs or legacy files.
-6. Run the full test suite and Worker dry-run build before merge or deployment.
-7. Add operational backup, key rotation, malware scanning and orphan cleanup before broad document rollout.
+4. Connect document upload and download to authenticated WhatsApp actions; this branch does not silently migrate existing CVs or legacy files.
+5. Run the full test suite and Worker dry-run build before merge or deployment.
+6. Add operational backup, key rotation, malware scanning and orphan cleanup before broad document rollout.
