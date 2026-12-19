@@ -9,10 +9,10 @@ Audit basis: repository source at the current Core 2.0 integration head.
 
 - The canonical interpretation schema contains 53 intents.
 - The deterministic intent-to-capability registry maps those intents to 26 capability domains.
-- The runtime now has sixteen built-in capability domain registrations (fifteen distinct adapter instances because candidate CV and employment share one adapter):
+- The runtime now has twenty built-in capability domain registrations (seventeen distinct adapter instances because candidate CV and employment share one adapter):
   - `employment.candidate` and `employment.cv` → candidate-facing employment task adapter
   - `commerce.food` and `commerce.retail` → public click-and-collect discovery adapters
-  - `business.administration` → read-only back-office adapter
+  - `business.administration` → read-only back-office views plus Core-owned trades-quote draft preparation
   - `profile.personal_details` → actor-bound, read-only basic profile view
   - `conversation` → greeting plus explicit resume of one Core-owned parked journey
   - `clarification` → durable clarification prompt for validated `OTHER`; next inbound message is freshly interpreted by Core
@@ -24,10 +24,15 @@ Audit basis: repository source at the current Core 2.0 integration head.
   - `travel.booking` → accommodation preparation guide only
   - `services.insurance_navigation` → FSCA financial-services provider verification and complaint-preparation guide only
   - `education.applications` → school, university, TVET and post-school application preparation guide only
-- Therefore, 16 of 26 capability domains have a built-in adapter registration. The remaining 10 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
+  - `trust.disputes` → source-backed rental housing, CCMA, subscription cancellation and general legal-support dispute preparation only
+  - `productivity.work_assistant` → guided business/work intake and preparation only; external actions still require a connected deterministic adapter and action-specific approval
+  - `payments` → one-question payment/bill/remittance preparation and stokvel administration guides. A configured Stitch merchant (`STITCH_CLIENT_ID`, `STITCH_CLIENT_SECRET`, `STITCH_MERCHANT_ID`, plus `EXECUTION_DATA_ENCRYPTION_KEY`) can create a hosted PayShap payment request through the universal durable execution service and Core's task/action/payload-bound approval gateway. The connector derives a stable idempotency reference bound to the payer and complete approved payload (including amount), stores no bank details, and deliberately does not advertise automatic recovery because a provider lookup contract is not implemented. This is a request for the payer to approve in their bank app, not a debit or proof of payment. Core reports the distinct `PAYMENT_REQUEST_CREATED` outcome (not `VERIFIED_SUCCESS`) and issues no payment completion evidence. The guided WhatsApp payment-preparation journey is not yet wired to automatically create this approval/action; Core's production ingress cutover remains outstanding. The existing Paystack food split checkout is now available as a Core `paystack-food:commerce:food.checkout.initialize` execution action when `PAYSTACK_SECRET_KEY`, `PAYSTACK_FOOD_COURIER_SUBACCOUNT_CODE` and `EXECUTION_DATA_ENCRYPTION_KEY` are configured. Core previews the persisted order's exact restaurant/courier/platform split, requires a task/action/payload-bound single-use approval, atomically claims initialization, persists the hosted link, and quarantines ambiguous provider or persistence outcomes. It reports `PAYMENT_LINK_CREATED`, never paid status or completion evidence. The deterministic settlement coordinator has moved to `src/core/payments/foodPaymentSettlement.js`, and exact restaurant/courier/platform split validation now lives in `src/core/payments/foodSplitEvidence.js`; the Worker imports and calls these Core-owned modules. However, the Worker still owns signed webhook authentication, event deduplication, raw payload parsing, order lookup and orchestration; Core now validates the charge-success event and exact split evidence; the settlement module is not yet invoked through Core's durable inbound-event coordinator. Courier fulfilment is called from the Worker-supplied callback. Refund lifecycle and read-only settlement-reconciliation services have also moved to `src/core/payments/foodRefunds.js` and `src/core/payments/foodSettlementReconciliation.js`; legacy commerce paths are compatibility re-exports. Worker still owns webhook signature verification, refund submission/reconciliation HTTP orchestration and provider event routing. A tested Core webhook/event-store bridge is still required before claiming end-to-end Core ownership. Paystack generic sessions/payment requests remain unimplemented; PayFast checkout remains unimplemented. No generic transfers or generic settlements are exposed.
+- Therefore, 18 of 26 capability domains have a built-in adapter registration. The remaining 8 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
+- The dispute adapter supports only the validated `COMPLAINT_DISPUTE` intent. `SAFETY_SECURITY`, dispute filing and provider-side actions remain disabled.
+- A read-only `work.project-management` adapter is available through an explicit trusted `projectService` injection. It is not part of the default registration because the production composition still lacks the trusted workspace-authority resolver; project creation, write commands, WhatsApp account linking and reminder dispatch remain disabled.
 - The conversation resume adapter restores only one actor-owned Core `PARKED` journey. It preserves that journey's exact pending question, reconciles a retry after the journey transition, and fails closed if multiple saved journeys require the user to choose. Legacy KV/session checkpoints are not migrated by this adapter.
-- The public-service, financial-referral and education adapters use source-backed guides and Core's encrypted D1 task/journey stores. They ask one bounded question at a time and prepare an information/checklist record with the official destination. They do not determine eligibility, give legal/medical/tax advice, access government accounts, submit applications or claim that a filing has been lodged.
-- Adapter registration is not proof that every feature within a domain is production-complete. Food and retail adapters still cover discovery/preparation, not full legacy ordering, delivery, payment and fulfilment. Employment adapters do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
+- The public-service, financial-referral, education and payment-preparation adapters use source-backed guides and Core's encrypted D1 task/journey stores. They ask one bounded question at a time and prepare an information/checklist record with the official destination. They do not determine eligibility, give legal/medical/tax advice, access government accounts, submit applications or claim that a filing has been lodged.
+- Adapter registration is not proof that every feature within a domain is production-complete. Food and retail task adapters still cover discovery/preparation, not full legacy ordering, delivery and fulfilment. Paystack food checkout link creation now has a Core execution adapter, but its signed webhook, split settlement, courier fulfilment, refunds and reconciliation remain on the legacy Worker path pending a tested Core event bridge. Generic payments preparation remains separate; generic Paystack/PayFast/PayShap transfers and PayFast checkout are not connected through Core. Employment adapters do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
 - Runtime availability is derived from the adapter's exact `supportedIntents` allowlist. Domains without a registered adapter are marked `DISABLED`; a catalogue entry alone never makes a capability executable.
 
 ### Typed inbound modalities
@@ -59,15 +64,15 @@ The business-administration domain is a required service family and must not be 
 
 The production wiring is present in `src/whatsapp/sessionEngine.js`: it imports and calls `loadLedger`/`saveLedger`, `loadBizProfile`/`saveBizProfile`/`clearBizProfile`, `startFlow`/`stepFlow` with `QUOTE` and `TRADES`, `summariseDoc`, and the action-specific `requestApproval`/`decide` path for sending saved documents. The corresponding persisted records use the existing owner-scoped KV stores. This confirms these are not merely orphaned library modules: the legacy WhatsApp service path invokes them. The legacy WhatsApp session engine remains the deterministic execution owner for these functions during migration. The current integration head now expands Core's structured BUSINESS_HELP operations to cover quote creation, trade quote creation, invoice creation, outstanding-invoice views, quote/invoice/customer lists, explicit paid marking, document-send requests and business-profile reset. The ledger's former free-text regex matching no longer authorises list, paid-marking or document-send actions by itself: the corresponding structured business operation must be present in the current Core classification. Invoice selection from the business clarification journey now starts the existing invoice-capable quote Rule Book instead of returning an unavailable message.
 
-The `BUSINESS_HELP` intent is mapped by `src/core/planning/capabilityRegistry.js` to `business.administration`, and the feature catalogue retains `business.profiles_ledger`, `business.quote_preparation` and `business.invoice_preparation`. The current production Worker first applies the Core interpretation bridge, and the session engine consumes validated structured business-operation values before entering the legacy deterministic flows. The existing ledger helpers still contain regex parsers (for example `parseSend` and `markPaid`); those parsers must remain data parsers only and must never become an independent intent gate. The Core runtime now registers a built-in `business.administration` adapter, but its scope is deliberately read-only: profile, quote, invoice, customer and outstanding-invoice views. The existing KV-backed profile/ledger and session Rule Book state have not yet been migrated into Core-owned durable task/journey state for writes. Quote creation, trade quotes, invoice creation, paid marking, document-send approvals and business-profile reset therefore remain on the legacy deterministic handler path behind the Core interpretation bridge. Do not disable that path until the complete write-capable Core adapter has passed parity, storage continuity, interruption, replay, action-specific approval and recovery tests. Business administration remains on the mandatory parity/migration list.
+The `BUSINESS_HELP` intent is mapped by `src/core/planning/capabilityRegistry.js` to `business.administration`, and the feature catalogue retains `business.profiles_ledger`, `business.quote_preparation` and `business.invoice_preparation`. The current production Worker first applies the Core interpretation bridge, and the session engine consumes validated structured business-operation values before entering the legacy deterministic flows. The existing ledger helpers still contain regex parsers (for example `parseSend` and `markPaid`); those parsers must remain data parsers only and must never become an independent intent gate. The Core runtime registers a composite `business.administration` adapter: profile, quote-list, invoice-list, customer-list and outstanding-invoice views, plus encrypted Core-owned trades-quote preparation that produces an unsent draft. Trades-quote preparation now has a Core task/journey adapter that creates an encrypted, actor-owned draft without sending or writing the legacy ledger. General quote creation, invoice creation, paid marking, document sending and profile writes remain legacy execution paths. The old WhatsApp ingress route has not yet been cut over, so the new adapter must not be described as the sole production execution path until parity and recovery tests pass. The existing KV-backed profile/ledger and session Rule Book state have not yet been migrated into Core-owned durable task/journey state for writes. General quote creation, invoice creation, paid marking, document-send approvals and business-profile reset remain on the legacy deterministic handler path behind the Core interpretation bridge. The trades-quote adapter is available to Core planning, but the existing production WhatsApp orchestration still contains the legacy route and must be removed only after end-to-end parity, interruption, replay and recovery tests. Do not disable that path until the complete write-capable Core adapter has passed parity, storage continuity, interruption, replay, action-specific approval and recovery tests. Business administration remains on the mandatory parity/migration list.
 
 ## Release decision
 
 **Not ready for Core-only production cutover.** The interpretation bridge is in production; full Core runtime adoption and capability parity are not.
 
 Required next work:
-1. Implement real deterministic adapters for the 10 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
-2. Complete end-to-end parity for all sixteen registered capability domains (fifteen distinct adapter instances), especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
+1. Implement real deterministic adapters for the 9 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
+2. Complete end-to-end parity for all seventeen registered capability domains (sixteen distinct adapter instances), especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
 3. Implement and test modality adapters for buttons, locations, audio, documents and images while retaining provider event identity, sender fencing, idempotency and recovery.
 4. Reconcile legacy KV, D1, Durable Object, queue and provider state before ownership changes.
 5. Wire the authenticated production Worker to Core runtime only after every preserved feature has a tested adapter and no legacy orchestration fallback remains.
@@ -87,7 +92,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
   - `business.profiles_ledger` — Business profiles, customer records and ledgers (PHASE_1_OR_LATER)
     - Legacy modules: `src/agents/businessAgent.js`, `src/whatsapp/sessionEngine.js`, `src/lib/bizProfile.js`, `src/lib/bizLedger.js`
     - Regression tests: `tests/biz-profile-storage.test.js`, `tests/biz-ledger-storage.test.js`
-  - `business.quote_preparation` — General quotes and trades quotes (PHASE_1_OR_LATER)
+  - `business.quote_preparation` — Business-owned quotes for its own customers; Core now registers encrypted, one-question-at-a-time trades quote preparation and unsent draft generation. General quote preparation and full legacy ingress cutover remain pending parity, replay and recovery testing (PHASE_1_OR_LATER)
     - Legacy modules: `src/whatsapp/sessionEngine.js`, `src/whatsapp/regressionHandlers.js`, `src/agents/businessAgent.js`, `src/lib/quoteRuleBook.js`, `src/lib/tradesRuleBook.js`, `src/lib/tradesIntent.js`
     - Regression tests: `tests/adaptive-trades.test.js`, `tests/trades-intent-routing.test.js`, `tests/trades-quote-prefill-regressions.test.js`
   - `business.invoice_preparation` — Invoice preparation and business documents (PHASE_1_OR_LATER)
@@ -136,7 +141,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `commerce.delivery`
 - Intents: `GIFT_OR_DELIVERY_TO_OTHER`
-- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
+- Built-in runtime adapter: No — `GIFT_OR_DELIVERY_TO_OTHER` remains disabled until a deterministic delivery adapter passes parity and recovery tests.
 
   - `food.delivery_checkout` — Food cart, pricing, courier delivery, checkout and order fulfilment (PHASE_1_OR_LATER)
     - Legacy modules: `src/commerce/foodPricing.js`, `src/commerce/foodOrderOperations.js`, `src/commerce/foodPreferences.js`, `src/commerce/changeHandler.js`, `src/commerce/aggregator.js`, `src/commerce/adapters/interface.js`, `src/commerce/adapters/onecart.js`, `src/commerce/adapters/universal.js`, `src/transport/aggregator.js`
@@ -159,7 +164,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
     - Legacy modules: `src/commerce/foodPricing.js`, `src/commerce/foodOrderOperations.js`, `src/commerce/foodPreferences.js`, `src/commerce/changeHandler.js`, `src/commerce/aggregator.js`, `src/commerce/adapters/interface.js`, `src/commerce/adapters/onecart.js`, `src/commerce/adapters/universal.js`, `src/transport/aggregator.js`
     - Regression tests: `tests/foodCheckout.test.js`, `tests/foodPricing.test.js`, `tests/paystack-courier-retry.test.js`
   - `food.payments_refunds` — Food payment settlement, refunds and reconciliation (PHASE_1_OR_LATER)
-    - Legacy modules: `src/commerce/foodPaymentSettlement.js`, `src/commerce/foodRefunds.js`, `src/commerce/foodSettlementReconciliation.js`, `src/payments/paystack.js`
+    - Legacy modules: `src/core/payments/foodPaymentSettlement.js`, compatibility re-export `src/commerce/foodPaymentSettlement.js`, `src/commerce/foodRefunds.js`, `src/commerce/foodSettlementReconciliation.js`, `src/payments/paystack.js`
     - Regression tests: `tests/foodPaymentSettlement.test.js`, `tests/foodRefunds.test.js`, `tests/foodSettlementReconciliation.test.js`
   - `transport.courier` — Courier quote and booking adapters (PHASE_1_OR_LATER)
     - Legacy modules: `src/commerce/adapters`, `src/commerce/aggregator.js`, `src/transport/aggregator.js`
@@ -183,9 +188,9 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `commerce.trades`
 - Intents: `TRADES_HIRE`
-- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
+- Built-in runtime adapter: No — customer-facing tradesperson discovery and hiring remain `DISABLED`. No verified provider directory, availability source or quote provider is connected. Do not route a homeowner's hiring request into the provider-side business quote workflow.
 
-  - `business.quote_preparation` — General quotes and trades quotes (PHASE_1_OR_LATER)
+  - `business.quote_preparation` — General and trades quotes for a business's own customers; legacy workflow remains behind the validated Core interpretation bridge, but Core task/journey execution adapter is NOT_YET_MIGRATED (PHASE_1_OR_LATER)
     - Legacy modules: `src/whatsapp/sessionEngine.js`, `src/whatsapp/regressionHandlers.js`, `src/agents/businessAgent.js`, `src/lib/quoteRuleBook.js`, `src/lib/tradesRuleBook.js`, `src/lib/tradesIntent.js`
     - Regression tests: `tests/adaptive-trades.test.js`, `tests/trades-intent-routing.test.js`, `tests/trades-quote-prefill-regressions.test.js`
 
@@ -269,11 +274,16 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `privacy.account_management`
 - Intents: `ACCOUNT_MANAGEMENT`
-- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
+- Built-in runtime adapter: No — capability remains `DISABLED` until the typed Core task/action route and durable completion/recovery bridge are implemented and tested.
+- New foundation: migration `0078_privacy_account_erasure_jobs.sql`, `src/privacy/accountErasureJobStore.js` and `src/privacy/accountErasureJobProcessor.js` provide an encrypted durable tombstone and deterministic processor that survive account cleanup. Only an actor hash is stored in clear text; actor identity stays encrypted until the completion notification is acknowledged and the tombstone is purged.
+- Expired erasure claims move to `REVIEW_REQUIRED`; they are never automatically replayed because Google revocation or local deletion may already have occurred.
+- Critical lifecycle constraint: `erasePersonalAccount()` currently deletes Core inbound-event, task, approval and execution rows. It must therefore run as a separately queued, post-acknowledgement job, not inside the synchronous Core inbound handler or universal execution adapter. Otherwise the active event/action can delete its own completion record.
+- The processor first runs the durable expired-job recovery check and fails closed if that check is unavailable; only then may it retry a completion notification or claim new work. Expired in-flight erasures move to manual review, not automatic replay. Notification retries never repeat destructive erasure. The durable scheduler/queue trigger, outbound WhatsApp transport binding, typed Core task/action bridge, and end-to-end Worker interruption/recovery tests remain outstanding. Four focused processor tests now cover this recovery gate; they have not been run.
 
   - `privacy.account_management` — Personal account deletion and data erasure (PHASE_1_OR_LATER)
     - Legacy modules: `src/privacy/accountErasure.js`, `src/whatsapp/sessionEngine.js`
-    - Regression tests: `tests/privacy-account-erasure.test.js`
+    - Core migration foundation: `src/privacy/accountErasureJobStore.js`, `src/privacy/accountErasureJobProcessor.js`, `src/core/persistence/encryptedRecord.js`, `migrations/0078_privacy_account_erasure_jobs.sql`
+    - Regression tests: `tests/privacy-account-erasure.test.js`, `tests/privacy-account-erasure-job-store.test.js`, `tests/privacy-account-erasure-job-processor.test.js`
 
 ### `productivity.work_assistant`
 - Intents: `GOOGLE_ACCOUNT_CONNECT`, `GOOGLE_ACCOUNT_STATUS`, `GOOGLE_CALENDAR`, `GOOGLE_DOCS_CREATE`, `GOOGLE_DRIVE`, `GOOGLE_GMAIL_ARCHIVE`, `GOOGLE_GMAIL_READ`, `GOOGLE_GMAIL_REPLY`, `GOOGLE_GMAIL_TRASH`, `WORK_ASSISTANT`
@@ -401,13 +411,13 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `work.project-management`
 - Intents: `PROJECT_MANAGEMENT`, `WHATSAPP_ACCOUNT_LINK`, `WHATSAPP_ACCOUNT_UNLINK`, `PROJECT_REMINDER_STATUS`
-- Built-in runtime adapter: No — capability remains `DISABLED` until project/task state, WhatsApp identity-link ownership, reminder scheduling and delivery, approvals and recovery are migrated into Core.
+- Built-in runtime adapter: Conditional — a read-only Core adapter is available only when the runtime receives an explicitly trusted project application service with workspace/organisation authorization. The default runtime remains `DISABLED`; project creation, writes, WhatsApp identity-link ownership, reminder scheduling/dispatch, approvals and recovery are not yet migrated.
   - `work.project_management` — Universal project and programme planning, coordination, reporting, verified WhatsApp identity and reminder delivery
   - Required parity: project creation and setup, task assignment and status, reporting, linked-channel lifecycle, reminder creation/delivery/cancellation, actor ownership and retry/recovery. A general work-assistant adapter is not a substitute.
 
 ### `trust.disputes`
 - Intents: `COMPLAINT_DISPUTE`
-- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
+- Built-in runtime adapter: Yes — preparation-only for the validated `COMPLAINT_DISPUTE` intent, using source-backed Rental Housing, CCMA, subscription-cancellation and general legal-support guides. `SAFETY_SECURITY`, dispute filing, provider contact and legal advice remain disabled.
 
   - `housing.rental_disputes` — Rental Housing Tribunal and tenant/landlord dispute preparation (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/accommodationRuleBook.js`, `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`
@@ -457,7 +467,7 @@ The same evidence rule applies platform-wide to every destination and service fa
 - Added `public.procurement` as its own capability domain and `public.tenders` as a source-backed feature catalogue entry, referencing the existing eTenders declaration, destination catalogue, heavyweight guide and regression suites.
 - Added explicit interpretation guidance to preserve buyer/tender/date/category/supplier facts only when stated or evidenced, and to avoid invented eligibility, returnables, prices, declarations or submission receipts.
 - The Core runtime intentionally has **no tender adapter**. The new capability is therefore `DISABLED` in the runtime and planning fails closed. The existing legacy eTenders guide remains preparation-only behind the current Core interpretation bridge; it is not a Core task-runtime migration or a connected eTenders integration.
-- The canonical schema contains **53 intents mapped to 26 capability domains**. The current runtime registers **16 domains** (15 distinct adapter instances, because employment CV and candidate tasks share one adapter); **10 domains remain disabled**: `commerce.delivery`, `commerce.marketplace`, `commerce.trades`, `payments`, `privacy.account_management`, `productivity.work_assistant`, `memory.personal_vault`, `transport.ground`, `trust.disputes` and `work.project-management`. The registered adapters are limited in scope: they do not establish full feature parity or production cutover. Personal-vault management remains disabled until trusted PIN verification is integrated; it must not be exposed through an ordinary task. Public-service navigation and education/CIPC/accommodation/tender/financial-referral adapters prepare information and direct users to official destinations; they do not submit applications, file returns, transact, determine eligibility or provide professional advice. The business-administration adapter is read-only; business writes remain on the legacy path pending full Core approval, execution and recovery migration.
+- Historical snapshot (18 December 2026; superseded by the current findings at the top of this audit): the canonical schema contained **53 intents mapped to 26 capability domains** and the runtime registered **16 domains** (15 distinct adapter instances); **10 domains were then disabled**: `commerce.delivery`, `commerce.marketplace`, `commerce.trades`, `payments`, `privacy.account_management`, `productivity.work_assistant`, `memory.personal_vault`, `transport.ground`, `trust.disputes` and `work.project-management`. The registered adapters are limited in scope: they do not establish full feature parity or production cutover. Personal-vault management remains disabled until trusted PIN verification is integrated; it must not be exposed through an ordinary task. Public-service navigation and education/CIPC/accommodation/tender/financial-referral adapters prepare information and direct users to official destinations; they do not submit applications, file returns, transact, determine eligibility or provide professional advice. The business-administration adapter is read-only; business writes remain on the legacy path pending full Core approval, execution and recovery migration.
 - This addition does not change the platform-wide rule: one Core ingress and task owner for every service, with capability-specific deterministic adapters and no independent natural-language gates.
 
 ### Tender destination crosswalk correction (18 December 2026)
@@ -516,3 +526,53 @@ The manifest records the target contract; it does not pretend the entire target 
 - Tool Connections and Stub must be treated as separate connection/adapter contracts, with least-privilege scopes and per-action approval. A connection is not blanket authority to write.
 
 The migration sequence remains: preserve and inventory each source journey; bind every natural-language request and follow-up to Core; compile a typed task; apply Constitution and Sentinel checks; prepare an immutable action-specific preview; obtain the matching one-tap approval; execute only deterministic validated code; reconcile provider outcomes; then update user-scoped memory. No legacy source, Rule Book or state may be removed until parity, continuity, authorization, idempotency and recovery are independently tested.
+
+## Production ingress cutover — verified remaining blocker (19 December 2026)
+
+A source inspection of the exact PR head confirms that production ingress is not yet Core-owned:
+
+- `src/worker.js` imports `interpretWhatsAppWithCore` and invokes it as the front-door classifier.
+- The production Worker does not import or instantiate `createCoreV2Runtime`, and does not call the runtime's `coordinateInbound` or `coordinateInboundEnvelope` methods.
+- The only Worker-to-Core coordinator invocation is behind the explicitly test-only dependency `internalDeps.coordinateCoreInboundForTest`. Its comment confirms production does not supply this dependency.
+- After classification, `src/worker.js` continues to consume `frontDoorTasks` through Worker-local memory, Google, employment, session and other legacy handlers. This means classification is shared, but task ownership and execution are not yet universally owned by Core.
+- The Core coordinator currently has a deliberate `handoffToWorker` path for unavailable capabilities and legacy journey context. That path is useful during migration rehearsal but cannot remain as the final architecture for in-scope requests.
+
+### Required migration work before cutover
+
+1. Compose Core runtime in the authenticated production Worker using the real D1, AI, encryption and sender-ownership dependencies.
+2. Connect the already-claimed WhatsApp event to Core's durable inbound-event lifecycle without weakening deduplication, sender-lock fencing, replay or uncertain-outcome recovery.
+3. Define a deterministic result renderer for Core task outcomes, including questions, prepared read views, prepared drafts, multi-intent tasks, queued work and safe failures.
+4. Migrate every in-scope legacy handler to a Core task/journey adapter or an explicitly typed modality/connection adapter. Preserve the existing service implementations behind those adapters; do not create a second intent gate.
+5. Exercise active legacy journey continuation and interruption before any ownership transfer. A legacy journey must be imported or deliberately continued by its existing owner until parity is proven; it must not be silently treated as absent.
+6. Remove production legacy natural-language execution fallback only after every in-scope intent and modality has a registered adapter and the full replay, recovery, authorization and regression matrix passes.
+
+**Cutover status: NOT READY.** No production route has been changed by this audit update. No tests, merge or deployment are claimed.
+
+
+## Project workspace authority binding
+
+- Added migration `0077_core_v2_project_workspace_authority.sql` for an explicit, insert-only workspace-to-organisation binding. It stores the organisation and optional business scope; it does not infer authority from a workspace ID or WhatsApp message.
+- Added `createD1ProjectWorkspaceAuthority`: provisioning requires an active `organization.manage` grant; a business-scoped binding must reference an active business belonging to that organisation.
+- Runtime resolution requires an active organisation, active membership for the requesting actor, an active workspace binding and, where applicable, an active business in the same organisation.
+- A workspace can be bound only once through this API. Unknown workspaces and workspaces containing projects owned by multiple actors are rejected. Rebinding requires a separately audited revoke/reprovision workflow.
+- This is a trusted authority foundation, not a completed production project-management cutover. The default Worker still does not compose Core as its execution runtime; production must provision bindings through a trusted server workflow and pass the resolver into Core. Project write commands remain outside Core's action-specific approval lifecycle.
+- New tests cover denied provisioning, business-scope validation, active membership resolution and invalid identifiers. They have been added but not run against this branch.
+
+
+## Personal memory capture
+
+- Registered a Core task adapter for the validated `PERSONAL_MEMORY` intent only. It accepts high-confidence, user-grounded facts explicitly about the authenticated user, checks the existing Personal Vault Durable Object's consent and category settings, and writes through the existing encrypted personal-memory store.
+- Economic activity is recorded through the dedicated economic evidence recorder and remains explicitly `USER_DECLARED`; natural-language capture cannot mark an event provider-confirmed or paid.
+- The Core task stores only the capture outcome and opaque memory ID, not the fact text or PIN. Stable inbound-event references preserve idempotent retries.
+- `PERSONAL_MEMORY_MANAGEMENT` remains unsupported by this adapter. The existing management flow requires a PIN and explicit confirmation; migrating it through an ordinary persisted Core journey would risk retaining the PIN, so it is not enabled until a secret-safe one-shot handoff is implemented.
+- New adapter tests cover consent/category gating, self/high-confidence restrictions, economic evidence classification and replay. They have been added but not run against this branch.
+
+
+## Project command execution
+
+- Added a deterministic `core-projects` execution connector for typed project commands. Preparation now calls a trusted D1 service preview that validates the command against current project state and live organisation grants, binds it to the current project version, and performs no writes or approval consumption.
+- The connector is registered only when the trusted project service exposes command application, project-specific approval issuance and command-status verification.
+- Execution is available only through Core's universal action/task/payload/preview-bound single-use approval gateway. The project service independently rechecks organisation membership and the command-specific permission.
+- Schedule baseline, budget baseline, procurement award and project closeout commands additionally issue and consume the existing project-specific, action-, actor-, project-, payload- and version-bound approval. The project approval ledger and D1 service now explicitly support all four, and persistence uncertainty after consuming any of them is reported as non-retryable.
+- Verification re-reads the persisted project and confirms the exact command event, actor, type and resulting project version.
+- This is an execution connector, not yet a WhatsApp intent route. No natural-language command schema or production ingress route has been added; project write journeys remain unavailable to users until that typed route and its tests are completed. Nine focused adapter tests cover read-only preview, allowlisting, Core approval, all four project-specific approval paths, actor binding and persisted-event verification. Additional D1 preview and approval-ledger tests have been added; none have been run against this branch.

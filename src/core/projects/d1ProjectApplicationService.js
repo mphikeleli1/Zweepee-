@@ -765,6 +765,86 @@ export function createD1ProjectApplicationService({
     },
 
     /**
+     * Validate a typed command against the current project and live grants
+     * without consuming approvals or writing project state. Approval callbacks
+     * are intentionally simulated here; the real one-time approval is consumed
+     * only by applyCommand after Core's independent action approval.
+     */
+    async previewCommand({ actorId, projectId, command } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') ||
+          !command || typeof command !== 'object' || Array.isArray(command) ||
+          !ID.test(command.commandId || '')) {
+        return { ok: false, code: 'PROJECT_PREVIEW_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+        return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      }
+      let readAccess;
+      try {
+        readAccess = await authority.authorize({
+          actorId, organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null, permissionKey: 'project.read', now: timestamp
+        });
+      } catch (_) {
+        return { ok: false, code: 'PROJECT_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      }
+      if (readAccess.ok !== true || readAccess.allowed !== true) {
+        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      }
+      const boundCommand = { ...command, expectedVersion: project.version };
+      const previewed = await applyProjectCommand({
+        project, command: boundCommand, now: timestamp,
+        context: {
+          actorId,
+          authorize: async ({ permission }) => {
+            const grant = await authority.authorize({
+              actorId, organizationId: resolved.organizationId,
+              businessId: resolved.businessId ?? null, permissionKey: permission, now: timestamp
+            });
+            return grant.ok === true && grant.allowed === true;
+          },
+          isActorInWorkspace: async ({ actorId: targetActorId }) => {
+            const membership = await authority.isActiveMember({
+              actorId: targetActorId, organizationId: resolved.organizationId
+            });
+            return membership.ok === true && membership.active === true;
+          },
+          verifyApproval: async (binding) => {
+            const expected = {
+              'project.schedule.baseline': ['SCHEDULE_BASELINE_SET', boundCommand.baseline?.approvalRef],
+              'project.budget.baseline': ['BUDGET_BASELINE_SET', boundCommand.baseline?.approvalRef],
+              'project.procurement.award': ['PROCUREMENT_AWARD_PROPOSE', boundCommand.award?.approvalRef],
+              'project.lifecycle.complete': ['PROJECT_COMPLETE', boundCommand.approvalRef]
+            }[binding.action];
+            return !!expected && binding.actorId === actorId &&
+              binding.workspaceId === project.workspaceId &&
+              binding.projectId === project.projectId &&
+              expected[0] === boundCommand.type &&
+              expected[1] === boundCommand.commandId;
+          }
+        }
+      });
+      if (!previewed.ok) return previewed;
+      return {
+        ok: true,
+        command: boundCommand,
+        project: { projectId: project.projectId, name: project.name, status: project.status, version: project.version },
+        preview: {
+          commandType: boundCommand.type,
+          expectedVersion: project.version,
+          resultingVersion: project.version + 1,
+          projectName: project.name,
+          notice: 'Validated against current project state and permissions. No project change or approval consumption occurred.'
+        }
+      };
+    },
+
+    /**
      * Create a pending, version-bound approval after the exact command preview
      * has been shown. This does not approve or execute the command.
      */
@@ -784,7 +864,9 @@ export function createD1ProjectApplicationService({
       }
       const allowedActions = {
         'project.schedule.baseline': 'SCHEDULE_BASELINE_SET',
-        'project.procurement.award': 'PROCUREMENT_AWARD_PROPOSE'
+        'project.budget.baseline': 'BUDGET_BASELINE_SET',
+        'project.procurement.award': 'PROCUREMENT_AWARD_PROPOSE',
+        'project.lifecycle.complete': 'PROJECT_COMPLETE'
       };
       if (allowedActions[action] !== command.type || command.expectedVersion !== project.version) {
         return { ok: false, code: 'PROJECT_APPROVAL_BINDING_INVALID' };
@@ -819,6 +901,39 @@ export function createD1ProjectApplicationService({
           expiresAt: issued.approval.expiresAt,
           status: issued.approval.status
         }
+      };
+    },
+
+    /**
+     * Read-only proof that a specific command was durably applied. The caller
+     * cannot supply a workspace or organisation; access is resolved from the
+     * persisted project and checked against current project.read authority.
+     */
+    async readCommandStatus({ actorId, projectId, commandId } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') || !ID.test(commandId || '')) {
+        return { ok: false, code: 'PROJECT_COMMAND_STATUS_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      if (actorId !== project.ownerActorId) {
+        const access = await authority.authorize({
+          actorId, organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null, permissionKey: 'project.read', now: timestamp
+        });
+        if (access.ok !== true || access.allowed !== true) {
+          return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+        }
+      }
+      const event = (project.events || []).find((item) => item.commandId === commandId) || null;
+      return {
+        ok: true,
+        applied: !!event,
+        project: { projectId: project.projectId, version: project.version, status: project.status },
+        event: event ? Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'fingerprint')) : null
       };
     },
 
@@ -907,7 +1022,7 @@ export function createD1ProjectApplicationService({
               if (binding.actorId !== actorId ||
                   binding.workspaceId !== project.workspaceId ||
                   binding.projectId !== project.projectId ||
-                  !['project.schedule.baseline', 'project.procurement.award'].includes(binding.action)) {
+                  !['project.schedule.baseline', 'project.budget.baseline', 'project.procurement.award', 'project.lifecycle.complete'].includes(binding.action)) {
                 return false;
               }
               const approvalBinding = {
@@ -927,8 +1042,8 @@ export function createD1ProjectApplicationService({
       if (!applied.ok) return applied;
       if (applied.duplicate) return present(applied);
 
-      const approvalRequired = command.type === 'SCHEDULE_BASELINE_SET' ||
-        command.type === 'PROCUREMENT_AWARD_PROPOSE';
+      const approvalRequired = ['SCHEDULE_BASELINE_SET', 'BUDGET_BASELINE_SET',
+        'PROCUREMENT_AWARD_PROPOSE', 'PROJECT_COMPLETE'].includes(command.type);
       let saved = false;
       try {
         saved = await projects.compareAndSwapInWorkspace(

@@ -35,6 +35,14 @@ test('registry provides a deterministic typed mapping for every canonical intent
   }
 });
 
+test('tradesperson hiring is not catalogued as business-owned quote preparation', () => {
+  const hire = DEFAULT_CAPABILITY_REGISTRY.getByIntent('TRADES_HIRE');
+  const business = DEFAULT_CAPABILITY_REGISTRY.getByIntent('BUSINESS_HELP');
+  assert.equal(hire.capabilityId, 'commerce.trades');
+  assert.equal(hire.featureIds.includes('business.quote_preparation'), false);
+  assert.equal(business.featureIds.includes('business.quote_preparation'), true);
+});
+
 test('planner rejects plain or forged model output that did not pass the validator', () => {
   const result = planValidatedTasks({
     schemaVersion: '2.0',
@@ -162,4 +170,13 @@ test('planner rejects an intent outside the adapter capability allowlist', () =>
 test('registry rejects unknown or invalid availability overrides', () => {
   assert.throws(() => createCapabilityRegistry({ unknown: { availability: 'LIVE_VERIFIED' } }));
   assert.throws(() => createCapabilityRegistry({ 'employment.candidate': { availability: 'MAYBE_LIVE' } }));
+});
+
+
+test('planner preserves validator-checked confidence for deterministic adapters', () => {
+  const message = 'Find me a job';
+  const envelope = validated(message, [task(message, 'confidence-propagation', 'JOB_SEEKING')]);
+  const plan = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.tasks[0].confidence, 0.99);
 });

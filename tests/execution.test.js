@@ -282,3 +282,22 @@ test('expired recovery lease can be reclaimed after a crashed worker', async () 
   assert.equal((await service.recoverUnknown({ executionId: item.id, userId: 'u1' })).state, EXECUTION_STATES.SUCCEEDED);
   assert.equal(lookups, 1);
 });
+
+
+test('deterministic execution IDs make preparation idempotent and reject changed payloads', async () => {
+  const { service, calls } = setup();
+  const input = {
+    userId: 'u1', provider: 'test-provider', domain: 'applications',
+    action: 'submit', executionId: 'project-execution-1',
+    input: { projectId: 'project-1', command: { type: 'WORK_ITEM_CREATE', title: 'Inspect site' } }
+  };
+  const first = await service.prepare(input);
+  const replay = await service.prepare(input);
+  assert.equal(first.id, 'project-execution-1');
+  assert.equal(replay.id, first.id);
+  assert.equal(replay.state, EXECUTION_STATES.PREPARED);
+  await assert.rejects(service.prepare({
+    ...input, input: { projectId: 'project-1', command: { type: 'WORK_ITEM_CREATE', title: 'Changed payload' } }
+  }), /EXECUTION_IDEMPOTENCY_CONFLICT/);
+  assert.equal(calls.execute, 0);
+});

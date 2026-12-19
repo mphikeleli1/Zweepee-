@@ -57,6 +57,7 @@ export function planValidatedTasks(validatedInterpretation, registry, options = 
       capabilityVerticalIds: Object.freeze([...(capability.verticalIds || [])]),
       evidence: task.evidence,
       entities: task.entities,
+      confidence: task.confidence,
       missing: task.missing,
       status: 'PLANNED'
     }));

@@ -3,6 +3,19 @@
  * These guides prepare users; they do not claim provider access or submit transactions.
  */
 export const HEAVYWEIGHT_GUIDES = Object.freeze({
+  WORK_ASSISTANT: {
+    steps: [
+      { key: 'workOutcome', question: 'What do you want mrAI to organise or get done for your work or business?' },
+      { key: 'workContext', question: 'Is this for your own work, a business, a team, a client or a project?' },
+      { key: 'systems', question: 'Which tools or services should be involved: WhatsApp, Google Drive, Gmail, Calendar, documents, or something else?' },
+      { key: 'authority', question: 'What may mrAI prepare only, and what actions would need your separate approval before anything is changed or sent?' },
+      { key: 'success', question: 'What would a successful result look like, and when do you need it?' }
+    ],
+    officialUrl: 'https://support.google.com/',
+    prompt: 'Tell me the work or business outcome you want. I will first map the tasks, tools and permissions. Nothing will be sent, shared, scheduled or changed without the required specific approval.',
+    checklist: ['Desired outcome and deadline', 'Whether this is personal work, a business, a team, a client or a project', 'Tools and services you explicitly want connected', 'What mrAI may prepare versus actions requiring separate approval', 'People, dependencies and constraints relevant to the work'],
+    nextStep: 'mrAI can organise a work plan and prepare supported actions. External services must be connected with the permissions they require, and each consequential action needs its own approval. This intake does not itself create projects, assign people, send messages or change external records.'
+  },
   RENTAL_HOUSING: {
     steps: [
       { key: 'province', question: 'Which province and municipality is the rental property in?' },
@@ -225,6 +238,20 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
   }
 
   ,
+  PAYMENTS: {
+    steps: [
+      { key: 'paymentPurpose', question: 'What are you trying to do: pay a bill, pay a person or business, request money, make a cross-border transfer, or check a payment?' },
+      { key: 'payee', question: 'Who is the named recipient or service provider? Give the public business or organisation name only. Do not send account or card numbers.' },
+      { key: 'amount', question: 'What amount and currency are involved? If you do not know yet, say not sure.' },
+      { key: 'reference', question: 'Is there an invoice or bill reference? Share only the non-sensitive reference printed on the bill, not an account number, ID number or banking detail.' },
+      { key: 'paymentChannel', question: 'Which bank or payment provider do you intend to use, if any? For example, your own banking app, PayShap, PayFast or Paystack.' },
+      { key: 'verification', question: 'Have you independently confirmed the recipient and payment details using a trusted source, separate from the message requesting payment? Reply yes, no or not sure.' }
+    ],
+    officialUrl: 'https://www.resbank.co.za/',
+    prompt: 'I can organise the details and prepare a payment checklist. I cannot move money or confirm that a bill or recipient is legitimate. Never share card numbers, CVV, PINs, passwords, OTPs or full bank-account details in WhatsApp.',
+    checklist: ['Payment purpose and named recipient', 'Amount and currency', 'Non-sensitive invoice or bill reference, if applicable', 'Payment channel you intend to use', 'Recipient and payment details independently verified through a trusted channel'],
+    nextStep: 'No payment has been initiated, authorised or made. Pay only through your own bank or the payment provider’s official app or website after independently verifying the recipient, amount and reference. Never act on changed bank details received only by email or WhatsApp. mrAI does not hold customer funds, collect banking credentials, provide investment or credit recommendations, or claim a payment succeeded without provider-confirmed evidence.'
+  },
   STOKVEL: {
     steps: [
       { key: 'group', question: 'What type of stokvel is this: savings, grocery, burial, investment, rotating payout or another group?' },
@@ -282,7 +309,49 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Education pathway, institution and intended grade/course', 'Province or town and intended intake year/term', 'Current entry requirements and closing dates checked directly with the institution or provincial education department', 'Relevant results and prior qualifications, kept ready for the official application channel', 'Application acknowledgement and any response, with personal identifiers removed', 'Funding needs checked separately through the official funding provider; NSFAS is a separate process'],
     nextStep: 'Application routes differ. School placement is handled through the relevant provincial education department or school. University applicants must verify the institution’s own requirements and apply through its official channel; some KwaZulu-Natal institutions use the Central Applications Office (CAO). TVET applicants should confirm the route directly with the college. Check current dates, fees, entry requirements and programme availability on the official provider site. International applicants must verify study-permit and qualification-evaluation requirements. This guide does not decide admission or funding eligibility, submit an application, or guarantee a place.'
   },
-,
+  MARKETPLACE_SELL: {
+    steps: [
+      { key: 'item', question: 'What item are you selling? Include the make, model or useful identifying details.' },
+      { key: 'condition', question: 'What condition is it in, and are there any faults or missing parts?' },
+      { key: 'price', question: 'What price are you asking, in rand? You can say negotiable.' },
+      { key: 'location', question: 'Which town or suburb is the item in?' },
+      { key: 'photos', question: 'Can you provide clear photos of the item when a listing service becomes available? Do not send identity documents or private account details.' }
+    ],
+    officialUrl: null,
+    providerPending: true,
+    prompt: 'I can prepare your item details for a marketplace listing. The live marketplace listing service is not connected yet, so your item will not be published or offered for sale by mrAI.',
+    checklist: ['Item description and identifying details', 'Honest condition and disclosed faults', 'Asking price in rand', 'Town or suburb', 'Clear item photos ready for the listing service'],
+    nextStep: 'Your seller listing draft can be prepared and saved. It is not published, no buyer has been contacted, and no payment or handover is arranged. A live listing and safe transaction flow require a connected marketplace service.'
+  },
+  MARKETPLACE_BUY: {
+    steps: [
+      { key: 'item', question: 'What used item are you looking for? Include the make, model or important specifications.' },
+      { key: 'condition', question: 'What condition would you accept, and are there any faults you would not accept?' },
+      { key: 'budget', question: 'What is your maximum budget in rand?' },
+      { key: 'location', question: 'Which town or suburb should the search cover, and how far are you willing to travel?' },
+      { key: 'requirements', question: 'What else matters: preferred brands, size, age, proof of ownership or other requirements?' }
+    ],
+    officialUrl: null,
+    providerPending: true,
+    prompt: 'I can prepare your used-item search request. Live marketplace listings and seller contact are not connected yet, so I cannot show verified available stock or arrange a purchase.',
+    checklist: ['Item and required specifications', 'Acceptable condition and exclusions', 'Maximum budget in rand', 'Search area and travel range', 'Other buyer requirements'],
+    nextStep: 'Your buyer request can be prepared and saved. No live listings have been searched or verified, no seller has been contacted, and no payment or collection is arranged until a marketplace service is connected.'
+  },
+  COURIER_DELIVERY: {
+    steps: [
+      { key: 'item', question: 'What exactly needs to be collected and delivered?' },
+      { key: 'pickup', question: 'What is the full collection address, including business or contact name if relevant?' },
+      { key: 'dropoff', question: 'What is the full delivery address and who should receive it?' },
+      { key: 'timing', question: 'When should it be collected or delivered? Give a date and preferred time window.' },
+      { key: 'sizeWeight', question: 'What are the approximate dimensions and weight, and how many parcels are there?' },
+      { key: 'handling', question: 'Are there any handling requirements, access instructions or delivery notes?' }
+    ],
+    officialUrl: null,
+    providerPending: true,
+    prompt: 'I can prepare the delivery request and keep its details safely in your mrAI task. A courier provider is not connected yet, so I cannot quote, take payment, book collection or provide live tracking.',
+    checklist: ['Item description and parcel count', 'Collection address and contact', 'Delivery address and recipient', 'Requested collection/delivery date and time window', 'Parcel dimensions and weight', 'Handling and access instructions'],
+    nextStep: 'Your delivery request can be prepared and saved. No courier provider is connected yet, so this is not a quote or booking. mrAI will not collect payment, promise collection, dispatch a courier or claim tracking is available until an authorised provider is connected and the full payment-and-booking flow is verified.'
+  },
   GOVERNMENT_NAVIGATION: {
     steps: [
       { key: 'serviceNeed', question: 'What are you trying to get done with government? Describe the problem or outcome in your own words. You do not need to know the department.' },

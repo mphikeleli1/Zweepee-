@@ -75,7 +75,7 @@ export class TransportAggregator {
    * quoteId, amountCents, etaMinutes, expiresAt }] }. Only unexpired,
    * identified quotes from this authenticated endpoint are considered live.
    */
-  async getLiveQuotes({ pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass }) {
+  async getLiveQuotes({ pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass, insuredValueCents = null }) {
     const endpoint = String(this.env?.COURIER_QUOTES_URL || '').trim();
     const token = String(this.env?.COURIER_QUOTES_TOKEN || '').trim();
     if (!endpoint || !token) return null;
@@ -97,7 +97,7 @@ export class TransportAggregator {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass,
-          currency: 'ZAR'
+          currency: 'ZAR', insuredValueCents
         })
       });
       if (!response.ok) return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_PROVIDER_UNAVAILABLE' };
@@ -123,6 +123,10 @@ export class TransportAggregator {
         distanceKm: null,
         etaMinutes: q.etaMinutes,
         expiresAt: q.expiresAt,
+        insuranceIncluded: q.insuranceIncluded === true,
+        insuranceCoverageCents: Number.isSafeInteger(q.insuranceCoverageCents) ? q.insuranceCoverageCents : 0,
+        serviceLevel: typeof q.serviceLevel === 'string' ? q.serviceLevel.slice(0,60) : 'STANDARD',
+        providerTermsUrl: typeof q.providerTermsUrl === 'string' && /^https:\/\//i.test(q.providerTermsUrl) ? q.providerTermsUrl : null,
         isLive: true,
         quoteSource: 'AUTHENTICATED_COURIER_ADAPTER'
       }));
@@ -131,6 +135,32 @@ export class TransportAggregator {
     } catch {
       return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_PROVIDER_UNAVAILABLE' };
     }
+  }
+
+  /**
+   * Marketplace quotes are stricter than ordinary delivery quotes: only
+   * explicitly approved providers with item-value insurance are eligible.
+   */
+  async getMarketplaceLiveQuotes({ pickupLocation, dropoffLocation, items, totalWeightKg, insuredValueCents }) {
+    if (!Number.isSafeInteger(insuredValueCents) || insuredValueCents < 1) {
+      return { quotes:[], cheapestQuote:null, errorCode:'MARKETPLACE_INSURED_VALUE_REQUIRED' };
+    }
+    const approved = String(this.env?.MARKETPLACE_APPROVED_COURIER_IDS || '')
+      .split(',').map(value=>value.trim()).filter(Boolean);
+    if (!approved.length) return { quotes:[], cheapestQuote:null, errorCode:'NO_APPROVED_MARKETPLACE_COURIERS_CONFIGURED' };
+    const raw = await this.getLiveQuotes({
+      pickupLocation,dropoffLocation,items,totalWeightKg,insuredValueCents
+    });
+    if (!raw) return { quotes:[],cheapestQuote:null,errorCode:'COURIER_PROVIDER_NOT_CONFIGURED' };
+    const quotes = (raw.allQuotes || []).filter(quote =>
+      approved.includes(quote.providerId) && quote.insuranceIncluded === true &&
+      quote.insuranceCoverageCents >= insuredValueCents
+    ).sort((a,b)=>a.rawQuoteCents-b.rawQuoteCents);
+    return {
+      quotes,
+      cheapestQuote:quotes[0] || null,
+      errorCode:quotes.length ? null : 'NO_APPROVED_INSURED_COURIER_QUOTES'
+    };
   }
 
   /**

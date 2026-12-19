@@ -37,7 +37,7 @@ function executionService(overrides = {}) {
     },
     async prepare(input) {
       const item = {
-        id: 'execution-1',
+        id: input.executionId || 'execution-1',
         userId: input.userId,
         provider: input.provider,
         domain: input.domain,
@@ -46,8 +46,17 @@ function executionService(overrides = {}) {
         state: 'PREPARED',
         previewVersion: 1,
         preview: { to: 'client@example.com', subject: 'Quote', body: 'Approved quote' },
-        operation: { recipient: 'client@example.com', documentId: 'doc-1', send: true }
+        operation: { recipient: 'client@example.com', documentId: 'doc-1', send: true, payload: input.input || {} }
       };
+      const existing = items.get(item.id);
+      if (existing) {
+        if (JSON.stringify(existing.operation) !== JSON.stringify(item.operation)) {
+          const error = new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+          error.code = 'EXECUTION_IDEMPOTENCY_CONFLICT';
+          throw error;
+        }
+        return { id: existing.id, state: existing.state, previewVersion: existing.previewVersion, preview: existing.preview };
+      }
       items.set(item.id, structuredClone(item));
       return { id: item.id, state: item.state, previewVersion: item.previewVersion, preview: item.preview };
     },
@@ -264,4 +273,38 @@ test('sender lease loss after one-shot approval consumption blocks provider side
   });
   assert.equal(replay.code, 'APPROVAL_NOT_PENDING');
   assert.equal(service.executes, 0);
+});
+
+
+test('replaying Core action preparation reuses the exact execution and pending approval', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  const input = {
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-project-1',
+    approvalId: 'approval-project-1', executionId: 'execution-project-1',
+    expiresAt: 500, provider: 'core-projects', domain: 'other',
+    action: 'project.command.apply', input: { projectId: 'project-1', command: { type: 'WORK_ITEM_CREATE' } }, now: 100
+  };
+  const first = await prepareCoreAction(input);
+  const replay = await prepareCoreAction(input);
+  assert.equal(first.ok, true);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.execution.id, first.execution.id);
+  assert.equal(approvalStore.records.size, 1);
+  assert.equal(service.items.size, 1);
+});
+
+test('replaying a Core execution ID with a changed payload is rejected', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  const base = {
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-project-2',
+    approvalId: 'approval-project-2', executionId: 'execution-project-2',
+    expiresAt: 500, provider: 'core-projects', domain: 'other',
+    action: 'project.command.apply', input: { projectId: 'project-1', command: { title: 'Original' } }, now: 100
+  };
+  assert.equal((await prepareCoreAction(base)).ok, true);
+  const changed = await prepareCoreAction({ ...base, input: { projectId: 'project-1', command: { title: 'Changed' } } });
+  assert.equal(changed.ok, false);
+  assert.equal(changed.code, 'EXECUTION_IDEMPOTENCY_CONFLICT');
 });

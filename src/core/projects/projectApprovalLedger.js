@@ -8,7 +8,9 @@ import { createApproval, consumeApproval } from '../policy/approvalManager.js';
 
 const ACTIONS = Object.freeze({
   'project.schedule.baseline': 'SCHEDULE_BASELINE_SET',
-  'project.procurement.award': 'PROCUREMENT_AWARD_PROPOSE'
+  'project.budget.baseline': 'BUDGET_BASELINE_SET',
+  'project.procurement.award': 'PROCUREMENT_AWARD_PROPOSE',
+  'project.lifecycle.complete': 'PROJECT_COMPLETE'
 });
 
 function stableValue(value) {
@@ -43,8 +45,9 @@ function bindingFor({ actorId, workspaceId, projectId, action, approvalRef, comm
       typeof approvalRef !== 'string' || !approvalRef.trim() ||
       !Number.isInteger(expectedProjectVersion) || expectedProjectVersion < 1 ||
       command.expectedVersion !== expectedProjectVersion) return null;
-  const commandApprovalRef = action === 'project.schedule.baseline'
-    ? command?.baseline?.approvalRef : command?.award?.approvalRef;
+  const commandApprovalRef = action === 'project.schedule.baseline' || action === 'project.budget.baseline'
+    ? command?.baseline?.approvalRef
+    : action === 'project.procurement.award' ? command?.award?.approvalRef : command?.approvalRef;
   if (commandApprovalRef !== approvalRef) return null;
   return {
     actorId,

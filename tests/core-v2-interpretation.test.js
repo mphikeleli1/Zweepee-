@@ -347,3 +347,45 @@ test('personal memory controls reject an invented operation without exact eviden
   assert.equal(result.ok, false);
   assert.equal(result.code, 'ENTITY_VALUE_NOT_EXACT_EVIDENCE');
 });
+
+
+test('accepts a canonical business operation only when its supporting source span is grounded', () => {
+  const request = 'Prepare a plumber quote for a geyser repair';
+  const operationEvidence = { start: 10, end: request.length, text: request.slice(10) };
+  const tradeEvidence = { start: 10, end: 17, text: 'plumber' };
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'business-trades-quote-1', language: 'en',
+    tasks: [{
+      taskId: 'business-trades-quote-task', intent: 'BUSINESS_HELP',
+      evidence: [{ start: 0, end: request.length, text: request }],
+      entities: [
+        { type: 'business_operation', value: 'CREATE_TRADES_QUOTE', evidence: operationEvidence },
+        { type: 'trade', value: 'plumber', evidence: tradeEvidence }
+      ],
+      missing: [], confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, request, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.tasks[0].entities[0].value, 'CREATE_TRADES_QUOTE');
+});
+
+test('rejects an unsupported canonical business operation even when its evidence is grounded', () => {
+  const request = 'Prepare a plumber quote for a geyser repair';
+  const evidence = { start: 10, end: request.length, text: request.slice(10) };
+  const result = validateInterpretationEnvelope({
+    schemaVersion: '2.0', interpretationId: 'business-trades-quote-2', language: 'en',
+    tasks: [{
+      taskId: 'business-trades-quote-task-2', intent: 'BUSINESS_HELP',
+      evidence: [{ start: 0, end: request.length, text: request }],
+      entities: [
+        { type: 'business_operation', value: 'EXECUTE_PAYMENT', evidence },
+        { type: 'trade', value: 'plumber', evidence: { start: 10, end: 17, text: 'plumber' } }
+      ],
+      missing: [], confidence: 0.99
+    }],
+    journey: { disposition: 'NONE' }
+  }, request, { entitySchemas: ENTITY_SCHEMAS });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INVALID_BUSINESS_OPERATION');
+});

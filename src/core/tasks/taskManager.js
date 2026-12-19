@@ -59,6 +59,7 @@ export async function createTaskBatch(store, plan, actorId, now = Date.now(), op
       featureIds: [...task.featureIds],
       evidence: task.evidence.map((span) => ({ ...span })),
       entities: task.entities.map((entity) => ({ ...entity, evidence: { ...entity.evidence } })),
+      confidence: task.confidence,
       missing: [...task.missing],
       status: 'PLANNED',
       version: 1,

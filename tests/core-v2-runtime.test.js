@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCoreV2Runtime } from '../src/core/runtime.js';
+import { createD1ProjectWorkspaceAuthority } from '../src/core/projects/d1ProjectWorkspaceAuthority.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
 import { createBusinessBackOfficeReadAdapter } from '../src/core/adapters/businessBackOfficeReadAdapter.js';
 import { createPersonalProfileReadAdapter } from '../src/core/adapters/personalProfileReadAdapter.js';
+import { getHeavyweightGuide } from '../src/lib/heavyweightGuides.js';
 
 test('Core 2.0 runtime composes isolated D1 stores and employment task adapters', async () => {
   const db = {
@@ -144,6 +146,15 @@ test('Core 2.0 exposes only implemented capabilities and keeps unsupported inten
   assert.equal(runtime.capabilityRegistry.getByIntent('BUSINESS_REGISTRATION').supportedIntents.includes('BUSINESS_REGISTRATION'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('ACCOMMODATION').supportedIntents.includes('ACCOMMODATION'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('JOB_SEEKING').availability, 'PREPARATION_ONLY');
+  assert.equal(runtime.capabilityRegistry.getByIntent('MONEY_PAYMENTS').capabilityId, 'payments');
+  assert.equal(runtime.capabilityRegistry.getByIntent('MONEY_PAYMENTS').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('MONEY_PAYMENTS').supportedIntents, ['MONEY_PAYMENTS', 'GROUPS_STOKVELS']);
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('GROUPS_STOKVELS').supportedIntents, ['MONEY_PAYMENTS', 'GROUPS_STOKVELS']);
+  const paymentGuide = getHeavyweightGuide('PAYMENTS');
+  assert.ok(paymentGuide && paymentGuide.steps.length >= 5);
+  assert.match(paymentGuide.nextStep, /No payment has been initiated/);
+  assert.equal(paymentGuide.checklist.some(item => /card number|CVV|PIN|OTP/i.test(item)), false);
+
 });
 
 test('Core 2.0 enables a non-employment capability only when its exact adapter is registered', () => {
@@ -248,7 +259,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its sixteen implemented capability domains', () => {
+test('Core 2.0 default runtime exposes only its twenty implemented capability domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
@@ -257,19 +268,25 @@ test('Core 2.0 default runtime exposes only its sixteen implemented capability d
     'business.administration',
     'business.registration',
     'clarification',
+    'commerce.delivery',
     'commerce.food',
+    'commerce.marketplace',
     'commerce.retail',
     'conversation',
     'education.applications',
     'employment.candidate',
     'employment.cv',
+    'memory.personal_vault',
+    'payments',
+    'productivity.work_assistant',
     'profile.personal_details',
     'public.procurement',
     'services.health_navigation',
     'services.insurance_navigation',
     'services.legal_navigation',
     'services.sa_administration',
-    'travel.booking'
+    'travel.booking',
+    'trust.disputes'
   ];
   const defaultDomains = DEFAULT_CAPABILITY_REGISTRY.list().map((item) => item.capabilityId).sort();
   const runtimeDomains = runtime.capabilityRegistry.list();
@@ -289,7 +306,26 @@ test('Core 2.0 default runtime exposes only its sixteen implemented capability d
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('SMALL_TALK_GREETING').supportedIntents, ['SMALL_TALK_GREETING', 'RESUME_SAVED_TASK']);
   assert.equal(runtime.capabilityRegistry.getByIntent('OTHER').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('OTHER').supportedIntents, ['OTHER']);
-  assert.equal(disabled.length, 10);
+  assert.equal(disabled.length, 4);
+  assert.equal(runtime.capabilityRegistry.getByIntent('GIFT_OR_DELIVERY_TO_OTHER').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('GIFT_OR_DELIVERY_TO_OTHER').supportedIntents, ['GIFT_OR_DELIVERY_TO_OTHER']);
+  assert.equal(typeof runtime.taskAdapters['commerce.delivery'].start, 'function',
+    'recipient delivery requests must be accepted and prepared while courier-provider access is pending');
+  assert.equal(runtime.capabilityRegistry.getByIntent('SELL_ITEM').availability, 'PREPARATION_ONLY');
+  assert.equal(runtime.capabilityRegistry.getByIntent('BUY_USED_ITEM').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('SELL_ITEM').supportedIntents, ['SELL_ITEM', 'BUY_USED_ITEM']);
+  assert.equal(typeof runtime.taskAdapters['commerce.marketplace'].start, 'function',
+    'seller listings and buyer requests must be accepted for encrypted preparation while marketplace services are pending');
+  assert.equal(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY').supportedIntents, ['PERSONAL_MEMORY']);
+  assert.equal(runtime.capabilityRegistry.getByIntent('PERSONAL_MEMORY_MANAGEMENT').supportedIntents.includes('PERSONAL_MEMORY_MANAGEMENT'), false,
+    'PIN-protected vault management remains disabled until its secret-safe flow is migrated');
+  assert.equal(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').supportedIntents, ['WORK_ASSISTANT']);
+  assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_DRIVE').availability, 'DISABLED',
+    'Google operations must remain disabled until their specific connected adapters are registered');
+  assert.equal(runtime.capabilityRegistry.getByIntent('COMPLAINT_DISPUTE').supportedIntents.includes('COMPLAINT_DISPUTE'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('SAFETY_SECURITY').supportedIntents.includes('SAFETY_SECURITY'), false);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
@@ -460,4 +496,90 @@ test('Core back-office read adapter refuses invoice creation, paid marking, docu
   }
   assert.deepEqual(writeAttempts, [],
     'unmigrated back-office writes must not alter the legacy ledger or business profile');
+});
+
+
+test('Core runtime registers only the read-only project intents when a trusted project service is supplied', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const projectService = {
+    async readWorkQueue() { return { ok: true, queue: { items: [] } }; },
+    async readScheduleCalendar() { return { ok: true, calendar: { entries: [] } }; },
+    async readProjectReminderDeliveryStatus() { return { ok: true, status: {} }; }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
+    projectService
+  });
+  const capability = runtime.capabilityRegistry.getByIntent('PROJECT_MANAGEMENT');
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  assert.deepEqual(capability.supportedIntents, ['PROJECT_MANAGEMENT', 'PROJECT_REMINDER_STATUS']);
+  assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_LINK').supportedIntents.includes('WHATSAPP_ACCOUNT_LINK'), false);
+  assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_UNLINK').supportedIntents.includes('WHATSAPP_ACCOUNT_UNLINK'), false);
+});
+
+test('Core runtime composes the D1 project application service only with a trusted workspace authority source', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const env = {
+    DB: db,
+    AI: { async run() { return { response: '{}' }; } },
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456'
+  };
+  const projectWorkspaceAuthority = createD1ProjectWorkspaceAuthority(db);
+  const runtime = createCoreV2Runtime({ env, projectWorkspaceAuthority });
+  const capability = runtime.capabilityRegistry.getByIntent('PROJECT_MANAGEMENT');
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  assert.deepEqual(capability.supportedIntents, ['PROJECT_MANAGEMENT', 'PROJECT_REMINDER_STATUS']);
+  assert.equal(typeof runtime.taskAdapters['work.project-management'].start, 'function');
+  assert.ok(runtime.executionRegistry.list().some((item) => item.provider === 'core-projects' && item.domains.includes('other')));
+  assert.throws(() => createCoreV2Runtime({
+    env,
+    resolveWorkspaceAuthorityContext: {}
+  }), /workspace authority resolver must be a trusted function/);
+  assert.throws(() => createCoreV2Runtime({
+    env,
+    projectWorkspaceAuthority: { resolveWorkspaceAuthorityContext() {} }
+  }), /projectWorkspaceAuthority must expose trusted resolve and bind methods/);
+});
+
+test('Core runtime rejects a project service without all trusted read methods and rejects duplicate adapter composition', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const env = { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' };
+  assert.throws(() => createCoreV2Runtime({ env, projectService: { async readWorkQueue() {} } }),
+    /trusted project read service/);
+  const projectService = {
+    async readWorkQueue() { return { ok: true }; },
+    async readScheduleCalendar() { return { ok: true }; },
+    async readProjectReminderDeliveryStatus() { return { ok: true }; }
+  };
+  const injected = {
+    capabilityId: 'work.project-management',
+    supportedIntents: ['PROJECT_MANAGEMENT'],
+    async start() { return { ok: true }; },
+    async advance() { return { ok: true }; },
+    async reconcile() { return { ok: true }; }
+  };
+  assert.throws(() => createCoreV2Runtime({
+    env, projectService, capabilityAdapters: { 'work.project-management': injected }
+  }), /Supply projectService or a project capability adapter, not both/);
+});
+
+
+test('Core 2.0 composes the configured Stitch payment connector behind its approval gateway', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: {
+      DB: db,
+      AI: { async run() { return { response: '{}' }; } },
+      EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456',
+      STITCH_CLIENT_ID: 'stitch-client',
+      STITCH_CLIENT_SECRET: 'stitch-secret',
+      STITCH_MERCHANT_ID: 'stitch-merchant'
+    }
+  });
+  assert.deepEqual(runtime.executionRegistry.list().find(item => item.provider === 'stitch-payshap'), {
+    provider: 'stitch-payshap',
+    domains: ['commerce']
+  });
+  assert.equal(typeof runtime.prepareAction, 'function');
+  assert.equal(typeof runtime.executeAction, 'function');
 });

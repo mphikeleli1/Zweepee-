@@ -22,11 +22,18 @@ import { createD1OrganizationAuthorityStore } from './organizations/d1Organizati
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
+import { createBusinessTradesQuoteJourneyAdapter } from './adapters/businessTradesQuoteJourney.js';
+import { resolveBusinessTradesQuoteAnswerSchema } from './adapters/businessTradesQuoteJourney.js';
 import { createPersonalProfileReadAdapter } from './adapters/personalProfileReadAdapter.js';
+import { createPersonalMemoryTaskAdapter } from './adapters/personalMemoryTaskAdapter.js';
 import { createConversationAdapter } from './adapters/conversationAdapter.js';
 import { createClarificationAdapter } from './adapters/clarificationAdapter.js';
+import { createProjectManagementReadAdapter } from './adapters/projectManagementReadAdapter.js';
+import { createD1ProjectApplicationService } from './projects/d1ProjectApplicationService.js';
+import { ProjectCommandExecutionAdapter } from './projects/projectCommandExecutionAdapter.js';
 
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
+import { createGuidedDisputeTaskAdapter } from './adapters/guidedDisputeTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -37,7 +44,7 @@ import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.j
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { MRAI_CONSTITUTION_MANIFEST } from './planning/constitutionManifest.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, projectService = null, resolveWorkspaceAuthorityContext = null, projectWorkspaceAuthority = null } = {}) {
   // Compose the shared encrypted execution service at the Core boundary by default.
   // Tests and controlled integrations may still inject an explicit service.
   const universalExecutionRuntime = executionService ? null : createUniversalExecutionRuntime(env);
@@ -90,10 +97,56 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
     taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
   });
-  const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
+  const businessBackOfficeRead = createBusinessBackOfficeReadAdapter({ taskStore, env });
+  const businessBackOffice = createBusinessTradesQuoteJourneyAdapter({ taskStore, journeyStore, readAdapter: businessBackOfficeRead });
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
+  const personalMemory = createPersonalMemoryTaskAdapter({ taskStore, env });
   const conversation = createConversationAdapter({ taskStore, journeyStore });
   const clarification = createClarificationAdapter({ taskStore });
+  // Compose the existing encrypted D1 project application service only when
+  // the host supplies a trusted workspace authority source: either the D1
+  // binding service or an explicit resolver. Messages never define authority.
+  const suppliedWorkspaceAuthorityResolver = projectWorkspaceAuthority
+    ? projectWorkspaceAuthority.resolveWorkspaceAuthorityContext
+    : resolveWorkspaceAuthorityContext;
+  if (projectService && (resolveWorkspaceAuthorityContext || projectWorkspaceAuthority)) {
+    throw new TypeError('Supply projectService or one trusted workspace authority source, not both');
+  }
+  if (resolveWorkspaceAuthorityContext !== null && typeof resolveWorkspaceAuthorityContext !== 'function') {
+    throw new TypeError('Core 2.0 workspace authority resolver must be a trusted function');
+  }
+  if (projectWorkspaceAuthority !== null &&
+      (!projectWorkspaceAuthority || typeof projectWorkspaceAuthority.resolveWorkspaceAuthorityContext !== 'function' ||
+       typeof projectWorkspaceAuthority.bindWorkspace !== 'function')) {
+    throw new TypeError('Core 2.0 projectWorkspaceAuthority must expose trusted resolve and bind methods');
+  }
+  const resolvedProjectService = projectService || (suppliedWorkspaceAuthorityResolver
+    ? createD1ProjectApplicationService({
+        db,
+        encryptionSecret: coreRecordEncryptionSecret,
+        resolveWorkspaceAuthorityContext: suppliedWorkspaceAuthorityResolver.bind(projectWorkspaceAuthority || null)
+      })
+    : null);
+  const projectManagementRead = resolvedProjectService
+    ? createProjectManagementReadAdapter({ taskStore, projectService: resolvedProjectService })
+    : null;
+  // Project mutations are available only through the universal execution
+  // service, whose Core gateway requires an action/task/payload-bound approval.
+  // The project service independently enforces current organisation grants.
+  const projectCommandExecution = resolvedProjectService &&
+    typeof resolvedProjectService.previewCommand === 'function' &&
+    typeof resolvedProjectService.applyCommand === 'function' &&
+    typeof resolvedProjectService.issueApproval === 'function' &&
+    typeof resolvedProjectService.readCommandStatus === 'function' &&
+    resolvedExecutionService?.registry &&
+    typeof resolvedExecutionService.registry.register === 'function'
+      ? new ProjectCommandExecutionAdapter({ projectService: resolvedProjectService })
+      : null;
+  if (projectCommandExecution) {
+    resolvedExecutionService.registry.register({
+      provider: 'core-projects', domains: ['other'], adapter: projectCommandExecution
+    });
+  }
 
 
   // Source-backed public-service preparation only. These adapters collect
@@ -144,6 +197,47 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     adapterId: 'core.guided-education-application.v1',
     preparationKind: 'GUIDED_EDUCATION_APPLICATION_PREPARATION'
   });
+  const disputePreparation = createGuidedDisputeTaskAdapter({ taskStore, journeyStore });
+  // Payment capability is connected for safe preparation only. Existing Paystack
+  // food checkout remains in its dedicated verified order flow; no generic
+  // transfer, bill payment, refund or settlement is executed by this adapter.
+  const paymentPreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'payments',
+    intentGuideMap: {
+      MONEY_PAYMENTS: 'PAYMENTS',
+      GROUPS_STOKVELS: 'STOKVEL'
+    },
+    adapterId: 'core.guided-payment-preparation.v1',
+    preparationKind: 'GUIDED_PAYMENT_PREPARATION'
+  });
+  // Core-owned work intake; external writes still require connected services,
+  // explicit permissions and action-specific approvals.
+  const workAssistantPreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'productivity.work_assistant',
+    intentGuideMap: { WORK_ASSISTANT: 'WORK_ASSISTANT' },
+    adapterId: 'core.guided-work-assistant.v1',
+    preparationKind: 'GUIDED_WORK_ASSISTANT_PREPARATION'
+  });
+  // Marketplace seller and buyer requests are prepared in encrypted Core journeys.
+  // Live publication, listing search, seller contact and transactions await a real marketplace service.
+  const marketplacePreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'commerce.marketplace',
+    intentGuideMap: {
+      SELL_ITEM: 'MARKETPLACE_SELL',
+      BUY_USED_ITEM: 'MARKETPLACE_BUY'
+    },
+    adapterId: 'core.guided-marketplace.v1',
+    preparationKind: 'MARKETPLACE_REQUEST_PREPARATION'
+  });
+  // Delivery requests are enabled for safe, encrypted preparation now. Live
+  // quotes, payment, courier booking and tracking remain unavailable until a
+  // real provider is connected and its end-to-end contract is verified.
+  const courierDeliveryPreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'commerce.delivery',
+    intentGuideMap: { GIFT_OR_DELIVERY_TO_OTHER: 'COURIER_DELIVERY' },
+    adapterId: 'core.guided-courier-delivery.v1',
+    preparationKind: 'COURIER_DELIVERY_PREPARATION'
+  });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -157,13 +251,21 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (!capabilityAdapters || typeof capabilityAdapters !== 'object' || Array.isArray(capabilityAdapters)) {
     throw new TypeError('Core 2.0 capabilityAdapters must be a capability-ID map');
   }
+  if (projectManagementRead && capabilityAdapters['work.project-management']) {
+    throw new TypeError('Supply projectService or a project capability adapter, not both');
+  }
   const taskAdapterMap = {
     'employment.candidate': employment,
     'employment.cv': employment,
     'commerce.food': publicFoodDiscovery,
     'commerce.retail': publicRetailDiscovery,
+    'commerce.marketplace': marketplacePreparation,
+    'commerce.delivery': courierDeliveryPreparation,
+    'commerce.marketplace': marketplacePreparation,
+    'commerce.delivery': courierDeliveryPreparation,
     'business.administration': businessBackOffice,
     'profile.personal_details': personalProfileRead,
+    'memory.personal_vault': personalMemory,
     'conversation': conversation,
     'clarification': clarification,
     'public.procurement': publicProcurement,
@@ -173,7 +275,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'business.registration': businessRegistration,
     'travel.booking': accommodationPreparation,
     'services.insurance_navigation': financialReferralPreparation,
-    'education.applications': educationApplicationPreparation
+    'education.applications': educationApplicationPreparation,
+    'trust.disputes': disputePreparation,
+    'payments': paymentPreparation,
+    'productivity.work_assistant': workAssistantPreparation,
+    ...(projectManagementRead ? { 'work.project-management': projectManagementRead } : {})
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
@@ -189,7 +295,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'business.registration': businessRegistration,
     'travel.booking': accommodationPreparation,
     'services.insurance_navigation': financialReferralPreparation,
-    'education.applications': educationApplicationPreparation
+    'education.applications': educationApplicationPreparation,
+    'trust.disputes': disputePreparation,
+    'payments': paymentPreparation,
+    'productivity.work_assistant': workAssistantPreparation,
+    ...(projectManagementRead ? { 'work.project-management': projectManagementRead } : {})
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
@@ -501,7 +611,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     businessLedgerStateStore,
     organizationAuthorityStore,
     executionService: resolvedExecutionService,
-    executionRegistry: universalExecutionRuntime?.registry || null,
+    executionRegistry: resolvedExecutionService?.registry || universalExecutionRuntime?.registry || null,
     googleOAuth: universalExecutionRuntime?.googleOAuth || null,
     prepareAction(input = {}) {
       return prepareCoreAction({ ...input, executionService: resolvedExecutionService, approvalStore, assertWriteOwnership });
@@ -554,7 +664,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters,
         journeyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveBusinessTradesQuoteAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-work-assistant.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-courier-delivery.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-marketplace.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, now } = {}) {
@@ -587,7 +697,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             resolveApplicationPackAnswerSchema(journey) ||
             resolveEmploymentOnboardingAnswerSchema(journey) ||
             resolvePublicClickCollectAnswerSchema(journey) ||
-            resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
+            resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-work-assistant.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-marketplace.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
         },
         now
       });

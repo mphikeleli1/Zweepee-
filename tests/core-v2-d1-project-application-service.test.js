@@ -593,3 +593,65 @@ test('project WhatsApp link invitations are limited to project actors and delega
     call.sql.includes('INSERT INTO core_v2_whatsapp_actor_link_invitations') &&
     call.values.includes('unrelated-actor')), false);
 });
+
+
+test('project command preview validates live grants and domain state without writing', async () => {
+  const project = createProjectRecord({
+    projectId: 'project-preview', workspaceId: 'workspace-1', ownerActorId: 'owner-1',
+    profileId: 'construction_project_practice', name: 'Clinic project',
+    objective: 'Coordinate delivery', now: 100
+  }).project;
+  const encrypted = await encryptCoreRecord(project, KEY, {
+    table: 'core_v2_projects', actorId: project.ownerActorId,
+    recordId: project.projectId, version: project.version, status: project.status
+  });
+  const row = {
+    project_id: project.projectId, workspace_id: project.workspaceId,
+    owner_actor_id: project.ownerActorId, status: project.status,
+    version: project.version, record_json: encrypted,
+    created_at: project.createdAt, updated_at: project.updatedAt
+  };
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async first() { return sql.includes('FROM core_v2_projects') ? row : null; },
+            async all() { return { results: [{ max_amount_minor: null, currency: null }] }; },
+            async run() { writes.push(sql); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    },
+    async batch() { writes.push('BATCH'); return []; }
+  };
+  const service = createD1ProjectApplicationService({
+    db, encryptionSecret: KEY,
+    resolveWorkspaceAuthorityContext: async ({ actorId, workspaceId }) => ({
+      actorId, workspaceId, organizationId: 'org-1', businessId: null
+    }),
+    now: () => 200
+  });
+  const preview = await service.previewCommand({
+    actorId: 'owner-1', projectId: 'project-preview',
+    command: {
+      commandId: 'preview-command', expectedVersion: 999, type: 'WORK_ITEM_CREATE',
+      workItem: { workItemId: 'work-1', type: 'TASK', title: 'Inspect the site' }
+    }
+  });
+  assert.equal(preview.ok, true);
+  assert.equal(preview.command.expectedVersion, 1,
+    'the service, not the caller, binds the command to the current version');
+  assert.equal(preview.project.version, 1);
+  assert.equal(preview.preview.resultingVersion, 2);
+  assert.equal(writes.length, 0, 'preview must not write the project, approvals or other state');
+
+  const invalid = await service.previewCommand({
+    actorId: 'owner-1', projectId: 'project-preview',
+    command: { commandId: 'invalid-command', type: 'WORK_ITEM_CREATE', workItem: { title: '' } }
+  });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.code, 'PROJECT_WORK_ITEM_INVALID');
+  assert.equal(writes.length, 0);
+});

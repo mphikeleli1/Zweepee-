@@ -2,6 +2,9 @@ import { createPersonalMemoryStore } from './memory/personalMemoryStore.js';
 import { createEconomicTrackRecord } from './memory/economicTrackRecord.js';
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
+import { erasePersonalAccount } from './privacy/accountErasure.js';
+import { createD1AccountErasureJobStore } from './privacy/accountErasureJobStore.js';
+import { createAccountErasureJobProcessor } from './privacy/accountErasureJobProcessor.js';
 import { createD1ProjectApplicationService } from './core/projects/d1ProjectApplicationService.js';
 import { runProjectReminderReconciliationPage } from './core/projects/projectReminderScheduler.js';
 import { runGreenApiProjectReminderDeliveryPage } from './core/projects/projectReminderDeliveryRunner.js';
@@ -33,15 +36,23 @@ import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
-import { FoodRefundService } from './commerce/foodRefunds.js';
-import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
-import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
+import { FoodRefundService } from './core/payments/foodRefunds.js';
+import { fetchFoodSettlementEvidence } from './core/payments/foodSettlementReconciliation.js';
+import { settleVerifiedFoodOrder } from './core/payments/foodPaymentSettlement.js';
+import { getFoodPaymentSettlementEvidence, isValidFoodSplitPayment, isValidPaystackSuccessEvent } from './core/payments/foodSplitEvidence.js';
+export { getFoodPaymentSettlementEvidence, isValidFoodSplitPayment, isValidPaystackSuccessEvent } from './core/payments/foodSplitEvidence.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
 import { NetworkDiscovery } from './network/discovery.js';
 import { MCPServerAdapter } from './network/mcpServer.js';
 import { P2PCommerceEngine } from './trust/p2pFeatures.js';
+import { createMarketplaceTransactionStore } from './commerce/marketplaceTransactionStore.js';
+import { createMarketplaceStore } from './commerce/marketplaceStore.js';
+import { createMarketplaceFulfillmentService } from './commerce/marketplaceFulfillmentService.js';
+import { createTradeSafeClient } from './commerce/tradesafeMarketplaceAdapter.js';
+import { renderTradeSafeOnboardingPage } from './commerce/tradesafeOnboardingPage.js';
+import { verifyTradeSafeCallbackSecret } from './commerce/tradesafeMarketplaceAdapter.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
@@ -378,34 +389,7 @@ export function isSameVerifiedRestaurantPayment(order, amountCents, eventId, tra
       String(order.payment_event_id || '') === String(eventId));
 }
 
-export function getFoodPaymentSettlementEvidence(order, paymentData) {
-  const restaurantCode = String(order?.paystack_restaurant_subaccount_code || '');
-  const courierCode = String(order?.paystack_courier_subaccount_code || '');
-  const shares = paymentData?.split?.shares;
-  const subaccounts = Array.isArray(shares?.subaccounts) ? shares.subaccounts : [];
-  const credits = new Map(subaccounts.map(item =>
-    [String(item?.subaccount_code || ''), Number(item?.amount)]));
-  const fee = Number.isSafeInteger(paymentData?.fees) && paymentData.fees >= 0
-    ? paymentData.fees : null;
-  return {
-    splitVerified: isValidFoodSplitPayment(order, paymentData),
-    actualRestaurantShareCents: credits.get(restaurantCode),
-    actualCourierShareCents: credits.get(courierCode),
-    actualIntegrationShareCents: shares?.integration,
-    actualPaystackShareCents: shares?.paystack,
-    paystackFeeCents: fee
-  };
-}
 
-export function isValidPaystackSuccessEvent(payload) {
-  return payload?.event === 'charge.success' &&
-    typeof payload?.data?.reference === 'string' && payload.data.reference.trim().length > 0 &&
-    Number.isSafeInteger(payload?.data?.amount) && payload.data.amount > 0 &&
-    String(payload?.data?.currency || '').toUpperCase() === 'ZAR' &&
-    payload?.data?.status === 'success' &&
-    ((Number.isSafeInteger(payload?.data?.id) && payload.data.id > 0) ||
-      (typeof payload?.data?.id === 'string' && /^[1-9][0-9]{0,19}$/.test(payload.data.id)));
-}
 
 export function getPaystackDuplicateWebhookResponse(lock) {
   const status = String(lock?.record?.status || 'PROCESSING').toUpperCase();
@@ -421,38 +405,7 @@ export function getPaystackDuplicateWebhookResponse(lock) {
   });
 }
 
-export function isValidFoodSplitPayment(order, paymentData) {
-  const restaurantCode = String(order?.paystack_restaurant_subaccount_code || '');
-  const courierCode = String(order?.paystack_courier_subaccount_code || '');
-  const restaurantShare = Number(order?.expected_restaurant_share_cents);
-  const courierShare = Number(order?.expected_courier_share_cents);
-  const platformShare = Number(order?.expected_platform_share_cents);
-  const split = paymentData?.split;
-  const formula = split?.formula;
-  const actual = split?.shares;
-  if (!/^ACCT_[A-Za-z0-9]{6,}$/.test(restaurantCode) ||
-      !/^ACCT_[A-Za-z0-9]{6,}$/.test(courierCode) || restaurantCode === courierCode ||
-      !Number.isSafeInteger(restaurantShare) || restaurantShare <= 0 ||
-      !Number.isSafeInteger(courierShare) || courierShare <= 0 ||
-      !Number.isSafeInteger(platformShare) || platformShare < 0 ||
-      restaurantShare + courierShare + platformShare !== Number(paymentData?.amount) ||
-      formula?.type !== 'flat' || formula?.bearer_type !== 'account' ||
-      !Array.isArray(formula?.subaccounts) || formula.subaccounts.length !== 2 ||
-      !Array.isArray(actual?.subaccounts) || actual.subaccounts.length !== 2 ||
-      !Number.isSafeInteger(actual?.integration) || actual.integration < 0 ||
-      !Number.isSafeInteger(actual?.paystack) || actual.paystack < 0 ||
-      actual.integration + actual.paystack !== platformShare) return false;
 
-  const formulaShares = new Map(formula.subaccounts.map(item =>
-    [String(item?.subaccount_code || ''), Number(item?.share)]));
-  const actualShares = new Map(actual.subaccounts.map(item =>
-    [String(item?.subaccount_code || ''), Number(item?.amount)]));
-  return formulaShares.size === 2 && actualShares.size === 2 &&
-    formulaShares.get(restaurantCode) === restaurantShare &&
-    formulaShares.get(courierCode) === courierShare &&
-    actualShares.get(restaurantCode) === restaurantShare &&
-    actualShares.get(courierCode) === courierShare;
-}
 
 
 
@@ -587,6 +540,210 @@ const worker = {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
+
+    // TradeSafe is the only marketplace escrow authority. This endpoint mirrors
+    // signed-by-secret provider state into the marketplace transaction record;
+    // it never receives, stores or moves customer funds.
+    if (path === '/api/v1/marketplace/tradesafe/callback' && method === 'POST') {
+      const suppliedSecret = url.searchParams.get('secret') || request.headers.get('x-tradesafe-webhook-secret') || '';
+      if (!verifyTradeSafeCallbackSecret(env?.TRADESAFE_WEBHOOK_SECRET, suppliedSecret)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string') {
+        return new Response(JSON.stringify({ error: 'Marketplace transaction storage unavailable' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const body = await readJsonBodyLimited(request, 128 * 1024);
+      const payload = body.ok && body.value && typeof body.value === 'object'
+        ? (body.value.data && typeof body.value.data === 'object' ? body.value.data : body.value)
+        : null;
+      if (!payload || typeof payload.id !== 'string' || typeof payload.state !== 'string') {
+        return new Response(JSON.stringify({ error: 'Invalid TradeSafe callback' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const store = createMarketplaceTransactionStore(env.DB, {
+        encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      let providerTransaction;
+      try {
+        providerTransaction = await createTradeSafeClient(env).getTransaction(payload.id);
+      } catch {
+        return new Response(JSON.stringify({ error:'TradeSafe state could not be reconciled yet.' }), {
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
+        });
+      }
+      const result = await store.recordTradeSafeCallback({
+        providerTransactionId: payload.id,
+        reference: payload.reference,
+        state: payload.state,
+        updatedAt: payload.updated_at,
+        allocations: Array.isArray(providerTransaction.allocations) ? providerTransaction.allocations : []
+      });
+      if (!result.ok) {
+        return new Response(JSON.stringify({ error:'TradeSafe callback is not reconciled yet.',code:result.code }), {
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
+        });
+      }
+      return new Response(JSON.stringify({ success:true,recorded:result.recorded === true }), {
+        status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+      });
+    }
+
+    // One-time, same-origin TradeSafe identity capture. Raw personal/banking
+    // data is forwarded to TradeSafe and is never written to mrAI storage.
+    const tradeSafeOnboardingMatch = path.match(/^\/marketplace\/tradesafe\/onboard\/([a-f0-9]{64})$/);
+    if (tradeSafeOnboardingMatch && method === 'GET') {
+      if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+          !env?.TRADESAFE_CLIENT_ID || !env?.TRADESAFE_CLIENT_SECRET) {
+        return new Response('Secure TradeSafe onboarding is not configured.', {
+          status:503,headers:{'Cache-Control':'no-store'}
+        });
+      }
+      const onboardingStore = createMarketplaceTransactionStore(env.DB,{
+        encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const onboarding = await onboardingStore.getTradeSafeOnboardingSession({token:tradeSafeOnboardingMatch[1]});
+      if (!onboarding.ok) return new Response('This secure link has expired or has already been used.', {
+        status:410,headers:{'Cache-Control':'no-store'}
+      });
+      const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
+      const nonce = btoa(String.fromCharCode(...nonceBytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+      const html = renderTradeSafeOnboardingPage({
+        token:tradeSafeOnboardingMatch[1],role:onboarding.role,sellerType:onboarding.sellerType,nonce
+      });
+      return new Response(html,{status:200,headers:{
+        'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, max-age=0',
+        'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
+        'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+      }});
+    }
+
+    if (path === '/api/v1/marketplace/tradesafe/onboard' && method === 'POST') {
+      if (request.headers.get('origin') !== url.origin ||
+          !String(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
+        return new Response(JSON.stringify({error:'Same-origin secure submission required.'}),{
+          status:403,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+          !env?.TRADESAFE_CLIENT_ID || !env?.TRADESAFE_CLIENT_SECRET) {
+        return new Response(JSON.stringify({error:'TradeSafe onboarding is not configured.'}),{
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const body = await readJsonBodyLimited(request,32*1024);
+      const payload = body.ok ? body.value : null;
+      if (!payload || payload.consent !== true || typeof payload.token !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(payload.token) || !payload.user || typeof payload.user !== 'object') {
+        return new Response(JSON.stringify({error:'Please complete all required fields and consent.'}),{
+          status:400,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const onboardingStore = createMarketplaceTransactionStore(env.DB,{
+        encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const sessionInfo = await onboardingStore.getTradeSafeOnboardingSession({token:payload.token});
+      if (!sessionInfo.ok) return new Response(JSON.stringify({error:'This secure link has expired or has already been used.'}),{
+        status:410,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+      });
+      if (sessionInfo.role === 'SELLER' && (!payload.bankAccount ||
+          (sessionInfo.sellerType === 'BUSINESS' && (!payload.organization ||
+            !payload.organization.registrationNumber || !payload.organization.name)))) {
+        return new Response(JSON.stringify({error:'Seller payout and business details are required.'}),{
+          status:400,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const claimed = await onboardingStore.claimTradeSafeOnboardingSession({token:payload.token});
+      if (!claimed.ok) return new Response(JSON.stringify({error:'This secure link has already been used.'}),{
+        status:409,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+      });
+      try {
+        const provider = createTradeSafeClient(env);
+        const user = {
+          givenName:payload.user.givenName,familyName:payload.user.familyName,
+          email:payload.user.email,mobile:payload.user.mobile,
+          idNumber:payload.user.idNumber,idType:payload.user.idType,idCountry:payload.user.idCountry
+        };
+        const organization = sessionInfo.role === 'SELLER' && sessionInfo.sellerType === 'BUSINESS'
+          ? { name:payload.organization.name,tradeName:payload.organization.tradeName || undefined,
+              type:'PRIVATE',registrationNumber:payload.organization.registrationNumber,
+              taxNumber:payload.organization.taxNumber || undefined }
+          : undefined;
+        const bankAccount = sessionInfo.role === 'SELLER'
+          ? { bank:payload.bankAccount.bank,accountNumber:payload.bankAccount.accountNumber,
+              accountType:payload.bankAccount.accountType }
+          : undefined;
+        const providerToken = sessionInfo.role === 'SELLER'
+          ? await provider.createSellerToken(user,{organization,bankAccount})
+          : await provider.createBuyerToken(user);
+        const saved = await onboardingStore.completeTradeSafeOnboardingSession({
+          tokenHash:claimed.tokenHash,actorHashValue:claimed.actorHash,role:claimed.role,providerTokenId:providerToken.id
+        });
+        if (!saved.ok) {
+          return new Response(JSON.stringify({error:'TradeSafe created the token, but mrAI could not save its reference. Please contact support before retrying.'}),{
+            status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+          });
+        }
+        return new Response(JSON.stringify({success:true}),{
+          status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      } catch {
+        await onboardingStore.failTradeSafeOnboardingSession({tokenHash:claimed.tokenHash});
+        return new Response(JSON.stringify({error:'TradeSafe could not complete setup. Return to WhatsApp and request a new secure link.'}),{
+          status:422,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+    }
+
+    // Authenticated courier lifecycle callback. The courier provider reports
+    // pickup, transit and delivery; TradeSafe remains the authority for escrow state.
+    if (path === '/api/v1/marketplace/courier/callback' && method === 'POST') {
+      const supplied = request.headers.get('x-marketplace-courier-secret') || '';
+      if (!await constantTimeSecretMatch(env?.MARKETPLACE_COURIER_WEBHOOK_SECRET, supplied)) {
+        return new Response(JSON.stringify({ error:'Unauthorized' }), {
+          status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+          env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) {
+        return new Response(JSON.stringify({ error:'Marketplace storage unavailable' }), {
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const body = await readJsonBodyLimited(request,128*1024);
+      const payload = body.ok ? body.value : null;
+      if (!payload || typeof payload.transactionId !== 'string' ||
+          typeof payload.providerEventId !== 'string' || typeof payload.eventType !== 'string') {
+        return new Response(JSON.stringify({ error:'Invalid courier callback' }), {
+          status:400,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const transactionStore = createMarketplaceTransactionStore(env.DB,{
+        encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const transport = new TransportAggregator({ env });
+      const tradeSafe = createTradeSafeClient(env);
+      const marketplaceStore = createMarketplaceStore(env.DB,{
+        encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const fulfillment = createMarketplaceFulfillmentService({
+        transport,marketplaceStore,transactionStore,tradeSafe
+      });
+      const result = await fulfillment.recordTracking({
+        transactionId:payload.transactionId,
+        providerEventId:payload.providerEventId,
+        eventType:payload.eventType,
+        details:payload.details && typeof payload.details === 'object' ? payload.details : {}
+      });
+      return new Response(JSON.stringify({ success:result.ok === true, code:result.code || null }), {
+        status:result.ok ? 200 : 503,
+        headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+      });
+    }
 
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
@@ -1387,7 +1544,7 @@ const worker = {
           });
         }
 
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, { ...env, WHATSAPP_PROVIDER_TYPE: providerType });
         if (senderLock) {
           sessionEngine.assertWriteOwnership = async () => {
             if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
@@ -2140,6 +2297,77 @@ const worker = {
             status: 'SAFE_FAILURE'
           }), { headers: { 'Content-Type': 'application/json' } });
         }
+        // Account deletion is a two-step, actor-specific operation. The exact
+        // confirmation is persisted as a durable encrypted job before we acknowledge it.
+        const accountManagementTasks = frontDoorTasks.filter(task => task.intent === 'ACCOUNT_MANAGEMENT');
+        const pendingAccountErasure = vaultSession.pendingAccountErasure;
+        const exactConfirmation = ['CONFIRM DELETE MY ACCOUNT', 'CONFIRM ACCOUNT DELETION']
+          .includes(String(messageText || '').trim().toUpperCase());
+        if ((accountManagementTasks.length || (pendingAccountErasure && Number(pendingAccountErasure.expiresAt || 0) > Date.now())) &&
+            !buttonPayload && !locationObj) {
+          const task = accountManagementTasks[0];
+          const operation = String(Array.isArray(task?.entities)
+            ? task.entities.find(entity => entity?.type === 'operation')?.value || ''
+            : task?.entities?.operation || '').toLowerCase();
+          const pending = pendingAccountErasure;
+          if (pending && Number(pending.expiresAt || 0) > Date.now()) {
+            if (String(messageText || '').trim().toUpperCase() === 'CANCEL') {
+              delete vaultSession.pendingAccountErasure;
+              await sessionEngine.saveSession(sender, vaultSession);
+              await transportAdapter.sendMessage(sender, { text: 'Account deletion cancelled. No data has been deleted.' });
+            } else if (exactConfirmation) {
+              const jobStore = createD1AccountErasureJobStore(env?.DB, {
+                encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY
+              });
+              const digest = new Uint8Array(await crypto.subtle.digest(
+                'SHA-256', new TextEncoder().encode(providerType + ':' + inboundMessageId)
+              ));
+              const jobId = 'acct-' + Array.from(digest.slice(0, 20), byte => byte.toString(16).padStart(2, '0')).join('');
+              const queued = await jobStore.enqueue({
+                actorId: sender, provider: providerType, jobId,
+                confirmedAt: Date.now()
+              });
+              if (queued?.ok !== true) {
+                await transportAdapter.sendMessage(sender, {
+                  text: 'I could not safely queue your account deletion. Nothing has been deleted. Please try again later.'
+                });
+              } else {
+                delete vaultSession.pendingAccountErasure;
+                await sessionEngine.saveSession(sender, vaultSession);
+                await transportAdapter.sendMessage(sender, {
+                  text: 'Your account deletion is confirmed and securely queued. I will message you here when it has finished. Your account data is not deleted yet.'
+                });
+              }
+            } else {
+              await transportAdapter.sendMessage(sender, {
+                text: 'Your account deletion request is waiting. To proceed, reply exactly: CONFIRM DELETE MY ACCOUNT. Any other reply will not delete anything.'
+              });
+            }
+            frontDoorTasks = frontDoorTasks.filter(item => item.intent !== 'ACCOUNT_MANAGEMENT');
+            const remaining = frontDoorTasks.filter(item => !['OTHER', 'SMALL_TALK_GREETING'].includes(item.intent));
+            if (!remaining.length) {
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'account-erasure-confirmation' }), {
+                headers: { 'Content-Type': 'application/json' }
+              });
+            }
+          } else if (/delete|erase|close|remove/.test(operation)) {
+            vaultSession.pendingAccountErasure = {
+              stage: 'CONFIRM', createdAt: Date.now(),
+              expiresAt: Date.now() + 10 * 60 * 1000
+            };
+            await sessionEngine.saveSession(sender, vaultSession);
+            await transportAdapter.sendMessage(sender, {
+              text: 'You asked to permanently delete your mrAI account and personal data. Financial records that must be retained by law may be anonymised and kept. This cannot be undone. To confirm, reply exactly: CONFIRM DELETE MY ACCOUNT. Nothing will be deleted before that exact confirmation.'
+            });
+            frontDoorTasks = frontDoorTasks.filter(item => item.intent !== 'ACCOUNT_MANAGEMENT');
+            const remaining = frontDoorTasks.filter(item => !['OTHER', 'SMALL_TALK_GREETING'].includes(item.intent));
+            if (!remaining.length) {
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'account-erasure-confirmation-requested' }), {
+                headers: { 'Content-Type': 'application/json' }
+              });
+            }
+          }
+        }
         // Memory controls are first-class intent-gated requests. The model only
         // identifies the requested operation and any named area; the Worker maps
         // those values to a small allowlist and requires the vault PIN.
@@ -2736,7 +2964,7 @@ const worker = {
           if (frontDoorInterpretation?.ok) {
             sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
           }
-          const resumed = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+          const resumed = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj, null, inboundMessageId);
           await transportAdapter.sendMessage(sender, { text: resumed?.text || 'Your saved task has been restored.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-resume', status: 'RESTORED' }), { headers: { 'Content-Type': 'application/json' } });
         }
@@ -4210,7 +4438,7 @@ const worker = {
           sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
         }
         const sessionStartedAt = Date.now();
-        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj, null, inboundMessageId);
         console.log(`[whatsapp-timing] stage=session provider=${providerType} duration_ms=${Date.now() - sessionStartedAt}`);
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
@@ -4419,6 +4647,40 @@ const worker = {
       }
 
       try {
+      // Marketplace promotion activation uses the same verified Paystack
+      // signature and idempotency lock. No browser or WhatsApp claim can activate it.
+      if (typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string' &&
+          env.EXECUTION_DATA_ENCRYPTION_KEY.length >= 32 && String(payload.data.currency).toUpperCase() === 'ZAR') {
+        const marketplacePromotions = createMarketplaceStore(env.DB,{
+          encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+        });
+        const promotionResult = await marketplacePromotions.activatePromotionFromVerifiedPayment({
+          provider:'PAYSTACK',paymentEventId:String(eventId),paymentReference:String(txId),amountCents
+        });
+        if (promotionResult.ok) {
+          await idempotency.complete(`paystack_${eventId}`,{
+            processed:true,marketplacePromotionActivated:true,promotionId:promotionResult.promotionId
+          });
+          return new Response(JSON.stringify({
+            status:'marketplace_promotion_activated',promotionId:promotionResult.promotionId
+          }),{status:200,headers:{'Content-Type':'application/json'}});
+        }
+        if (promotionResult.code !== 'MARKETPLACE_PROMOTION_NOT_FOUND') {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider,provider_event_id,payment_reference,amount_cents,currency,status,received_at,resolution_note)
+            VALUES ('PAYSTACK',?,?,?,'ZAR','NEEDS_RECONCILIATION',?,?)
+            ON CONFLICT(provider,provider_event_id) DO NOTHING`)
+            .bind(String(eventId),String(txId),amountCents,Date.now(),
+              'Marketplace promotion payment could not be activated: '+String(promotionResult.code || 'unknown')).run();
+          await idempotency.complete(`paystack_${eventId}`,{
+            processed:false,reconciliationRequired:true,reason:promotionResult.code
+          });
+          return new Response(JSON.stringify({
+            status:'accepted',paymentRecorded:false,reconciliationRequired:true,reason:promotionResult.code
+          }),{status:202,headers:{'Content-Type':'application/json'}});
+        }
+      }
+
       // Restaurant payments are matched to the persisted order and exact total.
       // Paystack's signed charge.success event is the payment evidence; no
       // generic ledger split or caller-supplied amount is trusted.
@@ -5273,6 +5535,19 @@ const worker = {
     const scheduledAt = Number(event?.scheduledTime) || Date.now();
     const runId = String(scheduledAt);
     const tasks = [];
+
+    const marketplaceChatPurgeTask = await runScheduledTask({
+      db: env?.DB, runId, taskName: 'marketplace_temporary_chat_retention_purge', scheduledAt,
+      work: async () => {
+        if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+            env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) throw new Error('MARKETPLACE_CHAT_STORAGE_UNAVAILABLE');
+        const marketplaceTransactions = createMarketplaceTransactionStore(env.DB, {
+          encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+        });
+        return marketplaceTransactions.purgeExpiredChatMessages(500);
+      }
+    });
+    tasks.push(marketplaceChatPurgeTask);
     const inboundDedupeCleanupTask = await runScheduledTask({
       db: env?.DB, runId, taskName: 'whatsapp_inbound_dedupe_cleanup', scheduledAt,
       work: async () => {
@@ -5458,6 +5733,40 @@ const worker = {
         });
         tasks.push(projectReminderDeliveryTask);
       }
+      const accountErasureTask = await runScheduledTask({
+        db: env?.DB, runId, taskName: 'privacy_account_erasure', scheduledAt,
+        work: async () => {
+          if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') throw new Error('D1_UNAVAILABLE');
+          const jobStore = createD1AccountErasureJobStore(env.DB, {
+            encryptionSecret: env?.EXECUTION_DATA_ENCRYPTION_KEY
+          });
+          const processor = createAccountErasureJobProcessor({
+            jobStore,
+            eraseAccount: async ({ actorId }) => {
+              const executionRuntime = createUniversalExecutionRuntime(env);
+              return erasePersonalAccount({
+                env, waId: actorId, googleOAuth: executionRuntime.googleOAuth || null
+              });
+            },
+            notify: async ({ actorId, provider, outcome }) => {
+              const transport = new WhatsAppTransportAdapter(provider, env);
+              const text = outcome === 'ERASED'
+                ? 'Your mrAI account and personal data have been deleted. Some financial records may remain in anonymised form where legally required.'
+                : outcome === 'ERASED_GOOGLE_REVOCATION_UNCONFIRMED'
+                  ? 'Your mrAI account data has been deleted, but Google did not confirm every access revocation. Please also remove mrAI from your Google Account security settings.'
+                  : 'Your account deletion was only partially completed and needs a secure review. Please contact mrAI support; do not resend your request.';
+              const sent = await transport.sendMessage(actorId, { text });
+              return sent ? { ok: true } : { ok: false };
+            }
+          });
+          const result = await processor.runOne({ now: Date.now() });
+          if (result?.ok !== true && result?.code !== 'ERASURE_NOTIFICATION_PENDING') {
+            throw new Error(result?.code || 'ACCOUNT_ERASURE_PROCESSING_FAILED');
+          }
+          return result;
+        }
+      });
+      tasks.push(accountErasureTask);
       console.log('[scheduled] five-minute recovery and project reminder processing completed', JSON.stringify({
         runId,
         dedupeCleanupSuccess: inboundDedupeCleanupTask.success,

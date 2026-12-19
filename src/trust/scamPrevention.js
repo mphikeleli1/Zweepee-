@@ -63,19 +63,21 @@ export class ScamPreventionEngine {
       }
     }
 
-    const requiresEscrowHold = isNewSeller || item.priceCents > 150000;
-
-    const escrowHoldDays = requiresEscrowHold ? 3 : 0;
-    const escrowHoldNotice = requiresEscrowHold
-      ? `3-Day Escrow Security Hold Active for seller ${sellerId || 'P2P'}`
-      : 'Standard Instant P2P Escrow';
+    // All mrAI Marketplace transactions use TradeSafe escrow. mrAI never
+    // creates an internal hold or treats a seller trust score as payment security.
+    const requiresTradeSafeEscrow = true;
+    const escrowNotice = 'TradeSafe escrow is mandatory for mrAI Marketplace transactions.';
 
     return {
       approved: errors.length === 0,
       errors,
-      requiresEscrowHold,
-      escrowHoldDays,
-      escrowHoldNotice
+      requiresTradeSafeEscrow,
+      escrowProvider: 'TRADESAFE',
+      escrowNotice,
+      // Compatibility fields explicitly confirm no mrAI-managed escrow hold exists.
+      requiresEscrowHold: false,
+      escrowHoldDays: 0,
+      escrowHoldNotice: 'No mrAI escrow hold. TradeSafe is the sole escrow provider.'
     };
   }
 

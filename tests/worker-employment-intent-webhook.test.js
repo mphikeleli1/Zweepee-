@@ -3138,7 +3138,6 @@ test('real Worker claim hands a genuinely disabled Core marketplace capability b
       });
       assert.equal(coreResult.code, 'CAPABILITY_UNAVAILABLE');
       assert.equal(coreResult.intent, 'SELL_ITEM');
-      assert.equal(coreResult.intent, 'INSURANCE');
       assert.equal(coreResult.handoffToWorker, true);
       return coreResult;
     }
@@ -3156,7 +3155,7 @@ test('real Worker claim hands a genuinely disabled Core marketplace capability b
   assert.equal(inbound.status, 'COMPLETED', 'the existing Worker route must perform the final acknowledgement');
   assert.ok(inbound.core_message_hash, 'Core hash must be attached to the original Worker event');
   assert.equal(inbound.core_result_json, undefined);
-  assert.ok(result.outbound.length > 0, 'the established NSFAS Rule Book must continue handling the same request');
+  assert.ok(result.outbound.length > 0, 'the established Worker marketplace route must continue handling the same request');
 });
 
 

@@ -36,7 +36,8 @@ const READ_OPERATIONS = Object.freeze({
 
 function operationOf(task) {
   const entity = Array.isArray(task?.entities)
-    ? task.entities.find((item) => item?.type === 'operation')
+    ? (task.entities.find((item) => item?.type === 'business_operation') ||
+      task.entities.find((item) => item?.type === 'operation'))
     : null;
   const value = normalize(entity?.value);
   if (READ_OPERATIONS[value]) return READ_OPERATIONS[value];

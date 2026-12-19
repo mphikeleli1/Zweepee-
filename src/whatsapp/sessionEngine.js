@@ -18,6 +18,11 @@ import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
 import { A2ACommerceEngine } from '../trust/a2aCommerce.js';
 import { P2PCommerceEngine } from '../trust/p2pFeatures.js';
+import { createMarketplaceStore } from '../commerce/marketplaceStore.js';
+import { createMarketplaceTransactionStore } from '../commerce/marketplaceTransactionStore.js';
+import { createTradeSafeClient } from '../commerce/tradesafeMarketplaceAdapter.js';
+import { createMarketplaceFulfillmentService } from '../commerce/marketplaceFulfillmentService.js';
+import { WhatsAppTransportAdapter } from './transport.js';
 import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
@@ -135,6 +140,15 @@ export class WhatsAppSessionEngine {
     this.aiOptimizer = new AICostCurtailmentEngine(kvCatalog);
     this.a2aEngine = new A2ACommerceEngine();
     this.p2pEngine = new P2PCommerceEngine(db);
+    this.marketplaceStore = db?.prepare && typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string' && env.EXECUTION_DATA_ENCRYPTION_KEY.length >= 32
+      ? createMarketplaceStore(db, { encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY }) : null;
+    this.marketplaceTransactions = db?.prepare && typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string' && env.EXECUTION_DATA_ENCRYPTION_KEY.length >= 32
+      ? createMarketplaceTransactionStore(db, { encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY }) : null;
+    try { this.tradeSafe = createTradeSafeClient(env); } catch { this.tradeSafe = null; }
+    this.marketplaceFulfillment = this.marketplaceTransactions && this.marketplaceStore && this.tradeSafe
+      ? createMarketplaceFulfillmentService({ transport: this.transport, marketplaceStore: this.marketplaceStore,
+          transactionStore: this.marketplaceTransactions, tradeSafe: this.tradeSafe }) : null;
+    this.marketplaceTransport = new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API', env);
     this.agentFactory = new AgentFactory(db);
     this.discovery = new NetworkDiscovery();
     this.matchingEngine = new AgentMatchingEngine(this.discovery);
@@ -159,6 +173,21 @@ export class WhatsAppSessionEngine {
     this.payfast = new PayFastPaymentGateway();
     this.payshap = new PayShapPaymentGateway();
     this.inMemorySessions = new Map();
+  }
+
+  async createMarketplaceTradeSafeOnboardingLink(actorId, role) {
+    if (!this.marketplaceTransactions || !this.tradeSafe ||
+        !this.env?.TRADESAFE_CLIENT_ID || !this.env?.TRADESAFE_CLIENT_SECRET ||
+        !this.env?.MRAI_PUBLIC_BASE_URL) return null;
+    let base;
+    try { base = new URL(this.env.MRAI_PUBLIC_BASE_URL); } catch { return null; }
+    if (base.protocol !== 'https:' || base.username || base.password) return null;
+    const existing = await this.marketplaceTransactions.getTradeSafePartyToken({actorId,role});
+    if (existing.ok) return null;
+    const session = await this.marketplaceTransactions.createTradeSafeOnboardingSession({actorId,role});
+    if (!session.ok) return null;
+    const link = new URL('/marketplace/tradesafe/onboard/' + session.token,base).toString();
+    return {url:link,expiresAt:session.expiresAt};
   }
 
   async getSession(waId) {
@@ -963,30 +992,6 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Request 9: PIRB plumber hire
-    if (lower.includes('pirb') || lower.includes('plumber in randburg')) {
-      const rbCode = registerRB('P2P_COMMERCE', 'P2P Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['property_location'], ['pirb_plumbing_registry', 'paystack_escrow_hold'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode],
-        compilerCard: card,
-        fourVerbs: { understand: 'PIRB registered plumber verification, quote coordination & Paystack escrow hold in Randburg', locate: 'PIRB (Plumbing Industry Registration Board), Randburg Verified Artisans', prepare: 'PIRB License Verification, Escrow Job Card & PIRB CoC Issuance Request', track: 'Plumber arrival & job completion' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before locking plumbing service fee in Paystack escrow',
-        fetcherOutputOrGap: 'PIRB registry lookup and escrow-provider connections are not verified in this deployment.',
-        finalRenderText: `🔧 *PIRB Verified Plumber & Escrow Job Card*\n` +
-          `───────────────\n\n` +
-          `👤 *Plumber:* Sipho Mokoena (PIRB Reg # 91028 - Master Plumber).\n` +
-          `📍 *Location:* Randburg (ETA: 45 mins).\n` +
-          `💵 *Call-Out & Repair:* R650.00 (Funds held safely in Paystack Escrow).\n` +
-          `📜 *Compliance:* Official PIRB Certificate of Compliance (CoC) included.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting client approval to lock R650.00 in escrow.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
     // Request 10: Multistore order KFC and Shoprite
     if (lower.includes('kfc and shoprite') || lower.includes('shoprite in one delivery')) {
       const rbCode = registerRB('MULTISTORE', 'Multistore Rule Book', 'CART');
@@ -1275,30 +1280,6 @@ export class WhatsAppSessionEngine {
           `💵 *2. UIF Unemployment Claim:* UIF19 and UI-2.8 benefit application forms generated.\n` +
           `⏱️ *3. Statutory Deadline:* Must be lodged within 30 days of dismissal.\n\n` +
           `⏸️ *Sentinel Pause:* Awaiting your signature and authorization to file with CCMA.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 11: Used iPhone + escrow + courier + PIN
-    if (lower.includes('used iphone') || (lower.includes('escrow') && lower.includes('pin'))) {
-      return {
-        ruleBooksLoaded: ['P2P_COMMERCE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['p2p_listing_id'], TOOLS: ['paystack_escrow_hold', 'courier_middleman', 'pin_verifier'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'P2P purchase of pre-owned iPhone with Paystack escrow hold, door inspection, and 6-digit release PIN', locate: 'myAI P2P Verified Network, Courier Guy / PicUp', prepare: 'Escrow Hold Creation & 6-Digit Verification PIN Generation', track: 'Courier door delivery & buyer 24-hour inspection window' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before locking buyer funds in Paystack P2P escrow hold',
-        fetcherOutputOrGap: 'P2P Escrow hold engine active. Courier API active.',
-        feeModeDeclared: 'RECOVERY_PERCENT (5% Goods R550 + 20% Transport R100 = Total R11,650.00)',
-        finalRenderText: `📱 *Verified P2P Escrow & Delivery*\n` +
-          `───────────────\n\n` +
-          `🛍️ *Item:* Pre-owned iPhone 15 Pro (128GB)\n` +
-          `💵 *Seller Price:* R11,000.00\n` +
-          `🚚 *Courier Delivery:* R500.00\n` +
-          `🛡️ *Platform Fee (5% Goods + 20% Transport):* R650.00\n` +
-          `💳 *TOTAL YOU PAY:* *R11,650.00*\n` +
-          `🔑 *Release PIN:* 6-digit secret PIN generated. Share PIN with seller only after inspecting phone!\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your confirmation to lock R11,650.00 in Paystack Escrow.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -2580,7 +2561,8 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatch = null) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatch = null, inboundEventId = null) {
+    if (typeof inboundEventId === 'string' && inboundEventId) this._currentInboundEventId = inboundEventId;
     // Account-erasure requests and confirmations are dispatched only after the Core gate below.
 
     // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
@@ -5517,29 +5499,229 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // P2P Listing Details Step Handler
-    if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
+    // Seller identity is declared once; no buyer/seller contact details are published.
+    if (session.step === 'AWAITING_P2P_SELLER_TYPE') {
+      const choice = String(text || '').trim().toUpperCase();
+      if (!['INDIVIDUAL','BUSINESS','1','2'].includes(choice)) {
+        return { text:'Are you selling as an INDIVIDUAL or a BUSINESS? Reply 1 for Individual or 2 for Business.' };
+      }
+      session.marketplaceDraft = { ...(session.marketplaceDraft || {}), sellerType:choice === '2' ? 'BUSINESS' : choice };
+      session.step = 'AWAITING_P2P_SELLER_DISPLAY_NAME';
+      await this.saveSession(waId,session);
+      return { text:choice === '2' || choice === 'BUSINESS'
+        ? 'What business or trading name should buyers see?'
+        : 'What name should buyers see on your listings? You do not need to share your phone number.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_SELLER_DISPLAY_NAME') {
+      const draft = { ...(session.marketplaceDraft || {}) };
+      const displayName = String(text || '').replace(/\\s+/g,' ').trim();
+      if (!displayName || displayName.length > 120) return { text:'Please send a display name of up to 120 characters.' };
+      draft.displayName = displayName;
+      if (draft.sellerType === 'BUSINESS') {
+        session.marketplaceDraft = draft;
+        session.step = 'AWAITING_P2P_BUSINESS_REGISTRATION';
+        await this.saveSession(waId,session);
+        return { text:'What is the business registration number? If the business is not registered, reply NOT REGISTERED.' };
+      }
+      const saved = await this.marketplaceStore?.saveSellerProfile({
+        actorId:waId,sellerType:'INDIVIDUAL',displayName,profile:{}
+      });
+      if (!saved?.ok) return { text:'I could not save your seller profile. No listing has been created.' };
+      session.marketplaceDraft = { sellerType:'INDIVIDUAL',displayName };
+      session.step = 'AWAITING_P2P_ITEM_TITLE';
+      await this.saveSession(waId,session);
+      return { text:'Seller profile saved. What is the exact item you are selling? Include the make and model if relevant.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_BUSINESS_REGISTRATION') {
+      const draft = { ...(session.marketplaceDraft || {}) };
+      const registrationNumber = String(text || '').trim().slice(0,100);
+      if (!registrationNumber) return { text:'Please provide the registration number or reply NOT REGISTERED.' };
+      const saved = await this.marketplaceStore?.saveSellerProfile({
+        actorId:waId,sellerType:'BUSINESS',displayName:draft.displayName,
+        profile:{ businessRegistrationNumber:registrationNumber, registrationStatus:'SELLER_DECLARED' }
+      });
+      if (!saved?.ok) return { text:'I could not save your business seller profile. No listing has been created.' };
+      session.marketplaceDraft = { sellerType:'BUSINESS',displayName:draft.displayName };
+      session.step = 'AWAITING_P2P_ITEM_TITLE';
+      await this.saveSession(waId,session);
+      return { text:'Business seller profile saved as seller-declared information. What product are you listing first?' };
+    }
+
+    // First-party mrAI Marketplace seller and buyer journeys.
+    if (['AWAITING_P2P_ITEM_TITLE','AWAITING_P2P_CATEGORY','AWAITING_P2P_CONDITION',
+      'AWAITING_P2P_PRICE','AWAITING_P2P_SUBURB','AWAITING_P2P_DESCRIPTION'].includes(session.step)) {
+      if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure storage is not configured. No listing was created.' };
+      const draft = { ...(session.marketplaceDraft || {}) };
+      const value = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!value || value.length > 1000) return { text: 'Please send a clear answer of up to 1,000 characters.' };
+      const steps = {
+        AWAITING_P2P_ITEM_TITLE: ['title','AWAITING_P2P_CATEGORY','What category does it belong to? (e.g. Electronics, Furniture, Vehicles)'],
+        AWAITING_P2P_CATEGORY: ['category','AWAITING_P2P_CONDITION','What is its condition? (e.g. New, Like new, Good, Fair, For parts)'],
+        AWAITING_P2P_CONDITION: ['condition','AWAITING_P2P_PRICE','What price are you asking in rand? (e.g. R2,500)'],
+        AWAITING_P2P_PRICE: ['priceCents','AWAITING_P2P_SUBURB','Which town or suburb is the item in?'],
+        AWAITING_P2P_SUBURB: ['suburb','AWAITING_P2P_DESCRIPTION','Describe the item, including faults, age, accessories and anything a buyer should know.'],
+        AWAITING_P2P_DESCRIPTION: ['description',null,null]
+      };
+      const [field,next,question] = steps[session.step];
+      if (field === 'priceCents') {
+        const parsed = Number(value.replace(/[^0-9.,]/g,'').replace(/,/g,''));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000000000) return { text: 'Please enter a valid asking price in rand, for example R2,500.' };
+        draft.priceCents = Math.round(parsed * 100);
+      } else draft[field] = value;
+      if (next) {
+        session.marketplaceDraft = draft;
+        session.step = next;
+        await this.saveSession(waId, session);
+        return { text: question };
+      }
+      const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
+      if (!velocityCheck.allowed) return { text:velocityCheck.message };
+      const created = await this.marketplaceStore.createListing({
+        actorId: waId, title: draft.title, category: draft.category, condition: draft.condition,
+        priceCents: draft.priceCents, suburb: draft.suburb, description: draft.description,
+        sellerType:draft.sellerType || 'INDIVIDUAL'
+      });
+      delete session.marketplaceDraft;
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
+      if (!created.ok) return { text: 'I could not publish that listing because secure marketplace storage failed. Nothing was published.' };
+      return { text: 'Your item is now listed on mrAI Marketplace.\n\nListing: ' + created.listing.listingId +
+        '\nItem: ' + created.listing.title + '\nPrice: R' + (created.listing.priceCents/100).toFixed(2) +
+        '\nCondition: ' + created.listing.condition + '\nArea: ' + created.listing.suburb +
+        '\n\nBuyers can find this listing and enquire through mrAI. Every purchase requires TradeSafe escrow and an mrAI-approved courier; personal collection is not supported. Buyer and seller contact details are not shared.' };
+    }
 
-      const parts = text.split(',');
-      const itemName = parts[0]?.trim() || 'Pre-owned Item';
-      const priceRandStr = parts[1]?.replace(/[^0-9.]/g, '') || '1000';
-      const priceCents = Math.round(parseFloat(priceRandStr) * 100) || 100000;
+    if (session.step === 'AWAITING_P2P_BUY_QUERY') {
+      if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure storage is not configured.' };
+      const results = await this.marketplaceStore.searchListings({ query: text, limit: 8 });
+      if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
+      if (!results.listings.length) {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+        return { text: 'No active listings matched that search. Try a different item or description.' };
+      }
+      session.step = 'AWAITING_P2P_ENQUIRY_TARGET';
+      await this.saveSession(waId, session);
+      return { text: replyNotice + 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
+        (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
+        item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
+        '\nListing: ' + item.listingId
+      ).join('\n\n') + '\n\nSend the listing ID you want to enquire about. Purchases require TradeSafe escrow and approved courier delivery; personal collection is not supported.' };
+    }
 
-      const protection = this.scamEngine.validateListingProtection({
-        sellerId: waId,
-        item: { name: itemName, priceCents, category: 'General' }
+    if (session.step === 'AWAITING_P2P_LISTING_MANAGEMENT_ID') {
+      const value = String(text || '').trim().toUpperCase();
+      if (value === 'NEW') {
+        const profile = await this.marketplaceStore.getSellerProfile({ actorId:waId });
+        if (!profile.ok) { session.marketplaceDraft = {}; session.step = 'AWAITING_P2P_SELLER_TYPE'; await this.saveSession(waId,session); return { text:'Are you selling as an INDIVIDUAL or a BUSINESS? Reply 1 for Individual or 2 for Business.' }; }
+        session.marketplaceDraft = { sellerType:profile.sellerType, displayName:profile.displayName };
+        session.step = 'AWAITING_P2P_ITEM_TITLE';
+        await this.saveSession(waId, session);
+        return { text: 'What is the exact item you are selling? Include the make and model if relevant.' };
+      }
+      if (!/^MPL-[A-F0-9-]{20,60}$/.test(value)) return { text: 'Send one of your listing IDs, or reply NEW to create another listing.' };
+      session.marketplaceManageListingId = value;
+      session.step = 'AWAITING_P2P_LISTING_STATUS';
+      await this.saveSession(waId, session);
+      return { text: 'What should happen to this listing? Reply SOLD, WITHDRAWN, or ACTIVE to republish it.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_LISTING_STATUS') {
+      const status = String(text || '').trim().toUpperCase();
+      if (!['ACTIVE','SOLD','WITHDRAWN'].includes(status)) return { text: 'Choose one: ACTIVE, SOLD or WITHDRAWN.' };
+      const result = await this.marketplaceStore?.updateListingStatus({
+        actorId: waId, listingId: session.marketplaceManageListingId, status
       });
+      delete session.marketplaceManageListingId;
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!result?.ok) return { text: 'I could not update that listing. Check that it belongs to you.' };
+      return { text: 'Your listing status is now ' + status + '.' };
+    }
 
-      return {
-        text: `🏷️ *Listing Draft Prepared*\n` +
-          `───────────────\n\n` +
-          `🛍️ *Item:* ${itemName}\n` +
-          `💵 *Asking Price:* R${(priceCents / 100).toFixed(2)}\n` +
-          `🛡️ *Safety check:* ${protection.escrowHoldNotice}\n\n` +
-          `This is a draft only. It has not been published to a live marketplace and no buyer agents have been matched or contacted.`
-      };
+    if (session.step === 'AWAITING_P2P_SELLER_REPLY_TARGET') {
+      const enquiryId = String(text || '').trim().toUpperCase();
+      if (!/^MPE-[A-F0-9-]{20,60}$/.test(enquiryId)) return { text: 'Please send the enquiry ID shown in your mrAI seller inbox.' };
+      session.marketplaceReplyEnquiryId = enquiryId;
+      session.step = 'AWAITING_P2P_SELLER_REPLY';
+      await this.saveSession(waId, session);
+      return { text: 'What would you like to reply to the buyer? Do not share contact details; all payments must use TradeSafe escrow.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_SELLER_REPLY') {
+      const result = await this.marketplaceStore?.replyToEnquiry({
+        actorId: waId, enquiryId: session.marketplaceReplyEnquiryId, reply: text
+      });
+      delete session.marketplaceReplyEnquiryId;
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!result?.ok) return { text: 'I could not save that reply. Check that the enquiry belongs to one of your listings.' };
+      let buyerNotified = false;
+      try {
+        if (result.buyerActorId) {
+          await this.marketplaceTransport.sendMessage(result.buyerActorId, {
+            text: 'The seller has replied to your mrAI Marketplace enquiry ' + result.enquiryId +
+              '. Message mrAI and search for the item again to view the response.'
+          });
+          buyerNotified = true;
+        }
+      } catch {}
+      return { text: 'Your reply has been saved.' +
+        (buyerNotified ? ' The buyer has been notified on WhatsApp.' : ' The buyer can see it in their mrAI inbox when they next search.') +
+        ' No payment or transaction has been created.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
+      const listingId = String(text || '').trim().toUpperCase();
+      if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Please send the listing ID shown in the search results.' };
+      session.marketplaceEnquiryListingId = listingId;
+      session.step = 'AWAITING_P2P_ENQUIRY_MESSAGE';
+      await this.saveSession(waId, session);
+      return { text: 'What would you like to ask the seller? Do not include phone numbers, email addresses, banking details, OTPs or passwords.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
+      const result = await this.marketplaceStore?.createEnquiry({
+        actorId: waId, listingId: session.marketplaceEnquiryListingId, message: text,
+        inboundEventId: this._currentInboundEventId || null
+      });
+      delete session.marketplaceEnquiryListingId;
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!result?.ok) return { text: 'I could not send that enquiry. The listing may have closed or the message could not be saved.' };
+      let buyerSetup = null;
+      let sellerSetup = null;
+      try { buyerSetup = await this.createMarketplaceTradeSafeOnboardingLink(waId,'BUYER'); } catch {}
+      try {
+        if (result.sellerActorId) sellerSetup = await this.createMarketplaceTradeSafeOnboardingLink(result.sellerActorId,'SELLER');
+      } catch {}
+      let sellerNotified = false;
+      try {
+        if (result.sellerActorId) {
+          await this.marketplaceTransport.sendMessage(result.sellerActorId, {
+            text: 'You have a new buyer enquiry on mrAI Marketplace for listing ' + result.listingId +
+              '. Open mrAI to review and reply. Every sale requires TradeSafe escrow and approved courier delivery.' +
+              (sellerSetup?.url ? '\\n\\nComplete your secure TradeSafe seller setup before accepting a sale: ' + sellerSetup.url : '') +
+              ' Do not request or share contact details, OTPs, passwords or card details.'
+          });
+          sellerNotified = true;
+        }
+      } catch {}
+      return { text: 'Your enquiry ' + result.enquiryId + ' has been saved.' +
+        (sellerNotified ? ' The seller has been notified on WhatsApp.' : ' The seller can see it in their mrAI inbox when they next open the marketplace.') +
+        (buyerSetup?.url ? '\\n\\nBefore purchasing, complete your secure TradeSafe setup here: ' + buyerSetup.url : '') +
+        ' No payment or purchase has taken place yet.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
+      const profile = await this.marketplaceStore?.getSellerProfile({ actorId:waId });
+      if (!profile?.ok) { session.marketplaceDraft = {}; session.step = 'AWAITING_P2P_SELLER_TYPE'; await this.saveSession(waId,session); return { text:'Are you selling as an INDIVIDUAL or a BUSINESS? Reply 1 for Individual or 2 for Business.' }; }
+      session.marketplaceDraft = { sellerType:profile.sellerType, displayName:profile.displayName };
+      session.step = 'AWAITING_P2P_ITEM_TITLE';
+      await this.saveSession(waId, session);
+      return { text: 'What is the exact item you are selling? Include the make and model if relevant.' };
     }
 
     // 5. Interactive Button Tap Handlers
@@ -6236,6 +6418,7 @@ export class WhatsAppSessionEngine {
     const intentMode = hasTaskIntent('BUSINESS_HELP') ? INTENT_MODES.BUSINESS_AGENCY_REQUEST
       : hasTaskIntent('HEALTH_REFERRAL', 'LEGAL_HELP', 'INSURANCE') ? INTENT_MODES.SERVICE_REFERRAL
       : hasTaskIntent('SELL_ITEM') ? INTENT_MODES.A2A_SELL
+      : hasTaskIntent('BUY_USED_ITEM') ? INTENT_MODES.A2A_BUY
       : hasTaskIntent('CV_REQUEST', 'GOV_APPLICATION') ? INTENT_MODES.EMPLOYMENT_PACK
       : null;
 
@@ -6464,19 +6647,55 @@ export class WhatsAppSessionEngine {
     }
 
     if (intentMode === INTENT_MODES.A2A_SELL) {
-      session.step = 'AWAITING_P2P_LISTING_DETAILS';
-      await this.saveSession(waId, session);
-
-      const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
-      if (!velocityCheck.allowed) {
-        return { text: velocityCheck.message };
+      if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured. No listing was created.' };
+      const inbox = await this.marketplaceStore.listSellerEnquiries({ actorId: waId });
+      const pending = inbox.ok ? inbox.enquiries.filter(item => item.status === 'NEW') : [];
+      if (pending.length) {
+        session.step = 'AWAITING_P2P_SELLER_REPLY_TARGET';
+        await this.saveSession(waId, session);
+        return { text: 'You have new buyer enquiries:\n\n' + pending.map(item => item.enquiryId + ' — ' + item.listingTitle + ': ' + item.message).join('\n\n') + '\n\nSend the enquiry ID you want to answer.' };
       }
+      const ownListings = await this.marketplaceStore.listSellerListings({ actorId: waId, includeInactive: true });
+      if (ownListings.ok && ownListings.listings.length) {
+        session.step = 'AWAITING_P2P_LISTING_MANAGEMENT_ID';
+        await this.saveSession(waId, session);
+        return { text: 'Your active mrAI listings:\n\n' + ownListings.listings.map(item => item.listingId + ' — ' + item.title + ' (R' + (item.priceCents/100).toFixed(2) + ')').join('\n') + '\n\nSend a listing ID to manage it, or reply NEW to create another listing.' };
+      }
+      const sellerProfile = await this.marketplaceStore.getSellerProfile({ actorId:waId });
+      if (!sellerProfile.ok) {
+        session.marketplaceDraft = {};
+        session.step = 'AWAITING_P2P_SELLER_TYPE';
+        await this.saveSession(waId,session);
+        return { text:'Sell on mrAI Marketplace\n\nAre you selling as an INDIVIDUAL or a BUSINESS? Reply 1 for Individual or 2 for Business.' };
+      }
+      session.marketplaceDraft = { sellerType:sellerProfile.sellerType, displayName:sellerProfile.displayName };
+      session.step = 'AWAITING_P2P_ITEM_TITLE';
+      await this.saveSession(waId, session);
+      return { text: 'Sell on mrAI Marketplace\n\nWhat is the exact item you are selling? Include the make and model if relevant.' };
+    }
 
-      return {
-        text: `🏷️ *Create Listing*\n\n` +
-          `What item are you selling? Please reply with:\n` +
-          `Item Name, Price in Rand, and Category (e.g. *iPhone 15, R12000, Electronics*).`
-      };
+    if (intentMode === INTENT_MODES.A2A_BUY) {
+      if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured.' };
+      const buyTask = groundedIntents.find(task => task.intent === 'BUY_USED_ITEM');
+      const query = buyTask?.entities?.item || buyTask?.entities?.product || text;
+      const buyerInbox = await this.marketplaceStore.listBuyerEnquiries({ actorId: waId });
+      const replies = buyerInbox.ok ? buyerInbox.enquiries.filter(item => item.status === 'RESPONDED' && item.reply) : [];
+      const replyNotice = replies.length ? 'Seller replies to your enquiries:\n\n' +
+        replies.map(item => item.listingTitle + ': ' + item.reply).join('\n\n') + '\n\n' : '';
+      const results = await this.marketplaceStore.searchListings({ query, limit: 8 });
+      if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
+      if (!results.listings.length) {
+        session.step = 'AWAITING_P2P_BUY_QUERY';
+        await this.saveSession(waId, session);
+        return { text: 'No active listing matched that request yet. What exact item, make or model should I search for?' };
+      }
+      session.step = 'AWAITING_P2P_ENQUIRY_TARGET';
+      await this.saveSession(waId, session);
+      return { text: 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
+        (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
+        item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
+        '\nListing: ' + item.listingId
+      ).join('\n\n') + '\n\nSend the listing ID you want to enquire about. Every purchase uses TradeSafe escrow and approved courier delivery; personal collection is not supported.' };
     }
 
     // Catalog access is available only to grounded commerce tasks. Unsupported

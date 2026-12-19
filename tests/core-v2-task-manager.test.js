@@ -55,6 +55,7 @@ test('persists an ordered multi-intent task batch only from a validated plan', a
   assert.deepEqual(result.tasks.map((task) => task.taskId), ['job-1', 'food-1']);
   assert.deepEqual(result.tasks.map((task) => task.order), [0, 1]);
   assert.equal(result.tasks[0].status, 'PLANNED');
+  assert.equal(result.tasks[0].confidence, 0.99);
 });
 
 test('rejects a forged task plan and does not persist it', async () => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FoodRefundService } from '../src/commerce/foodRefunds.js';
+import { FoodRefundService } from '../src/core/payments/foodRefunds.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 
 function makeDb(orderOverrides = {}) {
