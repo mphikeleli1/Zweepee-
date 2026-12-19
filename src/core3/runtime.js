@@ -7,6 +7,7 @@ import { Core3CapabilityRegistry } from "./capabilityRegistry.js";
 import { assertCore3CapabilityCoverage } from "./intentManifest.js";
 import { createCore3SenderLockPort } from "./senderLockPort.js";
 import { normalizeCore3InboundEvent } from "./inboundEvent.js";
+import { createCore3Scheduler } from "./scheduler.js";
 
 /**
  * Single Core 3 assembly point. The Worker supplies its already-authenticated
@@ -56,6 +57,7 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     now
   });
   const executor = createCore3Executor({ registry,store,now });
+  const scheduler = createCore3Scheduler({ store,executor,now });
 
-  return Object.freeze({ registry,store,journeys,claims,orchestrator,executor,normalizeInbound:normalizeCore3InboundEvent });
+  return Object.freeze({ registry,store,journeys,claims,orchestrator,executor,scheduler,normalizeInbound:normalizeCore3InboundEvent });
 }
