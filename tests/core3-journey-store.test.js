@@ -155,7 +155,7 @@ test("Core 3 journey advancement replays the same inbound event without advancin
   const first = await store.advance(input);
   const replay = await store.advance(input);
   assert.deepEqual(first,{status:"ACTIVE",version:2,questionId:"q-2"});
-  assert.deepEqual(replay,{status:"ACTIVE",version:2,questionId:"q-2",replay:true});
+  assert.deepEqual(replay,{status:"ACTIVE",version:2,questionId:"q-2",response:null,replay:true});
   const record = await store.get("actor-1","journey-1");
   assert.equal(record.version,2);
   assert.equal(record.answers["q-1"],4);
