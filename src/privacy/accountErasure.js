@@ -1,3 +1,7 @@
+import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
+import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
+import { createPersonalRecordStore } from '../vault/personalRecordStore.js';
+
 const digitsOnly = (value) => String(value || '').replace(/[^0-9]/g, '');
 
 async function sha256Hex(value) {
@@ -117,6 +121,21 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
       // mrAI access in their Google Account if Google's revoke endpoint failed.
       googleRevocationUnconfirmed += 1;
     }
+  }
+
+  // Remove the new encrypted Vault, PIN verifier, consent settings and
+  // personal activity records before reporting account erasure as complete.
+  // These stores are enabled only when the dedicated secret and R2 binding exist.
+  if (env?.VAULT_DATA_ENCRYPTION_KEY && env?.MRAI_VAULT_BUCKET) {
+    const vault = createEncryptedVaultStore({
+      db: env.DB, bucket: env.MRAI_VAULT_BUCKET,
+      encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY
+    });
+    const pin = createVaultPinGuard({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
+    const records = createPersonalRecordStore({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
+    await vault.eraseOwner(rawId);
+    await pin.erase(rawId);
+    await records.erase(rawId);
   }
 
   const statements = [
