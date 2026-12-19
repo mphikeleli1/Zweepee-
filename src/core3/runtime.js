@@ -1,4 +1,5 @@
 import { createCoreV2Runtime } from '../core/runtime.js';
+import { createCoreInboundEnvelope } from '../core/transport/inboundEnvelope.js';
 import { createOwnershipGuardedD1 } from '../core/transport/ownershipGuardedDatabase.js';
 import { createPreclaimedWhatsAppInboundEventStore } from './preclaimedWhatsAppInboundEventStore.js';
 import { createCore3WhatsAppClaimCallbacks } from './whatsappClaimCallbacks.js';
@@ -8,19 +9,19 @@ const CONTENT_TYPES = new Set(['TEXT', 'BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT'
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
 function validateEnvelope(envelope) {
-  if (!envelope || envelope.schemaVersion !== '2.0' ||
-      !PROVIDERS.has(envelope.provider) ||
-      typeof envelope.eventId !== 'string' || !envelope.eventId.trim() || envelope.eventId.length > 256 ||
-      typeof envelope.actorId !== 'string' || !envelope.actorId.trim() || envelope.actorId.length > 256 ||
-      !Number.isSafeInteger(envelope.receivedAt) || envelope.receivedAt < 0 ||
-      !envelope.content || !CONTENT_TYPES.has(envelope.content.type)) {
+  if (!envelope || envelope.schemaVersion !== '2.0') {
     return fail('CORE3_INBOUND_ENVELOPE_INVALID');
   }
-  if (envelope.content.type === 'TEXT' &&
-      (typeof envelope.content.text !== 'string' || !envelope.content.text.trim() || envelope.content.text.length > 10000)) {
-    return fail('CORE3_INBOUND_TEXT_INVALID');
-  }
-  return { ok: true };
+  const checked = createCoreInboundEnvelope({
+    provider: envelope.provider,
+    eventId: envelope.eventId,
+    actorId: envelope.actorId,
+    receivedAt: envelope.receivedAt,
+    correlationId: envelope.correlationId ?? null,
+    content: envelope.content
+  });
+  if (!checked.ok) return fail('CORE3_' + checked.code);
+  return { ok: true, value: checked.value };
 }
 
 /**
@@ -72,6 +73,7 @@ export function createCore3Runtime({
   } = {}) {
     const valid = validateEnvelope(envelope);
     if (!valid.ok) return valid;
+    envelope = valid.value;
     if (typeof legacyJourneyContextPresent !== 'boolean') {
       return fail('CORE3_LEGACY_JOURNEY_CONTEXT_REQUIRED');
     }
