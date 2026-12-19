@@ -126,7 +126,10 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   // Remove the new encrypted Vault, PIN verifier, consent settings and
   // personal activity records before reporting account erasure as complete.
   // These stores are enabled only when the dedicated secret and R2 binding exist.
-  if (env?.VAULT_DATA_ENCRYPTION_KEY && env?.MRAI_VAULT_BUCKET) {
+  if (env?.VAULT_DATA_ENCRYPTION_KEY) {
+    // If Vault data is enabled, never claim erasure while its document bucket
+    // is unavailable. Personal activity and PIN data share the same key.
+    if (!env?.MRAI_VAULT_BUCKET) throw new Error('VAULT_BUCKET_UNAVAILABLE_FOR_ERASURE');
     const vault = createEncryptedVaultStore({
       db: env.DB, bucket: env.MRAI_VAULT_BUCKET,
       encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY
