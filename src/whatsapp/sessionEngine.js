@@ -5564,15 +5564,19 @@ export class WhatsAppSessionEngine {
     if (session.step === 'AWAITING_P2P_BUY_QUERY') {
       if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure storage is not configured.' };
       const results = await this.marketplaceStore.searchListings({ query: text, limit: 8 });
-      session.step = 'STATE_IDLE';
-      await this.saveSession(waId, session);
       if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
-      if (!results.listings.length) return { text: 'No active listings matched that search. Try a different item or description.' };
-      return { text: 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
+      if (!results.listings.length) {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+        return { text: 'No active listings matched that search. Try a different item or description.' };
+      }
+      session.step = 'AWAITING_P2P_ENQUIRY_TARGET';
+      await this.saveSession(waId, session);
+      return { text: replyNotice + 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
         (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
         item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
         '\nListing: ' + item.listingId
-      ).join('\n\n') + '\n\nReply ENQUIRE and I will ask for the listing ID and your message. No payment is taken by mrAI.' };
+      ).join('\n\n') + '\n\nSend the listing ID you want to enquire about. No payment is taken by mrAI.' };
     }
 
     if (session.step === 'AWAITING_P2P_LISTING_MANAGEMENT_ID') {
@@ -6598,6 +6602,10 @@ export class WhatsAppSessionEngine {
       if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured.' };
       const buyTask = groundedIntents.find(task => task.intent === 'BUY_USED_ITEM');
       const query = buyTask?.entities?.item || buyTask?.entities?.product || text;
+      const buyerInbox = await this.marketplaceStore.listBuyerEnquiries({ actorId: waId });
+      const replies = buyerInbox.ok ? buyerInbox.enquiries.filter(item => item.status === 'RESPONDED' && item.reply) : [];
+      const replyNotice = replies.length ? 'Seller replies to your enquiries:\n\n' +
+        replies.map(item => item.listingTitle + ': ' + item.reply).join('\n\n') + '\n\n' : '';
       const results = await this.marketplaceStore.searchListings({ query, limit: 8 });
       if (!results.ok) return { text: 'Marketplace search is temporarily unavailable. Please try again later.' };
       if (!results.listings.length) {
