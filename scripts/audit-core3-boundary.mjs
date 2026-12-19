@@ -51,7 +51,7 @@ export async function collectCore3BoundaryAudit() {
       worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") < worker.indexOf("Voice notes: transcribe"),
     workerCanary503PreservesRetryableInboundClaim: (() => {
       const gate = worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))");
-      const end = worker.indexOf("const sessionEngine = new WhatsAppSessionEngine", gate);
+      const end = worker.indexOf("Acknowledge receipt immediately", gate);
       const block = gate >= 0 && end > gate ? worker.slice(gate, end) : "";
       return block.includes("failWhatsAppInboundEvent(") &&
         block.includes("inboundEventClaim?.token, true, 'CORE3_RUNTIME_NOT_READY'") &&
