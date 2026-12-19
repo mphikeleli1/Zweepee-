@@ -799,7 +799,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       if (Number(row.requires_approval)===1) {
         approval=await db.prepare(`SELECT approval_id,status,task_hash,expires_at
           FROM core_v3_approvals WHERE actor_id=? AND provider=? AND message_id=?
-            AND task_id=? ORDER BY created_at DESC LIMIT 1`)
+            AND task_id=? ORDER BY created_at DESC,approval_id DESC LIMIT 1`)
           .bind(row.actor_id,row.provider,row.message_id,row.task_id).first();
         if (approval && approval.task_hash!==row.task_hash) continue;
         if (approval && Number(approval.expires_at)<=now()) {
