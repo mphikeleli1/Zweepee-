@@ -266,7 +266,7 @@ export class UserPassportDO {
         return jsonNoStore({ success: false, code: 'PIN_TEMPORARILY_LOCKED', retryAfterMs: security.lockedUntil - now }, 429);
       }
       const pin = String(body.pin || '');
-      if (!/^\\d{6}$/.test(pin)) return jsonNoStore({ success: false, code: 'INVALID_PIN_FORMAT' }, 400);
+      if (!/^\d{6}$/.test(pin)) return jsonNoStore({ success: false, code: 'INVALID_PIN_FORMAT' }, 400);
       const suppliedHash = await hashVaultPin(pin, security.pinSalt);
       if (!constantTimeHexEqual(suppliedHash, security.pinHash)) {
         const failedAttempts = Number(security.failedAttempts || 0) + 1;
@@ -276,7 +276,7 @@ export class UserPassportDO {
       }
       await this.state.storage.put('vault_security', { ...security, failedAttempts: 0, lockedUntil: 0 });
       const ownerId = String(body.ownerId || '').replace(/[^0-9]/g, '');
-      if (!/^\\d{8,15}$/.test(ownerId)) return jsonNoStore({ success: false, code: 'MEMORY_OWNER_INVALID' }, 400);
+      if (!/^\d{8,15}$/.test(ownerId)) return jsonNoStore({ success: false, code: 'MEMORY_OWNER_INVALID' }, 400);
       const action = String(body.action || '').trim().toLowerCase();
       const settings = await this.state.storage.get('vault_settings') || { enabled: false, categories: {} };
       const allowedCategories = new Set(VAULT_MEMORY_CATEGORIES);
