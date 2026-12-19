@@ -5575,6 +5575,34 @@ export class WhatsAppSessionEngine {
       ).join('\n\n') + '\n\nReply ENQUIRE and I will ask for the listing ID and your message. No payment is taken by mrAI.' };
     }
 
+    if (session.step === 'AWAITING_P2P_LISTING_MANAGEMENT_ID') {
+      const value = String(text || '').trim().toUpperCase();
+      if (value === 'NEW') {
+        session.marketplaceDraft = {};
+        session.step = 'AWAITING_P2P_ITEM_TITLE';
+        await this.saveSession(waId, session);
+        return { text: 'What is the exact item you are selling? Include the make and model if relevant.' };
+      }
+      if (!/^MPL-[A-F0-9-]{20,60}$/.test(value)) return { text: 'Send one of your listing IDs, or reply NEW to create another listing.' };
+      session.marketplaceManageListingId = value;
+      session.step = 'AWAITING_P2P_LISTING_STATUS';
+      await this.saveSession(waId, session);
+      return { text: 'What should happen to this listing? Reply SOLD, WITHDRAWN, or ACTIVE to republish it.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_LISTING_STATUS') {
+      const status = String(text || '').trim().toUpperCase();
+      if (!['ACTIVE','SOLD','WITHDRAWN'].includes(status)) return { text: 'Choose one: ACTIVE, SOLD or WITHDRAWN.' };
+      const result = await this.marketplaceStore?.updateListingStatus({
+        actorId: waId, listingId: session.marketplaceManageListingId, status
+      });
+      delete session.marketplaceManageListingId;
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!result?.ok) return { text: 'I could not update that listing. Check that it belongs to you.' };
+      return { text: 'Your listing status is now ' + status + '.' };
+    }
+
     if (session.step === 'AWAITING_P2P_SELLER_REPLY_TARGET') {
       const enquiryId = String(text || '').trim().toUpperCase();
       if (!/^MPE-[A-F0-9-]{20,60}$/.test(enquiryId)) return { text: 'Please send the enquiry ID shown in your mrAI seller inbox.' };
@@ -6553,6 +6581,12 @@ export class WhatsAppSessionEngine {
         session.step = 'AWAITING_P2P_SELLER_REPLY_TARGET';
         await this.saveSession(waId, session);
         return { text: 'You have new buyer enquiries:\n\n' + pending.map(item => item.enquiryId + ' — ' + item.listingTitle + ': ' + item.message).join('\n\n') + '\n\nSend the enquiry ID you want to answer.' };
+      }
+      const ownListings = await this.marketplaceStore.listSellerListings({ actorId: waId });
+      if (ownListings.ok && ownListings.listings.length) {
+        session.step = 'AWAITING_P2P_LISTING_MANAGEMENT_ID';
+        await this.saveSession(waId, session);
+        return { text: 'Your active mrAI listings:\n\n' + ownListings.listings.map(item => item.listingId + ' — ' + item.title + ' (R' + (item.priceCents/100).toFixed(2) + ')').join('\n') + '\n\nSend a listing ID to manage it, or reply NEW to create another listing.' };
       }
       session.marketplaceDraft = {};
       session.step = 'AWAITING_P2P_ITEM_TITLE';
