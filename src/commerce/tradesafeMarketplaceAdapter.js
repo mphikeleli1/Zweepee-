@@ -180,7 +180,7 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
       try { parsed = new URL(url); } catch { throw new Error('TRADESAFE_CHECKOUT_URL_INVALID'); }
       const allowedHosts = mode === 'sandbox'
         ? ['pay-sandbox.tradesafe.dev']
-        : ['pay.tradesafe.co.za', 'checkout.tradesafe.co.za'];
+        : ['pay.tradesafe.co.za'];
       if (parsed.protocol !== 'https:' || !allowedHosts.includes(parsed.hostname) || parsed.username || parsed.password) {
         throw new Error('TRADESAFE_CHECKOUT_URL_INVALID');
       }
