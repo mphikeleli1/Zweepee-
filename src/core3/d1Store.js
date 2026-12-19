@@ -1,3 +1,4 @@
+import { encryptInboundPayload, decryptInboundPayload } from "../whatsapp/inboundPayloadCrypto.js";
 import { sha256Hex } from "./plan.js";
 
 const PROVIDERS = new Set(["GREEN_API", "META_WEBHOOK"]);
@@ -20,8 +21,11 @@ function requireEvent(event) {
  * D1 persistence adapter. It reuses whatsapp_inbound_events as the only
  * inbound claim authority; Core 3.0 never creates a competing event ledger.
  */
-export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
+export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecret } = {}) {
   requireDb(db);
+  if (typeof encryptionSecret !== "string" || encryptionSecret.length < 32) {
+    throw new Error("CORE3_PLAN_ENCRYPTION_KEY_REQUIRED");
+  }
 
   async function assertOwned(event) {
     requireEvent(event);
@@ -47,11 +51,16 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
       .bind(event.provider,event.eventId).first();
     if (!row) return null;
     if (row.actor_id !== event.actorId) throw new Error("CORE3_PLAN_ACTOR_CONFLICT");
+    if (typeof row.plan_json !== "string" || !row.plan_json.startsWith("enc:v1:")) {
+      throw new Error("CORE3_PLAN_CIPHERTEXT_INVALID");
+    }
+    const decrypted = await decryptInboundPayload(row.plan_json, encryptionSecret);
+    if (!decrypted) throw new Error("CORE3_PLAN_DECRYPTION_FAILED");
     return {
       planHash: row.plan_hash,
       status: row.status,
       taskCount: Number(row.task_count),
-      plan: JSON.parse(row.plan_json)
+      plan: decrypted
     };
   }
 
@@ -71,6 +80,10 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
       throw new Error("CORE3_PLAN_CANONICAL_IDENTITY_MISMATCH");
     }
     const createdAt = Number.isSafeInteger(durablePlan.createdAt) ? durablePlan.createdAt : now();
+    const encryptedPlan = await encryptInboundPayload(durablePlan, encryptionSecret);
+    if (typeof encryptedPlan !== "string" || !encryptedPlan.startsWith("enc:v1:")) {
+      throw new Error("CORE3_PLAN_ENCRYPTION_FAILED");
+    }
     const expectedTasks = [];
     const statements = [
       db.prepare(`INSERT OR IGNORE INTO core_v3_plans
@@ -78,7 +91,7 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
         SELECT ?,?,?,?,'PLANNED',?,?,?
         FROM whatsapp_inbound_events
         WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
-        .bind(event.provider,event.eventId,event.actorId,plan.planHash,plan.canonical,createdAt,createdAt,
+        .bind(event.provider,event.eventId,event.actorId,plan.planHash,encryptedPlan,createdAt,createdAt,
           event.provider,event.eventId,event.claimToken)
     ];
 
@@ -88,6 +101,10 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
         throw new Error("CORE3_INVALID_PLAN_TASK");
       }
       const taskHash = await sha256Hex(task);
+      const encryptedTask = await encryptInboundPayload(task, encryptionSecret);
+      if (typeof encryptedTask !== "string" || !encryptedTask.startsWith("enc:v1:")) {
+        throw new Error("CORE3_TASK_ENCRYPTION_FAILED");
+      }
       expectedTasks.push({ taskId: task.taskId, taskHash, taskOrder: index });
       statements.push(db.prepare(`INSERT OR IGNORE INTO core_v3_plan_tasks
         (provider,message_id,actor_id,task_id,task_order,capability_id,capability_version,
@@ -98,7 +115,7 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
         WHERE p.provider=? AND p.message_id=? AND p.actor_id=? AND p.plan_hash=?
           AND e.status='PROCESSING' AND e.processing_token=?`)
         .bind(event.provider,event.eventId,event.actorId,task.taskId,index,task.capability.id,
-          task.capability.version,task.intent,taskHash,JSON.stringify(task),createdAt,createdAt,
+          task.capability.version,task.intent,taskHash,encryptedTask,createdAt,createdAt,
           event.provider,event.eventId,event.actorId,durablePlan.planHash,event.claimToken));
     }
 
@@ -127,17 +144,20 @@ export function createCore3D1Store(db, { now = () => Date.now() } = {}) {
       : "NEEDS_CLARIFICATION";
     if (!OUTCOME_STATUS.has(mapped)) throw new Error("CORE3_INVALID_OUTCOME_STATUS");
     const timestamp = now();
-    const serialized = JSON.stringify(outcome || {});
+    const encryptedOutcome = await encryptInboundPayload(outcome || {}, encryptionSecret);
+    if (typeof encryptedOutcome !== "string" || !encryptedOutcome.startsWith("enc:v1:")) {
+      throw new Error("CORE3_OUTCOME_ENCRYPTION_FAILED");
+    }
     await db.prepare(`INSERT OR IGNORE INTO core_v3_inbound_outcomes
       (provider,message_id,actor_id,status,outcome_json,created_at,updated_at)
       SELECT ?,?,?,?,?,?,?
       FROM whatsapp_inbound_events
       WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
-      .bind(event.provider,event.eventId,event.actorId,mapped,serialized,timestamp,timestamp,
+      .bind(event.provider,event.eventId,event.actorId,mapped,encryptedOutcome,timestamp,timestamp,
         event.provider,event.eventId,event.claimToken).run();
     const saved = await db.prepare(`SELECT actor_id,status,outcome_json FROM core_v3_inbound_outcomes
       WHERE provider=? AND message_id=? LIMIT 1`).bind(event.provider,event.eventId).first();
-    if (!saved || saved.actor_id !== event.actorId || saved.status !== mapped || saved.outcome_json !== serialized) {
+    if (!saved || saved.actor_id !== event.actorId || saved.status !== mapped || saved.outcome_json !== encryptedOutcome) {
       throw new Error("CORE3_OUTCOME_PERSISTENCE_NOT_CONFIRMED");
     }
     return { status: saved.status };
