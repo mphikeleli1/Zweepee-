@@ -60,7 +60,6 @@ import { detectLanguage, translate, SUPPORTED_LANGUAGES } from '../src/lib/i18n.
 import { EmploymentReadinessEngine } from '../src/employment/readinessPack.js';
 import { SAJobAggregator } from '../src/employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
-import { RecruitmentContractEngine } from '../src/employment/msaContract.js';
 
 test('1. Pricing Threshold Boundaries (R99.99, R100, R100.01)', () => {
   const rawTransport = 5000;
@@ -1277,47 +1276,17 @@ test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', asyn
   assert.doesNotMatch(taskPlan.text, /Age Gate Verification Required|CONFIRMED|DISPATCHED|Pay R/i);
 });
 
-test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Retrieval', async () => {
-  const contractEngine = new RecruitmentContractEngine();
-
-  // 1. Contract Acceptance with Client Metadata
-  const signRes = await contractEngine.acceptContract({
-    employerId: 'emp_woolies_sandton',
-    companyName: 'Woolworths Sandton',
-    candidateId: 'cand_lerato_808',
-    ipAddress: '102.165.20.1',
-    userAgent: 'WhatsApp/2.24.1'
-  });
-
-  assert.equal(signRes.success, true);
-  assert.ok(signRes.contractId.startsWith('msa_'));
-  assert.ok(signRes.record.sha256DigitalSignature.length === 64, 'Digital signature must be SHA-256 hash (64 hex chars)');
-  assert.equal(signRes.record.clientMetadata.ipAddress, '102.165.20.1');
-
-  // 2. Employer Contract History Retrieval
-  const employerContracts = await contractEngine.getEmployerContracts('emp_woolies_sandton');
-  assert.equal(employerContracts.length, 1);
-  assert.equal(employerContracts[0].contractId, signRes.contractId);
-
-  // 3. Court-Admissible Evidence Bundle Export
-  const unauthorizedBundle = await contractEngine.getContractEvidenceBundle(signRes.contractId, 'emp_other_company');
-  assert.equal(unauthorizedBundle.success, false, 'another employer must not retrieve this contract by guessing its ID');
-  assert.equal(unauthorizedBundle.error, 'Contract reference not found');
-
-  const bundle = await contractEngine.getContractEvidenceBundle(signRes.contractId, 'emp_woolies_sandton');
-  assert.equal(bundle.success, true);
-  assert.ok(bundle.evidenceText.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
-  assert.ok(bundle.evidenceText.includes('ECTA Act 25 of 2002'));
-  assert.ok(bundle.evidenceText.includes(signRes.record.sha256DigitalSignature));
-
-  // 4. Employer contracts must not be exposed through candidate WhatsApp journeys.
+test('44. Phase 1 candidate service does not expose employer contracts or legal evidence exports', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
   const listScreen = await sessionEngine.handleIncomingMessage('candidate_whatsapp_1', 'MY CONTRACTS');
-  assert.doesNotMatch(listScreen.text, /Signed Legal Contracts|COURT-ADMISSIBLE MSA|msa_/i);
+  assert.doesNotMatch(listScreen.text, /Signed Legal Contracts|COURT-ADMISSIBLE MSA|msa_/i,
+    'employer contract management is outside the Phase 1 candidate product');
+
   const exportScreen = await sessionEngine.handleIncomingMessage(
-    'candidate_whatsapp_1', `EXPORT CONTRACT ${signRes.contractId}`
+    'candidate_whatsapp_1', 'EXPORT CONTRACT msa_not_available'
   );
-  assert.doesNotMatch(exportScreen.text, /COURT-ADMISSIBLE MSA|102\.165\.20\.1/);
+  assert.doesNotMatch(exportScreen.text, /COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE|102\\.165\\.20\\.1/i,
+    'mrAI must not present employer legal evidence export as a Phase 1 service');
 });
 
 test('45. Flight concierge never fabricates payment links or booking confirmations', async () => {
