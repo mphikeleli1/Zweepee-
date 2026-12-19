@@ -47,4 +47,11 @@ jobs:
           node --check src/core/planning/featureCatalog.js
           node --check src/intentLayer.js
       - name: Build Worker without deploying
-        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.json
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.json 2>&1 | tee /tmp/mrai-worker-dry-run.log
+      - name: Save build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrai-worker-dry-run-diagnostics
+          path: /tmp/mrai-worker-dry-run.log
+          if-no-files-found: ignore
