@@ -51,6 +51,7 @@ import { createMarketplaceTransactionStore } from './commerce/marketplaceTransac
 import { createMarketplaceStore } from './commerce/marketplaceStore.js';
 import { createMarketplaceFulfillmentService } from './commerce/marketplaceFulfillmentService.js';
 import { createTradeSafeClient } from './commerce/tradesafeMarketplaceAdapter.js';
+import { renderTradeSafeOnboardingPage } from './commerce/tradesafeOnboardingPage.js';
 import { verifyTradeSafeCallbackSecret } from './commerce/tradesafeMarketplaceAdapter.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { transcribeVoiceNote } from './voice.js';
@@ -581,6 +582,98 @@ const worker = {
         status: result.ok ? 200 : 404,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
+    }
+
+    // One-time, same-origin TradeSafe identity capture. Raw personal/banking
+    // data is forwarded to TradeSafe and is never written to mrAI storage.
+    const tradeSafeOnboardingMatch = path.match(/^\\/marketplace\\/tradesafe\\/onboard\\/([a-f0-9]{64})$/);
+    if (tradeSafeOnboardingMatch && method === 'GET') {
+      if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+          !env?.TRADESAFE_CLIENT_ID || !env?.TRADESAFE_CLIENT_SECRET) {
+        return new Response('Secure TradeSafe onboarding is not configured.', {
+          status:503,headers:{'Cache-Control':'no-store'}
+        });
+      }
+      const onboardingStore = createMarketplaceTransactionStore(env.DB,{
+        encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const onboarding = await onboardingStore.getTradeSafeOnboardingSession({token:tradeSafeOnboardingMatch[1]});
+      if (!onboarding.ok) return new Response('This secure link has expired or has already been used.', {
+        status:410,headers:{'Cache-Control':'no-store'}
+      });
+      const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
+      const nonce = btoa(String.fromCharCode(...nonceBytes)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+      const html = renderTradeSafeOnboardingPage({
+        token:tradeSafeOnboardingMatch[1],role:onboarding.role,sellerType:onboarding.sellerType,nonce
+      });
+      return new Response(html,{status:200,headers:{
+        'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, max-age=0',
+        'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
+        'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+      }});
+    }
+
+    if (path === '/api/v1/marketplace/tradesafe/onboard' && method === 'POST') {
+      if (request.headers.get('origin') !== url.origin ||
+          !String(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
+        return new Response(JSON.stringify({error:'Same-origin secure submission required.'}),{
+          status:403,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+          !env?.TRADESAFE_CLIENT_ID || !env?.TRADESAFE_CLIENT_SECRET) {
+        return new Response(JSON.stringify({error:'TradeSafe onboarding is not configured.'}),{
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const body = await readJsonBodyLimited(request,32*1024);
+      const payload = body.ok ? body.value : null;
+      if (!payload || payload.consent !== true || typeof payload.token !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(payload.token) || !payload.user || typeof payload.user !== 'object') {
+        return new Response(JSON.stringify({error:'Please complete all required fields and consent.'}),{
+          status:400,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const onboardingStore = createMarketplaceTransactionStore(env.DB,{
+        encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const sessionInfo = await onboardingStore.getTradeSafeOnboardingSession({token:payload.token});
+      if (!sessionInfo.ok) return new Response(JSON.stringify({error:'This secure link has expired or has already been used.'}),{
+        status:410,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+      });
+      if (sessionInfo.role === 'SELLER' && (!payload.bankAccount ||
+          (sessionInfo.sellerType === 'BUSINESS' && (!payload.organization ||
+            !payload.organization.registrationNumber || !payload.organization.name)))) {
+        return new Response(JSON.stringify({error:'Seller payout and business details are required.'}),{
+          status:400,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const claimed = await onboardingStore.claimTradeSafeOnboardingSession({token:payload.token});
+      if (!claimed.ok) return new Response(JSON.stringify({error:'This secure link has already been used.'}),{
+        status:409,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+      });
+      try {
+        const provider = createTradeSafeClient(env);
+        const providerToken = sessionInfo.role === 'SELLER'
+          ? await provider.createSellerToken(payload.user,{organization:payload.organization,bankAccount:payload.bankAccount})
+          : await provider.createBuyerToken(payload.user);
+        const saved = await onboardingStore.completeTradeSafeOnboardingSession({
+          tokenHash:claimed.tokenHash,actorHashValue:claimed.actorHash,role:claimed.role,providerTokenId:providerToken.id
+        });
+        if (!saved.ok) {
+          return new Response(JSON.stringify({error:'TradeSafe created the token, but mrAI could not save its reference. Please contact support before retrying.'}),{
+            status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+          });
+        }
+        return new Response(JSON.stringify({success:true}),{
+          status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      } catch {
+        await onboardingStore.failTradeSafeOnboardingSession({tokenHash:claimed.tokenHash});
+        return new Response(JSON.stringify({error:'TradeSafe could not complete setup. Return to WhatsApp and request a new secure link.'}),{
+          status:422,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
     }
 
     // Authenticated courier lifecycle callback. The courier provider reports
