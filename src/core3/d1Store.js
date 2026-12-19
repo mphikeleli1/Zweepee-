@@ -690,6 +690,49 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     };
   }
 
+  async function listPreparedOperations(limit = 20) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+      throw new Error("CORE3_OPERATION_DISPATCH_LIMIT_INVALID");
+    }
+    const rows = await db.prepare(`SELECT o.provider,o.message_id,o.actor_id,o.task_id,o.operation_key,
+        o.task_hash,o.approval_id,o.capability_id,o.capability_version,
+        p.plan_hash,p.plan_json,t.task_json,t.status AS task_status,t.requires_approval
+      FROM core_v3_operations o
+      JOIN core_v3_plans p ON p.provider=o.provider AND p.message_id=o.message_id
+      JOIN core_v3_plan_tasks t ON t.provider=o.provider AND t.message_id=o.message_id
+        AND t.task_id=o.task_id AND t.actor_id=o.actor_id
+      WHERE o.status='PREPARED' AND t.status='READY'
+      ORDER BY o.created_at ASC LIMIT ?`).bind(limit).all();
+    const ready = [];
+    for (const row of rows.results || []) {
+      if (typeof row.plan_json !== "string" || !row.plan_json.startsWith("enc:v1:") ||
+          typeof row.task_json !== "string" || !row.task_json.startsWith("enc:v1:")) continue;
+      const plan = await decryptInboundPayload(row.plan_json,encryptionSecret);
+      const task = await decryptInboundPayload(row.task_json,encryptionSecret);
+      if (!plan || !task || plan.provider !== row.provider || plan.eventId !== row.message_id ||
+          await sealPlan(plan).then(value => value.hash) !== row.plan_hash ||
+          await actorKey(plan.actorId,encryptionSecret) !== row.actor_id ||
+          task.taskId !== row.task_id || await sha256Hex(task) !== row.task_hash ||
+          task.capability?.id !== row.capability_id || task.capability?.version !== row.capability_version) {
+        continue;
+      }
+      if (Number(row.requires_approval) === 1) {
+        if (!row.approval_id) continue;
+        const approval = await db.prepare(`SELECT status,task_hash,expires_at
+          FROM core_v3_approvals WHERE actor_id=? AND approval_id=?
+            AND provider=? AND message_id=? AND task_id=? LIMIT 1`)
+          .bind(row.actor_id,row.approval_id,row.provider,row.message_id,row.task_id).first();
+        if (approval?.status !== "CONSUMED" || approval.task_hash !== row.task_hash ||
+            Number(approval.expires_at) <= now()) continue;
+      } else if (row.approval_id != null) continue;
+      ready.push({
+        provider: row.provider, eventId: row.message_id, actorId: plan.actorId,
+        taskId: row.task_id, operationKey: row.operation_key
+      });
+    }
+    return ready;
+  }
+
   async function recordClarification(event, outcome) {
     await assertOwned(event);
     const status = String(outcome?.code || "");
@@ -723,5 +766,5 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { status: saved.status };
   }
 
-  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, recordClarification });
+  return Object.freeze({ assertOwned, loadPlan, savePlan, createApproval, consumeApproval, revokeApproval, markTaskReady, createOperation, claimOperation, completeOperation, markOperationUncertain, loadOperation, listPreparedOperations, recordClarification });
 }
