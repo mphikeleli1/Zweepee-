@@ -163,6 +163,7 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
         transactionId,providerEventId,eventType:normalizedEventType,details
       });
       if (!event.ok) return event;
+      if (event.replay) return {ok:true,status:deal.transaction.status,replay:true};
       if (normalizedEventType === 'DELIVERED') {
         // Do not call allocationInTransit/allocationCompleteDelivery here:
         // TradeSafe's documented versions of those mutations can auto-accept
