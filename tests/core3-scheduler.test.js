@@ -30,7 +30,7 @@ test("Core 3 scheduler stages safe tasks and dispatches the durable outbox",asyn
   }]);
   const result=await scheduler.advance(10);
   assert.equal(result.staged[0].status,"PREPARED");
-  assert.deepEqual(calls,[["ready","task-1",null],["operation","task-1",null]]);
+  assert.deepEqual(calls,[["scan",10,{}],["ready","task-1",null],["operation","task-1",null]]);
   assert.equal(result.dispatched.limit,10);
   assert.deepEqual(calls[0],["scan",10,{}]);
 });
@@ -43,7 +43,7 @@ test("Core 3 scheduler creates exact approval and does not stage protected work"
   const result=await scheduler.advance(10);
   assert.equal(result.staged[0].status,"AWAITING_APPROVAL");
   assert.equal(result.staged[0].approvalId,"approval-1");
-  assert.deepEqual(calls,[["approval","task-2",901000]]);
+  assert.deepEqual(calls,[["scan",10,{}],["approval","task-2",901000]]);
 });
 
 test("Core 3 scheduler consumes a one-time approval before creating an operation",async()=>{
@@ -54,7 +54,7 @@ test("Core 3 scheduler consumes a one-time approval before creating an operation
   }]);
   const result=await scheduler.advance(10);
   assert.equal(result.staged[0].status,"PREPARED");
-  assert.deepEqual(calls,[["ready","task-3","approval-3"],["operation","task-3","approval-3"]]);
+  assert.deepEqual(calls,[["scan",10,{}],["ready","task-3","approval-3"],["operation","task-3","approval-3"]]);
 });
 
 test("Core 3 scheduler can restrict work to one actor and exact inbound event",async()=>{
