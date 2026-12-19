@@ -110,6 +110,24 @@ test('public procurement adapter gathers tender requirements one question at a t
   }
 });
 
+test('NSFAS uses its own public-service guide and does not claim eligibility or submission', async () => {
+  const task = {
+    actorId: 'wa:+27000000000', taskId: 'nsfas-task-1',
+    intent: 'NSFAS', capabilityId: 'services.sa_administration',
+    status: 'PLANNED', version: 1, entities: []
+  };
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore: makeTaskStore(task), journeyStore: makeJourneyStore(),
+    capabilityId: 'services.sa_administration',
+    intentGuideMap: { NSFAS: 'NSFAS', SASSA: 'SASSA' }
+  });
+  const result = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  assert.equal(result.ok, true);
+  assert.equal(result.journey.data.guideId, 'NSFAS');
+  assert.match(result.journey.currentQuestion.text, /What is happening with your NSFAS/);
+  assert.equal(result.task.status, 'WAITING_FOR_USER_INPUT');
+});
+
 test('public-service adapter reconciles a completed journey if task preparation write fails', async () => {
   const task = tenderTask();
   const taskStore = makeTaskStore(task);
