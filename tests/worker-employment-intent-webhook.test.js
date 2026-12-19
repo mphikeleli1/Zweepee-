@@ -30,7 +30,7 @@ function makeMemoryConsentDb() {
   };
 }
 
-function makeSenderNamespace({ vaultReady = true, db = null } = {}) {
+function makeSenderNamespace({ vaultReady = true, db = null, vaultCategories = null } = {}) {
   const instances = new Map();
   return {
     idFromName(name) { return name; },
@@ -53,7 +53,12 @@ function makeSenderNamespace({ vaultReady = true, db = null } = {}) {
         }}};
         if (vaultReady) {
           values.set('vault_security', { pinSalt: '00', pinHash: 'test-fixture-hash', failedAttempts: 0, lockedUntil: 0 });
-          values.set('vault_settings', { enabled: true, categories: {} });
+          values.set('vault_settings', { enabled: true, categories: vaultCategories || {
+            life_events: true, preferences: true, purchases_and_orders: true, home_and_property: true,
+            work_and_career: true, business: true, education_and_skills: true, travel: true,
+            family_and_household: true, documents_and_expiries: true, services_and_accounts: true,
+            goals_and_opportunities: true, economic_activity: true
+          } });
         }
         instances.set(id, new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789', DB: db || makeMemoryConsentDb() }));
       }
@@ -423,6 +428,35 @@ test('new WhatsApp users must set and confirm a vault PIN before any AI or servi
   const next = await sendWhatsAppMessage({ text: 'Find me a job', initialState: {}, senderNamespace });
   assert.ok(next.aiCalls > 0, 'ordinary requests resume after PIN setup');
 });
+test('a paused vault category is not saved even when the person shares a clear fact', async () => {
+  const db = makeDb();
+  const senderNamespace = makeSenderNamespace({ vaultReady: true, db, vaultCategories: { life_events: false } });
+  const message = 'I moved into a new apartment';
+  const span = value => {
+    const start = message.indexOf(value);
+    assert.notEqual(start, -1);
+    return { start, end: start + value.length, text: value };
+  };
+  const result = await sendWhatsAppMessage({
+    text: message, initialState: {}, senderNamespace, db, useCoreInterpreter: true,
+    aiResults: [{
+      schemaVersion: '2.0', interpretationId: 'worker-paused-memory', language: 'en',
+      tasks: [{
+        taskId: 'paused-memory-1', intent: 'PERSONAL_MEMORY', evidence: [span(message)],
+        entities: [
+          { type: 'subject', value: 'I', evidence: span('I') },
+          { type: 'category', value: 'HOME', evidence: span('apartment') }
+        ],
+        missing: [], confidence: 0.96
+      }],
+      journey: { disposition: 'NONE' }
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(db.memoryRows.size, 0);
+  assert.match(String(result.outbound.at(-1)?.body?.message || ''), /switched off in your private vault/i);
+});
+
 test('a clear personal life event is saved to the encrypted user-owned memory vault', async () => {
   const db = makeDb();
   const senderNamespace = makeSenderNamespace({ vaultReady: true, db });
