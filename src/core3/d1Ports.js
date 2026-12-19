@@ -86,8 +86,11 @@ export function createCore3D1Ports(db, { leaseMs = 120000, clock = () => Date.no
     async finish(identity, result) {
       const encoded = safeJson(result);
       if (!encoded || encoded.length > 120000) return fail('CORE3_RESULT_SERIALIZATION_FAILED');
-      const status = result?.retrySafe === true || result?.code?.includes('UNCERTAIN')
-        ? 'RECOVERY_REQUIRED' : 'COMPLETED';
+      const hasUncertainTask = Array.isArray(result?.tasks) &&
+        result.tasks.some(task => task?.status === 'OUTCOME_UNCERTAIN');
+      const status = result?.retrySafe === true ||
+        (typeof result?.code === 'string' && result.code.includes('UNCERTAIN')) ||
+        hasUncertainTask ? 'RECOVERY_REQUIRED' : 'COMPLETED';
       const updated = await db.prepare(`
         UPDATE core_v3_inbound_events
         SET status=?,result_json=?,claim_token=NULL,lease_expires_at=NULL,updated_at=?
