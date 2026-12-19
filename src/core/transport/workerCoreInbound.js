@@ -31,7 +31,7 @@ export async function coordinateCoreWhatsAppInbound({
       typeof actorId !== 'string' || !actorId.trim() ||
       typeof eventId !== 'string' || !eventId.trim() ||
       !validatedEnvelope || typeof validatedEnvelope !== 'object') {
-    return fail('CORE_V2_PRODUCTION_HANDOFF_PREREQUISITES_MISSING');
+    return { handled: false, handoffToWorker: true, reason: 'CORE_V2_PRODUCTION_HANDOFF_PREREQUISITES_MISSING' };
   }
 
   // Do not activate the new execution path until its D1 schema is present.
@@ -161,7 +161,7 @@ export async function coordinateCoreWhatsAppInbound({
       assertWriteOwnership
     });
   } catch (error) {
-    return fail('CORE_V2_RUNTIME_UNAVAILABLE');
+    return { handled: false, handoffToWorker: true, reason: 'CORE_V2_RUNTIME_UNAVAILABLE' };
   }
 
   let result;
