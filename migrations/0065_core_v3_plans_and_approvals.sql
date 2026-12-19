@@ -112,3 +112,24 @@ CREATE TABLE IF NOT EXISTS core_v3_operations (
 
 CREATE INDEX IF NOT EXISTS idx_core_v3_operations_recovery
   ON core_v3_operations(status, updated_at);
+
+
+-- Core 3 owns its journey state; legacy KV and Core 2 journeys are not authorities.
+CREATE TABLE IF NOT EXISTS core_v3_journeys (
+  actor_id TEXT NOT NULL,
+  journey_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ACTIVE','PARKED','COMPLETED','CANCELLED')),
+  version INTEGER NOT NULL CHECK (version >= 1),
+  question_id TEXT,
+  journey_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (actor_id, journey_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_core_v3_one_active_journey_per_actor
+  ON core_v3_journeys(actor_id) WHERE status='ACTIVE';
+
+CREATE INDEX IF NOT EXISTS idx_core_v3_journeys_actor_status
+  ON core_v3_journeys(actor_id,status,updated_at DESC);
