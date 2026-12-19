@@ -144,8 +144,8 @@ export class WhatsAppSessionEngine {
       ? createMarketplaceStore(db, { encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY }) : null;
     this.marketplaceTransactions = db?.prepare && typeof env?.EXECUTION_DATA_ENCRYPTION_KEY === 'string' && env.EXECUTION_DATA_ENCRYPTION_KEY.length >= 32
       ? createMarketplaceTransactionStore(db, { encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY }) : null;
-    this.tradeSafe = createTradeSafeClient(env);
-    this.marketplaceFulfillment = this.marketplaceTransactions && this.marketplaceStore
+    try { this.tradeSafe = createTradeSafeClient(env); } catch { this.tradeSafe = null; }
+    this.marketplaceFulfillment = this.marketplaceTransactions && this.marketplaceStore && this.tradeSafe
       ? createMarketplaceFulfillmentService({ transport: this.transport, marketplaceStore: this.marketplaceStore,
           transactionStore: this.marketplaceTransactions, tradeSafe: this.tradeSafe }) : null;
     this.marketplaceTransport = new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API', env);
