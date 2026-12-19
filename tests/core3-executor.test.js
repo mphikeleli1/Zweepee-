@@ -17,11 +17,11 @@ function descriptor(overrides = {}) {
   };
 }
 
-function setup({ capability = descriptor(), operation = {}, claim = {}, execute } = {}) {
+function setup({ capability = descriptor(), operation = {}, claim = {}, execute, recoveryPending = [] } = {}) {
   const calls = [];
   const store = {
     listPreparedOperations:async()=>[],
-    listRecoveryRequiredOperations:async()=>[],
+    listRecoveryRequiredOperations:async()=>recoveryPending,
     reconcileCompletedOperation:async()=>({status:"COMPLETED"}),
     requeueOperationAfterConfirmedNoEffect:async()=>({status:"PREPARED"}),
     loadOperation:async()=>({operationId:"op-1",operationKey:"a".repeat(64),
@@ -91,10 +91,12 @@ test("Core 3 leaves unknown provider outcomes in recovery without retrying",asyn
   let executed=false;
   const {executor}=setup({
     operation:{status:"RECOVERY_REQUIRED"},
+    recoveryPending:[identity],
     capability:{reconcile:async()=>({status:"UNKNOWN"})},
     execute:async()=>{executed=true;return {ok:true};}
   });
   const result=await executor.reconcilePending(5);
-  assert.equal(result.scanned,0);
+  assert.equal(result.scanned,1);
+  assert.equal(result.results[0].status,"RECOVERY_REQUIRED");
   assert.equal(executed,false);
 });
