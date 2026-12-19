@@ -211,6 +211,7 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
         ? 'You have more than one unfinished task. Which saved task do you mean? Your progress is unchanged.'
         : null
     },
+    coreEnvelope: envelope,
     model: result.model,
     ms: null,
     coreSchemaVersion: envelope.schemaVersion
