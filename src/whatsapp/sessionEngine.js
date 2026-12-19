@@ -5822,16 +5822,18 @@ export class WhatsAppSessionEngine {
         }
         return {text:'This deal chat is closed or unavailable. Your message was not sent.'};
       }
-      const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
-      if (deal.ok) {
-        const otherParty=deal.transaction.partyRole==='BUYER'
-          ? deal.transaction.record.sellerActorId : deal.transaction.record.buyerActorId;
-        try {
-          await this.marketplaceTransport.sendMessage(otherParty,{
-            text:'*New message in your private mrAI deal chat*\\nDeal: '+transactionId+
-              '\\n\\n'+String(text).slice(0,1800)+'\\n\\nReply *CHAT '+transactionId+'* to respond. Reply *END CHAT* to leave.'
-          });
-        } catch {}
+      if (!saved.replay) {
+        const deal=await this.marketplaceTransactions.getTransactionForActor({transactionId,actorId:waId});
+        if (deal.ok) {
+          const otherParty=deal.transaction.partyRole==='BUYER'
+            ? deal.transaction.record.sellerActorId : deal.transaction.record.buyerActorId;
+          try {
+            await this.marketplaceTransport.sendMessage(otherParty,{
+              text:'*New message in your private mrAI deal chat*\\nDeal: '+transactionId+
+                '\\n\\n'+String(text).slice(0,1800)+'\\n\\nReply *CHAT '+transactionId+'* to respond. Reply *END CHAT* to leave.'
+            });
+          } catch {}
+        }
       }
       return {text:'Message sent in your private deal chat. No contact details were shared.'};
     }
