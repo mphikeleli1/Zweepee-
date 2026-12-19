@@ -2474,7 +2474,7 @@ const worker = {
             const pending = onboardingState.data?.pendingCvDocument || {};
             const pendingKey = String(pending.objectKey || '');
             const resumeStore = getCvStorage(env);
-            const uploadedCv = pendingKey.startsWith('job-resumes/') ? await resumeStore?.get?.(pendingKey) : null;
+            const uploadedCv = (pendingKey.startsWith('job-resumes/') || pendingKey.startsWith('vault-item/')) ? await resumeStore?.get?.(pendingKey) : null;
             if (!uploadedCv || !pending.replacement) {
               employmentReply = 'I could not retrieve the uploaded replacement CV safely. Your existing CV and its approval status are unchanged. Please send *replace my CV* to try again.';
             } else {
