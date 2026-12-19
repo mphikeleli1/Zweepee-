@@ -24,6 +24,7 @@ import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
+import { createVaultPinGuard } from './vault/vaultPinGuard.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
@@ -517,6 +518,50 @@ const worker = {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
+
+    // PINs are entered only on this same-origin HTTPS page, never as WhatsApp
+    // message text. The one-use token travels in the URL fragment, which browsers
+    // do not send to the Worker or include in HTTP referrer headers.
+    if (path === '/vault/pin' && method === 'GET') {
+      const purpose = url.searchParams.get('purpose') === 'UNLOCK' ? 'UNLOCK' : 'SETUP';
+      const heading = purpose === 'UNLOCK' ? 'Unlock your mrAI Vault' : 'Protect your mrAI Vault';
+      const instruction = purpose === 'UNLOCK' ? 'Enter your six-number Vault PIN.' : 'Choose a six-number PIN. Do not use your bank card PIN or a PIN you use elsewhere.';
+      const buttonText = purpose === 'UNLOCK' ? 'Unlock my Vault' : 'Protect my Vault';
+      const autocomplete = purpose === 'UNLOCK' ? 'current-password' : 'new-password';
+      const successText = purpose === 'UNLOCK' ? 'Your Vault is unlocked. Return to WhatsApp and say “my records”.' : 'Your Vault is protected. Return to WhatsApp and say “my records”.';
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${heading}</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:48px auto;padding:0 20px;color:#17202a}h1{font-size:24px}p{line-height:1.5;color:#4b5563}input,button{box-sizing:border-box;width:100%;padding:14px;margin:10px 0;font-size:18px;border-radius:8px}input{border:1px solid #9ca3af}button{border:0;background:#17202a;color:white;font-weight:600}#message{min-height:48px}</style></head><body><h1>${heading}</h1><p>${instruction}</p><form id="pin-form"><label for="pin">Your six-number PIN</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="${autocomplete}" required><button type="submit">${buttonText}</button></form><p id="message" role="status"></p><script>const form=document.getElementById('pin-form');const field=document.getElementById('pin');const message=document.getElementById('message');const token=location.hash.slice(1);history.replaceState(null,'','/vault/pin?purpose=${purpose}');if(!/^[A-Za-z0-9_-]{40,100}$/.test(token)){form.remove();message.textContent='This secure link is invalid. Return to WhatsApp and request a fresh link.';}form.addEventListener('submit',async event=>{event.preventDefault();if(!/^[0-9]{6}$/.test(field.value)){message.textContent='Enter exactly six numbers.';return;}const pin=field.value;field.value='';message.textContent='Checking…';try{const response=await fetch('/api/v25/vault/pin/challenge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,pin})});const result=await response.json();if(!response.ok||!result.ok){message.textContent=result.message||'That link or PIN could not be accepted. Return to WhatsApp and request a fresh link.';return;}history.replaceState(null,'','/vault/pin/done');form.remove();message.textContent='${successText}';}catch{message.textContent='Connection problem. Return to WhatsApp and request a fresh link.';}});</script></body></html>`;
+      return new Response(html, { headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store, max-age=0',
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+      }});
+    }
+    if (path === '/api/v25/vault/pin/challenge' && method === 'POST') {
+      if (!env?.DB?.prepare || !env?.VAULT_DATA_ENCRYPTION_KEY) {
+        return Response.json({ ok: false, message: 'Secure Vault setup is not available right now.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+      const parsed = await readJsonBodyLimited(request, 4096);
+      if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
+        return Response.json({ ok: false, message: 'Invalid request.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+      }
+      try {
+        const guard = createVaultPinGuard({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
+        const result = await guard.completeChallenge(parsed.value.token, parsed.value.pin);
+        if (!result.ok) {
+          const message = result.code === 'PIN_TEMPORARILY_LOCKED'
+            ? 'Too many incorrect attempts. Wait before requesting another link.'
+            : 'That link or PIN could not be accepted. Return to WhatsApp and request a fresh link.';
+          return Response.json({ ok: false, message }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+        }
+        return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[vault-pin] challenge failed:', String(error?.message || 'UNKNOWN').slice(0, 100));
+        return Response.json({ ok: false, message: 'Secure Vault setup could not be completed. Please try again.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
 
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
@@ -1313,6 +1358,37 @@ const worker = {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
+          // Uploaded CVs are private personal documents. Never accept them before
+          // the user has completed the Vault PIN setup/unlock step.
+          const documentPinGuard = sessionEngine.vaultPinGuard;
+          if (!documentPinGuard) {
+            await transportAdapter.sendMessage(sender, {
+              text: 'Secure document access is not available right now, so I have not saved your file. Please try again later.'
+            });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-blocked', reason: 'VAULT_PIN_UNAVAILABLE' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          if (!(await documentPinGuard.isUnlocked(sender))) {
+            const configured = await documentPinGuard.isConfigured(sender);
+            const purpose = configured ? 'UNLOCK' : 'SETUP';
+            const challenge = await documentPinGuard.issueChallenge(sender, purpose);
+            if (!challenge.ok) {
+              await transportAdapter.sendMessage(sender, {
+                text: 'I have not saved your document. Secure PIN access could not be started. Please try again later.'
+              });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-blocked', reason: challenge.code || 'PIN_CHALLENGE_UNAVAILABLE' }), { headers: { 'Content-Type': 'application/json' } });
+            }
+            const base = env?.MRAI_PUBLIC_URL || 'https://mr-everything.busanigama.workers.dev';
+            const link = new URL('/vault/pin', base);
+            link.searchParams.set('purpose', purpose);
+            link.hash = challenge.token;
+            await transportAdapter.sendMessage(sender, {
+              text: (purpose === 'SETUP'
+                ? 'Before I can receive your private CV or document, set your six-number Vault PIN on this secure page.'
+                : 'Before I can receive your private CV or document, unlock your Vault on this secure page.') +
+                '\n' + link.toString() + '\nThen send the document again.'
+            });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-requires-vault-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const stored = await saveJobResume(env, greenMessage.media, sender);
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
@@ -1911,7 +1987,7 @@ const worker = {
                 }
               } catch {}
             }
-            if (providerType !== 'GREEN_API' || !env?.USERS_KV?.put || !getCvStorage(env)?.put) {
+            if (providerType !== 'GREEN_API' || !env?.USERS_KV?.put || !getCvStorage(env, sender)?.put) {
               return { delivered: false, reason: 'SECURE_FILE_DELIVERY_UNAVAILABLE' };
             }
             let savedProfile = {};
@@ -1972,7 +2048,7 @@ const worker = {
             for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) pdfBinary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
             for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
             const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-            const resumeStore = getCvStorage(env);
+            const resumeStore = getCvStorage(env, sender);
             await resumeStore.put(`generated-cv/${token}`, btoa(pdfBinary), { expirationTtl: 7 * 24 * 60 * 60 });
             await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 7 * 24 * 60 * 60 });
             await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download/${token}`, request.url).toString(),
@@ -2397,8 +2473,8 @@ const worker = {
           } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' && onboardingState.data?.cvReplacementPending === true && /^cv$/i.test(incoming.trim())) {
             const pending = onboardingState.data?.pendingCvDocument || {};
             const pendingKey = String(pending.objectKey || '');
-            const resumeStore = getCvStorage(env);
-            const uploadedCv = pendingKey.startsWith('job-resumes/') ? await resumeStore?.get?.(pendingKey) : null;
+            const resumeStore = getCvStorage(env, sender);
+            const uploadedCv = (pendingKey.startsWith('job-resumes/') || pendingKey.startsWith('vault-item/')) ? await resumeStore?.get?.(pendingKey) : null;
             if (!uploadedCv || !pending.replacement) {
               employmentReply = 'I could not retrieve the uploaded replacement CV safely. Your existing CV and its approval status are unchanged. Please send *replace my CV* to try again.';
             } else {
@@ -2409,9 +2485,9 @@ const worker = {
               } else {
                 const token = [...crypto.getRandomValues(new Uint8Array(32))]
                   .map(byte => byte.toString(16).padStart(2, '0')).join('');
-                const newCvKey = `candidate-cv/${token}`;
+                const requestedCvKey = `candidate-cv/${token}`;
                 const savedAt = Date.now();
-                await resumeStore.put(newCvKey, uploadedCv);
+                const newCvKey = await resumeStore.put(requestedCvKey, uploadedCv, { fileName: String(pending.fileName || 'candidate-CV.pdf'), contentType: 'application/pdf', category: 'CV' });
                 const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
                 const registered = identityId ? await registerCandidateCvDraft({
                   db: env.DB, identityId, documentObjectKey: newCvKey, documentVersion: String(savedAt)
@@ -2479,7 +2555,7 @@ const worker = {
               employmentReply = 'Before I build the CV, I need to clarify a few important details. I will ask no more than four questions, one at a time. ' + getCvClarificationQuestion(clarificationItems[0]);
             } else if (!audit.passed) {
               employmentReply = 'I cannot create a reliable replacement CV yet. Your existing saved CV has not been changed. Please complete these missing essentials first: ' + audit.issues.filter(issue => issue.severity === 'blocker').map(issue => issue.message).join(' ');
-            } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
+            } else if (providerType !== 'GREEN_API' || !getCvStorage(env, sender)?.put) {
               employmentReply = 'Your saved profile is ready, but secure PDF and Word delivery is not configured for this WhatsApp connection. Your existing CV remains unchanged.';
             } else {
               try {
@@ -2489,8 +2565,8 @@ const worker = {
                 for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
                 for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
                 const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-                const resumeStore = getCvStorage(env), pendingKey = `candidate-cv/${token}`;
-                await resumeStore.put(pendingKey, btoa(binary));
+                const resumeStore = getCvStorage(env, sender), requestedPendingKey = `candidate-cv/${token}`;
+                const pendingKey = await resumeStore.put(requestedPendingKey, btoa(binary), { fileName: 'mrAI-CV.pdf', contentType: 'application/pdf', category: 'CV' });
                 await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                 await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
                 const pendingAt = Date.now();
@@ -2523,8 +2599,8 @@ const worker = {
               employmentReply = 'Your current CV is not approved for use yet, so I will not resend it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
             } else {
             const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
-            const resumeStore = getCvStorage(env);
-            const savedCv = savedCvKey.startsWith('candidate-cv/')
+            const resumeStore = getCvStorage(env, sender);
+            const savedCv = (savedCvKey.startsWith('candidate-cv/') || savedCvKey.startsWith('vault-item/'))
               ? await resumeStore?.get?.(savedCvKey)
               : null;
             if (!savedCv) {
@@ -2691,7 +2767,7 @@ const worker = {
                     seekerType: cvProfileForDocument.seekerType
                   });
                   let cvDelivered = false;
-                  if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
+                  if (providerType === 'GREEN_API' && getCvStorage(env, sender)?.put) {
                     try {
                       const pdfBytes = renderCvPdf(cvText);
                       const docxBytes = renderCvDocx(cvText);
@@ -2705,10 +2781,10 @@ const worker = {
                       }
                       const token = [...crypto.getRandomValues(new Uint8Array(32))]
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
-                      const resumeStore = getCvStorage(env);
+                      const resumeStore = getCvStorage(env, sender);
                       const cvBytesBase64 = btoa(binary);
-                      const durableCvKey = `candidate-cv/${token}`;
-                      await resumeStore.put(durableCvKey, cvBytesBase64);
+                      const requestedDurableCvKey = `candidate-cv/${token}`;
+                      const durableCvKey = await resumeStore.put(requestedDurableCvKey, cvBytesBase64, { fileName: 'mrAI-CV.pdf', contentType: 'application/pdf', category: 'CV' });
                       const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
                       const registered = identityId ? await registerCandidateCvDraft({
                         db: env.DB, identityId, documentObjectKey: durableCvKey, documentVersion: String(Date.now())
@@ -2936,15 +3012,15 @@ const worker = {
               if (!record?.deliveredAt || record?.pack?.readyForCandidateReview !== true || !record?.pack?.cv?.text) {
                 employmentReply = `I cannot find a delivered tailored CV draft for *${ref}*. Nothing has been approved. Refresh the application pack first.`;
               } else {
-                const cvStore = getCvStorage(env);
+                const cvStore = getCvStorage(env, sender);
                 let cvBytes = null;
                 try { cvBytes = record.cvStorageKey ? await cvStore?.get?.(record.cvStorageKey) : null; } catch {}
                 if (typeof cvBytes !== 'string' || !record.pack.candidateId) {
                   employmentReply = `I could not retrieve the exact tailored CV file for *${ref}*. Nothing has been approved. Please refresh the application pack and review it again.`;
                 } else {
-                  const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
+                  const requestedDurableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
                   try {
-                    await cvStore.put(durableCvKey, cvBytes);
+                    const durableCvKey = await cvStore.put(requestedDurableCvKey, cvBytes, { fileName: `mrAI-${ref}-CV.pdf`, contentType: 'application/pdf', category: 'CV' });
                     const savedCv = await employment.updateCandidateProfile(sender, {
                       applicationCvDocuments: {
                         [ref]: {
@@ -3306,6 +3382,28 @@ const worker = {
         }
         const outboundStartedAt = Date.now();
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
+        // Personal Vault exports are sent as numbered, bounded messages so no
+        // record is silently truncated by a single WhatsApp payload limit.
+        if (Array.isArray(screenResponse.outboundMessages)) {
+          const parts = screenResponse.outboundMessages;
+          let sent = 0;
+          for (const part of parts) {
+            try {
+              await transportAdapter.sendMessage(sender, { text: part });
+              sent += 1;
+            } catch (error) {
+              console.error('[vault-export] part delivery failed', JSON.stringify({
+                sent, total: parts.length, code: String(error?.message || 'SEND_FAILED').slice(0, 80)
+              }));
+              try {
+                await transportAdapter.sendMessage(sender, {
+                  text: `The export stopped after part ${sent} of ${parts.length}. No records were deleted. Ask me to export your records again to resend the complete export.`
+                });
+              } catch {}
+              break;
+            }
+          }
+        }
         console.log(`[whatsapp-timing] stage=send provider=${providerType} duration_ms=${Date.now() - outboundStartedAt} total_ms=${Date.now() - inboundStartedAt}`);
         // Messages released by the Sentinel gate (only ever after the owner typed YES)
         if (Array.isArray(screenResponse.outbound)) {

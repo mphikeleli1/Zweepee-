@@ -1,3 +1,7 @@
+import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
+import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
+import { createPersonalRecordStore } from '../vault/personalRecordStore.js';
+
 const digitsOnly = (value) => String(value || '').replace(/[^0-9]/g, '');
 
 async function sha256Hex(value) {
@@ -116,6 +120,48 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
       // Local credentials are still erased below. The user must also remove
       // mrAI access in their Google Account if Google's revoke endpoint failed.
       googleRevocationUnconfirmed += 1;
+    }
+  }
+
+  // Remove the new encrypted Vault, PIN verifier, consent settings and
+  // personal activity records before reporting account erasure as complete.
+  // These stores are enabled only when the dedicated secret and R2 binding exist.
+  // A missing secret must not make us report success while encrypted Vault
+  // documents still exist. Check the table itself first; if rows exist, fail
+  // closed because the owner pseudonym cannot be derived without the secret.
+  if (!env?.VAULT_DATA_ENCRYPTION_KEY) {
+    // PINs, consent controls and activity records are also keyed/encrypted with
+    // this secret. If any such table contains data, erasure cannot safely
+    // identify or decrypt the owner's rows; do not report a false success.
+    const personalTables = [
+      'mrai_vault_items', 'mrai_vault_pin', 'mrai_vault_pin_sessions',
+      'mrai_vault_pin_challenges', 'mrai_personal_controls', 'mrai_personal_records'
+    ];
+    const existingTables = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?, ?, ?, ?, ?, ?)"
+    ).bind(...personalTables).all();
+    for (const row of existingTables.results || []) {
+      const table = personalTables.find(name => name === row.name);
+      if (!table) continue;
+      const count = await env.DB.prepare('SELECT COUNT(*) AS total FROM ' + table).first();
+      if (Number(count?.total || 0) > 0) throw new Error('VAULT_ENCRYPTION_KEY_UNAVAILABLE_FOR_ERASURE');
+    }
+  } else {
+    // If Vault data is enabled, never claim erasure while its document bucket
+    // is unavailable. Personal activity and PIN data share the same key.
+    if (!env?.MRAI_VAULT_BUCKET) throw new Error('VAULT_BUCKET_UNAVAILABLE_FOR_ERASURE');
+    const vault = createEncryptedVaultStore({
+      db: env.DB, bucket: env.MRAI_VAULT_BUCKET,
+      encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY
+    });
+    const pin = createVaultPinGuard({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
+    const records = createPersonalRecordStore({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
+    // Different entry points may have retained either the original WhatsApp
+    // sender form or its digits-only phone form. Erase both owner namespaces.
+    for (const identity of identities) {
+      await vault.eraseOwner(identity);
+      await pin.erase(identity);
+      await records.erase(identity);
     }
   }
 

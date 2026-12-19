@@ -26,6 +26,7 @@ test('AI: off-whitelist intents become OTHER, values are clamped', () => {
   assert.equal(n.tasks[0].confidence, 1);
   assert.ok(n.tasks[0].summary.length <= 160);
   assert.ok(INTENT_WHITELIST.includes('NSFAS'));
+  assert.ok(INTENT_WHITELIST.includes('PERSONAL_VAULT'));
 });
 
 test('AI: garbage or empty model output is rejected, not trusted', async () => {
@@ -183,6 +184,9 @@ test('Universal orchestration: tasks carry explicit bindings to existing executi
   const jobs = resolveOrchestrationRoute('JOB_SEEKING');
   assert.equal(jobs.handler, 'EMPLOYMENT_JOURNEY');
   assert.equal(jobs.availability, 'CONNECTION_CHECKED_AT_RUNTIME');
+  const vault = resolveOrchestrationRoute('PERSONAL_VAULT');
+  assert.equal(vault.handler, 'PERSONAL_VAULT_SESSION');
+  assert.equal(vault.dispatch, 'SESSION_DISPATCH');
   assert.equal(resolveOrchestrationRoute('OTHER'), null);
   assert.equal(resolveOrchestrationRoute('NOT_A_REAL_INTENT'), null);
 });
@@ -201,6 +205,7 @@ test('Universal orchestration: route bindings select concrete existing dispatch 
   assert.equal(resolveOrchestrationRoute('TRADES_HIRE').dispatch, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
   assert.equal(resolveOrchestrationRoute('JOB_SEEKING').dispatch, 'JOB_SEEKER_ONBOARDING');
   assert.equal(resolveOrchestrationRoute('CV_REQUEST').dispatch, 'CV_BUILDER');
+  assert.equal(resolveOrchestrationRoute('PERSONAL_VAULT').dispatch, 'SESSION_DISPATCH');
   assert.equal(resolveOrchestrationRoute('TRAVEL_BOOKING').dispatch, 'TRAVEL_UNAVAILABLE');
 });
 

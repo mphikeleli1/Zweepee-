@@ -1,3 +1,4 @@
+import { createCvVaultStorage } from '../vault/cvVaultStorage.js';
 /**
  * Deterministic, ATS-readable CV content builder.
  * Candidate facts are professionally edited without inventing credentials,
@@ -346,8 +347,8 @@ export function isCvRejectionCommand(value) {
 }
 
 /** Prefer the dedicated resume namespace; fall back to the configured user KV namespace. */
-export function getCvStorage(env) {
-  return env?.RESUMES_KV || env?.USERS_KV || null;
+export function getCvStorage(env, actorId) {
+  return actorId ? createCvVaultStorage(env, actorId) : (env?.RESUMES_KV || env?.USERS_KV || null);
 }
 
 

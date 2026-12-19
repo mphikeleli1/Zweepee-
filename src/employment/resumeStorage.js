@@ -1,3 +1,4 @@
+import { createCvVaultStorage } from '../vault/cvVaultStorage.js';
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
 const TRUSTED_MEDIA_HOSTS = ['greenapi.com', 'green-api.com', 'greenapi.net'];
 
@@ -373,7 +374,7 @@ async function digestHex(value) {
 export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch) {
   const ownerId = String(waId || '').trim();
   if (!ownerId || ownerId.length > 128) return { success: false, status: 'RESUME_OWNER_REQUIRED' };
-  const store = env?.RESUMES_KV;
+  const store = createCvVaultStorage(env, ownerId);
   if (!store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
   const url = trustedMediaUrl(media?.url);
   if (!url) return { success: false, status: 'UNTRUSTED_MEDIA_URL' };
@@ -423,7 +424,10 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
     }
     // 10 MB source limit becomes ~13.4 MB base64, within Cloudflare KV's 25 MiB value limit.
-    await store.put(key, btoa(binary), { expirationTtl: 60 * 60 * 24 * 90 });
+    const storedKey = await store.put(key, btoa(binary), {
+      expirationTtl: 60 * 60 * 24 * 90, fileName, contentType,
+      category: /cv|resume/i.test(fileName) ? 'CV' : 'OTHER'
+    });
     let extractedText = '';
     let extractionMethod = 'none';
     if (extension === 'pdf') {
@@ -453,7 +457,7 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
       ? 'No readable PDF text or supported embedded JPEG page image was found; this may be a scanned PDF.'
       : 'No reliable text could be extracted from this Word document.';
 
-    return { success: true, key, fileName, contentType, size: bytes.length, extractedText, extractionMethod, ...suggestion };
+    return { success: true, key: storedKey || key, fileName, contentType, size: bytes.length, extractedText, extractionMethod, ...suggestion };
   } catch {
     return { success: false, status: 'RESUME_STORAGE_FAILED' };
   }

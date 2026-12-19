@@ -1,47 +1,61 @@
-# mrAI User Vault — foundation
+# mrAI Personal Vault
 
-## Purpose
+## What is included
 
-A single, user-owned document vault reusable by employment, education and other mrAI journeys. This is a storage foundation, not a live WhatsApp feature or a claim that the production R2 bucket is configured.
+The Vault has two protected parts:
 
-## Security model
+- **Private documents:** CVs, qualifications, proof of address and other supported documents. File contents and descriptive details are encrypted before storage.
+- **Personal records:** user-approved activity notes such as rent, purchases, bills, income and airtime. Each entry is encrypted and carries an evidence label.
 
-- Authenticated actor ID is supplied by the trusted caller; a user cannot select another owner.
-- File bytes are encrypted with AES-GCM before upload to private Cloudflare R2.
-- File metadata (name, category, content type, size, optional description and timestamps) is separately encrypted before D1 storage.
-- AES-GCM additional authenticated data binds ciphertext to the owner, item ID and purpose. Copying another user's ciphertext or swapping metadata/file ciphertext fails authentication.
-- D1 exposes only a keyed HMAC pseudonym for the owner, opaque item ID, opaque R2 object key and timestamps for indexing. The phone/actor ID itself is not stored in the Vault index.
-- Dedicated `VAULT_DATA_ENCRYPTION_KEY` is required. It must be a strong secret of at least 32 characters and must never be committed or pasted into chat.
-- No public object URLs are created. Reads and deletes require owner-scoped D1 lookups.
-- Deletion removes the private R2 object and then its D1 index row. Failed database deletion leaves an orphaned encrypted object rather than an accessible index entry; an orphan cleanup process is a later operational requirement.
+The WhatsApp session routes personal Vault requests through mrAI’s universal intent interpreter before deterministic PIN, consent and record checks. The interpreter identifies the request; it cannot unlock the Vault, approve a deletion, or write a record. The WhatsApp session handles the currently supported Vault operations only after that validated intent. Account erasure also removes the new Vault records, PIN verifier and consent settings when the configured Vault storage is available.
 
-## Supported categories
+## PIN protection
 
-CV, identity document, qualification, transcript, school record, proof of address, certificate, reference, application document and other. Categories and descriptive metadata are not exposed in plaintext in D1.
+- Six digits, stored only as a salted PBKDF2-HMAC-SHA256 verifier.
+- The owner key is the same keyed pseudonym used by the encrypted document Vault.
+- Five failed attempts trigger a 15-minute lock.
+- PIN setup and unlock happen on a same-origin HTTPS page opened from WhatsApp; the PIN is never sent as a WhatsApp message.
+- The page uses a short-lived, one-use token. The token is consumed on the first submission and is not retained in the WhatsApp session.
+- A successful PIN check opens the records for five minutes.
+- The PIN is a local Vault gate, not identity proof and not permission to share documents.
+- Do not reuse a banking PIN.
 
-## Deliberate rollout boundary
+## WhatsApp commands
 
-This PR adds the encrypted store, D1 schema and tests only. It does not:
-- bind a bucket name that has not yet been provisioned;
-- enable a WhatsApp upload/download/list/delete route;
-- move existing CVs from `RESUMES_KV` or migrate existing user files;
-- enable education or write child records into general WhatsApp session state;
-- claim encryption for legacy CVs or existing R2/KV objects.
+- `my records` — set up or enter the PIN, then view saved activity records.
+- `turn on my memory` — explicitly enable personal memory and activity recording.
+- `record rent R8500` or `record purchase R120` — save an entry as **USER REPORTED**. It is not proof of payment.
+- `my financial history` — totals across the latest 200 records, separated by evidence label. Older records are not included in these totals. It is not a credit score.
+- `correct record RECORD_ID description corrected details` — correct an entry without silently changing its evidence label.
+- `export my records` — return a text export of up to the latest 200 entries in WhatsApp.
+- `stop remembering me` — pause future activity recording; existing entries remain.
+- `delete all my records` — request deletion, followed by exact confirmation.
+- `CANCEL` — cancel a pending PIN or records-deletion step.
 
-Before enabling user-facing Vault actions:
-1. Create a private R2 bucket and bind it as `MRAI_VAULT_BUCKET` in Wrangler/Cloudflare.
-2. Provision `VAULT_DATA_ENCRYPTION_KEY` as a Worker secret. Do not reuse the Lever or education key.
-3. Apply migration `0064_mrai_user_vault.sql`.
-4. Add Core-authorised, owner-bound WhatsApp actions and per-action approval for sharing/submitting documents.
-5. Migrate existing CVs only through an explicit, tested, owner-verified migration; retain rollback and reconciliation.
-6. Add retention, export, audit, malware scanning, backup/key-rotation and orphan cleanup policies before broad rollout.
+## Evidence rules
 
-## API
+Every activity entry is one of:
+- **USER_REPORTED:** the user told mrAI; no outside proof is implied.
+- **PROVIDER_CONFIRMED:** a connected provider returned a verified confirmation.
+- **INFERRED:** a system estimate, never proof of a payment or transaction.
 
-`createEncryptedVaultStore({ db, bucket, encryptionSecret })` returns:
-- `put(authenticatedActorId, { fileName, contentType, category, bytes, description? })`
-- `get(authenticatedActorId, itemId)` — returns decrypted bytes only after an owner-scoped lookup.
-- `list(authenticatedActorId, limit?)` — returns decrypted metadata for that owner only.
-- `delete(authenticatedActorId, itemId)` — owner-scoped deletion.
+This branch only accepts user-entered activity and labels it USER_REPORTED. It does not create provider-confirmed events or infer financial behaviour. It does not calculate a credit score, lending decision or repayment recommendation.
 
-Maximum file size is 10 MiB. The store deliberately does not infer an owner from message content or accept arbitrary storage keys.
+## Storage and privacy
+
+- Dedicated `VAULT_DATA_ENCRYPTION_KEY` is required; never commit or paste it into chat.
+- R2 file bytes and D1 record payloads are encrypted with AES-GCM.
+- D1 stores keyed owner pseudonyms rather than raw WhatsApp IDs for new Vault tables.
+- Record creation requires explicit memory and economic-record consent.
+- Users can pause recording without deleting existing records, correct their own entries, export their records, or delete them.
+- Account erasure removes the user's encrypted Vault documents, PIN verifier, consent settings and personal activity records when the Vault secret and R2 binding are configured.
+- External records held by WhatsApp, employers, banks, payment providers or other parties are outside mrAI's control.
+
+## Required before production use
+
+1. Apply migrations `0064_mrai_user_vault.sql`, `0065_mrai_vault_pin.sql`, `0066_mrai_personal_records.sql` and `0067_mrai_vault_pin_challenges.sql`.
+2. Provision the private R2 bucket and bind it as `MRAI_VAULT_BUCKET`.
+3. Provision a strong dedicated `VAULT_DATA_ENCRYPTION_KEY` Worker secret.
+4. Connect document upload and download to authenticated WhatsApp actions; this branch does not silently migrate existing CVs or legacy files.
+5. Run the full test suite and Worker dry-run build before merge or deployment.
+6. Add operational backup, key rotation, malware scanning and orphan cleanup before broad document rollout.
