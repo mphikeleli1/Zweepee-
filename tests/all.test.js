@@ -1285,7 +1285,7 @@ test('44. Phase 1 candidate service does not expose employer contracts or legal 
   const exportScreen = await sessionEngine.handleIncomingMessage(
     'candidate_whatsapp_1', 'EXPORT CONTRACT msa_not_available'
   );
-  assert.doesNotMatch(exportScreen.text, /COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE|102\\.165\\.20\\.1/i,
+  assert.doesNotMatch(exportScreen.text, /COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE|102\.165\.20\.1/i,
     'mrAI must not present employer legal evidence export as a Phase 1 service');
 });
 
