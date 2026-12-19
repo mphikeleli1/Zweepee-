@@ -1,6 +1,7 @@
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
+import { findEmploymentCandidateIdentityId } from './employment/candidateIdentity.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
 import { DoubleEntryLedger } from './lib/ledger.js';
@@ -61,16 +62,6 @@ import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext,
 import { isCore3ActorEnabled } from './core3/rollout.js';
 import { createCore3Runtime } from './core3/runtime.js';
 
-
-async function findEmploymentCandidateIdentityId(db, phone) {
-  const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
-  if (!db?.prepare || !phoneNumber) return null;
-  const row = await db.prepare(`SELECT i.identity_id
-    FROM employment_candidate_identities i
-    JOIN employment_candidates c ON c.candidate_id=i.legacy_candidate_id
-    WHERE c.phone_number=? AND i.status='ACTIVE' LIMIT 1`).bind(phoneNumber).first();
-  return row?.identity_id || null;
-}
 
 async function constantTimeSecretMatch(expected, supplied) {
   if (typeof expected !== 'string' || expected.length < 24 || typeof supplied !== 'string') return false;
