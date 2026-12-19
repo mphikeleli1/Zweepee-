@@ -219,6 +219,13 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       LIMIT 1`).bind(actorDigest,event.provider,event.eventId,taskId).first();
     if (pending && Number(pending.expires_at) > timestamp) {
       if (pending.task_hash !== task.task_hash) throw new Error("CORE3_PENDING_APPROVAL_TASK_HASH_CONFLICT");
+      await db.prepare(`UPDATE core_v3_plan_tasks SET status='AWAITING_APPROVAL',updated_at=?
+        WHERE provider=? AND message_id=? AND task_id=? AND actor_id=?
+          AND task_hash=? AND requires_approval=1 AND status IN ('PLANNED','AWAITING_APPROVAL')`)
+        .bind(timestamp,event.provider,event.eventId,taskId,actorDigest,task.task_hash).run();
+      await db.prepare(`UPDATE core_v3_plans SET status='AWAITING_APPROVAL',updated_at=?
+        WHERE provider=? AND message_id=? AND actor_id=? AND status='PLANNED'`)
+        .bind(timestamp,event.provider,event.eventId,actorDigest).run();
       return { approvalId: pending.approval_id, taskId, taskHash: task.task_hash,
         expiresAt: Number(pending.expires_at), status: "PENDING", reused: true };
     }
