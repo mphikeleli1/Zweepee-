@@ -248,20 +248,20 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its thirteen implemented capability domains', () => {
+test('Core 2.0 default runtime exposes only its fourteen implemented capability domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   const expectedRegistered = [
     'business.administration',
-    'profile.personal_details',
     'business.registration',
     'commerce.food',
     'commerce.retail',
     'education.applications',
     'employment.candidate',
     'employment.cv',
+    'profile.personal_details',
     'public.procurement',
     'services.health_navigation',
     'services.insurance_navigation',
