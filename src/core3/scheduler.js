@@ -38,6 +38,11 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
         try {
           if (item.requiresApproval && item.approvalStatus!=="CONSUMED") {
             const approval=await store.createApproval(event,item.taskId,now()+15*60*1000);
+            if (!approval || !safeId(approval.approvalId) ||
+                approval.taskHash!==item.taskHash ||
+                !Number.isSafeInteger(approval.expiresAt) || approval.expiresAt<=now()) {
+              throw new Error("CORE3_SCHEDULER_APPROVAL_BINDING_INVALID");
+            }
             staged.push({
               taskId:item.taskId,status:"AWAITING_APPROVAL",
               approvalId:approval.approvalId,taskHash:approval.taskHash,
@@ -54,6 +59,9 @@ export function createCore3Scheduler({ store, executor, now = () => Date.now() }
             taskId:item.taskId,capabilityId:item.capabilityId,
             approvalId:item.requiresApproval?item.approvalId:null
           });
+          if (!operation || !/^[a-f0-9]{64}$/.test(String(operation.operationKey || ""))) {
+            throw new Error("CORE3_SCHEDULER_OPERATION_KEY_INVALID");
+          }
           staged.push({taskId:item.taskId,status:"PREPARED",operationKey:operation.operationKey});
         } catch (_) {
           staged.push({taskId:item.taskId,status:"BLOCKED",code:"TASK_STAGING_FAILED"});
