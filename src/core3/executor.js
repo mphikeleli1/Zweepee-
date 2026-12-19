@@ -27,10 +27,14 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
 
   return Object.freeze({
     async reconcilePending(limit = 20, scope = {}) {
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25 || !isRecord(scope)) {
-        throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_INVALID");
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25 || !isRecord(scope) ||
+          typeof scope.actorId !== "string" || !scope.actorId.trim() || scope.actorId.length > 256 ||
+          ((scope.provider == null) !== (scope.eventId == null)) ||
+          (scope.provider != null && (!["GREEN_API", "META_WEBHOOK"].includes(scope.provider) ||
+            typeof scope.eventId !== "string" || !scope.eventId.trim() || scope.eventId.length > 256))) {
+        throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_OR_ACTOR_SCOPE_INVALID");
       }
-      const leaseRecovery = await store.promoteExpiredExecutionLeases();
+      const leaseRecovery = await store.promoteExpiredExecutionLeases(scope);
       const pending = await store.listRecoveryRequiredOperations(limit,scope);
       if (!Array.isArray(pending)) throw new Error("CORE3_OPERATION_RECOVERY_LIST_INVALID");
       const results = [];
