@@ -42,22 +42,16 @@ export async function collectCore3BoundaryAudit() {
     workerImportsCore3Runtime: /from ['"]\.\/core3\/runtime\.js['"]/.test(worker),
     workerCreatesCore3Runtime: worker.includes("createCore3Runtime("),
     workerInvokesCore3ForInbound: /core3Runtime\.handleInbound\(/.test(worker),
-    workerImportsExactActorRolloutGate: worker.includes("isCore3ActorEnabled") && worker.includes("./core3/rollout.js"),
-    workerBlocksCanaryBeforeLegacySession: worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") >= 0 &&
-      worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") < worker.indexOf("const sessionEngine = new WhatsAppSessionEngine"),
-    workerCanaryFailsClosedUntilRuntimeWired: worker.includes("CORE3_RUNTIME_NOT_READY"),
-    workerCanaryGatePrecedesTypingAndMediaWork: worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") >= 0 &&
-      worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") < worker.indexOf("Acknowledge receipt immediately with WhatsApp's native typing indicator") &&
-      worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))") < worker.indexOf("Voice notes: transcribe"),
-    workerCanary503PreservesRetryableInboundClaim: (() => {
-      const gate = worker.indexOf("if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS))");
-      const end = worker.indexOf("Acknowledge receipt immediately", gate);
-      const block = gate >= 0 && end > gate ? worker.slice(gate, end) : "";
-      return block.includes("failWhatsAppInboundEvent(") &&
-        block.includes("inboundEventClaim?.token, true, 'CORE3_RUNTIME_NOT_READY'") &&
-        !block.includes("inboundResponse(");
-    })(),
+    workerHasNoCanaryLegacySplit: !worker.includes("isCore3ActorEnabled") &&
+      !worker.includes("CORE3_CANARY_ACTORS") && !worker.includes("WhatsAppSessionEngine"),
+    workerHasNoLegacySessionEngineImport: !/from ['"][^'"]*whatsapp\/sessionEngine\.js['"]/.test(worker),
+    workerHasNoRound2HandlerImport: !/from ['"][^'"]*round2Handlers\.js['"]/.test(worker),
+    workerHasNoRegressionHandlerImport: !/from ['"][^'"]*regressionHandlers\.js['"]/.test(worker),
     workerHasNoCore2InterpretationBridge: !worker.includes("interpretWhatsAppWithCore"),
+    workerHasNoLegacyIntentClassifierImports: !worker.includes("classifyActiveJourneyMessage") &&
+      !worker.includes("classifyMessage(env,"),
+    workerHasSingleCore3InboundDispatch: count(worker, /core3Runtime\.handleInbound\(/g) === 1 &&
+      worker.includes("createCore3Runtime("),
     core3RequiresValidatedEnvelope: core3.includes("isValidatedInterpretation"),
     core3RequiresClaimOwnership: core3.includes("claims.assertOwned(event)"),
     core3RequiresCapabilityAuthorization: core3.includes("capability.authorize"),
@@ -110,12 +104,17 @@ export async function collectCore3BoundaryAudit() {
   };
 
   const directDispatchMarkers = [
+    "new WhatsAppSessionEngine(",
     "sessionEngine.handleIncomingMessage(",
+    "processRound2RuleBookRequest(",
+    "processRegressionRuleBookRequest(",
+    "processHeavyweightRuleBookRequest(",
     "new EmploymentJourneyEngine(",
     "new JobSeekerOnboardingEngine(",
     "new AgentExecutionEngine(",
     "new PersonalAgent(",
-    "classifyMessage(env,"
+    "classifyMessage(env,",
+    "classifyActiveJourneyMessage("
   ].filter(marker => worker.includes(marker));
 
   const status = Object.values(requiredCore3Markers).every(Boolean) &&
