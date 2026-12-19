@@ -32,7 +32,9 @@ export class Core3CapabilityRegistry {
       if (!["PROVIDER_KEY","RECONCILE_BEFORE_RETRY"].includes(raw.idempotencyMode)) {
         throw new TypeError("CAPABILITY_IDEMPOTENCY_CONTRACT_REQUIRED");
       }
-      if (!isFunction(raw.reconcile)) throw new TypeError("CAPABILITY_RECONCILIATION_REQUIRED");
+      if (raw.idempotencyMode === "RECONCILE_BEFORE_RETRY" && !isFunction(raw.reconcile)) {
+        throw new TypeError("CAPABILITY_RECONCILIATION_REQUIRED");
+      }
       if (typeof raw.enabled !== "boolean") throw new TypeError("CAPABILITY_ENABLED_FLAG_REQUIRED");
       const descriptor = Object.freeze({
         id, version, intents: Object.freeze([...new Set(raw.intents)]),
