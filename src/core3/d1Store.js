@@ -774,6 +774,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       FROM core_v3_plans p JOIN core_v3_plan_tasks t
         ON t.provider=p.provider AND t.message_id=p.message_id AND t.actor_id=p.actor_id
       WHERE t.status IN ('PLANNED','AWAITING_APPROVAL')
+        AND p.status NOT IN ('COMPLETED','FAILED_FINAL')
       ORDER BY p.created_at ASC,t.task_order ASC LIMIT ?`).bind(limit).all();
     const runnable = [];
     for (const row of rows.results || []) {
