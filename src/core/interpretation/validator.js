@@ -14,9 +14,15 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 const isText = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const isInteger = Number.isInteger;
 const VALIDATED_ENVELOPES = new WeakSet();
+const SOURCE_MESSAGE = Symbol('coreValidatedSourceMessage');
 
 export function isValidatedInterpretation(value) {
   return isRecord(value) && VALIDATED_ENVELOPES.has(value);
+}
+
+export function isValidatedInterpretationForMessage(value, message) {
+  return isValidatedInterpretation(value) &&
+    typeof message === 'string' && value[SOURCE_MESSAGE] === message;
 }
 
 function failure(code, details = undefined) {
@@ -175,7 +181,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
   const journeyCheck = validateJourney(input.journey, options.activeJourney || null, tasks, message);
   if (!journeyCheck.ok) return journeyCheck;
 
-  const envelope = Object.freeze({
+  const envelopeData = {
     schemaVersion: INTERPRETATION_SCHEMA_VERSION,
     interpretationId: input.interpretationId,
     language: input.language,
@@ -192,7 +198,11 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
         })
       } : {})
     })
-  });
+  };
+  // Bind the validated model result to the exact source string in memory.
+  // The non-enumerable symbol is not serialized into D1 or provider payloads.
+  Object.defineProperty(envelopeData, SOURCE_MESSAGE, { value: message });
+  const envelope = Object.freeze(envelopeData);
 
   VALIDATED_ENVELOPES.add(envelope);
   return { ok: true, value: envelope };
