@@ -97,6 +97,7 @@ export class StitchPaymentExecutionAdapter {
     const verified = submission?.provider === 'stitch-payment-request' &&
       typeof submission.requestId === 'string' && !!submission.requestId.trim() &&
       SAFE_REFERENCE.test(String(submission.reference || '')) &&
+      SAFE_REFERENCE.test(String(submission.paymentReference || '')) &&
       Number.isSafeInteger(submission.amountCents) && submission.amountCents > 0 &&
       submission.currency === 'ZAR' && submission.status === 'REQUEST_CREATED' &&
       url?.protocol === 'https:' && !url.username && !url.password && trustedHost;
