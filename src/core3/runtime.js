@@ -41,7 +41,11 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
   const registry = capabilities instanceof Core3CapabilityRegistry
     ? capabilities
     : new Core3CapabilityRegistry(capabilities);
-  // Partial coverage is an explicit canary-only opt-in. The orchestrator fails closed\n  // with CAPABILITY_UNAVAILABLE for every intent without a registered adapter.\n  // Full canonical coverage remains mandatory by default.\n  if (allowPartialCapabilities === true) validateCore3IntentManifest();\n  else assertCore3CapabilityCoverage(registry);
+  // Partial coverage is an explicit canary-only opt-in. The orchestrator fails closed
+  // with CAPABILITY_UNAVAILABLE for every intent without a registered adapter.
+  // Full canonical coverage remains mandatory by default.
+  if (allowPartialCapabilities === true) validateCore3IntentManifest();
+  else assertCore3CapabilityCoverage(registry);
   const store = createCore3D1Store(env.DB,{encryptionSecret,identitySecret,now});
   const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,identitySecret,now});
   const claims = Object.freeze({ assertOwned: event => store.assertOwned(event) });
