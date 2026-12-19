@@ -199,7 +199,9 @@ export async function executeCoreAction({
     return {
       ok: true,
       execution: result,
-      outcome: result?.state === 'SUCCEEDED' ? 'VERIFIED_SUCCESS' :
+      outcome: result?.state === 'SUCCEEDED' && result.evidence?.status === 'REQUEST_CREATED'
+        ? 'PAYMENT_REQUEST_CREATED'
+        : result?.state === 'SUCCEEDED' ? 'VERIFIED_SUCCESS' :
         result?.state === 'UNKNOWN' ? 'UNCERTAIN_REQUIRES_RECONCILIATION' :
         result?.state === 'FAILED' ? 'FAILED' : 'NOT_VERIFIED',
       completionEvidence: result?.state === 'SUCCEEDED' &&
