@@ -17,6 +17,29 @@ const OPEN_CHAT_STATES = new Set([
   'REFUND_PENDING'
 ]);
 
+export function resolveTradeSafeMarketplaceState({ transactionState, allocationStates = [], localStatus } = {}) {
+  const normalizedState = clean(transactionState,60).toUpperCase();
+  const states = Array.isArray(allocationStates)
+    ? allocationStates.slice(0,30).map(value => clean(value?.state ?? value,40).toUpperCase()) : [];
+  const allocationState = states.includes('DISPUTED') ? 'DISPUTED'
+    : states.includes('DELIVERED') ? 'DELIVERED'
+    : states.includes('IN_TRANSIT') ? 'IN_TRANSIT'
+    : states.includes('ACCEPTED') ? 'ACCEPTED'
+    : states.includes('INITIATED') ? 'INITIATED' : null;
+
+  // TradeSafe can report FUNDS_RECEIVED while its allocation is still INITIATED.
+  // On the first cleared-funds callback, payment must win so the courier can be
+  // booked. On later callbacks, allocation progress may advance the local deal.
+  if (['FUNDS_RELEASED','REFUNDED','CANCELLED','DISPUTED'].includes(normalizedState)) {
+    return normalizedState;
+  }
+  if (allocationState === 'DISPUTED') return allocationState;
+  if (localStatus === 'AWAITING_PAYMENT' && normalizedState === 'FUNDS_RECEIVED') {
+    return normalizedState;
+  }
+  return allocationState || normalizedState;
+}
+
 export function containsMarketplaceContactDetails(value) {
   const text = String(value || '');
   if (/@[a-z0-9_.-]{2,}/i.test(text) ||
@@ -702,20 +725,14 @@ export function createMarketplaceTransactionStore(db, {
         return fail('MARKETPLACE_TRADESAFE_CALLBACK_INVALID');
       }
       try {
-        const row = await db.prepare(`SELECT transaction_id FROM marketplace_transactions
+        const row = await db.prepare(`SELECT transaction_id,status FROM marketplace_transactions
           WHERE tradesafe_transaction_id=? OR (? <> '' AND tradesafe_reference=?)
           LIMIT 1`).bind(providerId,providerReference,providerReference).first();
         if (!row) return fail('MARKETPLACE_TRADESAFE_TRANSACTION_NOT_FOUND');
         const eventTime = clean(updatedAt,80) || 'unknown';
-        const allocationStates = Array.isArray(allocations)
-          ? allocations.slice(0,30).map(item=>clean(item?.state,40).toUpperCase()) : [];
-        const allocationState = allocationStates.includes('DISPUTED') ? 'DISPUTED'
-          : allocationStates.includes('DELIVERED') ? 'DELIVERED'
-          : allocationStates.includes('IN_TRANSIT') ? 'IN_TRANSIT'
-          : allocationStates.includes('ACCEPTED') ? 'ACCEPTED'
-          : allocationStates.includes('INITIATED') ? 'INITIATED' : null;
-        const effectiveState = ['FUNDS_RELEASED','REFUNDED','CANCELLED','DISPUTED'].includes(normalizedState)
-          ? normalizedState : (allocationState || normalizedState);
+        const effectiveState = resolveTradeSafeMarketplaceState({
+          transactionState:normalizedState,allocationStates:allocations,localStatus:row.status
+        });
         const providerEventId = ('tradesafe:' + providerId + ':' + effectiveState + ':' + eventTime).slice(0,240);
         const recorded = await this.recordProviderEvent({
           transactionId:row.transaction_id,
