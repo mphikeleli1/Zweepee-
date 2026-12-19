@@ -3382,6 +3382,28 @@ const worker = {
         }
         const outboundStartedAt = Date.now();
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
+        // Personal Vault exports are sent as numbered, bounded messages so no
+        // record is silently truncated by a single WhatsApp payload limit.
+        if (Array.isArray(screenResponse.outboundMessages)) {
+          const parts = screenResponse.outboundMessages;
+          let sent = 0;
+          for (const part of parts) {
+            try {
+              await transportAdapter.sendMessage(sender, { text: part });
+              sent += 1;
+            } catch (error) {
+              console.error('[vault-export] part delivery failed', JSON.stringify({
+                sent, total: parts.length, code: String(error?.message || 'SEND_FAILED').slice(0, 80)
+              }));
+              try {
+                await transportAdapter.sendMessage(sender, {
+                  text: `The export stopped after part ${sent} of ${parts.length}. No records were deleted. Ask me to export your records again to resend the complete export.`
+                });
+              } catch {}
+              break;
+            }
+          }
+        }
         console.log(`[whatsapp-timing] stage=send provider=${providerType} duration_ms=${Date.now() - outboundStartedAt} total_ms=${Date.now() - inboundStartedAt}`);
         // Messages released by the Sentinel gate (only ever after the owner typed YES)
         if (Array.isArray(screenResponse.outbound)) {
