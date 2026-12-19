@@ -113,3 +113,31 @@ test('TradeSafe transaction reconciliation fetches the authoritative transaction
   assert.match(queries[0],/\{ id title state auxiliaryData/);
   assert.match(queries[0],/deposits \{ id method value processed paymentLink \}/);
 });
+
+
+test('TradeSafe buyer inspection actions use explicit accept and dispute mutations', async () => {
+  const queries = [];
+  const client = createTradeSafeClient({
+    TRADESAFE_CLIENT_ID:'client-id', TRADESAFE_CLIENT_SECRET:'client-secret', TRADESAFE_ENV:'sandbox'
+  }, { fetchImpl:async (url, options) => {
+    if (url.includes('/oauth/token')) return response({ access_token:'bearer', token_type:'bearer', expires_in:3600 });
+    const query = JSON.parse(options.body).query;
+    queries.push(query);
+    if (query.includes('allocationAcceptDelivery')) {
+      return response({ data:{ allocationAcceptDelivery:{ id:'alloc-1',state:'ACCEPTED' } } });
+    }
+    if (query.includes('allocationDisputeDelivery')) {
+      return response({ data:{ allocationDisputeDelivery:{ id:'alloc-1',state:'DISPUTED' } } });
+    }
+    throw new Error('Unexpected TradeSafe mutation');
+  }});
+
+  const accepted = await client.acceptAllocationDelivery('alloc-1');
+  const disputed = await client.disputeAllocationDelivery('alloc-1');
+
+  assert.equal(accepted.state,'ACCEPTED');
+  assert.equal(disputed.state,'DISPUTED');
+  assert.match(queries[0],/allocationAcceptDelivery/);
+  assert.match(queries[1],/allocationDisputeDelivery/);
+  assert.equal(queries.some(query=>/allocationCompleteDelivery|allocationInTransit/.test(query)),false);
+});
