@@ -103,6 +103,7 @@ test('personal vault starts requiring PIN setup and enables all memory areas aft
   assert.equal(status.setupRequired, false);
   assert.equal(status.enabled, true);
   assert.ok(Object.keys(status.categories).length >= 10);
+  assert.equal(status.categories.economic_activity, true);
 });
 
 test('personal vault requires matching PIN confirmation and does not enable on mismatch', async () => {
