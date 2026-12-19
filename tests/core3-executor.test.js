@@ -149,7 +149,7 @@ test("Core 3 requeues only after the capability positively confirms no provider 
   };
   const capability=descriptor({
     idempotencyMode:"RECONCILE_BEFORE_RETRY",
-    reconcile:async()=>({status:"NOT_EXECUTED",confirmed:true})
+    reconcile:async()=>({status:"NOT_EXECUTED",noSideEffectConfirmed:true})
   });
   const registry=new Core3CapabilityRegistry([capability]);
   const executor=createCore3Executor({registry,store});
