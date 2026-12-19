@@ -11,6 +11,7 @@ import { createCore3Scheduler } from "./scheduler.js";
 import { handleCore3ApprovalButton } from "./approvalButton.js";
 import { prepareCore3ActorForInbound } from "./actorRecovery.js";
 import { createCore3JourneyAdapterResolver } from "./journeyAdapters/employment.js";
+import { assertCore3CapabilityCoverage } from "./intentManifest.js";
 
 /**
  * Single Core 3 assembly point. The Worker supplies its already-authenticated
@@ -38,9 +39,13 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
     throw new Error("CORE3_SENDER_LOCK_VERIFIER_REQUIRED");
   }
 
+  if (allowPartialCapabilities === true) {
+    throw new Error("CORE3_PARTIAL_CAPABILITIES_DISABLED");
+  }
   const registry = capabilities instanceof Core3CapabilityRegistry
     ? capabilities
     : new Core3CapabilityRegistry(capabilities);
+  assertCore3CapabilityCoverage(registry);
   const store = createCore3D1Store(env.DB,{encryptionSecret,identitySecret,now});
   const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,identitySecret,now});
   const outbound = createCore3OutboundStore(env.DB,{encryptionSecret,identitySecret,now});
