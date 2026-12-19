@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
+import { validateInterpretationEnvelope, isValidatedInterpretationForMessage } from '../src/core/interpretation/validator.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 
 const message = 'Please find me a job as a drone pilot';
@@ -208,4 +208,12 @@ test('education applications are a first-class Core intent with a separate prepa
   assert.equal(capability.capabilityId, 'education.applications');
   assert.equal(capability.availability, 'PREPARATION_ONLY');
   assert.ok(capability.featureIds.includes('education.profile_and_application_domain'));
+});
+
+test('validated interpretation is bound to the exact source message and cannot be reused for another message', () => {
+  const checked = validateInterpretationEnvelope(envelope(), message);
+  assert.equal(checked.ok, true);
+  assert.equal(isValidatedInterpretationForMessage(checked.value, message), true);
+  assert.equal(isValidatedInterpretationForMessage(checked.value, message + ' please'), false);
+  assert.equal(isValidatedInterpretationForMessage(envelope(), message), false);
 });
