@@ -1573,7 +1573,8 @@ const worker = {
               action: pendingVaultAction.action,
               category: pendingVaultAction.category || undefined,
               memoryId: pendingVaultAction.memoryId || undefined,
-              confirm: ['export', 'forget', 'forget_all'].includes(pendingVaultAction.action),
+              statement: pendingVaultAction.correction || undefined,
+              confirm: ['export', 'forget', 'forget_all', 'correct'].includes(pendingVaultAction.action),
               ownerId: String(sender).replace(/[^0-9]/g, ''),
               pin: rawVaultPin,
               limit: 100
@@ -1611,6 +1612,8 @@ const worker = {
               }
             } else if (pendingVaultAction.action === 'forget') {
               await transportAdapter.sendMessage(sender, { text: 'That record has been deleted from your private vault.' });
+            } else if (pendingVaultAction.action === 'correct') {
+              await transportAdapter.sendMessage(sender, { text: 'I have updated that saved detail with your correction.' });
             } else if (pendingVaultAction.action === 'forget_all') {
               await transportAdapter.sendMessage(sender, { text: 'Your saved records have been deleted. Personal memory remains on, so new details can be saved. You can pause it whenever you choose.' });
             } else {
@@ -2168,6 +2171,7 @@ const worker = {
           if (pendingConfirmation?.stage === 'CONFIRM') {
             const expected = pendingConfirmation.action === 'export' ? /confirm.*export|export.*confirm/
               : pendingConfirmation.action === 'forget_all' ? /confirm.*delete all|confirm.*forget all|delete all my memories/
+              : pendingConfirmation.action === 'correct' ? /confirm.*correction|confirm.*change|confirm.*update/
               : /confirm.*delete|confirm.*forget|confirm.*remove/;
             if (expected.test(operationText)) {
               pendingConfirmation.stage = 'PIN';
@@ -2193,7 +2197,9 @@ const worker = {
           } else {
           const categoryText = String(entityValue('category') || '').toLowerCase();
           const recordReference = String(entityValue('record_reference') || '').trim();
+          const correction = String(entityValue('correction') || '').trim();
           const action = /export|download/.test(operationText) ? 'export'
+            : /correct|change|update|fix/.test(operationText) && recordReference ? 'correct'
             : /delete|forget|erase|remove/.test(operationText) && /all|everything/.test(operationText) ? 'forget_all'
             : /delete|forget|erase|remove/.test(operationText) && recordReference ? 'forget'
             : /pause|stop|switch off|turn off|disable/.test(operationText) ? 'pause'
@@ -2215,20 +2221,26 @@ const worker = {
             ? categoryAliases.find(([, pattern]) => pattern.test(categoryText))?.[0] || null
             : null;
           if (!action || (['pause', 'resume'].includes(action) && !category) ||
-              (action === 'forget' && !recordReference)) {
+              (['forget', 'correct'].includes(action) && !recordReference) ||
+              (action === 'correct' && !correction)) {
             await transportAdapter.sendMessage(sender, {
               text: !action
                 ? 'I can show your saved records, export them, delete a numbered record, delete all records, or pause or resume one area. Which would you like?'
-                : action === 'forget'
-                ? 'Which numbered record should I delete? Please use the number shown in your private record list.'
+                : ['forget', 'correct'].includes(action)
+                ? 'Which numbered record should I change or delete? Please use the number shown in your private record list, and include the corrected wording if you want to change it.'
                 : 'Which area should I pause or resume: purchases, work, home, education, business, travel, family, preferences, goals or economic activity?'
             });
-          } else if (action === 'export' || action === 'forget' || action === 'forget_all') {
-            const memoryId = action === 'forget'
+          } else if (['export', 'forget', 'forget_all', 'correct'].includes(action)) {
+            const memoryId = ['forget', 'correct'].includes(action)
               ? (Number(vaultSession.vaultMemoryReferences?.expiresAt || 0) > Date.now()
                 ? vaultSession.vaultMemoryReferences?.ids?.[recordReference] : null)
               : null;
-            if (action === 'forget' && !memoryId) {
+            const selectedCategory = vaultSession.vaultMemoryReferences?.categories?.[recordReference];
+            if (action === 'correct' && selectedCategory === 'economic_activity') {
+              await transportAdapter.sendMessage(sender, {
+                text: 'I cannot safely rewrite an economic activity entry as ordinary text because that could distort its evidence. Tell me the corrected event details and I will record them separately as information you supplied.'
+              });
+            } else if (['forget', 'correct'].includes(action) && !memoryId) {
               await transportAdapter.sendMessage(sender, {
                 text: 'I cannot match that record number to your recent private list. Please ask me to show your records again first.'
               });
@@ -2236,13 +2248,15 @@ const worker = {
               vaultSession.pendingVaultMemoryAction = {
                 action, ...(category ? { category } : {}),
                 ...(memoryId ? { memoryId } : {}),
-                ...(action === 'forget' ? { statement: 'the selected record' } : {}),
+                ...(action === 'correct' ? { correction } : {}),
                 stage: 'CONFIRM', expiresAt: Date.now() + 10 * 60 * 1000
               };
               await sessionEngine.saveSession(sender, vaultSession);
               await transportAdapter.sendMessage(sender, {
                 text: action === 'export'
                   ? 'I can export your saved records into this WhatsApp chat. Reply “confirm export” to continue.'
+                  : action === 'correct'
+                  ? 'I will replace that saved detail with: ' + correction + '. Reply “confirm correction” to continue.'
                   : action === 'forget_all'
                   ? 'This will delete all saved records and switch off personal memory. Reply “confirm delete all” to continue.'
                   : 'This will permanently delete the selected record from your private vault. Reply “confirm delete” to continue.'
