@@ -14,7 +14,7 @@ Audit basis: repository source at the current Core 2.0 integration head.
   - `commerce.food` and `commerce.retail` → public click-and-collect discovery adapters
   - `business.administration` → read-only back-office adapter
   - `public.procurement` → source-backed tender preparation
-  - `services.sa_administration` → Home Affairs, SASSA, SARS and municipal preparation guides
+  - `services.sa_administration` → Home Affairs, SASSA, NSFAS, SARS and municipal preparation guides
   - `services.legal_navigation` → legal-service navigation/intake guide only
   - `services.health_navigation` → health-regulator navigation/intake guide only
   - `business.registration` → CIPC preparation guide
@@ -466,7 +466,7 @@ The same evidence rule applies platform-wide to every destination and service fa
 - Added `public.procurement` as its own capability domain and `public.tenders` as a source-backed feature catalogue entry, referencing the existing eTenders declaration, destination catalogue, heavyweight guide and regression suites.
 - Added explicit interpretation guidance to preserve buyer/tender/date/category/supplier facts only when stated or evidenced, and to avoid invented eligibility, returnables, prices, declarations or submission receipts.
 - The Core runtime intentionally has **no tender adapter**. The new capability is therefore `DISABLED` in the runtime and planning fails closed. The existing legacy eTenders guide remains preparation-only behind the current Core interpretation bridge; it is not a Core task-runtime migration or a connected eTenders integration.
-- The canonical schema now contains **53 intents mapped to 26 capability domains**. The default runtime has eleven registered capability domains, including preparation-only adapters for public tenders, Home Affairs/SASSA/SARS/municipal services, legal and health navigation, CIPC and accommodation. NSFAS and education applications remain unsupported by these new adapters; their intents must not be treated as executable merely because they share a capability domain with supported public-service routes. The remaining 15 capability domains stay disabled until their deterministic adapters exist and pass parity tests.
+- The canonical schema now contains **53 intents mapped to 26 capability domains**. The default runtime has eleven registered capability domains, including preparation-only adapters for public tenders, Home Affairs/SASSA/SARS/municipal services, legal and health navigation, CIPC and accommodation. Education applications and generic government applications remain unsupported by these adapters; their intents must not be treated as executable merely because they share a capability domain with supported public-service routes. The remaining 15 capability domains stay disabled until their deterministic adapters exist and pass parity tests.
 - This addition does not change the platform-wide rule: one Core ingress and task owner for every service, with capability-specific deterministic adapters and no independent natural-language gates.
 
 ### Tender destination crosswalk correction (18 December 2026)
