@@ -3,6 +3,19 @@
  * These guides prepare users; they do not claim provider access or submit transactions.
  */
 export const HEAVYWEIGHT_GUIDES = Object.freeze({
+  WORK_ASSISTANT: {
+    steps: [
+      { key: 'workOutcome', question: 'What do you want mrAI to organise or get done for your work or business?' },
+      { key: 'workContext', question: 'Is this for your own work, a business, a team, a client or a project?' },
+      { key: 'systems', question: 'Which tools or services should be involved: WhatsApp, Google Drive, Gmail, Calendar, documents, or something else?' },
+      { key: 'authority', question: 'What may mrAI prepare only, and what actions would need your separate approval before anything is changed or sent?' },
+      { key: 'success', question: 'What would a successful result look like, and when do you need it?' }
+    ],
+    officialUrl: 'https://support.google.com/',
+    prompt: 'Tell me the work or business outcome you want. I will first map the tasks, tools and permissions. Nothing will be sent, shared, scheduled or changed without the required specific approval.',
+    checklist: ['Desired outcome and deadline', 'Whether this is personal work, a business, a team, a client or a project', 'Tools and services you explicitly want connected', 'What mrAI may prepare versus actions requiring separate approval', 'People, dependencies and constraints relevant to the work'],
+    nextStep: 'mrAI can organise a work plan and prepare supported actions. External services must be connected with the permissions they require, and each consequential action needs its own approval. This intake does not itself create projects, assign people, send messages or change external records.'
+  },
   RENTAL_HOUSING: {
     steps: [
       { key: 'province', question: 'Which province and municipality is the rental property in?' },
