@@ -1,0 +1,103 @@
+/**
+ * Marketplace courier orchestration.
+ * Quotes are compared only across explicitly approved, insured providers.
+ * Booking is allowed only after TradeSafe confirms escrow funds are received.
+ */
+export function createMarketplaceFulfillmentService({ transport, marketplaceStore, transactionStore, tradeSafe } = {}) {
+  if (!transport || typeof transport.getMarketplaceLiveQuotes !== 'function' ||
+      typeof transport.bookLiveDelivery !== 'function' ||
+      !marketplaceStore?.saveCourierQuote || !transactionStore?.getTransactionForActor ||
+      !transactionStore?.getCourierQuote || !transactionStore?.recordCourierBooking ||
+      !transactionStore?.recordCourierTrackingEvent || !tradeSafe) {
+    throw new TypeError('MARKETPLACE_FULFILMENT_DEPENDENCIES_REQUIRED');
+  }
+
+  return Object.freeze({
+    async quoteDelivery({ pickupLocation, dropoffLocation, items, totalWeightKg, insuredValueCents } = {}) {
+      if (!pickupLocation || !dropoffLocation || !Array.isArray(items) || !items.length ||
+          !Number.isSafeInteger(insuredValueCents) || insuredValueCents < 1) {
+        return { ok:false, code:'MARKETPLACE_DELIVERY_QUOTE_INPUT_INVALID' };
+      }
+      const result = await transport.getMarketplaceLiveQuotes({
+        pickupLocation,dropoffLocation,items,totalWeightKg,insuredValueCents
+      });
+      if (!result?.quotes?.length) return { ok:false, code:result?.errorCode || 'NO_INSURED_COURIER_QUOTES' };
+      const saved = [];
+      for (const quote of result.quotes) {
+        const row = await marketplaceStore.saveCourierQuote({
+          providerId:quote.providerId,providerName:quote.providerName,
+          providerQuoteRef:quote.providerQuoteId,basePriceCents:quote.rawQuoteCents,
+          serviceLevel:quote.serviceLevel || 'STANDARD',etaMinutes:quote.etaMinutes,
+          expiresAt:Date.parse(quote.expiresAt),
+          insuredValueCents,
+          quoteDetails:{ insuranceIncluded:quote.insuranceIncluded,
+            insuranceCoverageCents:quote.insuranceCoverageCents,
+            serviceLevel:quote.serviceLevel || 'STANDARD',
+            providerTermsUrl:quote.providerTermsUrl || null }
+        });
+        if (row.ok) saved.push(row.quote);
+      }
+      if (!saved.length) return { ok:false, code:'MARKETPLACE_COURIER_QUOTES_NOT_PERSISTED' };
+      saved.sort((a,b)=>a.customerPriceCents-b.customerPriceCents);
+      return { ok:true, cheapestQuote:saved[0], quotes:saved };
+    },
+
+    async bookDelivery({ transactionId, actorId, quoteId } = {}) {
+      const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
+      if (!deal.ok) return deal;
+      if (deal.transaction.status !== 'FUNDS_RECEIVED') return { ok:false, code:'MARKETPLACE_ESCROW_NOT_FUNDED' };
+      const quoteResult = await transactionStore.getCourierQuote({quoteId});
+      if (!quoteResult.ok || quoteResult.quote.expired) return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_EXPIRED' };
+      const quote = quoteResult.quote;
+      if (quote.providerId !== deal.transaction.record.courierProviderId ||
+          quote.providerQuoteRef !== deal.transaction.record.courierProviderQuoteRef) {
+        return { ok:false, code:'MARKETPLACE_COURIER_QUOTE_MISMATCH' };
+      }
+      const details = deal.transaction.record.fulfilmentDetails;
+      const booking = await transport.bookLiveDelivery({
+        orderId:transactionId,providerId:quote.providerId,providerQuoteId:quote.providerQuoteRef,
+        pickupLocation:details.pickupLocation,dropoffLocation:details.dropoffLocation,items:details.items
+      });
+      if (!booking?.success) return { ok:false, code:booking?.errorCode || 'MARKETPLACE_COURIER_BOOKING_FAILED' };
+      const saved = await transactionStore.recordCourierBooking({
+        transactionId,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl,etaMinutes:booking.etaMinutes
+      });
+      if (!saved.ok) return { ok:false, code:'MARKETPLACE_COURIER_BOOKING_RECONCILIATION_REQUIRED' };
+      const allocationId = deal.transaction.record.tradesafeAllocationId;
+      if (!allocationId) return { ok:false, code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING', bookingRecorded:true };
+      try {
+        const started = await tradeSafe.startAllocationDelivery(allocationId);
+        return { ok:true,bookingId:booking.bookingId,trackingUrl:booking.trackingUrl || null,
+          etaMinutes:booking.etaMinutes,tradeSafeDeliveryState:started.state };
+      } catch {
+        return { ok:false,code:'TRADESAFE_DELIVERY_START_UNCONFIRMED',bookingRecorded:true };
+      }
+    },
+
+    async recordTracking({ transactionId, providerEventId, eventType, details = {} } = {}) {
+      const event = await transactionStore.recordCourierTrackingEvent({transactionId,providerEventId,eventType,details});
+      if (!event.ok) return event;
+      const deal = await transactionStore.getTransactionForActor({transactionId,actorId:details.actorId});
+      if (!deal.ok) return deal;
+      const allocationId = deal.transaction.record.tradesafeAllocationId;
+      if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
+      try {
+        if (eventType === 'IN_TRANSIT' || eventType === 'PICKED_UP') {
+          const result = await tradeSafe.markAllocationInTransit(allocationId);
+          return { ok:true,providerState:result.state };
+        }
+        if (eventType === 'DELIVERED') {
+          const result = await tradeSafe.completeAllocationDelivery(allocationId);
+          return { ok:true,providerState:result.state,inspectionManagedBy:'TRADESAFE' };
+        }
+        if (['DELIVERY_FAILED','LOST','DAMAGED'].includes(eventType)) {
+          const result = await tradeSafe.disputeAllocationDelivery(allocationId);
+          return { ok:true,providerState:result.state,disputeManagedBy:'TRADESAFE' };
+        }
+        return { ok:true,recorded:true };
+      } catch {
+        return { ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED' };
+      }
+    }
+  });
+}
