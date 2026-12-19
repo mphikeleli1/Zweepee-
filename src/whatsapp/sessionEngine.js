@@ -5870,7 +5870,28 @@ export class WhatsAppSessionEngine {
     }
 
     if (session.step === 'AWAITING_P2P_TRADE_SAFE_PAYMENT') {
-      return {text:'Your payment status is confirmed only when TradeSafe reports cleared funds to mrAI. Do not send a payment screenshot or pay the seller directly. Your deal reference is '+session.marketplacePendingTransactionId+'.'};
+      const decision=String(text||'').trim().toUpperCase();
+      const transactionId=session.marketplacePendingTransactionId;
+      if (decision==='CHAT') {
+        session.marketplaceActiveChatTransactionId=transactionId;
+        session.marketplaceChatReturnStep='AWAITING_P2P_TRADE_SAFE_PAYMENT';
+        session.step='AWAITING_P2P_TRANSACTION_CHAT';
+        await this.saveSession(waId,session);
+        return {text:'Private deal chat opened. Send your message to the seller, or reply END CHAT to leave.'};
+      }
+      if (decision==='ACCEPT') {
+        const accepted=await this.marketplaceFulfillment.acceptDelivery({transactionId,actorId:waId});
+        if (!accepted.ok) return {text:accepted.code==='MARKETPLACE_INSPECTION_NOT_STARTED'
+          ? 'The courier has not yet marked the item delivered. You cannot accept it yet.'
+          : 'TradeSafe could not confirm your acceptance. No funds have been released by mrAI.'};
+        return {text:'Your acceptance has been submitted to TradeSafe. TradeSafe controls the release of funds; I will confirm completion only after its callback.'};
+      }
+      if (decision==='DISPUTE') {
+        const disputed=await this.marketplaceFulfillment.disputeDelivery({transactionId,actorId:waId});
+        if (!disputed.ok) return {text:'TradeSafe could not confirm the dispute request. Your escrow state has not been changed by mrAI.'};
+        return {text:'Your dispute has been raised with TradeSafe. TradeSafe currently requires the parties to continue the dispute in its own app. Your funds remain under TradeSafe control; mrAI has not released them.'};
+      }
+      return {text:'Your payment status is confirmed only when TradeSafe reports cleared funds to mrAI. Do not send a payment screenshot or pay the seller directly. After delivery, reply ACCEPT or DISPUTE. Reply CHAT to message the seller privately. Deal: '+transactionId+'.'};
     }
 
     if (session.step === 'AWAITING_P2P_ENQUIRY_MESSAGE') {
