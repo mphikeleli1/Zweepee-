@@ -301,19 +301,28 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return { taskId, status: "READY" };
   }
 
-  async function createOperation(event, { taskId, capabilityId, request, approvalId = null } = {}) {
+  async function createOperation(event, options = {}) {
     requireOperationEvent(event);
+    const { taskId, capabilityId, approvalId = null } = options;
+    if (Object.prototype.hasOwnProperty.call(options, "request")) {
+      throw new Error("CORE3_OPERATION_REQUEST_MUST_COME_FROM_SEALED_TASK");
+    }
     if (typeof taskId !== "string" || !taskId || typeof capabilityId !== "string" || !capabilityId) {
       throw new Error("CORE3_OPERATION_IDENTITY_INVALID");
     }
-    if (!isRecord(request)) throw new Error("CORE3_OPERATION_REQUEST_MUST_BE_OBJECT");
-    const sealedRequest = await sealPlan({ request });
-    const requestHash = await hmacHex(sealedRequest.canonical, encryptionSecret);
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
-    const task = await db.prepare(`SELECT task_hash,requires_approval,status
+    const task = await db.prepare(`SELECT task_hash,requires_approval,status,task_json,capability_id
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
       .bind(event.provider,event.eventId,taskId,actorDigest).first();
     if (!task || task.status !== "READY") throw new Error("CORE3_TASK_NOT_READY");
+    if (task.capability_id !== capabilityId || typeof task.task_json !== "string" ||
+        !task.task_json.startsWith("enc:v1:")) throw new Error("CORE3_TASK_CAPABILITY_OR_PAYLOAD_INVALID");
+    const sealedTask = await decryptInboundPayload(task.task_json, encryptionSecret);
+    if (!sealedTask || await sha256Hex(sealedTask) !== task.task_hash ||
+        !isRecord(sealedTask.prepared)) throw new Error("CORE3_TASK_PAYLOAD_INTEGRITY_FAILED");
+    const request = sealedTask.prepared;
+    const sealedRequest = await sealPlan({ request });
+    const requestHash = await hmacHex(sealedRequest.canonical, encryptionSecret);
     if (Number(task.requires_approval) === 1) {
       if (typeof approvalId !== "string" || !approvalId) throw new Error("CORE3_EXACT_APPROVAL_REQUIRED");
       const approval = await db.prepare(`SELECT status,task_hash,expires_at FROM core_v3_approvals
