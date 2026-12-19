@@ -14,6 +14,27 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = value =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+function isSafeJson(value, depth = 0) {
+  if (depth > 8) return false;
+  if (value === null || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string') return value.length <= 4000;
+  if (Array.isArray(value)) return value.length <= 100 && value.every(item => isSafeJson(item, depth + 1));
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value);
+  return keys.length <= 100 && keys.every(key =>
+    !['__proto__', 'prototype', 'constructor'].includes(key) &&
+    key.length <= 128 && isSafeJson(value[key], depth + 1));
+}
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
 async function sha256(value) {
   const bytes = new TextEncoder().encode(value);
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
@@ -60,14 +81,21 @@ function validateInterpretation(result, messageText, registry, minimumConfidence
     const evidence = text(proposed.evidence, 1000);
     const confidence = Number(proposed.confidence);
     if (!intent || !evidence || !messageText.includes(evidence) ||
-        !Number.isFinite(confidence) || confidence < minimumConfidence ||
-        !isRecord(proposed.entities ?? {})) {
+        !Number.isFinite(confidence) || confidence < minimumConfidence || confidence > 1 ||
+        !isRecord(proposed.entities ?? {}) || !isSafeJson(proposed.entities ?? {})) {
       return fail('TASK_EVIDENCE_OR_CONFIDENCE_INVALID', { index, intent: intent || null });
     }
     const capability = registry.getByIntent(intent);
-    if (!capability || capability.availability === 'DISABLED' ||
-        !capability.supportedIntents.includes(intent)) {
+    if (!capability || capability.availability !== 'LIVE_VERIFIED' ||
+        !Array.isArray(capability.supportedIntents) ||
+        !capability.supportedIntents.includes(intent) ||
+        typeof capability.validateTask !== 'function' ||
+        typeof capability.schemaVersion !== 'string' || !capability.schemaVersion) {
       return fail('CAPABILITY_NOT_AVAILABLE', { index, intent });
+    }
+    const validatedEntities = capability.validateTask(proposed.entities ?? {});
+    if (!validatedEntities?.ok || !isRecord(validatedEntities.value) || !isSafeJson(validatedEntities.value)) {
+      return fail('CAPABILITY_INPUT_SCHEMA_REJECTED', { index, intent });
     }
     const handler = registry.getHandler(intent);
     if (!handler || typeof handler.prepare !== 'function' ||
@@ -76,8 +104,9 @@ function validateInterpretation(result, messageText, registry, minimumConfidence
     }
     tasks.push(Object.freeze({
       index, intent, evidence, confidence,
-      entities: Object.freeze({ ...(proposed.entities ?? {}) }),
+      entities: deepFreeze({ ...validatedEntities.value }),
       capabilityId: capability.capabilityId,
+      capabilitySchemaVersion: capability.schemaVersion,
       requiresApproval: capability.requiresApproval === true,
       handler
     }));
@@ -211,6 +240,7 @@ export function createCore3Runtime({
       const taskHash = await sha256(JSON.stringify({
         version: 1, actorId: identity.actorId, provider: identity.provider,
         eventId: identity.eventId, capabilityId: task.capabilityId,
+        capabilitySchemaVersion: task.capabilitySchemaVersion,
         intent: task.intent, entities: task.entities, prepared: prepared.value ?? null
       }));
       preparedTasks.push({ task, prepared: prepared.value ?? null, taskHash });
@@ -224,6 +254,7 @@ export function createCore3Runtime({
       createdAt: clock(),
       tasks: preparedTasks.map(({ task, prepared, taskHash }) => ({
         index: task.index, intent: task.intent, capabilityId: task.capabilityId,
+        capabilitySchemaVersion: task.capabilitySchemaVersion,
         evidence: task.evidence, entities: task.entities,
         prepared, taskHash, requiresApproval: task.requiresApproval
       }))
