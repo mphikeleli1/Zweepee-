@@ -120,3 +120,16 @@ This is a planning foundation only. It is not wired into the Worker, has no prod
 - Core 3 plan, task and clarification payloads are encrypted with the existing execution-data encryption key before D1 storage. Actor identifiers in searchable metadata are HMAC-pseudonymized with that key; key rotation therefore needs a controlled re-key/migration procedure before the old key is retired.
 - The current planning runtime deliberately refuses BUTTON and LOCATION events until typed evidence adapters are implemented. Voice/image/document text requires source provenance and a bounded extraction-confidence value. This is fail-closed behavior, not a claim that those modalities are already integrated.
 - `scripts/audit-core3-boundary.mjs --enforce` is a source-level release gate. It is expected to report migration required until the real Worker calls Core 3.0 and legacy decision paths are removed. It cannot prove deployed runtime behavior.
+
+## 10. Implemented foundation components (not yet production-wired)
+
+The Core 3 branch now contains:
+- A single runtime composition root using the existing validated interpretation engine, the production execution-data encryption key, an encrypted D1 plan/operation store, and a separate encrypted, version-fenced Core 3 journey store.
+- A canonical intent ownership manifest. Runtime construction fails closed unless every canonical intent has an enabled deterministic capability adapter; a partial registry cannot be activated.
+- Action-specific approval issuance, single-pending-approval enforcement, one-time consumption, revocation, expiry and re-approval before any execution attempt.
+- Operation creation from the immutable encrypted task payload only. A caller cannot substitute a different recipient, amount, target or request after approval.
+- Pinned capability versions, stable operation keys, fenced leases, durable task/plan lifecycle updates, dependency checks and RECOVERY_REQUIRED handling.
+- A deterministic executor with no interpreter dependency. It rechecks capability health, authorization and policy, passes the stable idempotency key to the provider adapter, and treats an unconfirmed provider outcome as recovery—not as permission to retry.
+- Focused tests for interpretation/planning, encrypted journey state, journey version fencing, executor gates and uncertainty handling. These tests have been authored but have not yet been run in this environment.
+
+The new source audit and package scripts are release gates, not evidence of a successful audit. The audit must remain failing until the production Worker is wired to the Core 3 runtime and all legacy decision paths are removed. No service adapter parity, production migration, live D1 validation, CI result, canary or deployment is claimed.
