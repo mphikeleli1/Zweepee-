@@ -263,6 +263,19 @@ export function createMarketplaceTransactionStore(db, {
       } catch { return fail('MARKETPLACE_TRANSACTION_READ_FAILED'); }
     },
 
+    async getTransactionForSystem({ transactionId } = {}) {
+      if (typeof transactionId !== 'string') return fail('MARKETPLACE_TRANSACTION_ID_REQUIRED');
+      try {
+        const row = await db.prepare('SELECT * FROM marketplace_transactions WHERE transaction_id=? LIMIT 1')
+          .bind(transactionId).first();
+        if (!row) return fail('MARKETPLACE_TRANSACTION_NOT_FOUND');
+        const record = await unseal(row.record_json,encryptionSecret,'marketplace:transaction:'+transactionId);
+        if (!record) return fail('MARKETPLACE_TRANSACTION_DECRYPTION_FAILED');
+        return { ok:true, transaction:{ transactionId:row.transaction_id,status:row.status,
+          tradesafeTransactionId:row.tradesafe_transaction_id,record } };
+      } catch { return fail('MARKETPLACE_TRANSACTION_READ_FAILED'); }
+    },
+
     async recordCourierBooking({ transactionId, bookingId, trackingUrl, etaMinutes } = {}) {
       if (typeof transactionId !== 'string' || typeof bookingId !== 'string' || !bookingId.trim() ||
           (trackingUrl && (() => { try { return new URL(trackingUrl).protocol !== 'https:'; } catch { return true; } })()) ||
