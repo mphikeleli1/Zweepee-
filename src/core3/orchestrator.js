@@ -127,7 +127,9 @@ export function createCore3Runtime({
       eventId: text(event.eventId, 256),
       messageHash
     };
-    const claim = await ledger.claim(baseIdentity);
+    let claim;
+    try { claim = await ledger.claim(baseIdentity); }
+    catch (_) { return fail('INBOUND_CLAIM_UNAVAILABLE', { retrySafe: true }); }
     if (!claim?.ok) {
       if (claim?.duplicate && claim.result) return { ...claim.result, duplicate: true };
       return fail(claim?.code || 'INBOUND_CLAIM_UNAVAILABLE', { retrySafe: true });
@@ -135,12 +137,19 @@ export function createCore3Runtime({
     const identity = Object.freeze({ ...baseIdentity, claimToken: claim.token });
 
     const messageText = text(event.message.text, 12000);
-    const interpretation = await interpreter.interpret(event, {
-      actorId: identity.actorId,
-      activeJourney: context.activeJourney ?? null,
-      messageIsUntrustedData: true,
-      instruction: 'Classify and extract only. Never answer, execute, approve, or invent.'
-    });
+    let interpretation;
+    try {
+      interpretation = await interpreter.interpret(event, {
+        actorId: identity.actorId,
+        activeJourney: context.activeJourney ?? null,
+        messageIsUntrustedData: true,
+        instruction: 'Classify and extract only. Never answer, execute, approve, or invent.'
+      });
+    } catch (_) {
+      const result = fail('INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
+      await ledger.finish(identity, result);
+      return result;
+    }
     if (!interpretation?.ok) {
       const result = fail('INTERPRETATION_FAILED_CLOSED', { retrySafe: true });
       await ledger.finish(identity, result);
@@ -178,9 +187,14 @@ export function createCore3Runtime({
     // multi-intent plan has been validated, prepared and durably recorded.
     const preparedTasks = [];
     for (const task of validated.tasks) {
-      const prepared = await task.handler.prepare({
-        actorId: identity.actorId, task, context
-      });
+      let prepared;
+      try {
+        prepared = await task.handler.prepare({ actorId: identity.actorId, task, context });
+      } catch (_) {
+        const result = fail('TASK_PREPARATION_FAILED', { taskIndex: task.index, retrySafe: true });
+        await ledger.finish(identity, result);
+        return result;
+      }
       if (!prepared?.ok) {
         const result = fail(prepared?.code || 'TASK_PREPARATION_FAILED', {
           taskIndex: task.index, retrySafe: prepared?.retrySafe === true
@@ -233,10 +247,15 @@ export function createCore3Runtime({
           continue;
         }
       }
-      const executed = await item.task.handler.execute({
-        actorId: identity.actorId, task: item.task,
-        prepared: item.prepared, context, idempotencyKey: item.taskHash
-      });
+      let executed;
+      try {
+        executed = await item.task.handler.execute({
+          actorId: identity.actorId, task: item.task,
+          prepared: item.prepared, context, idempotencyKey: item.taskHash
+        });
+      } catch (_) {
+        executed = { ok: false, code: 'EXECUTION_OUTCOME_UNCERTAIN', retrySafe: false };
+      }
       outcomes.push({
         index: item.task.index, intent: item.task.intent,
         status: executed?.ok ? 'COMPLETED' : 'OUTCOME_UNCERTAIN',
