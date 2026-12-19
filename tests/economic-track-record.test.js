@@ -79,3 +79,13 @@ test('economic evidence shows continuity across months without assigning a credi
   assert.equal(profile.activeMonthsByType.AIRTIME_PURCHASE, 2);
   assert.equal(profile.creditScore, null);
 });
+
+
+test('economic activity can be recorded when the person does not know or provide an amount', () => {
+  const parsed = normaliseEconomicEvent({ eventType: 'RENT_PAYMENT', amountMinor: null, currency: 'ZAR', occurredAt: NOW, sourceType: 'USER_DECLARED' }, { now: NOW });
+  assert.equal(parsed.ok, true);
+  const profile = buildEconomicEvidenceProfile([{ attributes: { economicEvent: parsed.event } }]);
+  assert.equal(profile.eventCount, 1);
+  assert.deepEqual(profile.totalsMinorByTypeAndCurrency, {});
+  assert.equal(profile.creditScore, null);
+});
