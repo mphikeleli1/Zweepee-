@@ -14,6 +14,9 @@ export function createCore3Runtime({ env, capabilities = [], now = () => Date.no
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     throw new Error("CORE3_D1_BINDING_REQUIRED");
   }
+  if (!env?.AI || typeof env.AI.run !== "function") {
+    throw new Error("CORE3_AI_BINDING_REQUIRED");
+  }
   const encryptionSecret = env.EXECUTION_DATA_ENCRYPTION_KEY;
   if (typeof encryptionSecret !== "string" || encryptionSecret.length < 32) {
     throw new Error("CORE3_EXECUTION_DATA_KEY_REQUIRED");
