@@ -6,7 +6,7 @@ const capability = {
   id:"clarification",version:"1.0.0",intents:["OTHER"],risk:"LOW",
   requiresApproval:false,enabled:true,prepareSideEffectFree:true,idempotencyMode:"PROVIDER_KEY",
   health:async()=>({ready:true}),authorize:async()=>true,policy:async()=>({allowed:true}),
-  prepare:async()=>({ok:true,payload:{}}),execute:async()=>({ok:true})
+  prepare:async()=>({ok:true,payload:{}}),execute:async()=>({ok:true}),reconcile:async()=>({status:"UNKNOWN"})
 };
 const env = {
   DB:{prepare(){return {bind(){return this;},first:async()=>null,run:async()=>({meta:{changes:0}}),all:async()=>({results:[]})};},batch:async()=>[]},
