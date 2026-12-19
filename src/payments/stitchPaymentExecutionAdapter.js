@@ -80,6 +80,7 @@ export class StitchPaymentExecutionAdapter {
       provider: 'stitch-payment-request',
       requestId: result.providerRequestId,
       reference: result.reference,
+      paymentReference: operation.paymentReference,
       amountCents: result.amountCents,
       currency: 'ZAR',
       authorizationUrl: result.authorizationUrl,
@@ -103,7 +104,7 @@ export class StitchPaymentExecutionAdapter {
       verified,
       evidence: verified ? {
         requestId: submission.requestId,
-        paymentRequestReference: submission.reference,
+        paymentRequestReference: submission.paymentReference,
         amountCents: submission.amountCents,
         currency: 'ZAR',
         status: 'REQUEST_CREATED',
