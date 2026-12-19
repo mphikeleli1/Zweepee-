@@ -32,7 +32,22 @@ test('economic track record saves structured evidence in the encrypted personal 
   assert.equal(saved[0].actor, '27820000000');
   assert.equal(saved[0].fact.category, 'economic_activity');
   assert.equal(saved[0].fact.attributes.economicEvent.eventType, 'RENT_PAYMENT');
+  assert.equal(saved[0].fact.status, 'USER_PROVIDED');
+  assert.equal(saved[0].fact.attributes.economicEvent.evidenceStatus, 'USER_DECLARED');
+});
+
+
+test('trusted provider recording is the only path that can create provider-confirmed economic evidence', async () => {
+  const saved = [];
+  const memoryStore = {
+    async remember(actor, fact) { saved.push({ actor, fact }); return { ok: true, memory: fact }; },
+    async list() { return []; }
+  };
+  const track = createEconomicTrackRecord({ memoryStore, now: () => NOW });
+  const result = await track.recordFromTrustedProvider('27820000000', payment(), { sourceRef: 'settlement:food:123' });
+  assert.equal(result.ok, true);
   assert.equal(saved[0].fact.status, 'SYSTEM_VERIFIED');
+  assert.equal(saved[0].fact.attributes.economicEvent.evidenceStatus, 'PROVIDER_CONFIRMED');
 });
 
 test('airtime activity is not misrepresented as income or repayment behaviour', () => {
