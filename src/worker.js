@@ -2487,7 +2487,7 @@ const worker = {
                   .map(byte => byte.toString(16).padStart(2, '0')).join('');
                 const requestedCvKey = `candidate-cv/${token}`;
                 const savedAt = Date.now();
-                const newCvKey = await resumeStore.put(requestedCvKey, uploadedCv);
+                const newCvKey = await resumeStore.put(requestedCvKey, uploadedCv, { fileName: String(pending.fileName || 'candidate-CV.pdf'), contentType: 'application/pdf', category: 'CV' });
                 const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
                 const registered = identityId ? await registerCandidateCvDraft({
                   db: env.DB, identityId, documentObjectKey: newCvKey, documentVersion: String(savedAt)
@@ -2566,7 +2566,7 @@ const worker = {
                 for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
                 const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
                 const resumeStore = getCvStorage(env, sender), requestedPendingKey = `candidate-cv/${token}`;
-                const pendingKey = await resumeStore.put(requestedPendingKey, btoa(binary));
+                const pendingKey = await resumeStore.put(requestedPendingKey, btoa(binary), { fileName: 'mrAI-CV.pdf', contentType: 'application/pdf', category: 'CV' });
                 await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                 await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
                 const pendingAt = Date.now();
@@ -2784,7 +2784,7 @@ const worker = {
                       const resumeStore = getCvStorage(env, sender);
                       const cvBytesBase64 = btoa(binary);
                       const requestedDurableCvKey = `candidate-cv/${token}`;
-                      const durableCvKey = await resumeStore.put(requestedDurableCvKey, cvBytesBase64);
+                      const durableCvKey = await resumeStore.put(requestedDurableCvKey, cvBytesBase64, { fileName: 'mrAI-CV.pdf', contentType: 'application/pdf', category: 'CV' });
                       const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
                       const registered = identityId ? await registerCandidateCvDraft({
                         db: env.DB, identityId, documentObjectKey: durableCvKey, documentVersion: String(Date.now())
@@ -3020,7 +3020,7 @@ const worker = {
                 } else {
                   const requestedDurableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
                   try {
-                    const durableCvKey = await cvStore.put(requestedDurableCvKey, cvBytes);
+                    const durableCvKey = await cvStore.put(requestedDurableCvKey, cvBytes, { fileName: `mrAI-${ref}-CV.pdf`, contentType: 'application/pdf', category: 'CV' });
                     const savedCv = await employment.updateCandidateProfile(sender, {
                       applicationCvDocuments: {
                         [ref]: {
