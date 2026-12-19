@@ -141,3 +141,5 @@ The new source audit and package scripts are release gates, not evidence of a su
 
 - A dependency-aware scheduler now scans only encrypted, hash-verified tasks whose prerequisites are durably completed. It creates/reuses exact task approvals, stages non-protected work, and creates stable outbox operations. Dependent tasks become eligible only after prerequisite completion; the scheduler does not infer completion from a provider timeout.
 - Typed inbound normalization now preserves button IDs and location coordinates as typed data, and requires provenance plus confidence for voice/image/document extraction. The current orchestrator deliberately returns clarification for buttons and locations until their deterministic modality adapters are implemented; it does not coerce them into text.
+
+- The inbound D1 claim is now cryptographically bound to the sender recorded in the original encrypted provider payload. A valid claim token paired with a different actor, or an old claim with no encrypted sender provenance, is rejected. This closes the gap between event-ID ownership and actor ownership.
