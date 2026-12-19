@@ -904,28 +904,41 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return ready;
   }
 
-  async function promoteExpiredExecutionLeases() {
+  async function promoteExpiredExecutionLeases(scope = {}) {
+    if (!isRecord(scope) || !safeId(scope.actorId)) {
+      throw new Error("CORE3_RECOVERY_ACTOR_SCOPE_REQUIRED");
+    }
+    if (scope.provider != null || scope.eventId != null) {
+      if (!PROVIDERS.has(scope.provider) || !safeId(scope.eventId)) {
+        throw new Error("CORE3_RECOVERY_EVENT_SCOPE_INVALID");
+      }
+    }
     const timestamp=now();
+    const actorDigest=await actorKey(scope.actorId,identitySecret);
+    const eventFilter=scope.provider != null ? " AND provider=? AND message_id=?" : "";
+    const eventBindings=scope.provider != null ? [scope.provider,scope.eventId] : [];
     const results=await db.batch([
       db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
         lease_token=NULL,lease_expires_at=NULL,last_error_code='EXECUTION_LEASE_EXPIRED',updated_at=?
-        WHERE status='EXECUTING' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?`)
-        .bind(timestamp,timestamp),
+        WHERE status='EXECUTING' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?
+          AND actor_id=?${eventFilter}`)
+        .bind(timestamp,timestamp,actorDigest,...eventBindings),
       db.prepare(`UPDATE core_v3_plan_tasks SET status='RECOVERY_REQUIRED',updated_at=?
-        WHERE status='EXECUTING' AND EXISTS (
+        WHERE status='EXECUTING' AND actor_id=? AND EXISTS (
           SELECT 1 FROM core_v3_operations o
           WHERE o.provider=core_v3_plan_tasks.provider AND o.message_id=core_v3_plan_tasks.message_id
             AND o.task_id=core_v3_plan_tasks.task_id AND o.actor_id=core_v3_plan_tasks.actor_id
             AND o.task_hash=core_v3_plan_tasks.task_hash AND o.status='RECOVERY_REQUIRED'
-            AND o.last_error_code='EXECUTION_LEASE_EXPIRED'
-        )`).bind(timestamp),
+            AND o.last_error_code='EXECUTION_LEASE_EXPIRED'${scope.provider != null ? " AND o.provider=? AND o.message_id=?" : ""}
+        )${eventFilter.replaceAll("provider","provider").replaceAll("message_id","message_id")}`)
+        .bind(timestamp,actorDigest,...eventBindings,...(scope.provider != null ? eventBindings : [])),
       db.prepare(`UPDATE core_v3_plans SET status='RECOVERY_REQUIRED',updated_at=?
-        WHERE status IN ('PLANNED','AWAITING_APPROVAL','READY','EXECUTING')
+        WHERE status IN ('PLANNED','AWAITING_APPROVAL','READY','EXECUTING') AND actor_id=?
           AND EXISTS (
             SELECT 1 FROM core_v3_plan_tasks t
             WHERE t.provider=core_v3_plans.provider AND t.message_id=core_v3_plans.message_id
               AND t.actor_id=core_v3_plans.actor_id AND t.status='RECOVERY_REQUIRED'
-          )`).bind(timestamp)
+          )${eventFilter}`).bind(timestamp,actorDigest,...eventBindings)
     ]);
     return {promoted:Number(results?.[0]?.meta?.changes||0)};
   }
