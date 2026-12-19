@@ -2072,7 +2072,14 @@ const worker = {
         if (personalMemoryTasks.length && !buttonPayload && !locationObj) {
           let savedMemoryCount = 0;
           let savedEconomicCount = 0;
-          const allowedMemoryCategories = new Set(['HOME', 'PURCHASE', 'CAREER', 'EDUCATION', 'BUSINESS', 'TRAVEL', 'PREFERENCE', 'GOAL', 'FAMILY', 'ECONOMIC_ACTIVITY']);
+          let pausedMemoryCount = 0;
+          const vaultCategoryByIntent = {
+            HOME: 'life_events', PURCHASE: 'purchases_and_orders', CAREER: 'work_and_career',
+            EDUCATION: 'education_and_skills', BUSINESS: 'business', TRAVEL: 'travel',
+            PREFERENCE: 'preferences', GOAL: 'goals_and_opportunities',
+            FAMILY: 'family_and_household', ECONOMIC_ACTIVITY: 'economic_activity'
+          };
+          const allowedMemoryCategories = new Set(Object.keys(vaultCategoryByIntent));
           for (const task of personalMemoryTasks) {
             const entityValue = (type) => Array.isArray(task.entities)
               ? task.entities.find(entity => entity?.type === type)?.value
@@ -2087,6 +2094,11 @@ const worker = {
             if (task.confidence < 0.85 || !isSelf ||
                 !allowedMemoryCategories.has(category) || !evidence || evidence.length > 500 ||
                 !owner || !inboundMessageId) continue;
+            const vaultCategory = vaultCategoryByIntent[category];
+            if (vaultStatus?.enabled !== true || vaultStatus?.categories?.[vaultCategory] !== true) {
+              pausedMemoryCount += 1;
+              continue;
+            }
             try {
               const memoryStore = createPersonalMemoryStore({
                 db: env?.DB,
@@ -2161,6 +2173,8 @@ const worker = {
                 ? 'I’ve added that to your economic activity record as information you told me. It has not been independently verified.'
                 : savedMemoryCount
                 ? 'I’ll remember that and use it to make future help more relevant.'
+                : pausedMemoryCount
+                ? 'I haven’t saved that because memory for this area is switched off in your private vault. You can switch it back on whenever you choose.'
                 : 'I couldn’t safely save that detail just now, so I haven’t stored it. You can tell me again later.'
             });
             return await inboundResponse(JSON.stringify({
