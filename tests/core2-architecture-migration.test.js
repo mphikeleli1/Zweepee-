@@ -7,7 +7,8 @@ test('Core 2.0 migration guard detects the currently reachable legacy architectu
   assert.ok(report.sourceFileCount > 0);
   assert.equal(report.status, 'MIGRATION_REQUIRED');
   assert.equal(report.core2RuntimeEntrypointPresent, true);
-  assert.equal(report.workerInstantiatesCore2Runtime, false);
+  assert.equal(report.workerConditionallyActivatesCore2Runtime, true);
+  assert.equal(report.workerRoutesAllInboundThroughCore2Runtime, false);
   assert.ok(report.legacyPhraseCounts.sessionEngine > 0);
   assert.ok(report.legacyPhraseCounts.round2Handlers > 0);
   assert.ok(report.legacyPhraseCounts.regressionHandlers > 0);
