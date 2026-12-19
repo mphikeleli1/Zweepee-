@@ -24,7 +24,7 @@ Audit basis: repository source at the current Core 2.0 integration head.
 - Adapter registration is not proof that every feature within a domain is production-complete. Food and retail adapters still cover discovery/preparation, not full legacy ordering, delivery, payment and fulfilment. Employment adapters do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
 - Runtime availability is derived from the adapter's exact `supportedIntents` allowlist. Domains without a registered adapter are marked `DISABLED`; a catalogue entry alone never makes a capability executable.
 
-The 24 capability domains are:
+The 26 capability domains are:
 
 - `business.administration`
 - `business.registration`
@@ -38,6 +38,7 @@ The 24 capability domains are:
 - `education.applications`
 - `employment.candidate`
 - `employment.cv`
+- `memory.personal_vault`
 - `payments`
 - `privacy.account_management`
 - `productivity.work_assistant`
@@ -50,6 +51,7 @@ The 24 capability domains are:
 - `transport.ground`
 - `travel.booking`
 - `trust.disputes`
+- `work.project-management`
 
 ### Typed inbound modalities
 
