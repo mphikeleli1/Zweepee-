@@ -113,6 +113,13 @@ export function createVaultPinGuard({ db, encryptionSecret, now = () => Date.now
       return { ok: false, code: 'PIN_INCORRECT',
         attemptsRemaining: MAX_ATTEMPTS - Number(result.failed_attempts) };
     },
+    async erase(actorId) {
+      const owner = cleanActor(actorId);
+      if (!owner) return { ok: false, code: 'INVALID_OWNER' };
+      const key = await lookup(owner);
+      await db.prepare('DELETE FROM mrai_vault_pin WHERE owner_key = ?').bind(key).run();
+      return { ok: true };
+    },
     async change(actorId, currentPin, newPin) {
       const owner = cleanActor(actorId);
       if (!owner || !PIN_PATTERN.test(newPin)) return { ok: false, code: 'PIN_MUST_BE_SIX_DIGITS' };
