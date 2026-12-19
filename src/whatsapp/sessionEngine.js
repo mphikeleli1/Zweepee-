@@ -5792,7 +5792,7 @@ export class WhatsAppSessionEngine {
     if (session.step === 'AWAITING_P2P_COURIER_SELECTION') {
       const choice = String(text || '').trim().toUpperCase();
       const options = Array.isArray(session.marketplaceCourierOptions) ? session.marketplaceCourierOptions : [];
-      const selectedIndex = choice === 'CHEAPEST' ? 0 : (/^\\d+$/.test(choice) ? Number(choice)-1 : -1);
+      const selectedIndex = choice === 'CHEAPEST' ? 0 : (/^\d+$/.test(choice) ? Number(choice)-1 : -1);
       if (selectedIndex < 0 || selectedIndex >= options.length) {
         return {text:'Please reply with the number of the courier option you prefer, or CHEAPEST.'};
       }
