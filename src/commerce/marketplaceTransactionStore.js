@@ -390,7 +390,7 @@ export function createMarketplaceTransactionStore(db, {
         if (!next) return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
         await db.prepare(`UPDATE marketplace_transactions SET courier_booking_id=?,courier_tracking_url=?,
           status='COURIER_BOOKING',record_json=?,updated_at=? WHERE transaction_id=? AND status IN ('FUNDS_RECEIVED','COURIER_BOOKING')`)
-          .bind(bookingId,null,next,now(),transactionId).run();
+          .bind(bookingId,trackingUrl || null,next,now(),transactionId).run();
         return appendEvent({ transactionId,eventType:'COURIER_BOOKED',source:'COURIER',
           sourceEventId:bookingId,details:{bookingId,trackingUrl:trackingUrl || null,etaMinutes} });
       } catch { return fail('MARKETPLACE_COURIER_BOOKING_SAVE_FAILED'); }
@@ -401,7 +401,27 @@ export function createMarketplaceTransactionStore(db, {
           !/^(PICKED_UP|IN_TRANSIT|DELIVERED|DELIVERY_FAILED|LOST|DAMAGED)$/.test(String(eventType || ''))) {
         return fail('MARKETPLACE_COURIER_EVENT_INVALID');
       }
-      return appendEvent({ transactionId,eventType,source:'COURIER',sourceEventId:providerEventId,details });
+      const current = await db.prepare('SELECT status FROM marketplace_transactions WHERE transaction_id=? LIMIT 1')
+        .bind(transactionId).first();
+      if (!current) return fail('MARKETPLACE_TRANSACTION_NOT_FOUND');
+      const event = await appendEvent({ transactionId,eventType,source:'COURIER',sourceEventId:providerEventId,details });
+      if (!event.ok) return event;
+      const nextStatus = eventType === 'DELIVERED' ? 'INSPECTION'
+        : ['LOST','DAMAGED'].includes(eventType) ? 'DISPUTED' : null;
+      if (!nextStatus) return { ok:true,eventId:event.eventId,status:current.status };
+      const allowed = {
+        DISPATCHED:['INSPECTION','DISPUTED'],
+        COURIER_BOOKING:['INSPECTION','DISPUTED'],
+        DELIVERED:['INSPECTION','DISPUTED'],
+        INSPECTION:['DISPUTED'],
+        DISPUTED:[]
+      };
+      if (!(allowed[current.status] || []).includes(nextStatus)) {
+        return { ok:true,eventId:event.eventId,status:current.status,statusUnchanged:true };
+      }
+      await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
+        .bind(nextStatus,now(),transactionId,current.status).run();
+      return { ok:true,eventId:event.eventId,status:nextStatus };
     },
 
     async appendChatMessage({ transactionId, actorId, message, inboundEventId = null } = {}) {
