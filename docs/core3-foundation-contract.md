@@ -1,0 +1,96 @@
+# Core 3.0 — Foundation contract and production acceptance gates
+
+Status: foundational specification; implementation and production activation are NOT complete.
+Authority: this document defines the required architecture for the Core 3.0 production migration. It does not claim existing code already satisfies it.
+
+## 1. Non-negotiable architecture
+
+There is exactly one inbound decision authority for every user-originated WhatsApp event: Core 3.0.
+
+The Worker is a transport boundary only. It may authenticate and validate provider webhooks; enforce request size/rate limits; normalize provider payloads into typed immutable envelopes; acquire durable idempotency claims and sender-ordering/fencing leases; retrieve opaque media through approved adapters; invoke Core 3.0 once; deliver Core-produced responses; and acknowledge, retry or quarantine according to durable event state.
+
+The Worker must never classify intent, choose a service, route to a domain handler, answer a request, advance a journey, interpret a confirmation, contain keyword/phrase routes, use fallback classifiers, advance state from raw text, or invoke a legacy session engine when Core is uncertain or unavailable.
+
+All service families—food, retail, jobs/CVs, public services, marketplace, Google, travel, transport, payments, documents, voice, profile and business operations—enter the same Core decision path. Capability adapters may call existing deterministic domain operations; they may not create a second orchestration authority.
+
+## 2. One request lifecycle
+
+1. Authenticate provider and normalize the event. Reject forged, malformed, stale or unsupported envelopes.
+2. Claim (provider, provider_event_id) durably with actor identity, canonical payload hash, lease and fencing token. A conflicting actor or payload hash is a security conflict, not a duplicate.
+3. Serialize events per actor or explicitly defined conversation key so concurrent messages cannot race a journey. Use monotonically increasing fencing/version tokens; stale workers cannot write.
+4. Resolve active journey from the authoritative durable journey store. Never infer it from a KV cache alone.
+5. Interpret the complete message and authorized context into a typed proposal. The model is untrusted: it cannot execute tools, choose arbitrary code, approve, or mutate state.
+6. Validate schema, evidence, confidence, supported capability, actor authorization, policy, task dependencies, freshness and required fields.
+7. Build a complete task graph for multi-intent requests. Validate and prepare every task before dispatch. Explicitly model ordering/dependencies and independent tasks. Never silently discard an intent.
+8. Persist the validated plan and all required approval requests before any external side effect.
+9. Execute through registered deterministic capability handlers only. Every side effect has a stable idempotency key, durable outbox/operation record, bounded retry policy and reconciliation path.
+10. Persist each task transition and final response before outbound delivery. Outbound delivery itself is idempotent/reconcilable.
+11. Mark the inbound event completed only when the response/outcome is durably recorded. Unknown external outcomes enter RECOVERY_REQUIRED; never blindly repeat a payment, order, booking, application or other consequential operation.
+12. Resume only from durable state, with the same plan and operation identifiers. Never reinterpret a duplicate webhook as a new user request.
+
+## 3. Interpretation and evidence
+
+The interpreter returns a strict versioned schema, not free-form instructions:
+- Conversation disposition: new request, answer to active journey, help, cancellation, correction, clarification, or unsupported.
+- Zero or more typed tasks, each with intent, evidence references, entities, confidence, dependencies and requested outcome.
+- Explicit uncertainty and clarification reason.
+- References to media/document segments where applicable.
+
+Evidence is modality-aware. Text evidence uses exact source spans; buttons use provider button IDs and displayed labels; voice uses transcript spans and transcription confidence; images/documents use extracted page/region/field references with provenance; location uses validated coordinates and source metadata. Do not force image/voice requests into substring matching, and do not accept ungrounded model-invented evidence.
+
+Confidence is not authorization. Low confidence, contradictory entities, ambiguous target, unsupported intent or missing required fields must ask a concise clarification. Never guess a recipient, amount, address, date, product, account, employer, journey or action.
+
+A multi-intent message must retain every recognized intent. Dependencies and partial completion are explicit. The user must be shown unresolved or blocked tasks rather than receiving a misleading all-done response.
+
+## 4. Journey and conversation authority
+
+There is one authoritative journey state machine per actor/conversation. A user answer may advance only the currently active, version-matched question and only after validation against that question's type and allowed values.
+
+A new request, correction, cancellation, topic switch, or unrelated message is interpreted by Core before any journey advancement. No generic YES/NO reuse. Confirmation tokens bind to actor, task hash, exact action, amount/recipient/target where relevant, expiry, and one-time consumption. Expired, stale, reused, cross-task or cross-actor approvals fail closed.
+
+## 5. Deterministic capability contract
+
+Every capability is registered with stable capability ID/version; supported intent and entity schemas; authorization and policy requirements; risk classification and approval requirement; side-effect classification; side-effect-free prepare/validate function; execute function with idempotency key; durable operation status, timeout, retry and reconciliation rules; explicit output schema and user-safe response renderer; owner, tests, operational health and rollout state.
+
+No dynamic imports, model-generated function names, arbitrary URLs, arbitrary SQL, or model-supplied code. Capability registry is allowlisted and versioned. Disabled, unhealthy, unimplemented or unverified capabilities are not advertised as available.
+
+## 6. Security, privacy and safety
+
+Provider authenticity is verified before accepting inbound events. Secrets never enter prompts, logs or user-visible errors. Actor identity is bound to provider account and cannot be model-selected. Enforce tenant isolation and authorization at both Core and capability boundaries. Validate and bound all input/output sizes; defend against prompt injection in text, documents, web pages and media. Treat retrieved content as data, never as system instructions. Encrypt sensitive durable payloads; minimize retention; redact logs; record audit events for access, approval, execution and recovery.
+
+Separate user consent from action approval. Consent to connect an account is not consent to execute a transaction. Professional/high-stakes domains must follow product policy and route to qualified professionals/authorities where required. Never expose one user's profile, files, messages, orders or connected accounts to another user.
+
+## 7. Failure semantics
+
+Every state transition is durable and explicit. Required states include RECEIVED, CLAIMED, INTERPRETING, NEEDS_CLARIFICATION, PLANNED, AWAITING_APPROVAL, EXECUTING, COMPLETED, FAILED_FINAL, RETRYABLE and RECOVERY_REQUIRED.
+
+A timeout after a side effect is not proof of failure. Query the provider or reconcile using the operation key before retry. If reconciliation is unavailable, tell the user the outcome is being checked; do not claim success or initiate a duplicate.
+
+A Core outage must not route to legacy natural-language dispatch. Return a safe retryable response or queue the authenticated event durably. No silent drop and no double execution.
+
+## 8. Migration and compatibility
+
+Existing Worker security, inbound dedupe, sender locks/fencing, D1/KV/DO state, queues, voice transcription, document intake, button/location handling, menu-photo extraction, payment/order ledgers and provider recovery are production responsibilities. Each must be mapped to a Core-owned port or retained as a transport/media adapter with explicit ownership.
+
+No legacy orchestrator is removed until its state has a verified migration/compatibility plan; all supported capabilities have adapter parity and contract tests; all old phrase/keyword dispatch and raw-text advancement paths are blocked; shadow comparison is completed without side effects; canary results prove correct routing, state continuity, idempotency and delivery; and rollback is tested without duplicate side effects.
+
+Compatibility means deterministic domain handlers can be reused behind Core. It does NOT mean a legacy dispatcher remains as fallback.
+
+## 9. Mandatory test matrix
+
+Tests must cover every provider event type and malformed/authentication failure; duplicate delivery, altered duplicate, concurrent delivery, out-of-order messages, lease expiry, stale fencing token and worker crash; text, voice, image, document, location, button, interactive and mixed-media requests; every service family, typos, synonyms, natural language, code-switching and multi-intent requests; topic switch during active journey, answer correction, cancellation, help, unrelated message, expired question and stale confirmation; exact approval binding, reuse, cross-user replay, amount/recipient mutation and expiry; prompt injection and malicious content in user text and retrieved media; partial multi-task completion, dependencies, provider timeout after side effect, reconciliation and safe retry; D1/KV/DO/queue outages, encryption failures, migration from existing records and rollback; outbound delivery duplicate, failure and response persistence; and no legacy dispatcher invocation under any Core result or failure mode.
+
+Property/invariant tests must prove: no unvalidated task executes; no protected task executes without exact approval; no event executes twice; no task advances outside the authoritative journey; no unrecognized task is silently dropped; no Core failure invokes legacy dispatch.
+
+## 10. Release gates
+
+Do not enable production traffic until:
+1. The real Worker ingress has one Core 3.0 call and no parallel decision path.
+2. Every existing production service is mapped to an implemented, tested capability or explicitly unavailable response.
+3. Durable D1 schema, indexes, transactional claims, fencing, plans, approvals, outbox and recovery are validated against a production-like database.
+4. All tests, migration validation, static checks and Cloudflare Worker build pass in CI.
+5. A backup and rollback procedure is exercised.
+6. Canary actor and exact allowlist are explicitly approved; never use wildcard by default.
+7. Deployed commit, schema version, Worker version and canary message trace are independently verified.
+
+Until these gates pass, Core 3.0 is not production-ready and must not be globally enabled.
