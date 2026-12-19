@@ -44,7 +44,7 @@ export class PaystackFoodCheckoutExecutionAdapter {
     }
     const orderId = required(input.orderId, 'Order ID', 100);
     const email = required(input.email, 'Customer email', 254).toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new TypeError('A valid customer email is required');
     }
     const customerPhone = required(context.userId, 'Customer identity', 32);
