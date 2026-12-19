@@ -780,17 +780,47 @@ const worker = {
         eventType:payload.eventType,
         details:payload.details && typeof payload.details === 'object' ? payload.details : {}
       });
-      if (result.ok && result.replay !== true && String(payload.eventType).toUpperCase()==='DELIVERED') {
+      if (result.ok && result.replay !== true) {
+        const eventType=String(payload.eventType).toUpperCase();
         const deal=await transactionStore.getTransactionForSystem({transactionId:payload.transactionId});
-        const buyerActorId=deal.ok ? deal.transaction.record.buyerActorId : null;
-        if (buyerActorId) {
-          try {
+        if (deal.ok) {
+          const buyerActorId=deal.transaction.record.buyerActorId;
+          const sellerActorId=deal.transaction.record.sellerActorId;
+          const messages={
+            PICKED_UP:{
+              buyer:'*Your mrAI Marketplace item has been collected by the courier*\\nDeal: '+payload.transactionId+'\\nYour parcel is on its way.',
+              seller:'*The courier has collected your mrAI Marketplace parcel*\\nDeal: '+payload.transactionId+'\\nThe parcel is now in the courier network.'
+            },
+            IN_TRANSIT:{
+              buyer:'*Your mrAI Marketplace parcel is in transit*\\nDeal: '+payload.transactionId+'\\nWe will notify you when delivery is confirmed.',
+              seller:'*Your mrAI Marketplace parcel is in transit*\\nDeal: '+payload.transactionId
+            },
+            DELIVERED:{
+              buyer:'*Your mrAI Marketplace delivery has arrived*\\nDeal: '+payload.transactionId+
+                '\\n\\nPlease inspect the item against the listing and seller evidence. Reply *ACCEPT '+payload.transactionId+'* if it is correct, or *DISPUTE '+payload.transactionId+'* if there is a problem. You can also reply *CHAT '+payload.transactionId+'* to message the seller privately. TradeSafe continues to hold the sale funds until acceptance or its dispute process.',
+              seller:'*The courier has marked your mrAI Marketplace parcel delivered*\\nDeal: '+payload.transactionId+'\\nThe buyer has been asked to inspect the item. TradeSafe still controls release of the sale funds.'
+            },
+            DELIVERY_FAILED:{
+              buyer:'*Delivery needs attention*\\nDeal: '+payload.transactionId+'\\nThe courier could not complete delivery. mrAI is checking the next step; TradeSafe continues to control the funds.',
+              seller:'*Courier delivery was unsuccessful*\\nDeal: '+payload.transactionId+'\\nPlease keep the item and deal records available while the delivery issue is resolved.'
+            },
+            LOST:{
+              buyer:'*Courier reported a lost parcel*\\nDeal: '+payload.transactionId+'\\nmrAI has raised this with TradeSafe. Do not make any further payment.',
+              seller:'*Courier reported a lost parcel*\\nDeal: '+payload.transactionId+'\\nThe issue has been referred to TradeSafe for dispute handling.'
+            },
+            DAMAGED:{
+              buyer:'*Courier reported parcel damage*\\nDeal: '+payload.transactionId+'\\nmrAI has raised this with TradeSafe. Follow its dispute instructions.',
+              seller:'*Courier reported parcel damage*\\nDeal: '+payload.transactionId+'\\nThe issue has been referred to TradeSafe for dispute handling.'
+            }
+          };
+          const notice=messages[eventType];
+          if (notice) {
             const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
-            await whatsapp.sendMessage(buyerActorId,{
-              text:'*Your mrAI Marketplace delivery has arrived*\\nDeal: '+payload.transactionId+
-                '\\n\\nPlease inspect the item against the listing and seller evidence. Reply *ACCEPT '+payload.transactionId+'* if it is correct, or *DISPUTE '+payload.transactionId+'* if there is a problem. You can also reply *CHAT '+payload.transactionId+'* to message the seller privately. TradeSafe continues to hold the sale funds until acceptance or its dispute process.'
-            });
-          } catch {}
+            for (const [actorId,message] of [[buyerActorId,notice.buyer],[sellerActorId,notice.seller]]) {
+              if (!actorId || !message) continue;
+              try { await whatsapp.sendMessage(actorId,{text:message}); } catch {}
+            }
+          }
         }
       }
       return new Response(JSON.stringify({ success:result.ok === true, code:result.code || null }), {
