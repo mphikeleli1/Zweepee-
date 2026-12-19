@@ -6,6 +6,20 @@ const MESSAGE_KINDS = new Set(["TEXT", "VOICE_TRANSCRIPT", "IMAGE_TEXT", "DOCUME
 const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const safeId = value => typeof value === "string" && value.length > 0 && value.length <= 256;
 
+function interpretationMatchesSource(envelope, sourceText) {
+  const spanMatches = span => span && Number.isInteger(span.start) &&
+    Number.isInteger(span.end) && span.start >= 0 && span.end > span.start &&
+    span.end <= sourceText.length && span.text === sourceText.slice(span.start, span.end);
+  if (!Array.isArray(envelope?.tasks)) return false;
+  for (const task of envelope.tasks) {
+    if (!Array.isArray(task.evidence) || !task.evidence.length || !task.evidence.every(spanMatches)) return false;
+    if (!Array.isArray(task.entities) || !task.entities.every(entity => spanMatches(entity.evidence) && entity.value === entity.evidence.text)) return false;
+  }
+  const answerEvidence = envelope.journey?.answer?.evidence;
+  if (answerEvidence && (!spanMatches(answerEvidence) || answerEvidence.start !== 0 || answerEvidence.end !== sourceText.length)) return false;
+  return true;
+}
+
 function validateEvent(event) {
   if (!isRecord(event) || !PROVIDERS.has(event.provider) || !safeId(event.eventId) ||
       !safeId(event.actorId) || !safeId(event.claimToken)) throw new Error("INVALID_CORE3_INBOUND_IDENTITY");
@@ -55,6 +69,22 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
       if (existingPlan) {
         return { status: "PLAN_ALREADY_RECORDED", planHash: existingPlan.planHash, taskCount: existingPlan.taskCount };
       }
+      if (["BUTTON", "LOCATION"].includes(event.message.kind)) {
+        await store.recordClarification(event, { code: "TYPED_MODALITY_ADAPTER_NOT_REGISTERED" });
+        return { status: "NEEDS_CLARIFICATION", code: "TYPED_MODALITY_ADAPTER_NOT_REGISTERED" };
+      }
+      if (event.message.kind === "VOICE_TRANSCRIPT" || event.message.kind === "IMAGE_TEXT" || event.message.kind === "DOCUMENT_TEXT") {
+        const expectedSource = event.message.kind === "VOICE_TRANSCRIPT" ? "WHATSAPP_AUDIO"
+          : event.message.kind === "IMAGE_TEXT" ? "WHATSAPP_IMAGE" : "WHATSAPP_DOCUMENT";
+        const provenance = event.message.provenance;
+        if (!isRecord(provenance) || provenance.sourceType !== expectedSource ||
+            !safeId(provenance.sourceId) || !safeId(provenance.method) ||
+            typeof provenance.confidence !== "number" || !Number.isFinite(provenance.confidence) ||
+            provenance.confidence < 0 || provenance.confidence > 1 || provenance.confidence < 0.65) {
+          await store.recordClarification(event, { code: "MEDIA_PROVENANCE_OR_CONFIDENCE_INVALID" });
+          return { status: "NEEDS_CLARIFICATION", code: "MEDIA_PROVENANCE_OR_CONFIDENCE_INVALID" };
+        }
+      }
       const journey = await journeys.load(event.actorId);
       const interpreted = await interpreter(event, journey);
       if (!interpreted?.ok || !isValidatedInterpretation(interpreted.value)) {
@@ -63,6 +93,10 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
       }
 
       const envelope = interpreted.value;
+      if (!interpretationMatchesSource(envelope, event.message.text)) {
+        await store.recordClarification(event, { code: "INTERPRETATION_SOURCE_MISMATCH" });
+        return { status: "NEEDS_CLARIFICATION", code: "INTERPRETATION_SOURCE_MISMATCH" };
+      }
       const disposition = envelope.journey.disposition;
       if (["HELP", "UNCLEAR"].includes(disposition)) {
         await store.recordClarification(event, { code: disposition });
