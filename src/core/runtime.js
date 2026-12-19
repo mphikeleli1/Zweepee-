@@ -23,8 +23,7 @@ import { prepareCoreAction, executeCoreAction } from './execution/executionGatew
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
 import { createPersonalProfileReadAdapter } from './adapters/personalProfileReadAdapter.js';
-import { createPersonalMemoryReadAdapter } from './adapters/personalMemoryReadAdapter.js';
-import { createPersonalMemoryStore } from '../memory/personalMemoryStore.js';
+
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
@@ -91,9 +90,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
-  const personalMemoryRead = createPersonalMemoryReadAdapter({
-    taskStore, memoryStore: createPersonalMemoryStore({ db, encryptionSecret: coreRecordEncryptionSecret })
-  });
+
 
   // Source-backed public-service preparation only. These adapters collect
   // bounded information and route users to official destinations; they do
@@ -163,7 +160,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.retail': publicRetailDiscovery,
     'business.administration': businessBackOffice,
     'profile.personal_details': personalProfileRead,
-    'memory.personal_vault': personalMemoryRead,
     'public.procurement': publicProcurement,
     'services.sa_administration': publicAdministration,
     'services.legal_navigation': publicLegalNavigation,

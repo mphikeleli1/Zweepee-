@@ -248,7 +248,7 @@ test('Core 2.0 inventories legacy feature state by owner without exposing values
 });
 
 
-test('Core 2.0 default runtime exposes only its fifteen implemented capability domains', () => {
+test('Core 2.0 default runtime exposes only its fourteen implemented capability domains', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const runtime = createCoreV2Runtime({
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
@@ -261,7 +261,6 @@ test('Core 2.0 default runtime exposes only its fifteen implemented capability d
     'education.applications',
     'employment.candidate',
     'employment.cv',
-    'memory.personal_vault',
     'profile.personal_details',
     'public.procurement',
     'services.health_navigation',
@@ -284,7 +283,7 @@ test('Core 2.0 default runtime exposes only its fifteen implemented capability d
   assert.equal(defaultDomains.length, 26);
   assert.equal(runtimeDomains.length, 26);
   assert.deepEqual(registered, expectedRegistered);
-  assert.equal(disabled.length, 11);
+  assert.equal(disabled.length, 12);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');
