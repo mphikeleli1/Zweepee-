@@ -163,7 +163,11 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
         transactionId,providerEventId,eventType:normalizedEventType,details
       });
       if (!event.ok) return event;
-      if (event.replay) return {ok:true,status:deal.transaction.status,replay:true};
+      // A repeated LOST/DAMAGED webhook must retry TradeSafe reconciliation:
+      // the event may have been persisted before a transient provider failure.
+      if (event.replay && !['LOST','DAMAGED'].includes(normalizedEventType)) {
+        return {ok:true,status:deal.transaction.status,replay:true};
+      }
       if (normalizedEventType === 'DELIVERED') {
         // Do not call allocationInTransit/allocationCompleteDelivery here:
         // TradeSafe's documented versions of those mutations can auto-accept
@@ -179,18 +183,35 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
         const allocationId = deal.transaction.record.tradesafeAllocationId;
         if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
         try {
-          const result = await tradeSafe.disputeAllocationDelivery(allocationId);
+          let providerState;
+          try {
+            const result = await tradeSafe.disputeAllocationDelivery(allocationId);
+            providerState=result.state;
+          } catch {
+            // The provider may have accepted the mutation but the response was
+            // lost. Re-read its authoritative allocation state before retrying.
+            const current = await tradeSafe.getTransaction(deal.transaction.tradesafeTransactionId);
+            const allocation = current?.allocations?.find(item=>item.id===allocationId);
+            providerState=allocation?.state;
+            if (String(providerState || '').toUpperCase() !== 'DISPUTED') {
+              return {ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED',replay:event.replay===true};
+            }
+          }
+          if (String(providerState || '').toUpperCase() !== 'DISPUTED') {
+            return {ok:false,code:'TRADESAFE_COURIER_DISPUTE_NOT_CONFIRMED',replay:event.replay===true};
+          }
           if (!transactionStore.recordProviderEvent) {
             return { ok:false,code:'MARKETPLACE_DISPUTE_STATE_RECONCILIATION_UNAVAILABLE' };
           }
           const reconciled = await transactionStore.recordProviderEvent({
             transactionId,providerEventId:('courier-dispute:'+providerEventId).slice(0,240),
-            eventType:'DISPUTED',details:{courierEventType:normalizedEventType,providerState:result.state}
+            eventType:'DISPUTED',details:{courierEventType:normalizedEventType,providerState}
           });
           if (!reconciled.ok) return { ok:false,code:'MARKETPLACE_DISPUTE_STATE_RECONCILIATION_FAILED' };
-          return { ok:true,status:reconciled.status || 'DISPUTED',providerState:result.state,disputeManagedBy:'TRADESAFE' };
+          return { ok:true,status:reconciled.status || 'DISPUTED',providerState,disputeManagedBy:'TRADESAFE',
+            replay:event.replay===true };
         } catch {
-          return { ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED' };
+          return { ok:false,code:'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED',replay:event.replay===true };
         }
       }
       return { ok:true,recorded:true,status:event.status || deal.transaction.status,
