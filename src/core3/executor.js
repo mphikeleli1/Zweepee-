@@ -106,6 +106,67 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
       return { scanned: pending.length, results };
     },
 
+    async reconcilePending(limit = 20) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+        throw new Error("CORE3_OPERATION_RECOVERY_LIMIT_INVALID");
+      }
+      const pending = await store.listRecoveryRequiredOperations(limit);
+      if (!Array.isArray(pending)) throw new Error("CORE3_OPERATION_RECOVERY_LIST_INVALID");
+      const results = [];
+      for (const identity of pending) {
+        try {
+          const operation = await store.loadOperation(identity);
+          if (!operation || operation.status !== "RECOVERY_REQUIRED") {
+            results.push({ status: "SKIPPED", code: "RECOVERY_OPERATION_NOT_LOADABLE" });
+            continue;
+          }
+          const capability = registry.getById(operation.capabilityId);
+          if (!capability || capability.version !== operation.capabilityVersion ||
+              typeof capability.reconcile !== "function") {
+            results.push({ status: "RECOVERY_REQUIRED", code: "RECONCILER_UNAVAILABLE" });
+            continue;
+          }
+          const context = deepFreeze({
+            actorId: identity.actorId,
+            task: operation.task,
+            request: operation.request,
+            operationId: operation.operationId,
+            operationKey: identity.operationKey,
+            taskHash: operation.taskHash,
+            providerReference: operation.providerReference
+          });
+          const health = await capability.health();
+          if (!isRecord(health) || health.ready !== true ||
+              await capability.authorize(context) !== true) {
+            results.push({ status: "RECOVERY_REQUIRED", code: "RECONCILIATION_GATES_NOT_MET" });
+            continue;
+          }
+          const policy = await capability.policy(context);
+          if (!isRecord(policy) || policy.allowed !== true) {
+            results.push({ status: "RECOVERY_REQUIRED", code: "RECONCILIATION_POLICY_BLOCKED" });
+            continue;
+          }
+          const outcome = await capability.reconcile(context);
+          if (isRecord(outcome) && outcome.status === "COMPLETED" && isRecord(outcome.result)) {
+            const saved = await store.reconcileCompletedOperation({
+              ...identity, result: outcome.result,
+              providerReference: typeof outcome.providerReference === "string"
+                ? outcome.providerReference : null
+            });
+            results.push(saved);
+          } else if (isRecord(outcome) && outcome.status === "NOT_EXECUTED" &&
+              outcome.confirmed === true) {
+            results.push(await store.requeueOperationAfterConfirmedNoEffect(identity));
+          } else {
+            results.push({ status: "RECOVERY_REQUIRED", code: "PROVIDER_OUTCOME_STILL_UNKNOWN" });
+          }
+        } catch (_) {
+          results.push({ status: "RECOVERY_REQUIRED", code: "RECONCILIATION_FAILED_CLOSED" });
+        }
+      }
+      return { scanned: pending.length, results };
+    },
+
     async execute({ provider, eventId, actorId, operationKey }) {
       const identity = { provider, eventId, actorId, operationKey };
       const operation = await store.loadOperation(identity);
