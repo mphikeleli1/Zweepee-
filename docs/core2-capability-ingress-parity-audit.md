@@ -139,7 +139,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `commerce.delivery`
 - Intents: `GIFT_OR_DELIVERY_TO_OTHER`
-- Built-in runtime adapter: Yes — preparation-only for `COMPLAINT_DISPUTE`, using source-backed Rental Housing, CCMA, subscription-cancellation and general legal-support guides. `SAFETY_SECURITY`, dispute filing, provider contact and legal advice remain disabled.
+- Built-in runtime adapter: No — `GIFT_OR_DELIVERY_TO_OTHER` remains disabled until a deterministic delivery adapter passes parity and recovery tests.
 
   - `food.delivery_checkout` — Food cart, pricing, courier delivery, checkout and order fulfilment (PHASE_1_OR_LATER)
     - Legacy modules: `src/commerce/foodPricing.js`, `src/commerce/foodOrderOperations.js`, `src/commerce/foodPreferences.js`, `src/commerce/changeHandler.js`, `src/commerce/aggregator.js`, `src/commerce/adapters/interface.js`, `src/commerce/adapters/onecart.js`, `src/commerce/adapters/universal.js`, `src/transport/aggregator.js`
