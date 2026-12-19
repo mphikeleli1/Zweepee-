@@ -119,6 +119,49 @@ test('personal vault requires matching PIN confirmation and does not enable on m
   assert.equal(state.values.get('vault_setup').step, 'CREATE_PIN');
 });
 
+test('personal vault controls require the PIN and can pause one memory area', async () => {
+  const state = makeVaultState();
+  const durable = new UserPassportDO(state, {
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789',
+    DB: makeMemoryDb()
+  });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'accept_memory_consent' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719', ownerId: '27820000000' });
+
+  let response = await vaultRequest(durable, '/vault/memory', 'POST', {
+    action: 'pause', category: 'purchases_and_orders', ownerId: '27820000000', pin: '111111'
+  });
+  assert.equal(response.status, 401);
+
+  response = await vaultRequest(durable, '/vault/memory', 'POST', {
+    action: 'pause', category: 'purchases_and_orders', ownerId: '27820000000', pin: '482719'
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).enabled, false);
+  response = await vaultRequest(durable, '/vault/status');
+  assert.equal((await response.json()).categories.purchases_and_orders, false);
+});
+
+test('personal vault export and deletion require explicit confirmation', async () => {
+  const state = makeVaultState();
+  const durable = new UserPassportDO(state, {
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789',
+    DB: makeMemoryDb()
+  });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'accept_memory_consent' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482719', ownerId: '27820000000' });
+
+  const response = await vaultRequest(durable, '/vault/memory', 'POST', {
+    action: 'export', ownerId: '27820000000', pin: '482719', confirm: false
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, 'EXPLICIT_CONFIRMATION_REQUIRED');
+});
+
 test('personal vault PIN verification rate-limits repeated failures', async () => {
   const state = makeVaultState();
   const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789', DB: makeMemoryDb() });
