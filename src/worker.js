@@ -240,9 +240,7 @@ async function verifyMetaWebhookSignature(rawBody, signature, appSecret) {
   const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
   const hex = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
   const expected = 'sha256=' + hex;
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.toLowerCase().charCodeAt(i);
-  return diff === 0;
+  return constantTimeSecretMatch(expected, signature.toLowerCase());
 }
 
 export function extractMetaWhatsAppMessages(body) {
