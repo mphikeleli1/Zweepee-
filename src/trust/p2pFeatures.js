@@ -7,7 +7,6 @@ export class P2PCommerceEngine {
   constructor(db) {
     this.db = db;
     this.sellerTrustScores = new Map();
-    this.escrowHolds = new Map();
   }
 
   /**

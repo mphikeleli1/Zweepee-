@@ -43,7 +43,6 @@ import { NetworkDiscovery } from './network/discovery.js';
 import { MCPServerAdapter } from './network/mcpServer.js';
 import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
-import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
@@ -851,33 +850,6 @@ const worker = {
         status: result.status,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
-    }
-
-    // Employer legal evidence is private. Never expose records by enumerable ID.
-    if (path === '/api/v25/employer/contracts' && method === 'GET') {
-      if (!await constantTimeSecretMatch(env?.EMPLOYER_CONTRACTS_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) {
-        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Cache-Control': 'no-store' } });
-      }
-      try {
-        const employerId = url.searchParams.get('employerId');
-        if (!employerId) return new Response(JSON.stringify({ error: 'employerId is required' }), { status: 400 });
-        const contractId = url.searchParams.get('contractId');
-        const contractEngine = new RecruitmentContractEngine(env?.DB, env?.SESSIONS_KV);
-
-        if (contractId) {
-          const bundle = await contractEngine.getContractEvidenceBundle(contractId, employerId);
-          return new Response(JSON.stringify(bundle), {
-            headers: { 'Content-Type': 'application/json' }
-          });
-        }
-
-        const contracts = await contractEngine.getEmployerContracts(employerId);
-        return new Response(JSON.stringify({ success: true, employerId, count: contracts.length, contracts }), {
-          headers: { 'Content-Type': 'application/json' }
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ error: 'Internal server error' }), { status: 500 });
-      }
     }
 
     // Route: Model Context Protocol (MCP) JSON-RPC 2.0 Endpoint

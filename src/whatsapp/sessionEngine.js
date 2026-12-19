@@ -102,7 +102,6 @@ function hasActiveJourneyField(session, field) {
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../employment/professionalCareer.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
-import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
 import { CheckinAdapter } from '../commerce/checkinAdapter.js';
 import { FlightIssuer } from '../commerce/flightIssue.js';
@@ -149,7 +148,6 @@ export class WhatsAppSessionEngine {
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
     this.employmentJourney = new EmploymentJourneyEngine(db, { application: new LeverApplicationAdapter(env) });
-    this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
     this.checkinAdapter = new CheckinAdapter();
     this.flightIssuer = new FlightIssuer(this.aeronologyAdapter, this.checkinAdapter);

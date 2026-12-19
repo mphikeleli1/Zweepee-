@@ -433,7 +433,7 @@ test('18. P2P provider-led payment boundary and seller trust score', () => {
 
   assert.equal(escrowHold.success, false);
   assert.equal(escrowHold.status, 'PROVIDER_LED_PAYMENT_REQUIRED');
-  assert.equal(p2pEngine.escrowHolds.size, 0, 'mrAI must not create an internal customer-funds hold');
+  assert.equal(p2pEngine.escrowHolds, undefined, 'the legacy internal escrow store must not exist');
 
   const retiredPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', '123456');
   assert.equal(retiredPinResult.success, false);
@@ -634,7 +634,7 @@ test('27. Dynamic Affiliate Referral Commissions & provider-led payment boundary
   const release = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_john');
   assert.equal(release.success, false);
   assert.equal(release.status, 'PROVIDER_LED_PAYMENT_REQUIRED');
-  assert.equal(sessionEngine.p2pEngine.escrowHolds.size, 0);
+  assert.equal(sessionEngine.p2pEngine.escrowHolds, undefined);
 
   const response = await sessionEngine.handleIncomingMessage('buyer_john', 'Release escrow now');
   assert.doesNotMatch(response.text, /Escrow Funds Released|released .* to seller/i);
