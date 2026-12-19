@@ -248,6 +248,30 @@ export function createMarketplaceTransactionStore(db, {
       } catch { return fail('MARKETPLACE_CHAT_PURGE_FAILED'); }
     },
 
+    async recordTradeSafeCallback({ providerTransactionId, reference = null, state, updatedAt = null, allocations = [] } = {}) {
+      const providerId = clean(providerTransactionId,128);
+      const providerReference = clean(reference,128);
+      const normalizedState = clean(state,60).toUpperCase();
+      if (!providerId || !/^[A-Z0-9_]{2,60}$/.test(normalizedState)) {
+        return fail('MARKETPLACE_TRADESAFE_CALLBACK_INVALID');
+      }
+      try {
+        const row = await db.prepare(`SELECT transaction_id FROM marketplace_transactions
+          WHERE tradesafe_transaction_id=? OR (? <> '' AND tradesafe_reference=?)
+          LIMIT 1`).bind(providerId,providerReference,providerReference).first();
+        if (!row) return fail('MARKETPLACE_TRADESAFE_TRANSACTION_NOT_FOUND');
+        const eventTime = clean(updatedAt,80) || 'unknown';
+        const providerEventId = ('tradesafe:' + providerId + ':' + normalizedState + ':' + eventTime).slice(0,240);
+        return this.recordProviderEvent({
+          transactionId:row.transaction_id,
+          providerEventId,
+          eventType:normalizedState,
+          details:{ providerTransactionId:providerId, reference:providerReference || null,
+            state:normalizedState, updatedAt:eventTime, allocations:Array.isArray(allocations) ? allocations.slice(0,30) : [] }
+        });
+      } catch { return fail('MARKETPLACE_TRADESAFE_CALLBACK_PROCESSING_FAILED'); }
+    },
+
     async recordProviderEvent({ transactionId, providerEventId, eventType, details = {} } = {}) {
       if (typeof transactionId !== 'string' || typeof providerEventId !== 'string' ||
           !providerEventId.trim() || !/^[A-Z0-9_]{2,60}$/.test(String(eventType || ''))) {
