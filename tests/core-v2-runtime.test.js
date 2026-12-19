@@ -516,3 +516,24 @@ test('Core runtime rejects a project service without all trusted read methods an
     env, projectService, capabilityAdapters: { 'work.project-management': injected }
   }), /Supply projectService or a project capability adapter, not both/);
 });
+
+
+test('Core 2.0 composes the configured Stitch payment connector behind its approval gateway', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: {
+      DB: db,
+      AI: { async run() { return { response: '{}' }; } },
+      EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456',
+      STITCH_CLIENT_ID: 'stitch-client',
+      STITCH_CLIENT_SECRET: 'stitch-secret',
+      STITCH_MERCHANT_ID: 'stitch-merchant'
+    }
+  });
+  assert.deepEqual(runtime.executionRegistry.list().find(item => item.provider === 'stitch-payshap'), {
+    provider: 'stitch-payshap',
+    domains: ['commerce']
+  });
+  assert.equal(typeof runtime.prepareAction, 'function');
+  assert.equal(typeof runtime.executeAction, 'function');
+});
