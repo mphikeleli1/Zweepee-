@@ -27,7 +27,7 @@ The WhatsApp session now recognises commands for opening records, recording acti
 - `record rent R8500` or `record purchase R120` — save an entry as **USER REPORTED**. It is not proof of payment.
 - `my financial history` — totals and recent entries, separated by evidence label. It is not a credit score.
 - `correct record RECORD_ID description corrected details` — correct an entry without silently changing its evidence label.
-- `export my records` — return a text export in WhatsApp.
+- `export my records` — return a text export of up to the latest 200 entries in WhatsApp.
 - `stop remembering me` — pause future activity recording; existing entries remain.
 - `delete all my records` — request deletion, followed by exact confirmation.
 - `CANCEL` — cancel a pending PIN or records-deletion step.
