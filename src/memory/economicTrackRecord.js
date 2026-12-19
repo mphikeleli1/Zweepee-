@@ -19,8 +19,8 @@ export function normaliseEconomicEvent(input, { now = Date.now() } = {}) {
   const amountMinor = input.amountMinor;
   const occurredAt = input.occurredAt;
   if (!EVENT_TYPES.has(eventType) || !SOURCE_TYPES.has(sourceType) ||
-      !/^[A-Z]{3}$/.test(currency) || !Number.isSafeInteger(amountMinor) ||
-      amountMinor < 0 || amountMinor > 9_000_000_000_000 ||
+      !/^[A-Z]{3}$/.test(currency) || !(amountMinor === null || amountMinor === undefined || Number.isSafeInteger(amountMinor)) ||
+      (amountMinor !== null && amountMinor !== undefined && (amountMinor < 0 || amountMinor > 9_000_000_000_000)) ||
       !validDate(occurredAt) || occurredAt > now + 24 * 60 * 60 * 1000) {
     return { ok: false, code: 'EVENT_INVALID' };
   }
@@ -39,7 +39,7 @@ export function normaliseEconomicEvent(input, { now = Date.now() } = {}) {
   return {
     ok: true,
     event: {
-      eventType, amountMinor, currency, occurredAt,
+      eventType, amountMinor: amountMinor === undefined ? null : amountMinor, currency, occurredAt,
       counterparty: clean(input.counterparty).slice(0, 120) || null,
       dueAt, paidAt, evidenceStatus,
       sourceType,
@@ -49,7 +49,7 @@ export function normaliseEconomicEvent(input, { now = Date.now() } = {}) {
 }
 
 function formatAmount(amountMinor, currency) {
-  return currency + ' ' + (amountMinor / 100).toFixed(2);
+  return amountMinor === null ? 'amount not provided' : currency + ' ' + (amountMinor / 100).toFixed(2);
 }
 
 function eventStatement(event) {
@@ -122,7 +122,9 @@ export function buildEconomicEvidenceProfile(memories = []) {
     if (!monthsByType[event.eventType]) monthsByType[event.eventType] = new Set();
     monthsByType[event.eventType].add(month);
     const key = event.eventType + ':' + event.currency;
-    totalsByTypeAndCurrency[key] = (totalsByTypeAndCurrency[key] || 0) + event.amountMinor;
+    if (Number.isSafeInteger(event.amountMinor)) {
+      totalsByTypeAndCurrency[key] = (totalsByTypeAndCurrency[key] || 0) + event.amountMinor;
+    }
     if (event.evidenceStatus === 'PROVIDER_CONFIRMED') providerConfirmedCount++;
     if (event.evidenceStatus === 'USER_DECLARED') userDeclaredCount++;
     if (event.evidenceStatus === 'PROVIDER_CONFIRMED' &&
