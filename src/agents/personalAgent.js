@@ -150,13 +150,21 @@ export class UserPassportDO {
             this.env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) {
           return new Response(JSON.stringify({ success: false, code: 'VAULT_ENCRYPTION_UNAVAILABLE' }), { status: 503 });
         }
-        setup = { step: 'CREATE_PIN', expiresAt: now + 10 * 60 * 1000 };
+        setup = { step: 'CONSENT', expiresAt: now + 10 * 60 * 1000 };
         await this.state.storage.put('vault_setup', setup);
         return jsonNoStore({ success: true, step: 'CREATE_PIN' });
       }
       if (!setup || Number(setup.expiresAt) <= now) {
         await this.state.storage.delete('vault_setup');
         return new Response(JSON.stringify({ success: false, code: 'SETUP_EXPIRED' }), { status: 409 });
+      }
+      if (body.action === 'accept_memory_consent' || body.action === 'decline_memory_consent') {
+        if (setup.step !== 'CONSENT') {
+          return new Response(JSON.stringify({ success: false, code: 'CONSENT_STEP_NOT_ACTIVE' }), { status: 409 });
+        }
+        setup = { ...setup, step: 'CREATE_PIN', memoryConsent: body.action === 'accept_memory_consent' };
+        await this.state.storage.put('vault_setup', setup);
+        return jsonNoStore({ success: true, step: 'CREATE_PIN', memoryEnabled: setup.memoryConsent });
       }
       if (body.action === 'create_pin') {
         if (setup.step !== 'CREATE_PIN' || !/^\d{6}$/.test(String(body.pin || ''))) {
@@ -185,18 +193,20 @@ export class UserPassportDO {
         if (!/^\d{8,15}$/.test(ownerId) || !this.env?.DB?.prepare) {
           return new Response(JSON.stringify({ success: false, code: 'MEMORY_OWNER_OR_DATABASE_REQUIRED' }), { status: 503 });
         }
-        try {
-          const memoryStore = createPersonalMemoryStore({
-            db: this.env.DB,
-            encryptionSecret: this.env.EXECUTION_DATA_ENCRYPTION_KEY
-          });
-          const consent = await memoryStore.grantConsent(ownerId);
-          if (!consent.ok) {
-            return new Response(JSON.stringify({ success: false, code: 'PERSONAL_MEMORY_CONSENT_FAILED' }), { status: 503 });
+        if (setup.memoryConsent === true) {
+          try {
+            const memoryStore = createPersonalMemoryStore({
+              db: this.env.DB,
+              encryptionSecret: this.env.EXECUTION_DATA_ENCRYPTION_KEY
+            });
+            const consent = await memoryStore.grantConsent(ownerId);
+            if (!consent.ok) {
+              return new Response(JSON.stringify({ success: false, code: 'PERSONAL_MEMORY_CONSENT_FAILED' }), { status: 503 });
+            }
+          } catch (memoryError) {
+            console.error('[personal-vault] memory activation failed:', memoryError?.message || 'unknown');
+            return new Response(JSON.stringify({ success: false, code: 'PERSONAL_MEMORY_ACTIVATION_FAILED' }), { status: 503 });
           }
-        } catch (memoryError) {
-          console.error('[personal-vault] memory activation failed:', memoryError?.message || 'unknown');
-          return new Response(JSON.stringify({ success: false, code: 'PERSONAL_MEMORY_ACTIVATION_FAILED' }), { status: 503 });
         }
         await this.state.storage.put('vault_security', {
           pinSalt: setup.pendingSalt,
@@ -206,9 +216,9 @@ export class UserPassportDO {
           createdAt: now,
           version: 1
         });
-        const categories = Object.fromEntries(VAULT_MEMORY_CATEGORIES.map((category) => [category, true]));
+        const categories = Object.fromEntries(VAULT_MEMORY_CATEGORIES.map((category) => [category, setup.memoryConsent === true]));
         await this.state.storage.put('vault_settings', {
-          enabled: true,
+          enabled: setup.memoryConsent === true,
           categories,
           createdAt: now,
           updatedAt: now,
@@ -216,7 +226,7 @@ export class UserPassportDO {
         });
         await this.state.storage.delete('vault_setup');
         await this.state.storage.put('vault_last_unlocked_at', now);
-        return jsonNoStore({ success: true, enabled: true, categories });
+        return jsonNoStore({ success: true, enabled: setup.memoryConsent === true, memoryConsent: setup.memoryConsent === true, categories });
       }
       return new Response(JSON.stringify({ success: false, code: 'UNKNOWN_SETUP_ACTION' }), { status: 400 });
     }
