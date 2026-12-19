@@ -5669,7 +5669,7 @@ export class WhatsAppSessionEngine {
       session.marketplaceManageListingId = value;
       session.step = 'AWAITING_P2P_LISTING_STATUS';
       await this.saveSession(waId, session);
-      return { text: 'What should happen to this listing? Reply SOLD, WITHDRAWN, or ACTIVE to republish it.' };
+      return { text: 'What should happen to this listing? Reply SOLD, WITHDRAWN, ACTIVE to republish it, or PROMOTE for paid visibility.' };
     }
 
     if (session.step === 'AWAITING_P2P_LISTING_STATUS') {
