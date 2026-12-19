@@ -477,8 +477,8 @@ test('Core runtime registers only the read-only project intents when a trusted p
   const capability = runtime.capabilityRegistry.getByIntent('PROJECT_MANAGEMENT');
   assert.equal(capability.availability, 'PREPARATION_ONLY');
   assert.deepEqual(capability.supportedIntents, ['PROJECT_MANAGEMENT', 'PROJECT_REMINDER_STATUS']);
-  assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_LINK').availability, 'DISABLED');
-  assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_UNLINK').availability, 'DISABLED');
+  assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_LINK').supportedIntents.includes('WHATSAPP_ACCOUNT_LINK'), false);
+  assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_UNLINK').supportedIntents.includes('WHATSAPP_ACCOUNT_UNLINK'), false);
 });
 
 test('Core runtime rejects a project service without all trusted read methods and rejects duplicate adapter composition', () => {
