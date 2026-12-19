@@ -19,13 +19,18 @@ const read = async relative => {
 const count = (source, pattern) => [...source.matchAll(pattern)].length;
 
 export async function collectCore3BoundaryAudit() {
-  const [worker, session, round2, regression, router, core3] = await Promise.all([
+  const [worker, session, round2, regression, router, core3, runtime, d1Store, journeyStore, executor, manifest] = await Promise.all([
     read("src/worker.js"),
     read("src/whatsapp/sessionEngine.js"),
     read("src/whatsapp/round2Handlers.js"),
     read("src/whatsapp/regressionHandlers.js"),
     read("src/lib/router.js"),
-    read("src/core3/orchestrator.js")
+    read("src/core3/orchestrator.js"),
+    read("src/core3/runtime.js"),
+    read("src/core3/d1Store.js"),
+    read("src/core3/d1JourneyStore.js"),
+    read("src/core3/executor.js"),
+    read("src/core3/intentManifest.js")
   ]);
 
   const requiredCore3Markers = {
@@ -37,7 +42,17 @@ export async function collectCore3BoundaryAudit() {
     core3RequiresClaimOwnership: core3.includes("claims.assertOwned(event)"),
     core3RequiresCapabilityAuthorization: core3.includes("capability.authorize"),
     core3RequiresPolicyDecision: core3.includes("capability.policy"),
-    core3PersistsWholePlanBeforeExecution: core3.includes("store.savePlan(event")
+    core3PersistsWholePlanBeforeExecution: core3.includes("store.savePlan(event"),
+    runtimeRequiresCompleteIntentCoverage: runtime.includes("assertCore3CapabilityCoverage(registry)"),
+    runtimeUsesProductionEncryptionKey: runtime.includes("env.EXECUTION_DATA_ENCRYPTION_KEY"),
+    d1EncryptsDurablePlans: d1Store.includes("encryptInboundPayload(durablePlan, encryptionSecret)"),
+    d1BindsApprovalToTaskHash: d1Store.includes("a.task_hash=?"),
+    d1UsesFencedOperationLeases: d1Store.includes("lease_expires_at>?"),
+    d1RebuildsOperationRequestFromSealedTask: d1Store.includes("CORE3_OPERATION_REQUEST_MUST_COME_FROM_SEALED_TASK"),
+    journeyUsesVersionCompareAndSwap: journeyStore.includes("expectedVersion") && journeyStore.includes("CORE3_JOURNEY_CONCURRENT_ADVANCE"),
+    executorPinsCapabilityVersion: executor.includes("capability.version !== operation.capabilityVersion"),
+    executorNeverInterpretsMessages: !executor.includes("interpretInboundMessage"),
+    manifestMapsAllCanonicalIntents: manifest.includes("validateCore3IntentManifest")
   };
 
   const legacyPhraseCounts = {
