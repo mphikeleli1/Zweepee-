@@ -16,7 +16,7 @@ const isInteger = Number.isInteger;
 const VALIDATED_ENVELOPES = new WeakSet();
 const PERSONAL_MEMORY_CATEGORIES = new Set([
   'HOME', 'PURCHASE', 'CAREER', 'EDUCATION', 'BUSINESS', 'TRAVEL',
-  'PREFERENCE', 'GOAL', 'FAMILY'
+  'PREFERENCE', 'GOAL', 'FAMILY', 'ECONOMIC_ACTIVITY'
 ]);
 const PERSONAL_MEMORY_SELF_SUBJECTS = new Set([
   'i', "i'm", "i’m", "i've", "i’ve", 'me', 'my', 'mine', 'myself',
