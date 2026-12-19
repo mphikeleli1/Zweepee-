@@ -1037,7 +1037,7 @@ const worker = {
     }
 
     if (path === '/api/v25/admin/pricing/config' && ['GET','PUT'].includes(method)) {
-      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) {
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
