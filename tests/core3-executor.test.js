@@ -21,7 +21,7 @@ function setup({ capability = descriptor(), operation = {}, claim = {}, execute,
   const calls = [];
   const store = {
     listPreparedOperations:async()=>[],
-    promoteExpiredExecutionLeases:async()=>{calls.push("promote-expired");return {promoted:2};},
+    promoteExpiredExecutionLeases:async scope=>{calls.push("promote-expired:"+scope.actorId);return {promoted:2};},
     listRecoveryRequiredOperations:async()=>recoveryPending,
     reconcileCompletedOperation:async()=>{calls.push("reconciled-completed");return {status:"COMPLETED"};},
     requeueOperationAfterConfirmedNoEffect:async()=>{calls.push("requeued");return {status:"PREPARED"};},
@@ -96,7 +96,7 @@ test("Core 3 leaves unknown provider outcomes in recovery without retrying",asyn
     capability:{reconcile:async()=>({status:"UNKNOWN"})},
     execute:async()=>{executed=true;return {ok:true};}
   });
-  const result=await executor.reconcilePending(5);
+  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
   assert.equal(result.scanned,1);
   assert.equal(result.results[0].status,"RECOVERY_REQUIRED");
   assert.equal(executed,false);
@@ -108,7 +108,7 @@ test("Core 3 marks an operation completed only after the provider confirms it",a
     recoveryPending:[identity],
     capability:{reconcile:async()=>({status:"COMPLETED",result:{ok:true,receipt:"R-1"}})}
   });
-  const result=await executor.reconcilePending(5);
+  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
   assert.equal(result.results[0].status,"COMPLETED");
   assert.ok(calls.includes("reconciled-completed"));
   assert.ok(!calls.includes("claim"));
@@ -120,7 +120,7 @@ test("Core 3 requeues only when the provider confirms no side effect occurred",a
     recoveryPending:[identity],
     capability:{reconcile:async()=>({status:"NOT_EXECUTED",noSideEffectConfirmed:true})}
   });
-  const result=await executor.reconcilePending(5);
+  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
   assert.equal(result.results[0].status,"PREPARED");
   assert.ok(calls.includes("requeued"));
   assert.ok(!calls.includes("claim"));
@@ -128,7 +128,7 @@ test("Core 3 requeues only when the provider confirms no side effect occurred",a
 
 test("Core 3 recovery dispatcher leaves unknown provider outcomes in recovery",async()=>{
   const {executor}=setup();
-  const result=await executor.reconcilePending(5);
+  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
   assert.equal(result.scanned,0);
   assert.deepEqual(result.results,[]);
 });
@@ -138,6 +138,7 @@ test("Core 3 requeues only after the capability positively confirms no provider 
   let requeued=0;
   const store={
     listPreparedOperations:async()=>[],
+    promoteExpiredExecutionLeases:async()=>({promoted:0}),
     listRecoveryRequiredOperations:async()=>[identity],
     loadOperation:async()=>({operationId:"op-1",operationKey:identity.operationKey,
       capabilityId:"orders.create",capabilityVersion:"1.2.3",taskHash:"b".repeat(64),
@@ -154,14 +155,19 @@ test("Core 3 requeues only after the capability positively confirms no provider 
   });
   const registry=new Core3CapabilityRegistry([capability]);
   const executor=createCore3Executor({registry,store});
-  const result=await executor.reconcilePending(5);
+  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
   assert.equal(result.results[0].status,"PREPARED");
   assert.equal(requeued,1);
 });
 
+test("Core 3 recovery refuses an unscoped global lease promotion",async()=>{
+  const {executor}=setup();
+  await assert.rejects(()=>executor.reconcilePending(5),/ACTOR_SCOPE_INVALID/);
+});
+
 test("Core 3 recovery promotes crashed expired leases before scanning recoverable operations",async()=>{
   const {executor,calls}=setup();
-  const result=await executor.reconcilePending(5);
+  const result=await executor.reconcilePending(5,{actorId:"actor-1"});
   assert.equal(result.promotedExpiredLeases,2);
-  assert.deepEqual(calls,["promote-expired"]);
+  assert.deepEqual(calls,["promote-expired:actor-1"]);
 });
