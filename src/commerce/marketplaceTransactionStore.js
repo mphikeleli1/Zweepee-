@@ -232,6 +232,24 @@ export function createMarketplaceTransactionStore(db, {
       } catch { return fail('MARKETPLACE_COURIER_QUOTE_SAVE_FAILED'); }
     },
 
+    async getDealByInboundEvent({ buyerActorId, inboundEventId } = {}) {
+      if (!validActor(buyerActorId) || typeof inboundEventId !== 'string' ||
+          !inboundEventId.trim() || inboundEventId.length > 200) {
+        return fail('MARKETPLACE_DEAL_IDEMPOTENCY_KEY_INVALID');
+      }
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT transaction_id,status,tradesafe_payment_url,chat_expires_at
+          FROM marketplace_transactions WHERE buyer_hash=? AND inbound_event_id=? LIMIT 1`)
+          .bind(buyerHash,inboundEventId).first();
+        if (!row) return fail('MARKETPLACE_DEAL_NOT_FOUND');
+        const chat = await db.prepare('SELECT chat_id FROM marketplace_transaction_chats WHERE transaction_id=?')
+          .bind(row.transaction_id).first();
+        return {ok:true,transactionId:row.transaction_id,chatId:chat?.chat_id || null,
+          status:row.status,paymentUrl:row.tradesafe_payment_url,chatExpiresAt:row.chat_expires_at,replay:true};
+      } catch { return fail('MARKETPLACE_DEAL_IDEMPOTENCY_LOOKUP_FAILED'); }
+    },
+
     async getTradeSafeDealPreparation({ listingId, buyerActorId, salePriceCents, quoteId } = {}) {
       if (!validActor(buyerActorId) || typeof listingId !== 'string' ||
           !validMoney(salePriceCents) || typeof quoteId !== 'string') {
