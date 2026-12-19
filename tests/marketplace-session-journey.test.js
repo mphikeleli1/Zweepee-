@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const [session,worker,dealService,fulfillment] = await Promise.all([
+  readFile(new URL('../src/whatsapp/sessionEngine.js',import.meta.url),'utf8'),
+  readFile(new URL('../src/worker.js',import.meta.url),'utf8'),
+  readFile(new URL('../src/commerce/marketplaceDealService.js',import.meta.url),'utf8'),
+  readFile(new URL('../src/commerce/marketplaceFulfillmentService.js',import.meta.url),'utf8')
+]);
+
+test('buyer purchase journey requires TradeSafe setup, live insured courier quote and explicit payment approval', () => {
+  assert.match(session,/continueMarketplaceBuyerSetup\(/);
+  assert.match(session,/getMarketplaceLiveQuotes|marketplaceFulfillment\.quoteDelivery/);
+  assert.match(session,/marketplaceDeals\.createDeal\(/);
+  assert.match(session,/AWAITING_P2P_BUYER_PAYMENT_APPROVAL/);
+  assert.match(session,/decision==='PAY'/);
+  assert.match(session,/decision==='CANCEL'/);
+});
+
+test('seller and buyer use temporary transaction-specific chat with contact blocking', () => {
+  assert.match(session,/^CHAT/);
+  assert.match(session,/AWAITING_P2P_TRANSACTION_CHAT/);
+  assert.match(session,/appendChatMessage\(/);
+  assert.match(session,/END CHAT/);
+  assert.match(session,/MARKETPLACE_CONTACT_DETAILS_BLOCKED/);
+});
+
+test('TradeSafe funding callback automatically books the previously approved courier quote', () => {
+  assert.match(worker,/result\.transactionId/);
+  assert.match(worker,/systemAuthorized:true/);
+  assert.match(worker,/fulfillment\.bookDelivery/);
+  assert.match(dealService,/feeType:'FIXED'/);
+});
+
+test('buyer inspection acceptance and disputes are sent to TradeSafe, never settled by mrAI', () => {
+  assert.match(session,/marketplaceFulfillment\.acceptDelivery/);
+  assert.match(session,/marketplaceFulfillment\.disputeDelivery/);
+  assert.match(fulfillment,/tradeSafe\.acceptAllocationDelivery/);
+  assert.match(fulfillment,/tradeSafe\.disputeAllocationDelivery/);
+  assert.doesNotMatch(fulfillment,/UPDATE marketplace_transactions SET status='COMPLETED'/);
+});
