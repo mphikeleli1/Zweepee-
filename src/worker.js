@@ -2147,7 +2147,7 @@ const worker = {
         // invalid result. Never let an older phrase/session handler consume a new
         // natural-language request merely because the AI front door failed.
         // No session or business state has been mutated at this point.
-        if (!buttonPayload && !locationObj && coreInterpretationInput.length > 0 && frontDoorAiFailure) {
+        if (coreInterpretationInput.length > 0 && frontDoorAiFailure) {
           await transportAdapter.sendMessage(sender, {
             text: 'I could not reliably understand that request just now. Nothing has been started or changed. Please try again in a moment.'
           });
