@@ -12,6 +12,7 @@ function descriptor(overrides = {}) {
     policy:async()=>({allowed:true}),
     prepare:async()=>({ok:true,payload:{orderId:"order-1"}}),
     execute:async()=>({ok:true,providerReference:"provider-1"}),
+    reconcile:async()=>({status:"UNKNOWN"}),
     ...overrides
   };
 }
