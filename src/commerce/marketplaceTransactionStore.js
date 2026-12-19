@@ -528,7 +528,7 @@ export function createMarketplaceTransactionStore(db, {
         const record = await unseal(row.record_json,encryptionSecret,'marketplace:transaction:'+transactionId);
         if (!record) return fail('MARKETPLACE_TRANSACTION_DECRYPTION_FAILED');
         return { ok:true, transaction:{ transactionId:row.transaction_id,status:row.status,
-          tradesafeTransactionId:row.tradesafe_transaction_id,record } };
+          tradesafeTransactionId:row.tradesafe_transaction_id,courierQuoteId:row.courier_quote_id,record } };
       } catch { return fail('MARKETPLACE_TRANSACTION_READ_FAILED'); }
     },
 
@@ -712,7 +712,7 @@ export function createMarketplaceTransactionStore(db, {
         const effectiveState = ['FUNDS_RELEASED','REFUNDED','CANCELLED','DISPUTED'].includes(normalizedState)
           ? normalizedState : (allocationState || normalizedState);
         const providerEventId = ('tradesafe:' + providerId + ':' + effectiveState + ':' + eventTime).slice(0,240);
-        return this.recordProviderEvent({
+        const recorded = await this.recordProviderEvent({
           transactionId:row.transaction_id,
           providerEventId,
           eventType:effectiveState,
@@ -720,6 +720,7 @@ export function createMarketplaceTransactionStore(db, {
             state:normalizedState, effectiveState, updatedAt:eventTime,
             allocations:Array.isArray(allocations) ? allocations.slice(0,30) : [] }
         });
+        return recorded.ok ? { ...recorded,transactionId:row.transaction_id } : recorded;
       } catch { return fail('MARKETPLACE_TRADESAFE_CALLBACK_PROCESSING_FAILED'); }
     },
 
