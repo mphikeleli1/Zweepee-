@@ -586,7 +586,7 @@ const worker = {
 
     // One-time, same-origin TradeSafe identity capture. Raw personal/banking
     // data is forwarded to TradeSafe and is never written to mrAI storage.
-    const tradeSafeOnboardingMatch = path.match(/^\\/marketplace\\/tradesafe\\/onboard\\/([a-f0-9]{64})$/);
+    const tradeSafeOnboardingMatch = path.match(/^\/marketplace\/tradesafe\/onboard\/([a-f0-9]{64})$/);
     if (tradeSafeOnboardingMatch && method === 'GET') {
       if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
           !env?.TRADESAFE_CLIENT_ID || !env?.TRADESAFE_CLIENT_SECRET) {
@@ -602,7 +602,7 @@ const worker = {
         status:410,headers:{'Cache-Control':'no-store'}
       });
       const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
-      const nonce = btoa(String.fromCharCode(...nonceBytes)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+      const nonce = btoa(String.fromCharCode(...nonceBytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
       const html = renderTradeSafeOnboardingPage({
         token:tradeSafeOnboardingMatch[1],role:onboarding.role,sellerType:onboarding.sellerType,nonce
       });
