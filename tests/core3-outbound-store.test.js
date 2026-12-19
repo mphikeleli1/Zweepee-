@@ -85,9 +85,9 @@ test("Core 3 outbound store persists an encrypted reply, claims it once, and rec
   assert.equal(outboundRow.provider_message_id,"provider-msg-1");
 });
 
-test("Core 3 outbound store rejects invalid providers and weak encryption keys",()=>{
+test("Core 3 outbound store rejects invalid providers and weak encryption keys",async()=>{
   const db={prepare(){return {bind(){return this;},run:async()=>({meta:{changes:0}}),first:async()=>null};},batch:async()=>[]};
   assert.throws(()=>createCore3OutboundStore(db,{encryptionSecret:"short",identitySecret}),/CORE3_OUTBOUND_ENCRYPTION_KEY_REQUIRED/);
   const store=createCore3OutboundStore(db,{encryptionSecret,identitySecret});
-  assert.rejects(()=>store.enqueue({provider:"UNKNOWN",eventId:"e",actorId:"a",recipient:"1",message:{text:"hi"}}),/CORE3_OUTBOUND_ENQUEUE_INPUT_INVALID/);
+  await assert.rejects(()=>store.enqueue({provider:"UNKNOWN",eventId:"e",actorId:"a",recipient:"1",message:{text:"hi"}}),/CORE3_OUTBOUND_ENQUEUE_INPUT_INVALID/);
 });
