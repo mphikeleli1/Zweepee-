@@ -56,15 +56,18 @@ function validateRecord(record) {
   if (record.answers != null && !isRecord(record.answers)) throw new Error("CORE3_JOURNEY_ANSWERS_INVALID");
 }
 
-export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Date.now() } = {}) {
+export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret, now = () => Date.now() } = {}) {
   if (!db?.prepare || typeof db.batch !== "function") throw new Error("CORE3_JOURNEY_D1_UNAVAILABLE");
   if (typeof encryptionSecret !== "string" || encryptionSecret.length < 32) {
     throw new Error("CORE3_JOURNEY_ENCRYPTION_KEY_REQUIRED");
   }
+  if (typeof identitySecret !== "string" || identitySecret.length < 32) {
+    throw new Error("CORE3_IDENTITY_HMAC_KEY_REQUIRED");
+  }
 
   async function decodeRow(row, actorId) {
     if (!row) return null;
-    const digest = await actorKey(actorId, encryptionSecret);
+    const digest = await actorKey(actorId,identitySecret);
     if (row.actor_id !== digest || typeof row.journey_json !== "string" ||
         !row.journey_json.startsWith("enc:v1:")) throw new Error("CORE3_JOURNEY_ROW_INVALID");
     const record = await decryptInboundPayload(row.journey_json, encryptionSecret);
@@ -81,7 +84,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Da
 
   async function load(actorId) {
     if (!safeId(actorId)) throw new Error("CORE3_JOURNEY_ACTOR_REQUIRED");
-    const digest = await actorKey(actorId, encryptionSecret);
+    const digest = await actorKey(actorId,identitySecret);
     const row = await db.prepare(`SELECT actor_id,journey_id,task_id,status,version,question_id,journey_json
       FROM core_v3_journeys WHERE actor_id=? AND status='ACTIVE'
       ORDER BY updated_at DESC LIMIT 1`).bind(digest).first();
@@ -100,7 +103,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Da
 
   async function get(actorId, journeyId) {
     if (!safeId(actorId) || !safeId(journeyId)) throw new Error("CORE3_JOURNEY_LOOKUP_INVALID");
-    const digest = await actorKey(actorId, encryptionSecret);
+    const digest = await actorKey(actorId,identitySecret);
     const row = await db.prepare(`SELECT actor_id,journey_id,task_id,status,version,question_id,journey_json
       FROM core_v3_journeys WHERE actor_id=? AND journey_id=? LIMIT 1`)
       .bind(digest,journeyId).first();
@@ -112,7 +115,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Da
     if (record.version !== 1 || !["ACTIVE","PARKED"].includes(record.status)) {
       throw new Error("CORE3_JOURNEY_INITIAL_STATE_INVALID");
     }
-    const digest = await actorKey(record.actorId, encryptionSecret);
+    const digest = await actorKey(record.actorId,identitySecret);
     const encrypted = await encryptInboundPayload(record, encryptionSecret);
     if (typeof encrypted !== "string" || !encrypted.startsWith("enc:v1:")) {
       throw new Error("CORE3_JOURNEY_ENCRYPTION_FAILED");
@@ -148,7 +151,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Da
       updatedAt: timestamp
     };
     validateRecord(next);
-    const digest = await actorKey(actorId, encryptionSecret);
+    const digest = await actorKey(actorId,identitySecret);
     const encrypted = await encryptInboundPayload(next, encryptionSecret);
     if (typeof encrypted !== "string" || !encrypted.startsWith("enc:v1:")) {
       throw new Error("CORE3_JOURNEY_ENCRYPTION_FAILED");
@@ -170,7 +173,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Da
       throw new Error("CORE3_JOURNEY_VERSION_CONFLICT");
     }
     const next = { ...current, status, version: expectedVersion + 1, updatedAt: now() };
-    const digest = await actorKey(actorId, encryptionSecret);
+    const digest = await actorKey(actorId,identitySecret);
     const encrypted = await encryptInboundPayload(next, encryptionSecret);
     if (!encrypted) throw new Error("CORE3_JOURNEY_ENCRYPTION_FAILED");
     const result = await db.prepare(`UPDATE core_v3_journeys
@@ -191,7 +194,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Da
     }
     if (!validQuestion(current.question)) throw new Error("CORE3_PARKED_JOURNEY_QUESTION_INVALID");
     const next = { ...current,status:"ACTIVE",version:expectedVersion+1,updatedAt:now() };
-    const digest = await actorKey(actorId,encryptionSecret);
+    const digest = await actorKey(actorId,identitySecret);
     const encrypted = await encryptInboundPayload(next,encryptionSecret);
     if (!encrypted) throw new Error("CORE3_JOURNEY_ENCRYPTION_FAILED");
     const result = await db.prepare(`UPDATE core_v3_journeys
