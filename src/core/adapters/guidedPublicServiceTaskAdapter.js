@@ -31,7 +31,8 @@ function questionFor(guide, index) {
 function validGuide(guide) {
   return !!guide && Array.isArray(guide.steps) && guide.steps.length > 0 &&
     guide.steps.every((step) => typeof step?.key === 'string' && typeof step?.question === 'string') &&
-    typeof guide.officialUrl === 'string' && guide.officialUrl.startsWith('https://') &&
+    ((guide.providerPending === true && guide.officialUrl === null) ||
+      (typeof guide.officialUrl === 'string' && guide.officialUrl.startsWith('https://'))) &&
     Array.isArray(guide.checklist) && typeof guide.nextStep === 'string';
 }
 
@@ -63,7 +64,8 @@ function preparedReference(guideId, guide, answers, now, adapterId = ADAPTER, pr
     kind: preparationKind,
     adapter: adapterId,
     guideId,
-    officialUrl: suggestedGuide?.officialUrl || guide.officialUrl,
+    officialUrl: suggestedGuide?.officialUrl || guide.officialUrl || null,
+    providerPending: guide.providerPending === true,
     suggestedDestination,
     destinationResolution,
     answers: { ...answers },
