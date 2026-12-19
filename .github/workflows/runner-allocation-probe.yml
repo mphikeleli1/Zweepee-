@@ -1,0 +1,19 @@
+name: Runner allocation probe
+
+on:
+  push:
+    branches:
+      - core2-final-selection-contract-ci
+    paths:
+      - .github/workflows/runner-allocation-probe.yml
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  runner-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm hosted runner starts
+        run: echo "HOSTED_RUNNER_STARTED"
