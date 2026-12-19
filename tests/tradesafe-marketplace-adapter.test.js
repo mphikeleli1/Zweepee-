@@ -93,3 +93,23 @@ test('marketplace listing and deal chat block contact-detail exchange', () => {
   assert.equal(containsMarketplaceContactDetails('https://wa.me/27821234567'),true);
   assert.equal(containsMarketplaceContactDetails('Item is in good condition, minor scratches.'),false);
 });
+
+
+test('TradeSafe transaction reconciliation fetches the authoritative transaction state', async () => {
+  const queries = [];
+  const client = createTradeSafeClient({
+    TRADESAFE_CLIENT_ID:'client-id', TRADESAFE_CLIENT_SECRET:'client-secret', TRADESAFE_ENV:'sandbox'
+  }, { fetchImpl:async (url, options) => {
+    if (url.includes('/oauth/token')) return response({ access_token:'bearer', token_type:'bearer', expires_in:3600 });
+    const query = JSON.parse(options.body).query;
+    queries.push(query);
+    return response({ data:{ transaction:{
+      id:'ts-tx-state', state:'FUNDS_RECEIVED', allocations:[{id:'alloc-1',state:'INITIATED'}],
+      deposits:[{id:'deposit-1',processed:true}]
+    } } });
+  }});
+  const transaction = await client.getTransaction('ts-tx-state');
+  assert.equal(transaction.state,'FUNDS_RECEIVED');
+  assert.match(queries[0],/\{ id title state auxiliaryData/);
+  assert.match(queries[0],/deposits \{ id method value processed paymentLink \}/);
+});
