@@ -91,7 +91,7 @@ The `BUSINESS_HELP` intent is mapped by `src/core/planning/capabilityRegistry.js
 **Not ready for Core-only production cutover.** The interpretation bridge is in production; full Core runtime adoption and capability parity are not.
 
 Required next work:
-1. Implement real deterministic adapters for the 19 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
+1. Implement real deterministic adapters for the 13 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
 2. Complete end-to-end parity for all thirteen registered adapter domains, especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
 3. Implement and test modality adapters for buttons, locations, audio, documents and images while retaining provider event identity, sender fencing, idempotency and recovery.
 4. Reconcile legacy KV, D1, Durable Object, queue and provider state before ownership changes.
@@ -468,7 +468,7 @@ The same evidence rule applies platform-wide to every destination and service fa
 - Added `public.procurement` as its own capability domain and `public.tenders` as a source-backed feature catalogue entry, referencing the existing eTenders declaration, destination catalogue, heavyweight guide and regression suites.
 - Added explicit interpretation guidance to preserve buyer/tender/date/category/supplier facts only when stated or evidenced, and to avoid invented eligibility, returnables, prices, declarations or submission receipts.
 - The Core runtime intentionally has **no tender adapter**. The new capability is therefore `DISABLED` in the runtime and planning fails closed. The existing legacy eTenders guide remains preparation-only behind the current Core interpretation bridge; it is not a Core task-runtime migration or a connected eTenders integration.
-- The canonical schema now contains **53 intents mapped to 26 capability domains**. The default runtime has twelve registered capability domains, including preparation-only adapters for public tenders, Home Affairs/SASSA/SARS/municipal services, legal and health navigation, CIPC, accommodation and FSCA financial-services navigation. Education applications and generic government applications remain unsupported by these adapters; their intents must not be treated as executable merely because they share a capability domain with supported public-service routes. The remaining 13 capability domains stay disabled until their deterministic adapters exist and pass parity tests.
+- The canonical schema now contains **53 intents mapped to 26 capability domains**. The default runtime has thirteen registered capability domains, including preparation-only adapters for public tenders, Home Affairs/SASSA/SARS/municipal services, legal and health navigation, CIPC, accommodation, FSCA financial-services navigation and education applications. Generic government applications remain unsupported by these adapters; they must not be treated as executable merely because they share a capability domain with supported public-service routes. The remaining 13 capability domains stay disabled until their deterministic adapters exist and pass parity tests.
 - This addition does not change the platform-wide rule: one Core ingress and task owner for every service, with capability-specific deterministic adapters and no independent natural-language gates.
 
 ### Tender destination crosswalk correction (18 December 2026)
