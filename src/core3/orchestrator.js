@@ -138,6 +138,11 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
           message: Object.freeze({ ...event.message }),
           journey
         });
+        const health = await capability.health();
+        if (!isRecord(health) || health.ready !== true) {
+          await store.recordClarification(event, { code: health?.code || "CAPABILITY_UNAVAILABLE", taskIndex: index });
+          return { status: "NEEDS_CLARIFICATION", code: health?.code || "CAPABILITY_UNAVAILABLE", taskIndex: index };
+        }
         const authorized = await capability.authorize(capabilityContext);
         if (authorized !== true) {
           await store.recordClarification(event, { code: "ACTOR_NOT_AUTHORIZED", taskIndex: index });
