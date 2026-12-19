@@ -54,6 +54,7 @@ export async function collectCore3BoundaryAudit() {
     runtimeUsesProductionEncryptionKey: runtime.includes("env.EXECUTION_DATA_ENCRYPTION_KEY"),
     d1EncryptsDurablePlans: d1Store.includes("encryptInboundPayload(durablePlan, encryptionSecret)"),
     d1BindsApprovalToTaskHash: d1Store.includes("a.task_hash=?"),
+    d1BindsClaimToEncryptedActor: d1Store.includes("CORE3_INBOUND_ACTOR_BINDING_FAILED"),
     d1UsesFencedOperationLeases: d1Store.includes("lease_expires_at>?"),
     d1RebuildsOperationRequestFromSealedTask: d1Store.includes("CORE3_OPERATION_REQUEST_MUST_COME_FROM_SEALED_TASK"),
     journeyUsesVersionCompareAndSwap: journeyStore.includes("expectedVersion") && journeyStore.includes("CORE3_JOURNEY_CONCURRENT_ADVANCE"),
