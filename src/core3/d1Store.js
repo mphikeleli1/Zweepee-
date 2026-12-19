@@ -8,6 +8,15 @@ function requireDb(db) {
   if (!db?.prepare || typeof db.batch !== "function") throw new Error("CORE3_D1_UNAVAILABLE");
 }
 
+async function actorKey(actorId, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(actorId)));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function requireEvent(event) {
   if (!event || !PROVIDERS.has(event.provider) ||
       typeof event.eventId !== "string" || !event.eventId ||
@@ -50,7 +59,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       GROUP BY p.provider,p.message_id LIMIT 1`)
       .bind(event.provider,event.eventId).first();
     if (!row) return null;
-    if (row.actor_id !== event.actorId) throw new Error("CORE3_PLAN_ACTOR_CONFLICT");
+    if (row.actor_id !== await actorKey(event.actorId, encryptionSecret)) throw new Error("CORE3_PLAN_ACTOR_CONFLICT");
     if (typeof row.plan_json !== "string" || !row.plan_json.startsWith("enc:v1:")) {
       throw new Error("CORE3_PLAN_CIPHERTEXT_INVALID");
     }
@@ -94,6 +103,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_PLAN_CANONICAL_IDENTITY_MISMATCH");
     }
     const createdAt = Number.isSafeInteger(durablePlan.createdAt) ? durablePlan.createdAt : now();
+    const actorDigest = await actorKey(event.actorId, encryptionSecret);
     const encryptedPlan = await encryptInboundPayload(durablePlan, encryptionSecret);
     if (typeof encryptedPlan !== "string" || !encryptedPlan.startsWith("enc:v1:")) {
       throw new Error("CORE3_PLAN_ENCRYPTION_FAILED");
@@ -105,7 +115,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         SELECT ?,?,?,?,'PLANNED',?,?,?
         FROM whatsapp_inbound_events
         WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
-        .bind(event.provider,event.eventId,event.actorId,plan.planHash,encryptedPlan,createdAt,createdAt,
+        .bind(event.provider,event.eventId,actorDigest,plan.planHash,encryptedPlan,createdAt,createdAt,
           event.provider,event.eventId,event.claimToken)
     ];
 
@@ -130,13 +140,13 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
           AND e.status='PROCESSING' AND e.processing_token=?`)
         .bind(event.provider,event.eventId,event.actorId,task.taskId,index,task.capability.id,
           task.capability.version,task.intent,taskHash,encryptedTask,createdAt,createdAt,
-          event.provider,event.eventId,event.actorId,durablePlan.planHash,event.claimToken));
+          event.provider,event.eventId,actorDigest,durablePlan.planHash,event.claimToken));
     }
 
     await db.batch(statements);
     const persisted = await db.prepare(`SELECT plan_hash,actor_id,status FROM core_v3_plans
       WHERE provider=? AND message_id=? LIMIT 1`).bind(event.provider,event.eventId).first();
-    if (persisted?.plan_hash !== durablePlan.planHash || persisted?.actor_id !== event.actorId) {
+    if (persisted?.plan_hash !== durablePlan.planHash || persisted?.actor_id !== actorDigest) {
       throw new Error("CORE3_PLAN_PERSISTENCE_NOT_CONFIRMED");
     }
     const rows = await db.prepare(`SELECT task_id,task_hash,task_order FROM core_v3_plan_tasks
@@ -158,6 +168,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       : "NEEDS_CLARIFICATION";
     if (!OUTCOME_STATUS.has(mapped)) throw new Error("CORE3_INVALID_OUTCOME_STATUS");
     const timestamp = now();
+    const actorDigest = await actorKey(event.actorId, encryptionSecret);
     const encryptedOutcome = await encryptInboundPayload(outcome || {}, encryptionSecret);
     if (typeof encryptedOutcome !== "string" || !encryptedOutcome.startsWith("enc:v1:")) {
       throw new Error("CORE3_OUTCOME_ENCRYPTION_FAILED");
@@ -167,11 +178,11 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       SELECT ?,?,?,?,?,?,?
       FROM whatsapp_inbound_events
       WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
-      .bind(event.provider,event.eventId,event.actorId,mapped,encryptedOutcome,timestamp,timestamp,
+      .bind(event.provider,event.eventId,actorDigest,mapped,encryptedOutcome,timestamp,timestamp,
         event.provider,event.eventId,event.claimToken).run();
     const saved = await db.prepare(`SELECT actor_id,status,outcome_json FROM core_v3_inbound_outcomes
       WHERE provider=? AND message_id=? LIMIT 1`).bind(event.provider,event.eventId).first();
-    if (!saved || saved.actor_id !== event.actorId || saved.status !== mapped ||
+    if (!saved || saved.actor_id !== actorDigest || saved.status !== mapped ||
         typeof saved.outcome_json !== "string" || !saved.outcome_json.startsWith("enc:v1:")) {
       throw new Error("CORE3_OUTCOME_PERSISTENCE_NOT_CONFIRMED");
     }
