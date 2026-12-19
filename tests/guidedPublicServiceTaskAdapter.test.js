@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createGuidedPublicServiceTaskAdapter,
+  resolveGuidedPublicServiceAnswerSchema
+} from '../src/core/adapters/guidedPublicServiceTaskAdapter.js';
+
+function makeTaskStore(task) {
+  let current = structuredClone(task);
+  let failNext = false;
+  return {
+    async get(actorId, taskId) {
+      return actorId === current.actorId && taskId === current.taskId
+        ? structuredClone(current) : null;
+    },
+    async compareAndSwap(actorId, taskId, version, status, next) {
+      if (failNext) { failNext = false; return false; }
+      if (actorId !== current.actorId || taskId !== current.taskId ||
+          version !== current.version || status !== current.status) return false;
+      current = structuredClone(next);
+      return true;
+    },
+    current: () => structuredClone(current),
+    failNextWrite: () => { failNext = true; }
+  };
+}
+
+function makeJourneyStore() {
+  const records = new Map();
+  return {
+    async insert(record) {
+      const key = record.actorId + ':' + record.journeyId;
+      if (records.has(key)) return false;
+      records.set(key, structuredClone(record));
+      return true;
+    },
+    async get(actorId, journeyId) {
+      const record = records.get(actorId + ':' + journeyId);
+      return record ? structuredClone(record) : null;
+    },
+    async compareAndSwap(actorId, journeyId, version, next) {
+      const key = actorId + ':' + journeyId;
+      const current = records.get(key);
+      if (!current || current.version !== version) return false;
+      records.set(key, structuredClone(next));
+      return true;
+    }
+  };
+}
+
+function tenderTask() {
+  return {
+    actorId: 'wa:+27000000000',
+    taskId: 'tender-task-1',
+    intent: 'PUBLIC_TENDERS',
+    capabilityId: 'public.procurement',
+    status: 'PLANNED',
+    version: 1,
+    entities: []
+  };
+}
+
+test('public procurement adapter gathers tender requirements one question at a time and prepares only', async () => {
+  const task = tenderTask();
+  const taskStore = makeTaskStore(task);
+  const journeyStore = makeJourneyStore();
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'public.procurement',
+    intentGuideMap: { PUBLIC_TENDERS: 'TENDERS' }
+  });
+
+  const started = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  assert.equal(started.ok, true);
+  assert.equal(started.outcome, 'PUBLIC_SERVICE_INFORMATION_REQUIRED');
+  assert.equal(started.task.status, 'WAITING_FOR_USER_INPUT');
+  assert.match(started.journey.currentQuestion.text, /goods or services/);
+  assert.equal(started.journey.data.stepIndex, 0);
+  assert.equal(resolveGuidedPublicServiceAnswerSchema(started.journey).validate('Office stationery'), true);
+
+  const answers = [
+    'Office stationery and cleaning supplies',
+    'Gauteng',
+    'Yes',
+    'I am looking for suitable opportunities'
+  ];
+  let journey = started.journey;
+  for (let index = 0; index < answers.length; index++) {
+    const advanced = await adapter.advance({
+      actorId: task.actorId, journey, answer: answers[index],
+      inboundEventId: 'GREEN_API:tender-answer-' + index, now: 2000 + index
+    });
+    assert.equal(advanced.ok, true);
+    if (index < answers.length - 1) {
+      assert.equal(advanced.outcome, 'PUBLIC_SERVICE_INFORMATION_REQUIRED');
+      assert.equal(advanced.task.status, 'WAITING_FOR_USER_INPUT');
+      assert.ok(advanced.journey.currentQuestion);
+      journey = advanced.journey;
+    } else {
+      assert.equal(advanced.outcome, 'PUBLIC_SERVICE_PREPARATION_READY');
+      assert.equal(advanced.task.status, 'PREPARED');
+      assert.equal(advanced.preparation.kind, 'GUIDED_PUBLIC_SERVICE_PREPARATION');
+      assert.equal(advanced.preparation.guideId, 'TENDERS');
+      assert.equal(advanced.preparation.officialUrl, 'https://www.etenders.gov.za/');
+      assert.equal(advanced.preparation.answers.category, answers[0]);
+      assert.equal(advanced.preparation.answers.province, answers[1]);
+      assert.equal(advanced.preparation.preparationOnly, true);
+      assert.equal(advanced.preparation.externalSubmissionEnabled, false);
+      assert.equal(advanced.preparation.professionalAdviceProvided, false);
+    }
+  }
+});
+
+test('public-service adapter reconciles a completed journey if task preparation write fails', async () => {
+  const task = tenderTask();
+  const taskStore = makeTaskStore(task);
+  const journeyStore = makeJourneyStore();
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'public.procurement',
+    intentGuideMap: { PUBLIC_TENDERS: 'TENDERS' }
+  });
+  const started = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  let journey = started.journey;
+  const answers = ['Agricultural equipment', 'Limpopo', 'Not yet', 'Find opportunities'];
+  for (let index = 0; index < answers.length - 1; index++) {
+    const result = await adapter.advance({
+      actorId: task.actorId, journey, answer: answers[index],
+      inboundEventId: 'GREEN_API:recover-' + index, now: 2000 + index
+    });
+    assert.equal(result.ok, true);
+    journey = result.journey;
+  }
+  taskStore.failNextWrite();
+  const final = await adapter.advance({
+    actorId: task.actorId, journey, answer: answers[3],
+    inboundEventId: 'GREEN_API:recover-final', now: 3000
+  });
+  assert.equal(final.ok, false);
+  assert.equal(final.code, 'PUBLIC_SERVICE_PREPARATION_STATE_SYNC_PENDING');
+  assert.equal(taskStore.current().status, 'WAITING_FOR_USER_INPUT');
+
+  const recovered = await adapter.reconcile({
+    actorId: task.actorId, journeyId: journey.journeyId, now: 4000
+  });
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.task.status, 'PREPARED');
+  assert.equal(recovered.preparation.externalSubmissionEnabled, false);
+  assert.equal((await journeyStore.get(task.actorId, journey.journeyId)).status, 'COMPLETED');
+});
+
+test('public-service adapter rejects cross-capability and unsupported task execution', async () => {
+  const task = tenderTask();
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore: makeTaskStore(task), journeyStore: makeJourneyStore(),
+    capabilityId: 'public.procurement', intentGuideMap: { PUBLIC_TENDERS: 'TENDERS' }
+  });
+  const rejected = await adapter.start({
+    actorId: task.actorId,
+    task: { ...task, intent: 'NSFAS', capabilityId: 'public.procurement' }
+  });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.code, 'INVALID_GUIDED_PUBLIC_SERVICE_TASK');
+});
