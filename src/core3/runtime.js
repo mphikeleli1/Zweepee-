@@ -68,10 +68,13 @@ export function createCore3Runtime({
   });
 
   async function handleInboundEnvelope(envelope, {
-    now, validatedInterpretation = null, legacyJourneyContextPresent = false
+    now, validatedInterpretation = null, legacyJourneyContextPresent = null
   } = {}) {
     const valid = validateEnvelope(envelope);
     if (!valid.ok) return valid;
+    if (typeof legacyJourneyContextPresent !== 'boolean') {
+      return fail('CORE3_LEGACY_JOURNEY_CONTEXT_REQUIRED');
+    }
     if (envelope.provider !== identity.provider ||
         envelope.eventId !== identity.eventId ||
         envelope.actorId !== identity.actorId) {
@@ -103,6 +106,8 @@ export function createCore3Runtime({
     prepareAction: core.prepareAction,
     executeAction: core.executeAction,
     inspectLegacyState: core.inspectLegacyState,
-    inspectLegacyFoodState: core.inspectLegacyFoodState
+    inspectLegacyFoodState: core.inspectLegacyFoodState,
+    executionRegistry: core.executionRegistry,
+    googleOAuth: core.googleOAuth
   });
 }
