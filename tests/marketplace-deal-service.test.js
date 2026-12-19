@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMarketplaceDealService } from '../src/commerce/marketplaceDealService.js';
+
+function setup({createFails=false,agentTokenId='mrai-agent-token'}={}) {
+  const calls=[];
+  const transactionStore={
+    async getDealByInboundEvent(){ return {ok:false,code:'MARKETPLACE_DEAL_NOT_FOUND'}; },
+    async getTradeSafeDealPreparation(){ return {ok:true,
+      listing:{listingId:'MPL-listing1',title:'Laptop',salePriceCents:100000},
+      buyerTokenId:'buyer-token',sellerTokenId:'seller-token',
+      quote:{quoteId:'MPQ-1',providerId:'picup',providerName:'Picup',providerQuoteRef:'q1',
+        basePriceCents:10000,markupCents:2000,customerPriceCents:12000,expiresAt:Date.now()+60000}
+    }; },
+    async reserveListingForDeal(input){ calls.push(['reserve',input]); return {ok:true}; },
+    async releaseListingReservation(input){ calls.push(['release',input]); return {ok:true}; },
+    async recordTradeSafeReservation(input){ calls.push(['providerReference',input]); return {ok:true}; },
+    async createDeal(input){ calls.push(['saveDeal',input]); return {ok:true,transactionId:input.transactionId,status:'AWAITING_PAYMENT'}; }
+  };
+  const tradeSafe={
+    async createTransaction(input){ calls.push(['createTransaction',input]); if(createFails) throw new Error('timeout'); return {id:'ts-transaction-1',reference:'MPT-12345678-1234'}; },
+    async createCheckoutLink(id){ calls.push(['checkout',id]); return 'https://pay-sandbox.tradesafe.dev/checkout/test'; },
+    async getTransaction(id){ calls.push(['getTransaction',id]); return {id,allocations:[{id:'ts-allocation-1',value:1000}]}; }
+  };
+  return {service:createMarketplaceDealService({transactionStore,tradeSafe,agentTokenId}),calls};
+}
+
+const input={
+  listingId:'MPL-listing1',buyerActorId:'whatsapp-buyer',salePriceCents:100000,
+  quoteId:'MPQ-1',inspectionDays:3,transactionId:'MPT-12345678-1234',
+  fulfilmentDetails:{pickupLocation:'Johannesburg',dropoffLocation:'Pretoria',items:[{name:'Laptop'}]},
+  inboundEventId:'inbound-123'
+};
+
+test('marketplace deal creates TradeSafe-only escrow and charges courier price as buyer-funded agent allocation', async () => {
+  const {service,calls}=setup();
+  const result=await service.createDeal(input);
+  assert.equal(result.ok,true);
+  const create=calls.find(call=>call[0]==='createTransaction')[1];
+  assert.equal(create.currency,'ZAR');
+  assert.equal(create.workflow,'STANDARD');
+  assert.equal(create.allocations.create.length,1);
+  assert.equal(create.allocations.create[0].value,1000);
+  assert.deepEqual(create.parties.create.map(p=>p.role),['BUYER','SELLER','AGENT']);
+  const agent=create.parties.create[2];
+  assert.equal(agent.token,'mrai-agent-token');
+  assert.equal(agent.fee,120);
+  assert.equal(agent.feeType,'FIXED');
+  assert.equal(agent.feeAllocation,'BUYER');
+  assert.equal(calls.some(call=>call[0]==='saveDeal' && call[1].tradesafeAllocationId==='ts-allocation-1'),true);
+});
+
+test('marketplace deal requires configured TradeSafe agent token before reserving a listing', async () => {
+  const {service,calls}=setup({agentTokenId:null});
+  const result=await service.createDeal(input);
+  assert.equal(result.code,'TRADESAFE_MARKETPLACE_AGENT_TOKEN_NOT_CONFIGURED');
+  assert.equal(calls.some(call=>call[0]==='reserve'),false);
+});
+
+test('uncertain TradeSafe transaction creation keeps the listing reserved for reconciliation', async () => {
+  const {service,calls}=setup({createFails:true});
+  const result=await service.createDeal(input);
+  assert.equal(result.code,'TRADESAFE_CREATE_OUTCOME_UNCERTAIN');
+  assert.equal(result.listingReserved,true);
+  assert.equal(calls.some(call=>call[0]==='release'),false);
+  assert.equal(calls.some(call=>call[0]==='saveDeal'),false);
+});
