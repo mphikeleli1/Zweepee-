@@ -109,3 +109,21 @@ test('partial erasure is surfaced as partial and never described as complete', a
   assert.equal(notified.outcome, 'ERASURE_PARTIAL');
   assert.equal(jobStore.job, null);
 });
+
+test('expired-job recovery is required before any erasure or notification work', async () => {
+  const jobStore = storeFixture();
+  let eraseCalls = 0;
+  let notifyCalls = 0;
+  jobStore.recoverExpired = async () => ({ ok: false, code: 'ERASURE_RECOVERY_STORE_UNAVAILABLE' });
+  const processor = createAccountErasureJobProcessor({
+    jobStore,
+    async eraseAccount() { eraseCalls += 1; return { success: true, status: 'ERASED' }; },
+    async notify() { notifyCalls += 1; return true; }
+  });
+
+  const result = await processor.runOne({ now: 100 });
+  assert.equal(result.code, 'ERASURE_RECOVERY_STORE_UNAVAILABLE');
+  assert.equal(eraseCalls, 0);
+  assert.equal(notifyCalls, 0);
+  assert.equal(jobStore.job.status, 'PENDING');
+});
