@@ -1572,6 +1572,8 @@ const worker = {
             body: JSON.stringify({
               action: pendingVaultAction.action,
               category: pendingVaultAction.category || undefined,
+              memoryId: pendingVaultAction.memoryId || undefined,
+              confirm: ['export', 'forget', 'forget_all'].includes(pendingVaultAction.action),
               ownerId: String(sender).replace(/[^0-9]/g, ''),
               pin: rawVaultPin,
               limit: 100
@@ -1582,15 +1584,35 @@ const worker = {
           if (result.ok && payload?.success) {
             delete vaultSession.pendingVaultMemoryAction;
             await sessionEngine.saveSession(sender, vaultSession);
-            if (pendingVaultAction.action === 'list') {
+            if (['list', 'export'].includes(pendingVaultAction.action)) {
               const records = Array.isArray(payload.records) ? payload.records : [];
-              const lines = records.slice(0, 12).map((record, index) =>
+              if (pendingVaultAction.action === 'list') {
+                vaultSession.vaultMemoryReferences = {
+                  expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+                  ids: Object.fromEntries(records.slice(0, 100).map((record, index) => [String(index + 1), record.memoryId]))
+                };
+                await sessionEngine.saveSession(sender, vaultSession);
+              }
+              const lines = records.map((record, index) =>
                 `${index + 1}. ${String(record.category || 'memory').replace(/_/g, ' ')}: ${String(record.statement || '').slice(0, 240)} [${record.status === 'SYSTEM_VERIFIED' ? 'provider-confirmed' : 'provided by you'}]`
               );
-              const message = records.length
-                ? 'Your private records:\n' + lines.join('\n') + (records.length > 12 ? `\nShowing 12 of ${records.length}. Ask me to narrow the list.` : '')
-                : 'Your private vault is empty. You can tell me what you would like mrAI to remember.';
-              await transportAdapter.sendMessage(sender, { text: message });
+              const header = pendingVaultAction.action === 'export'
+                ? 'Your requested private record export:'
+                : 'Your private records:';
+              const content = records.length ? header + '\\n' + lines.join('\\n')
+                : 'Your private vault is empty.';
+              for (let offset = 0; offset < content.length; offset += 2800) {
+                await transportAdapter.sendMessage(sender, { text: content.slice(offset, offset + 2800) });
+              }
+              if (pendingVaultAction.action === 'list' && records.length) {
+                await transportAdapter.sendMessage(sender, {
+                  text: 'You can refer to a record by its number, for example: “forget record 2”.'
+                });
+              }
+            } else if (pendingVaultAction.action === 'forget') {
+              await transportAdapter.sendMessage(sender, { text: 'That record has been deleted from your private vault.' });
+            } else if (pendingVaultAction.action === 'forget_all') {
+              await transportAdapter.sendMessage(sender, { text: 'Your saved records have been deleted and personal memory has been switched off. You can set it up again whenever you choose.' });
             } else {
               await transportAdapter.sendMessage(sender, {
                 text: payload.enabled === false
@@ -2142,10 +2164,41 @@ const worker = {
             ? task.entities.find(entity => entity?.type === type)?.value
             : task.entities?.[type];
           const operationText = String(entityValue('operation') || '').toLowerCase();
-          const action = /pause|stop|switch off|turn off|disable/.test(operationText) ? 'pause'
+          const pendingConfirmation = vaultSession.pendingVaultMemoryAction;
+          if (pendingConfirmation?.stage === 'CONFIRM') {
+            const expected = pendingConfirmation.action === 'export' ? /confirm.*export|export.*confirm/
+              : pendingConfirmation.action === 'forget_all' ? /confirm.*delete all|confirm.*forget all|delete all my memories/
+              : /confirm.*delete|confirm.*forget|confirm.*remove/;
+            if (expected.test(operationText)) {
+              pendingConfirmation.stage = 'PIN';
+              pendingConfirmation.expiresAt = Date.now() + 10 * 60 * 1000;
+              await sessionEngine.saveSession(sender, vaultSession);
+              await transportAdapter.sendMessage(sender, {
+                text: 'Confirmed. To complete this exact request, please send your 6-digit vault PIN. Do not use your bank card PIN.'
+              });
+            } else {
+              await transportAdapter.sendMessage(sender, {
+                text: pendingConfirmation.action === 'export'
+                  ? 'Your export is waiting. Reply “confirm export” to continue.'
+                  : 'Your deletion is waiting. Reply “confirm delete” to continue.'
+              });
+            }
+            frontDoorTasks = frontDoorTasks.filter(item => item.intent !== 'PERSONAL_MEMORY_MANAGEMENT');
+            const remaining = frontDoorTasks.filter(item => !['OTHER', 'SMALL_TALK_GREETING'].includes(item.intent));
+            if (!remaining.length) {
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'personal-vault-confirmation' }), {
+                headers: { 'Content-Type': 'application/json' }
+              });
+            }
+          }
+          const categoryText = String(entityValue('category') || '').toLowerCase();
+          const recordReference = String(entityValue('record_reference') || '').trim();
+          const action = /export|download/.test(operationText) ? 'export'
+            : /delete|forget|erase|remove/.test(operationText) && /all|everything/.test(operationText) ? 'forget_all'
+            : /delete|forget|erase|remove/.test(operationText) && recordReference ? 'forget'
+            : /pause|stop|switch off|turn off|disable/.test(operationText) ? 'pause'
             : /resume|restart|switch on|turn on|enable/.test(operationText) ? 'resume'
             : /show|list|view|see|check/.test(operationText) ? 'list' : null;
-          const categoryText = String(entityValue('category') || '').toLowerCase();
           const categoryAliases = [
             ['economic_activity', /economic|airtime|data|income|rent|utility|utilities|payment|payments|stokvel/],
             ['home_and_property', /home|house|property|apartment/],
@@ -2161,16 +2214,44 @@ const worker = {
           const category = categoryText
             ? categoryAliases.find(([, pattern]) => pattern.test(categoryText))?.[0] || null
             : null;
-          if (!action || (action !== 'list' && !category)) {
+          if (!action || (['pause', 'resume'].includes(action) && !category) ||
+              (action === 'forget' && !recordReference)) {
             await transportAdapter.sendMessage(sender, {
               text: !action
-                ? 'I can show your saved records, or pause or resume one area. Which would you like?'
+                ? 'I can show your saved records, export them, delete a numbered record, delete all records, or pause or resume one area. Which would you like?'
+                : action === 'forget'
+                ? 'Which numbered record should I delete? Please use the number shown in your private record list.'
                 : 'Which area should I pause or resume: purchases, work, home, education, business, travel, family, preferences, goals or economic activity?'
             });
+          } else if (action === 'export' || action === 'forget' || action === 'forget_all') {
+            const memoryId = action === 'forget'
+              ? (Number(vaultSession.vaultMemoryReferences?.expiresAt || 0) > Date.now()
+                ? vaultSession.vaultMemoryReferences?.ids?.[recordReference] : null)
+              : null;
+            if (action === 'forget' && !memoryId) {
+              await transportAdapter.sendMessage(sender, {
+                text: 'I cannot match that record number to your recent private list. Please ask me to show your records again first.'
+              });
+            } else {
+              vaultSession.pendingVaultMemoryAction = {
+                action, ...(category ? { category } : {}),
+                ...(memoryId ? { memoryId } : {}),
+                ...(action === 'forget' ? { statement: 'the selected record' } : {}),
+                stage: 'CONFIRM', expiresAt: Date.now() + 10 * 60 * 1000
+              };
+              await sessionEngine.saveSession(sender, vaultSession);
+              await transportAdapter.sendMessage(sender, {
+                text: action === 'export'
+                  ? 'I can export your saved records into this WhatsApp chat. Reply “confirm export” to continue.'
+                  : action === 'forget_all'
+                  ? 'This will delete all saved records and switch off personal memory. Reply “confirm delete all” to continue.'
+                  : 'This will permanently delete the selected record from your private vault. Reply “confirm delete” to continue.'
+              });
+            }
           } else {
             vaultSession.pendingVaultMemoryAction = {
               action, ...(category ? { category } : {}),
-              expiresAt: Date.now() + 10 * 60 * 1000
+              stage: 'PIN', expiresAt: Date.now() + 10 * 60 * 1000
             };
             await sessionEngine.saveSession(sender, vaultSession);
             await transportAdapter.sendMessage(sender, {
