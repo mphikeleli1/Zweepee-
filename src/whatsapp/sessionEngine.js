@@ -5088,14 +5088,8 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // Self-collection and face-to-face escrow PIN release are retired.
-    // mrAI supports courier-fulfilled Pay & Collect only; six-digit messages are ordinary user text.
-
-    if (text.toLowerCase().includes('release escrow') || text.toLowerCase().includes('release funds') || text.toLowerCase().includes('approve goods')) {
-      const txId = session.transactionId || 'tx_p2p_recent';
-      const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
-      return { text: releaseResult.message };
-    }
+    // Early escrow release and face-to-face release controls are retired.
+    // No natural-language phrase or stale button may release held funds.
 
     // 3b. Multilingual Preference Detection
     const detectedLang = detectLanguage(text);
@@ -5678,12 +5672,6 @@ export class WhatsAppSessionEngine {
           text: `🏢 *Create Your Business AI Agent*\n\n` +
             `What is the official name of your business/shop? (e.g. *Sipho's Spaza & Groceries*)`
         };
-      }
-
-      if (buttonPayload.startsWith('release_escrow_')) {
-        const txId = buttonPayload.replace('release_escrow_', '');
-        const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
-        return { text: releaseResult.message };
       }
 
       if (buttonPayload.startsWith('accept_counter_')) {
