@@ -25,24 +25,21 @@ export const DEFAULT_PRICING_CONFIG = {
 };
 
 export async function getPricingConfig(dbOrKv) {
-  if (!dbOrKv) return { ...DEFAULT_PRICING_CONFIG };
-
-  try {
-    if (typeof dbOrKv.prepare === 'function') {
-      const { results } = await dbOrKv.prepare('SELECT key, value FROM pricing_config').all();
-      if (results && results.length > 0) {
-        const config = { ...DEFAULT_PRICING_CONFIG };
-        for (const row of results) {
-          config[row.key] = Number(row.value);
-        }
-        return config;
-      }
-    }
-  } catch (err) {
-    // fallback
+  if (!dbOrKv || typeof dbOrKv.prepare !== 'function') {
+    throw new TypeError('PRICING_DATABASE_REQUIRED');
   }
-
-  return { ...DEFAULT_PRICING_CONFIG };
+  const { results } = await dbOrKv.prepare('SELECT key, value FROM pricing_config').all();
+  if (!Array.isArray(results) || results.length === 0) {
+    throw new Error('PRICING_CONFIG_NOT_INITIALIZED');
+  }
+  const config = { ...DEFAULT_PRICING_CONFIG };
+  for (const row of results) {
+    if (typeof row?.key !== 'string' || !row.key || !Number.isFinite(Number(row.value))) {
+      throw new Error('PRICING_CONFIG_RECORD_INVALID');
+    }
+    config[row.key] = Number(row.value);
+  }
+  return config;
 }
 
 /**
