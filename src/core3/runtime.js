@@ -8,6 +8,7 @@ import { assertCore3CapabilityCoverage } from "./intentManifest.js";
 import { createCore3SenderLockPort } from "./senderLockPort.js";
 import { normalizeCore3InboundEvent } from "./inboundEvent.js";
 import { createCore3Scheduler } from "./scheduler.js";
+import { handleCore3ApprovalButton } from "./approvalButton.js";
 
 /**
  * Single Core 3 assembly point. The Worker supplies its already-authenticated
@@ -67,22 +68,10 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     await claims.assertOwned(event);
     await senderLockPort.assertOwned(event);
 
-    // Approval controls are a typed, exact-ID path. They never become natural
-    // language or a reusable YES. The stored approval determines the original
-    // task/event that may be staged after this one-time consume.
-    if (event.message.kind === "BUTTON" &&
-        /^mrai:approve:[0-9a-f-]{36}$/.test(event.message.button.id)) {
-      const approval = await store.consumeApprovalFromButton({
-        provider:event.provider,eventId:event.eventId,actorId:event.actorId,
-        buttonId:event.message.button.id
-      });
-      await senderLockPort.assertOwned(event);
-      const scheduled = await scheduler.advance({
-        limit:25,actorId:event.actorId,provider:approval.provider,eventId:approval.eventId
-      });
-      return {approval:{status:approval.status,duplicate:approval.duplicate===true},
-        scheduled};
-    }
+    const approvalResult=await handleCore3ApprovalButton({
+      event,claims,senderLocks:senderLockPort,store,scheduler
+    });
+    if (approvalResult.handled) return approvalResult;
 
     const plan=await orchestrator.plan(event);
     if (!["PLANNED","PLAN_ALREADY_RECORDED"].includes(plan.status)) return {plan};
