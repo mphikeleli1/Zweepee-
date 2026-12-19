@@ -2613,7 +2613,7 @@ export class WhatsAppSessionEngine {
     const vaultDeleteCommand = /^delete all my records[.! ]*$/i.test(vaultText);
     const vaultDeleteConfirm = /^CONFIRM DELETE MY RECORDS[.! ]*$/i.test(vaultText);
     const vaultCancel = /^CANCEL[.! ]*$/i.test(vaultText);
-    const vaultRecordMatch = vaultText.match(/^record (purchase|rent|income|bill|airtime|education|employment|other)\\s+(.{2,200})$/i);
+    const vaultRecordMatch = vaultText.match(/^record (purchase|rent|income|bill|airtime|education|employment|other)\s+(.{2,200})$/i);
 
     if (this.vaultPinGuard && !vaultSession.vaultPinOnboardingChecked &&
         !hasInterruptibleSessionJourney(vaultSession)) {
@@ -2625,7 +2625,7 @@ export class WhatsAppSessionEngine {
         const link = await vaultLink('SETUP');
         await this.saveSession(waId, vaultSession);
         return { text: link
-          ? 'Welcome to mrAI. Protect your private records by setting a six-number PIN on this secure page. Do not reuse your banking PIN.\\n' + link + '\\n\\nYou can say “later” to continue without opening the Vault.'
+          ? 'Welcome to mrAI. Protect your private records by setting a six-number PIN on this secure page. Do not reuse your banking PIN.\n' + link + '\n\nYou can say “later” to continue without opening the Vault.'
           : 'Secure PIN setup is temporarily unavailable. You can continue and ask to set it up later.' };
       } else {
         await this.saveSession(waId, vaultSession);
@@ -2658,22 +2658,22 @@ export class WhatsAppSessionEngine {
       }
       if ((vaultSetupCommand || vaultCommand) && !configured) {
         const link = await vaultLink('SETUP');
-        return { text: link ? 'Set your six-number Vault PIN on this secure page.\\n' + link : 'Secure PIN setup is temporarily unavailable. Please try again later.' };
+        return { text: link ? 'Set your six-number Vault PIN on this secure page.\n' + link : 'Secure PIN setup is temporarily unavailable. Please try again later.' };
       }
       if (vaultCommand && !(await this.vaultPinGuard.isUnlocked(waId))) {
         const link = await vaultLink('UNLOCK');
-        return { text: link ? 'Enter your Vault PIN on this secure page. Then return here and say “my records”.\\n' + link : 'Secure Vault access is temporarily unavailable. Please try again later.' };
+        return { text: link ? 'Enter your Vault PIN on this secure page. Then return here and say “my records”.\n' + link : 'Secure Vault access is temporarily unavailable. Please try again later.' };
       }
       if (vaultCommand) {
         const records = await this.personalRecordStore.list(waId, 30);
         if (!records.length) return { text: 'Your Vault is empty. Say “turn on my memory” if you want to save activity records. For example: “record rent R8500”. These entries are labelled as information you reported, not verified payments.' };
-        return { text: '🔐 *Your private records*\\n' + records.map((item, index) => `${index + 1}. ${item.type}: ${item.description}${item.amountCents === null ? '' : ' — R' + (item.amountCents / 100).toFixed(2)} [ID ${item.recordId}] — ${item.evidence.replace(/_/g, ' ').toLowerCase()}`).join('\\n') + '\\n\\nSay “my financial history”, “export my records”, or “delete all my records”.' };
+        return { text: '🔐 *Your private records*\n' + records.map((item, index) => `${index + 1}. ${item.type}: ${item.description}${item.amountCents === null ? '' : ' — R' + (item.amountCents / 100).toFixed(2)} [ID ${item.recordId}] — ${item.evidence.replace(/_/g, ' ').toLowerCase()}`).join('\n') + '\n\nSay “my financial history”, “export my records”, or “delete all my records”.' };
       }
 
       const needsUnlock = vaultRecordMatch || vaultExportCommand || vaultHistoryCommand || vaultCorrectMatch || vaultDeleteCommand || vaultDeleteConfirm;
       if (needsUnlock && !(await this.vaultPinGuard.isUnlocked(waId))) {
         const link = await vaultLink(configured ? 'UNLOCK' : 'SETUP');
-        return { text: link ? 'Open this secure page to protect or unlock your Vault, then return to WhatsApp.\\n' + link : 'Secure Vault access is temporarily unavailable. Please try again later.' };
+        return { text: link ? 'Open this secure page to protect or unlock your Vault, then return to WhatsApp.\n' + link : 'Secure Vault access is temporarily unavailable. Please try again later.' };
       }
       if (vaultCorrectMatch) {
         const corrected = await this.personalRecordStore.correct(waId, vaultCorrectMatch[1], { description: vaultCorrectMatch[2].trim() });
@@ -2682,8 +2682,8 @@ export class WhatsAppSessionEngine {
       if (vaultHistoryCommand) {
         const history = await this.personalRecordStore.history(waId);
         if (!history.recordCount) return { text: 'You do not have any saved activity records yet.' };
-        const totals = history.totals.map(item => `${item.evidence.replace(/_/g, ' ').toLowerCase()}: ${item.currency} ${(item.amountCents / 100).toFixed(2)} across ${item.entries} records`).join('\\n');
-        return { text: `*Your recorded financial history*\\n${history.recordCount} saved records.\\n${totals || 'No amounts recorded.'}\\n\\nThese are totals of information you reported, not a credit score or a judgement about your ability to repay.` };
+        const totals = history.totals.map(item => `${item.evidence.replace(/_/g, ' ').toLowerCase()}: ${item.currency} ${(item.amountCents / 100).toFixed(2)} across ${item.entries} records`).join('\n');
+        return { text: `*Your recorded financial history*\n${history.recordCount} saved records.\n${totals || 'No amounts recorded.'}\n\nThese are totals of information you reported, not a credit score or a judgement about your ability to repay.` };
       }
       if (vaultDeleteCommand) {
         vaultSession.pendingVaultRecordDeletion = true; await this.saveSession(waId, vaultSession);
@@ -2697,12 +2697,12 @@ export class WhatsAppSessionEngine {
       }
       if (vaultExportCommand) {
         const exported = await this.personalRecordStore.export(waId);
-        return { text: 'Your records export is ready below. These entries are information you reported, not proof of payment.\\n' + JSON.stringify(exported.records, null, 2).slice(0, 12000) };
+        return { text: 'Your records export is ready below. These entries are information you reported, not proof of payment.\n' + JSON.stringify(exported.records, null, 2).slice(0, 12000) };
       }
       if (vaultRecordMatch) {
         const type = vaultRecordMatch[1].toUpperCase();
         const description = vaultRecordMatch[2].trim();
-        const amountMatch = description.match(/(?:^|\\s)R\\s?([0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s|$)/i);
+        const amountMatch = description.match(/(?:^|\s)R\s?([0-9,]+(?:\.[0-9]{1,2})?)(?:\s|$)/i);
         const amountCents = amountMatch ? Math.round(Number(amountMatch[1].replace(/,/g, '')) * 100) : null;
         const result = await this.personalRecordStore.add(waId, { type, description, amountCents, currency: 'ZAR', evidence: 'USER_REPORTED', source: 'WhatsApp user message' });
         return { text: result.ok ? 'Saved as *information you reported*. This is not proof that a payment happened.' : result.code === 'RECORDING_NOT_ENABLED' ? 'Activity recording is off. Say “turn on my memory” if you want me to save these records.' : 'I could not save that record. Please check the wording and try again.' };
