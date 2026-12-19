@@ -697,7 +697,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             resolveApplicationPackAnswerSchema(journey) ||
             resolveEmploymentOnboardingAnswerSchema(journey) ||
             resolvePublicClickCollectAnswerSchema(journey) ||
-            resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-work-assistant.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
+            resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-payment-preparation.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-work-assistant.v1') || resolveGuidedPublicServiceAnswerSchema(journey, 'core.guided-marketplace.v1') || resolveGuidedPublicServiceAnswerSchema(journey) || resolveGuidedFinancialReferralAnswerSchema(journey) || resolveGuidedEducationApplicationAnswerSchema(journey)
         },
         now
       });
