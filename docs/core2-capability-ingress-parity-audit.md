@@ -238,6 +238,14 @@ This crosswalk is generated from the canonical intent registry and the feature c
     - Legacy modules: `src/vault/encryptedVaultStore.js`
     - Regression tests: `tests/encrypted-vault-store.test.js`
 
+### `memory.personal_vault`
+- Intents: `PERSONAL_MEMORY`, `PERSONAL_MEMORY_MANAGEMENT`
+- Built-in runtime adapter: No — capability remains `DISABLED` until trusted vault PIN verification, consent enforcement, encrypted recall, correction, export and deletion are integrated into Core.
+  - `memory.personal_vault` — User-owned encrypted personal memory vault, consent, recall and deletion
+  - `memory.personal_vault_controls` — PIN-protected recall, export, correction and deletion controls
+  - `memory.economic_track_record` — Person-owned evidence of economic activity and verified payment history
+  - Security boundary: ordinary natural-language task creation is not proof of trusted PIN verification. Do not expose vault contents or controls through the profile adapter.
+
 ### `payments`
 - Intents: `MONEY_PAYMENTS`
 - Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
@@ -389,6 +397,12 @@ This crosswalk is generated from the canonical intent registry and the feature c
   - `travel.accommodation` — Hotels, guesthouses and short-stay accommodation discovery and booking preparation (PHASE_1_OR_LATER)
     - Legacy modules: `src/lib/heavyweightGuides.js`, `src/lib/destinationRegistry.js`, `src/commerce/tripManagement.js`, `src/lib/accommodationRuleBook.js`
     - Regression tests: `tests/destination-registry.test.js`, `tests/heavyweight-truth.test.js`
+
+### `work.project-management`
+- Intents: `PROJECT_MANAGEMENT`, `WHATSAPP_ACCOUNT_LINK`, `WHATSAPP_ACCOUNT_UNLINK`, `PROJECT_REMINDER_STATUS`
+- Built-in runtime adapter: No — capability remains `DISABLED` until project/task state, WhatsApp identity-link ownership, reminder scheduling and delivery, approvals and recovery are migrated into Core.
+  - `work.project_management` — Universal project and programme planning, coordination, reporting, verified WhatsApp identity and reminder delivery
+  - Required parity: project creation and setup, task assignment and status, reporting, linked-channel lifecycle, reminder creation/delivery/cancellation, actor ownership and retry/recovery. A general work-assistant adapter is not a substitute.
 
 ### `trust.disputes`
 - Intents: `COMPLAINT_DISPUTE`
