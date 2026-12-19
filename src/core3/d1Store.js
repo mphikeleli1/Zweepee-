@@ -929,9 +929,9 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
           WHERE o.provider=core_v3_plan_tasks.provider AND o.message_id=core_v3_plan_tasks.message_id
             AND o.task_id=core_v3_plan_tasks.task_id AND o.actor_id=core_v3_plan_tasks.actor_id
             AND o.task_hash=core_v3_plan_tasks.task_hash AND o.status='RECOVERY_REQUIRED'
-            AND o.last_error_code='EXECUTION_LEASE_EXPIRED'${scope.provider != null ? " AND o.provider=? AND o.message_id=?" : ""}
-        )${eventFilter.replaceAll("provider","provider").replaceAll("message_id","message_id")}`)
-        .bind(timestamp,actorDigest,...eventBindings,...(scope.provider != null ? eventBindings : [])),
+            AND o.last_error_code='EXECUTION_LEASE_EXPIRED'
+        )${eventFilter}`)
+        .bind(timestamp,actorDigest,...eventBindings),
       db.prepare(`UPDATE core_v3_plans SET status='RECOVERY_REQUIRED',updated_at=?
         WHERE status IN ('PLANNED','AWAITING_APPROVAL','READY','EXECUTING') AND actor_id=?
           AND EXISTS (
