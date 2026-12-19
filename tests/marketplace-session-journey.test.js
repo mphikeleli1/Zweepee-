@@ -66,3 +66,12 @@ test('buyer inspection acceptance and disputes are sent to TradeSafe, never sett
 test('transaction chat command accepts ordinary whitespace before the deal reference', () => {
   assert.match(session,/match\(\/\^CHAT\\s\+/);
 });
+
+
+test('buyer can choose among live insured courier quotes before escrow is created', () => {
+  assert.match(session,/AWAITING_P2P_COURIER_SELECTION/);
+  assert.match(session,/marketplaceCourierOptions/);
+  assert.match(session,/choice === 'CHEAPEST'/);
+  assert.match(session,/selectedIndex = choice/);
+  assert.match(session,/No escrow has been created yet/);
+});
