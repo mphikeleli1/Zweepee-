@@ -12,12 +12,13 @@ function toBase64(bytes) {
   return btoa(raw);
 }
 function details(key) {
-  const name = String(key).split('/').pop() || 'personal-document.pdf';
+  let name = String(key).split('/').pop() || 'personal-document.pdf';
+  if (/^(?:candidate-cv|candidate-application-cv)\//.test(String(key)) && !/\.[a-z0-9]{2,5}$/i.test(name)) name += '.pdf';
   const ext = name.toLowerCase().split('.').pop();
   const contentType = ext === 'docx'
     ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     : ext === 'doc' ? 'application/msword' : 'application/pdf';
-  const category = /candidate-application-cv|candidate-cv/.test(key) ? 'CV'
+  const category = /candidate-application-cv|candidate-cv/.test(key) || /\b(cv|resume)\b/i.test(name) ? 'CV'
     : /job-resumes/.test(key) ? 'OTHER' : 'APPLICATION_DOCUMENT';
   return { fileName: name.slice(-160), contentType, category };
 }
