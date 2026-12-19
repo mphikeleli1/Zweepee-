@@ -583,14 +583,13 @@ const worker = {
         updatedAt: payload.updated_at,
         allocations: Array.isArray(providerTransaction.allocations) ? providerTransaction.allocations : []
       });
-      if (!result.ok && result.code !== 'MARKETPLACE_TRADESAFE_TRANSACTION_NOT_FOUND') {
-        return new Response(JSON.stringify({ error: 'TradeSafe callback processing failed', code: result.code }), {
-          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      if (!result.ok) {
+        return new Response(JSON.stringify({ error:'TradeSafe callback is not reconciled yet.',code:result.code }), {
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'30'}
         });
       }
-      return new Response(JSON.stringify({ success: result.ok, recorded: result.recorded === true }), {
-        status: result.ok ? 200 : 404,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      return new Response(JSON.stringify({ success:true,recorded:result.recorded === true }), {
+        status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
       });
     }
 
