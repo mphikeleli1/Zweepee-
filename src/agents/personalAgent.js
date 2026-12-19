@@ -3,7 +3,7 @@ const VAULT_MEMORY_CATEGORIES = Object.freeze([
   'life_events', 'preferences', 'purchases_and_orders', 'home_and_property',
   'work_and_career', 'business', 'education_and_skills', 'travel',
   'family_and_household', 'documents_and_expiries', 'services_and_accounts',
-  'goals_and_opportunities'
+  'goals_and_opportunities', 'economic_activity'
 ]);
 
 function jsonNoStore(value, status = 200) {
