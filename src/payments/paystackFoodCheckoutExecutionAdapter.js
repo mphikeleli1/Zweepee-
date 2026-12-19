@@ -170,6 +170,7 @@ export class PaystackFoodCheckoutExecutionAdapter {
     return {
       provider: 'paystack-food-checkout',
       orderId: operation.orderId,
+      customerPhone: operation.customerPhone,
       reference: operation.reference,
       amountCents: operation.amountCents,
       currency: 'ZAR',
@@ -179,14 +180,28 @@ export class PaystackFoodCheckoutExecutionAdapter {
   }
 
   async verify(submission) {
-    const verified = submission?.provider === 'paystack-food-checkout' &&
+    const shapeValid = submission?.provider === 'paystack-food-checkout' &&
       typeof submission.orderId === 'string' && !!submission.orderId &&
+      typeof submission.customerPhone === 'string' && !!submission.customerPhone &&
       typeof submission.reference === 'string' &&
       submission.reference === 'mrai-food-' + submission.orderId &&
       Number.isSafeInteger(submission.amountCents) && submission.amountCents > 0 &&
       submission.currency === 'ZAR' &&
       submission.status === 'PAYMENT_LINK_CREATED' &&
       validCheckoutUrl(submission.authorizationUrl);
+    if (!shapeValid) return {
+      verified: false,
+      evidence: { status: 'PAYMENT_LINK_NOT_VERIFIED', paymentCompleted: false }
+    };
+    const order = await this.orders.getCustomerOrder(submission.orderId, submission.customerPhone);
+    const verified = !!order &&
+      order.payment_initialization_state === 'READY' &&
+      order.status === 'PAYMENT_PENDING' &&
+      order.payment_status === 'PENDING' &&
+      order.payment_split_state === 'UNVERIFIED' &&
+      String(order.payment_reference) === submission.reference &&
+      Number(order.customer_total_cents) === submission.amountCents &&
+      String(order.payment_authorization_url) === submission.authorizationUrl;
     return {
       verified,
       evidence: verified ? {
@@ -197,7 +212,7 @@ export class PaystackFoodCheckoutExecutionAdapter {
         status: 'PAYMENT_LINK_CREATED',
         paymentCompleted: false,
         authorizationUrl: submission.authorizationUrl
-      } : { status: 'PAYMENT_LINK_NOT_VERIFIED', paymentCompleted: false }
+      } : { status: 'PAYMENT_LINK_NOT_DURABLY_CONFIRMED', paymentCompleted: false }
     };
   }
 }
