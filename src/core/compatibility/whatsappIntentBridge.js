@@ -207,9 +207,11 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
       tasks,
       droppedUnsupported: [],
       active_journey_response,
-      clarifying_question: disposition === 'UNCLEAR' || tasks.some(task => task.intent === 'OTHER') || (disposition === 'HELP' && activeJourney?.legacyType === 'multiple-active-journeys')
+      clarifying_question: activeJourney?.legacyType === 'multiple-active-journeys' && (disposition === 'HELP' || disposition === 'UNCLEAR')
         ? 'You have more than one unfinished task. Which saved task do you mean? Your progress is unchanged.'
-        : null
+        : disposition === 'UNCLEAR' || tasks.some(task => task.intent === 'OTHER')
+          ? 'Of course. What would you like help with? You can tell me in your own words.'
+          : null
     },
     model: result.model,
     ms: null,
