@@ -561,3 +561,13 @@ A source inspection of the exact PR head confirms that production ingress is not
 - The Core task stores only the capture outcome and opaque memory ID, not the fact text or PIN. Stable inbound-event references preserve idempotent retries.
 - `PERSONAL_MEMORY_MANAGEMENT` remains unsupported by this adapter. The existing management flow requires a PIN and explicit confirmation; migrating it through an ordinary persisted Core journey would risk retaining the PIN, so it is not enabled until a secret-safe one-shot handoff is implemented.
 - New adapter tests cover consent/category gating, self/high-confidence restrictions, economic evidence classification and replay. They have been added but not run against this branch.
+
+
+## Project command execution
+
+- Added a deterministic `core-projects` execution connector for typed project commands. Preparation reads the current project version and produces an exact command preview without mutating project state.
+- The connector is registered only when the trusted project service exposes command application, project-specific approval issuance and command-status verification.
+- Execution is available only through Core's universal action/task/payload/preview-bound single-use approval gateway. The project service independently rechecks organisation membership and the command-specific permission.
+- Schedule baseline and procurement award commands additionally issue and consume the existing project-specific, action-, actor-, project-, payload- and version-bound approval.
+- Verification re-reads the persisted project and confirms the exact command event, actor, type and resulting project version.
+- This is an execution connector, not yet a WhatsApp intent route. No natural-language command schema or production ingress route has been added; project write journeys remain unavailable to users until that typed route and its tests are completed.
