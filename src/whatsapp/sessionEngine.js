@@ -5779,6 +5779,38 @@ export class WhatsAppSessionEngine {
       return {text:'Your promotion is not active until Paystack confirms cleared payment to mrAI. Promotion reference: '+session.marketplacePendingPromotionId+'.'};
     }
 
+    if (session.step === 'AWAITING_P2P_CHAT_TARGET') {
+      const enquiryId = String(text || '').trim().toUpperCase();
+      if (!/^MPE-[A-F0-9-]{20,60}$/.test(enquiryId)) return { text: 'Please send a valid marketplace enquiry reference.' };
+      session.marketplaceChatEnquiryId = enquiryId;
+      session.step = 'AWAITING_P2P_CHAT_MESSAGE';
+      await this.saveSession(waId, session);
+      return { text: 'Send your message. Keep payments and contact details off this chat; personal contact details are blocked.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_CHAT_MESSAGE') {
+      const enquiryId = session.marketplaceChatEnquiryId;
+      const result = await this.marketplaceStore?.appendEnquiryMessage({ actorId:waId, enquiryId, message:text });
+      delete session.marketplaceChatEnquiryId;
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!result?.ok) return { text: result?.code === 'MARKETPLACE_CONTACT_DETAILS_BLOCKED'
+        ? 'Contact details are blocked. Please rewrite your message without phone numbers, email addresses or external links.'
+        : 'I could not send that message. Check the enquiry reference and that you are part of this conversation.' };
+      let notified = false;
+      try {
+        if (result.recipientActorId) {
+          await this.marketplaceTransport.sendMessage(result.recipientActorId, {
+            text:'New message in mrAI Marketplace enquiry ' + enquiryId + '. Open your marketplace inbox and reply using this enquiry reference.'
+          });
+          notified = true;
+        }
+      } catch {}
+      return { text:'Your message has been saved to the encrypted marketplace conversation.' +
+        (notified ? ' The other party has been notified.' : ' The other party can see it in their marketplace inbox.') +
+        ' No payment or transaction was created.' };
+    }
+
     if (session.step === 'AWAITING_P2P_SELLER_REPLY_TARGET') {
       const enquiryId = String(text || '').trim().toUpperCase();
       if (!/^MPE-[A-F0-9-]{20,60}$/.test(enquiryId)) return { text: 'Please send the enquiry ID shown in your mrAI seller inbox.' };
