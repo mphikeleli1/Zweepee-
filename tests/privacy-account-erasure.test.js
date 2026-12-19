@@ -141,3 +141,14 @@ test('account erasure reports unconfirmed Google revocation while deleting local
   assert.equal(result.googleRevocationUnconfirmed, 1);
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
 });
+
+
+test('account erasure fails closed when the personal-vault encryption key is unavailable', async () => {
+  const db = database();
+  const result = await erasePersonalAccount({
+    env: { DB: db, USERS_KV: kv(), SESSIONS_KV: kv() },
+    waId: '27820000000'
+  });
+  assert.deepEqual(result, { success: false, status: 'ERASURE_MEMORY_KEY_UNAVAILABLE' });
+  assert.equal(db.calls.length, 0, 'no partial deletion may begin without the key needed to erase encrypted memory');
+});
