@@ -30,6 +30,7 @@ import { createConversationAdapter } from './adapters/conversationAdapter.js';
 import { createClarificationAdapter } from './adapters/clarificationAdapter.js';
 import { createProjectManagementReadAdapter } from './adapters/projectManagementReadAdapter.js';
 import { createD1ProjectApplicationService } from './projects/d1ProjectApplicationService.js';
+import { ProjectCommandExecutionAdapter } from './projects/projectCommandExecutionAdapter.js';
 
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { createGuidedDisputeTaskAdapter } from './adapters/guidedDisputeTaskAdapter.js';
@@ -129,6 +130,18 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const projectManagementRead = resolvedProjectService
     ? createProjectManagementReadAdapter({ taskStore, projectService: resolvedProjectService })
     : null;
+  // Project mutations are available only through the universal execution
+  // service, whose Core gateway requires an action/task/payload-bound approval.
+  // The project service independently enforces current organisation grants.
+  const projectCommandExecution = resolvedProjectService && resolvedExecutionService?.registry &&
+    typeof resolvedExecutionService.registry.register === 'function'
+      ? new ProjectCommandExecutionAdapter({ projectService: resolvedProjectService })
+      : null;
+  if (projectCommandExecution) {
+    resolvedExecutionService.registry.register({
+      provider: 'core-projects', domains: ['other'], adapter: projectCommandExecution
+    });
+  }
 
 
   // Source-backed public-service preparation only. These adapters collect
@@ -569,7 +582,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     businessLedgerStateStore,
     organizationAuthorityStore,
     executionService: resolvedExecutionService,
-    executionRegistry: universalExecutionRuntime?.registry || null,
+    executionRegistry: resolvedExecutionService?.registry || universalExecutionRuntime?.registry || null,
     googleOAuth: universalExecutionRuntime?.googleOAuth || null,
     prepareAction(input = {}) {
       return prepareCoreAction({ ...input, executionService: resolvedExecutionService, approvalStore, assertWriteOwnership });

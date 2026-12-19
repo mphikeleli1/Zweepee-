@@ -822,6 +822,37 @@ export function createD1ProjectApplicationService({
       };
     },
 
+    /**
+     * Read-only proof that a specific command was durably applied. The caller
+     * cannot supply a workspace or organisation; access is resolved from the
+     * persisted project and checked against current project.read authority.
+     */
+    async readCommandStatus({ actorId, projectId, commandId } = {}) {
+      if (!ID.test(actorId || '') || !ID.test(projectId || '') || !ID.test(commandId || '')) {
+        return { ok: false, code: 'PROJECT_COMMAND_STATUS_INPUT_INVALID' };
+      }
+      const project = await projects.getByProjectId(projectId);
+      if (!project) return { ok: false, code: 'PROJECT_NOT_FOUND' };
+      const resolved = await resolveAuthority(actorId, project.workspaceId);
+      if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
+      const access = await authority.authorize({
+        actorId, organizationId: resolved.organizationId,
+        businessId: resolved.businessId ?? null, permissionKey: 'project.read', now: timestamp
+      });
+      if (access.ok !== true || access.allowed !== true) {
+        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      }
+      const event = (project.events || []).find((item) => item.commandId === commandId) || null;
+      return {
+        ok: true,
+        applied: !!event,
+        project: { projectId: project.projectId, version: project.version, status: project.status },
+        event: event ? Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'fingerprint')) : null
+      };
+    },
+
     async applyCommand({ actorId, projectId, command } = {}) {
       if (!ID.test(actorId || '') || !ID.test(projectId || '') ||
           !command || typeof command !== 'object' || Array.isArray(command)) {
