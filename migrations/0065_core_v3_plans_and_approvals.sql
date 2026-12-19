@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS core_v3_operations (
   actor_id TEXT NOT NULL,
   task_id TEXT NOT NULL,
   capability_id TEXT NOT NULL,
+  capability_version TEXT NOT NULL,
   task_hash TEXT NOT NULL CHECK (length(task_hash) = 64),
   operation_key TEXT NOT NULL UNIQUE,
   request_hash TEXT NOT NULL CHECK (length(request_hash) = 64),
