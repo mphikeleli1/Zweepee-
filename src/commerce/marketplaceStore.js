@@ -142,6 +142,11 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       if (!body) return fail('MARKETPLACE_ENQUIRY_MESSAGE_REQUIRED');
       const buyerHash = await actorHash(actorId, encryptionSecret);
       try {
+        if (typeof inboundEventId === 'string' && inboundEventId.length > 0 && inboundEventId.length <= 200) {
+          const prior = await db.prepare(`SELECT enquiry_id,listing_id,status FROM marketplace_enquiries
+            WHERE buyer_hash=? AND inbound_event_id=? LIMIT 1`).bind(buyerHash,inboundEventId).first();
+          if (prior) return { ok: true, enquiryId: prior.enquiry_id, listingId: prior.listing_id, status: prior.status, replay: true };
+        }
         const listing = await db.prepare(`SELECT listing_id,seller_hash,status,title FROM marketplace_listings
           WHERE listing_id=? AND status='ACTIVE' AND expires_at>?`).bind(listingId,now()).first();
         if (!listing) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
