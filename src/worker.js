@@ -580,6 +580,52 @@ const worker = {
       });
     }
 
+    // Authenticated courier lifecycle callback. The courier provider reports
+    // pickup, transit and delivery; TradeSafe remains the authority for escrow state.
+    if (path === '/api/v1/marketplace/courier/callback' && method === 'POST') {
+      const supplied = request.headers.get('x-marketplace-courier-secret') || '';
+      if (!await constantTimeSecretMatch(env?.MARKETPLACE_COURIER_WEBHOOK_SECRET, supplied)) {
+        return new Response(JSON.stringify({ error:'Unauthorized' }), {
+          status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+          env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) {
+        return new Response(JSON.stringify({ error:'Marketplace storage unavailable' }), {
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const body = await readJsonBodyLimited(request,128*1024);
+      const payload = body.ok ? body.value : null;
+      if (!payload || typeof payload.transactionId !== 'string' ||
+          typeof payload.providerEventId !== 'string' || typeof payload.eventType !== 'string') {
+        return new Response(JSON.stringify({ error:'Invalid courier callback' }), {
+          status:400,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+      }
+      const transactionStore = createMarketplaceTransactionStore(env.DB,{
+        encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const transport = new TransportAggregator({ env });
+      const tradeSafe = createTradeSafeClient(env);
+      const marketplaceStore = createMarketplaceStore(env.DB,{
+        encryptionSecret:env.EXECUTION_DATA_ENCRYPTION_KEY
+      });
+      const fulfillment = createMarketplaceFulfillmentService({
+        transport,marketplaceStore,transactionStore,tradeSafe
+      });
+      const result = await fulfillment.recordTracking({
+        transactionId:payload.transactionId,
+        providerEventId:payload.providerEventId,
+        eventType:payload.eventType,
+        details:payload.details && typeof payload.details === 'object' ? payload.details : {}
+      });
+      return new Response(JSON.stringify({ success:result.ok === true, code:result.code || null }), {
+        status:result.ok ? 200 : 503,
+        headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+      });
+    }
+
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
