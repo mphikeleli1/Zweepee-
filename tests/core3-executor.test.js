@@ -21,7 +21,7 @@ function setup({ capability = descriptor(), operation = {}, claim = {}, execute,
   const calls = [];
   const store = {
     listPreparedOperations:async()=>[],
-    promoteExpiredExecutionLeases:async()=>({promoted:0}),
+    promoteExpiredExecutionLeases:async()=>{calls.push("promote-expired");return {promoted:2};},
     listRecoveryRequiredOperations:async()=>recoveryPending,
     reconcileCompletedOperation:async()=>{calls.push("reconciled-completed");return {status:"COMPLETED"};},
     requeueOperationAfterConfirmedNoEffect:async()=>{calls.push("requeued");return {status:"PREPARED"};},
@@ -157,4 +157,11 @@ test("Core 3 requeues only after the capability positively confirms no provider 
   const result=await executor.reconcilePending(5);
   assert.equal(result.results[0].status,"PREPARED");
   assert.equal(requeued,1);
+});
+
+test("Core 3 recovery promotes crashed expired leases before scanning recoverable operations",async()=>{
+  const {executor,calls}=setup();
+  const result=await executor.reconcilePending(5);
+  assert.equal(result.promotedExpiredLeases,2);
+  assert.deepEqual(calls,["promote-expired"]);
 });
