@@ -79,7 +79,7 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   const db = database();
   const revoked = [];
   const result = await erasePersonalAccount({
-    env: { DB: db, USERS_KV: users, SESSIONS_KV: sessions, RESUMES_KV: resumes },
+    env: { DB: db, USERS_KV: users, SESSIONS_KV: sessions, RESUMES_KV: resumes, EXECUTION_DATA_ENCRYPTION_KEY: 'test-core-erasure-key-at-least-32-characters-long' },
     waId: '+27 82 000 0000',
     googleOAuth: {
       async revoke(input) { revoked.push(input.email); }
@@ -111,6 +111,14 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_access_events')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_contacts')), 'candidate phone/email contact records must be erased before the identity');
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_executions')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM core_v2_inbound_events')), 'Core inbound payloads must be erased');
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM core_v2_approvals')), 'Core approvals must be erased');
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM core_v2_tasks')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM core_v2_journeys')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM core_v2_whatsapp_actor_links')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM core_v2_whatsapp_actor_link_invitations')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_personal_memories')), 'personal vault facts must be erased');
+  assert.ok(db.calls.some(x => x.sql.includes('UPDATE mrai_memory_consents')), 'personal vault consent must be revoked');
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_orders')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_menus') && x.sql.includes('PAUSED')));
@@ -122,7 +130,7 @@ test('account erasure removes profile/session/business keys, CV objects, employm
 test('account erasure reports unconfirmed Google revocation while deleting local credentials', async () => {
   const db = database();
   const result = await erasePersonalAccount({
-    env: { DB: db, USERS_KV: kv(), SESSIONS_KV: kv() },
+    env: { DB: db, USERS_KV: kv(), SESSIONS_KV: kv(), EXECUTION_DATA_ENCRYPTION_KEY: 'test-core-erasure-key-at-least-32-characters-long' },
     waId: '27820000000',
     googleOAuth: {
       async revoke() { throw new Error('Google unavailable'); }

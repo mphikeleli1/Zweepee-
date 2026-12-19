@@ -1,3 +1,5 @@
+import { createPersonalMemoryStore } from '../memory/personalMemoryStore.js';
+
 const digitsOnly = (value) => String(value || '').replace(/[^0-9]/g, '');
 
 async function sha256Hex(value) {
@@ -37,6 +39,9 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
       !env.USERS_KV?.get || !env.USERS_KV?.delete || !env.USERS_KV?.list ||
       !env.SESSIONS_KV?.delete) {
     return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
+  }
+  if (typeof env.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' || env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) {
+    return { success: false, status: 'ERASURE_MEMORY_KEY_UNAVAILABLE' };
   }
   for (const store of [env.RESUMES_KV, env.USERS_KV]) {
     if (store && (typeof store.delete !== 'function' || typeof store.list !== 'function')) {
@@ -119,6 +124,16 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     }
   }
 
+  // Core 2.0 stores encrypted personal message, task and journey records
+  // under the authenticated actor ID. Remove both canonical WhatsApp ID forms.
+  const personalMemory = createPersonalMemoryStore({
+    db: env.DB, encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+  });
+  for (const identity of identities) {
+    const erased = await personalMemory.forgetAll(identity, { revokeConsent: true });
+    if (!erased?.ok) return { success: false, status: 'ERASURE_PERSONAL_MEMORY_PENDING' };
+  }
+
   const statements = [
     env.DB.prepare('DELETE FROM employment_application_events WHERE application_id IN (SELECT application_id FROM employment_applications WHERE candidate_id = ?)').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_recruitment_audit WHERE application_id IN (SELECT application_id FROM employment_applications WHERE candidate_id = ?)').bind(candidate?.candidate_id || '__no_candidate__'),
@@ -138,6 +153,12 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     env.DB.prepare('DELETE FROM employment_applications WHERE candidate_id = ?').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_candidates WHERE phone_number = ?').bind(phone),
     env.DB.prepare('DELETE FROM mrai_journey_state WHERE phone_number = ?').bind(phone),
+    env.DB.prepare('DELETE FROM core_v2_inbound_events WHERE actor_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM core_v2_approvals WHERE actor_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM core_v2_tasks WHERE actor_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM core_v2_journeys WHERE actor_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM core_v2_whatsapp_actor_links WHERE actor_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM core_v2_whatsapp_actor_link_invitations WHERE actor_id IN (?, ?) OR created_by_actor_id IN (?, ?)').bind(rawId, phone, rawId, phone),
     env.DB.prepare('DELETE FROM mrai_self_model WHERE actor_id IN (?, ?)').bind(rawId, phone),
     env.DB.prepare('DELETE FROM mrai_executions WHERE user_id IN (?, ?)').bind(rawId, phone),
     env.DB.prepare('DELETE FROM agent_executions WHERE actor_id IN (?, ?)').bind(rawId, phone),
