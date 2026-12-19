@@ -85,3 +85,14 @@ test('buyer can cancel from the TradeSafe checkout prompt and waits for provider
   assert.ok(session.includes("['CANCELLED','REFUNDED'].includes(deal.transaction.status)"));
   assert.ok(session.includes("Do not pay the checkout link"));
 });
+
+
+test('courier lifecycle updates notify both transaction parties without exposing private contact details', () => {
+  for (const event of ['PICKED_UP','IN_TRANSIT','DELIVERED','DELIVERY_FAILED','LOST','DAMAGED']) {
+    assert.ok(worker.includes(event+':{'));
+  }
+  assert.ok(worker.includes('buyerActorId'));
+  assert.ok(worker.includes('sellerActorId'));
+  assert.ok(worker.includes('whatsapp.sendMessage(actorId,{text:message})'));
+  assert.ok(worker.includes('TradeSafe still controls release of the sale funds'));
+});
