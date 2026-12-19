@@ -288,6 +288,7 @@ async function coordinateClaimedInboundMessage({
     return {
       ok: true,
       outcome: 'CLARIFICATION_REQUIRED',
+      message: 'I may have misunderstood. What would you like me to do? Please describe it in your own words. You can change topics at any time.',
       interpretationId: envelope.interpretationId,
       attempts: interpretation.attempts
     };
