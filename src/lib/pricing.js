@@ -8,7 +8,7 @@ export const DEFAULT_PRICING_CONFIG = {
   P2P_GOODS_COMMISSION_PERCENT: 5,
   P2P_TRANSPORT_MARGIN_PERCENT: 20,
   TRANSPORT_ONLY_MARGIN_PERCENT: 20,
-  JOB_MATCHING_FLAT_FEE_CENTS: 50000, // R500.00 configurable flat rate
+  JOB_MATCHING_FLAT_FEE_CENTS: 0, // Employment matching remains free
   SERVICE_REFERRAL_COMMISSION_PERCENT: 5, // Default 5% affiliate referral commission
   NON_AFFILIATE_SERVICE_FEE_CENTS: 1000, // R10.00 transparent service fee for municipal bills/fines where no provider affiliate rebate exists
   CONCIERGE_FLIGHT_FEE_CENTS: 0, // Flight booking is free to travellers; provider commission is negotiated separately
