@@ -120,3 +120,9 @@ test('pre-checkout cancellation retains the deal reference until TradeSafe confi
   assert.ok(paymentApproval.includes("keep this deal reference active until TradeSafe confirms"));
   assert.ok(!paymentApproval.slice(0,paymentApproval.indexOf("if (decision!=='PAY')")).includes("delete session.marketplacePendingTransactionId"));
 });
+
+
+test('TradeSafe delivery initiation is not mislabeled as courier dispatch', () => {
+  assert.ok(transactionStore.includes("INITIATED:'COURIER_BOOKING'"));
+  assert.ok(fulfillment.includes("['COURIER_BOOKING','DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)"));
+});
