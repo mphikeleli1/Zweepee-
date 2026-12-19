@@ -155,6 +155,18 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     preparationKind: 'GUIDED_EDUCATION_APPLICATION_PREPARATION'
   });
   const disputePreparation = createGuidedDisputeTaskAdapter({ taskStore, journeyStore });
+  // Payment capability is connected for safe preparation only. Existing Paystack
+  // food checkout remains in its dedicated verified order flow; no generic
+  // transfer, bill payment, refund or settlement is executed by this adapter.
+  const paymentPreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'payments',
+    intentGuideMap: {
+      MONEY_PAYMENTS: 'PAYMENTS',
+      GROUPS_STOKVELS: 'STOKVEL'
+    },
+    adapterId: 'core.guided-payment-preparation.v1',
+    preparationKind: 'GUIDED_PAYMENT_PREPARATION'
+  });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -189,6 +201,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.insurance_navigation': financialReferralPreparation,
     'education.applications': educationApplicationPreparation,
     'trust.disputes': disputePreparation,
+    'payments': paymentPreparation,
     ...(projectManagementRead ? { 'work.project-management': projectManagementRead } : {})
   };
   const journeyAdapterMap = {
@@ -207,6 +220,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.insurance_navigation': financialReferralPreparation,
     'education.applications': educationApplicationPreparation,
     'trust.disputes': disputePreparation,
+    'payments': paymentPreparation,
     ...(projectManagementRead ? { 'work.project-management': projectManagementRead } : {})
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
