@@ -782,7 +782,7 @@ const worker = {
             const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
             await whatsapp.sendMessage(buyerActorId,{
               text:'*Your mrAI Marketplace delivery has arrived*\\nDeal: '+payload.transactionId+
-                '\\n\\nPlease inspect the item against the listing and seller evidence. Reply *ACCEPT* if it is correct, or *DISPUTE* if there is a problem. You can also reply *CHAT '+payload.transactionId+'* to message the seller privately. TradeSafe continues to hold the sale funds until acceptance or its dispute process.'
+                '\\n\\nPlease inspect the item against the listing and seller evidence. Reply *ACCEPT '+payload.transactionId+'* if it is correct, or *DISPUTE '+payload.transactionId+'* if there is a problem. You can also reply *CHAT '+payload.transactionId+'* to message the seller privately. TradeSafe continues to hold the sale funds until acceptance or its dispute process.'
             });
           } catch {}
         }
