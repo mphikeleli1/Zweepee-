@@ -75,6 +75,52 @@ export function createMarketplaceFulfillmentService({ transport, marketplaceStor
       }
     },
 
+    async acceptDelivery({ transactionId, actorId } = {}) {
+      const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
+      if (!deal.ok) return deal;
+      if (deal.transaction.partyRole !== 'BUYER') return { ok:false,code:'MARKETPLACE_BUYER_ACTION_ONLY' };
+      if (!['DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
+        return { ok:false,code:'MARKETPLACE_INSPECTION_NOT_STARTED' };
+      }
+      const allocationId = deal.transaction.record.tradesafeAllocationId;
+      if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
+      try {
+        const result = await tradeSafe.acceptAllocationDelivery(allocationId);
+        return { ok:true,providerState:result.state,releaseManagedBy:'TRADESAFE' };
+      } catch { return { ok:false,code:'TRADESAFE_ACCEPTANCE_UNCONFIRMED' }; }
+    },
+
+    async disputeDelivery({ transactionId, actorId } = {}) {
+      const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
+      if (!deal.ok) return deal;
+      if (deal.transaction.partyRole !== 'BUYER') return { ok:false,code:'MARKETPLACE_BUYER_ACTION_ONLY' };
+      if (!['DISPATCHED','DELIVERED','INSPECTION'].includes(deal.transaction.status)) {
+        return { ok:false,code:'MARKETPLACE_DISPUTE_WINDOW_NOT_OPEN' };
+      }
+      const allocationId = deal.transaction.record.tradesafeAllocationId;
+      if (!allocationId) return { ok:false,code:'TRADESAFE_ALLOCATION_REFERENCE_MISSING' };
+      try {
+        const result = await tradeSafe.disputeAllocationDelivery(allocationId);
+        return { ok:true,providerState:result.state,disputeManagedBy:'TRADESAFE',
+          note:'TradeSafe may require the parties to continue the dispute in its own interface.' };
+      } catch { return { ok:false,code:'TRADESAFE_DISPUTE_UNCONFIRMED' }; }
+    },
+
+    async cancelDeal({ transactionId, actorId, reason } = {}) {
+      const deal = await transactionStore.getTransactionForActor({transactionId,actorId});
+      if (!deal.ok) return deal;
+      if (['COMPLETED','REFUNDED','DISPUTED'].includes(deal.transaction.status)) {
+        return { ok:false,code:'MARKETPLACE_CANCELLATION_NOT_AVAILABLE' };
+      }
+      try {
+        const result = await tradeSafe.cancelTransaction(
+          deal.transaction.tradesafeTransactionId,
+          String(reason || 'Marketplace transaction cancelled').slice(0,500)
+        );
+        return { ok:true,providerState:result.state,cancellationManagedBy:'TRADESAFE' };
+      } catch { return { ok:false,code:'TRADESAFE_CANCELLATION_UNCONFIRMED' }; }
+    },
+
     async recordTracking({ transactionId, providerEventId, eventType, details = {} } = {}) {
       const normalizedEventType = String(eventType || '').trim().toUpperCase();
       const deal = await transactionStore.getTransactionForSystem({transactionId});
