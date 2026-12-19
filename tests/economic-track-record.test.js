@@ -70,3 +70,12 @@ test('user-supplied text cannot promote an event to provider-confirmed evidence'
   assert.equal(saved[0].attributes.economicEvent.evidenceStatus, 'USER_DECLARED');
   assert.equal(saved[0].status, 'USER_PROVIDED');
 });
+
+
+test('economic evidence shows continuity across months without assigning a credit score', () => {
+  const november = normaliseEconomicEvent({ eventType: 'AIRTIME_PURCHASE', amountMinor: 2500, currency: 'ZAR', occurredAt: Date.UTC(2026, 10, 4), sourceType: 'USER_DECLARED' }, { now: NOW }).event;
+  const december = normaliseEconomicEvent({ eventType: 'AIRTIME_PURCHASE', amountMinor: 3000, currency: 'ZAR', occurredAt: Date.UTC(2026, 11, 4), sourceType: 'USER_DECLARED' }, { now: NOW }).event;
+  const profile = buildEconomicEvidenceProfile([november, december].map(event => ({ attributes: { economicEvent: event } })));
+  assert.equal(profile.activeMonthsByType.AIRTIME_PURCHASE, 2);
+  assert.equal(profile.creditScore, null);
+});
