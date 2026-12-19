@@ -115,7 +115,7 @@ import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
-import { createPersonalRecordStore } from '../vault/personalRecordStore.js';
+import { createPersonalRecordStore, formatPersonalRecordExportMessages } from '../vault/personalRecordStore.js';
 
 export class WhatsAppSessionEngine {
   constructor(kvSessions, kvUsers, kvCatalog, db, env = {}) {
@@ -2719,7 +2719,11 @@ export class WhatsAppSessionEngine {
       }
       if (vaultExportCommand) {
         const exported = await this.personalRecordStore.export(waId);
-        return { text: 'Your records export is ready below. These entries are information you reported, not proof of payment.\n' + JSON.stringify(exported.records, null, 2).slice(0, 12000) };
+        const parts = formatPersonalRecordExportMessages(exported);
+        return {
+          text: `Your complete export contains ${exported.records.length} records in ${parts.length} WhatsApp message(s). I will send every part below. Save all parts; each line is one complete JSON record.`,
+          outboundMessages: parts
+        };
       }
       if (vaultRecordMatch) {
         const type = vaultRecordMatch[1].toUpperCase();
