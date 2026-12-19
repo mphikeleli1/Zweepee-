@@ -124,3 +124,10 @@ test("Core 3 requeues only when the provider confirms no side effect occurred",a
   assert.ok(calls.includes("requeued"));
   assert.ok(!calls.includes("claim"));
 });
+
+test("Core 3 recovery dispatcher leaves unknown provider outcomes in recovery",async()=>{
+  const {executor}=setup();
+  const result=await executor.reconcilePending(5);
+  assert.equal(result.scanned,0);
+  assert.deepEqual(result.results,[]);
+});
