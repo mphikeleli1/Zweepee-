@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMarketplaceDealService } from '../src/commerce/marketplaceDealService.js';
 
-function setup({createFails=false,agentTokenId='mrai-agent-token',commissionRateBps=200,env}={}) {
+function setup({createFails=false,agentTokenId='mrai-agent-token',commissionRateBps=200,env,db}={}) {
   const calls=[];
   const transactionStore={
     async getDealByInboundEvent(){ return {ok:false,code:'MARKETPLACE_DEAL_NOT_FOUND'}; },
@@ -22,7 +22,7 @@ function setup({createFails=false,agentTokenId='mrai-agent-token',commissionRate
     async createCheckoutLink(id){ calls.push(['checkout',id]); return 'https://pay-sandbox.tradesafe.dev/checkout/test'; },
     async getTransaction(id){ calls.push(['getTransaction',id]); return {id,allocations:[{id:'ts-allocation-1',value:1000}]}; }
   };
-  return {service:createMarketplaceDealService({transactionStore,tradeSafe,agentTokenId,commissionRateBps,env}),calls};
+  return {service:createMarketplaceDealService({transactionStore,tradeSafe,agentTokenId,commissionRateBps,env,db}),calls};
 }
 
 const input={
@@ -93,4 +93,27 @@ test('marketplace commission can be configured through Worker environment', asyn
   assert.equal(result.ok,true);
   const create=calls.find(call=>call[0]==='createTransaction')[1];
   assert.equal(create.parties.create[2].fee,1.25);
+});
+
+
+test('marketplace checkout reads the commission rate from D1 at deal creation', async () => {
+  const queries=[];
+  const db={prepare(sql){return {bind(key){queries.push([sql,key]);return {async first(){return {value:'175'};}};}};}};
+  const {service,calls}=setup({commissionRateBps:200,db});
+  const result=await service.createDeal(input);
+  assert.equal(result.ok,true);
+  assert.equal(queries.length,1);
+  assert.match(queries[0][0],/FROM pricing_config WHERE key=\?/);
+  assert.equal(queries[0][1],'MARKETPLACE_COMMISSION_BPS');
+  const create=calls.find(call=>call[0]==='createTransaction')[1];
+  assert.equal(create.parties.create[2].fee,1.75);
+});
+
+test('marketplace checkout fails closed when the D1 commission row cannot be read', async () => {
+  const db={prepare(){return {bind(){return {async first(){throw new Error('D1 unavailable');}};}};}};
+  const {service,calls}=setup({commissionRateBps:200,db});
+  const result=await service.createDeal(input);
+  assert.equal(result.code,'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED');
+  assert.equal(calls.some(call=>call[0]==='reserve'),false);
+  assert.equal(calls.some(call=>call[0]==='createTransaction'),false);
 });
