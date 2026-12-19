@@ -1,0 +1,102 @@
+const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * Executes only a previously persisted, task-bound operation.
+ * No interpreter or model is reachable from this module.
+ */
+export function createCore3Executor({ registry, store, now = () => Date.now() }) {
+  for (const [name, fn] of Object.entries({
+    loadOperation: store?.loadOperation,
+    claimOperation: store?.claimOperation,
+    completeOperation: store?.completeOperation,
+    markOperationUncertain: store?.markOperationUncertain
+  })) {
+    if (typeof fn !== "function") throw new TypeError("CORE3_EXECUTOR_PORT_REQUIRED:" + name);
+  }
+  if (!registry || typeof registry.getById !== "function") throw new TypeError("CORE3_EXECUTOR_REGISTRY_REQUIRED");
+
+  return Object.freeze({
+    async execute({ provider, eventId, actorId, operationKey }) {
+      const identity = { provider, eventId, actorId, operationKey };
+      const operation = await store.loadOperation(identity);
+      if (!operation) throw new Error("CORE3_OPERATION_NOT_FOUND");
+      if (operation.status === "COMPLETED") {
+        return { status: "COMPLETED", duplicate: true, result: operation.result };
+      }
+      if (operation.status !== "PREPARED") {
+        return { status: operation.status, duplicate: true };
+      }
+
+      const capability = registry.getById(operation.capabilityId);
+      if (!capability || capability.enabled !== true ||
+          capability.version !== operation.capabilityVersion) {
+        return { status: "BLOCKED", code: "CAPABILITY_VERSION_UNAVAILABLE" };
+      }
+
+      const context = Object.freeze({
+        actorId,
+        task: Object.freeze(operation.task),
+        request: Object.freeze(operation.request),
+        operationId: operation.operationId,
+        operationKey,
+        idempotencyKey: operationKey,
+        taskHash: operation.taskHash
+      });
+
+      const health = await capability.health();
+      if (!isRecord(health) || health.ready !== true) {
+        return { status: "BLOCKED", code: health?.code || "CAPABILITY_UNAVAILABLE" };
+      }
+      if (await capability.authorize(context) !== true) {
+        return { status: "BLOCKED", code: "ACTOR_NOT_AUTHORIZED" };
+      }
+      const policy = await capability.policy(context);
+      if (!isRecord(policy) || policy.allowed !== true) {
+        return { status: "BLOCKED", code: policy?.code || "POLICY_BLOCKED" };
+      }
+
+      const claim = await store.claimOperation(identity, operationKey);
+      if (!claim?.claimed) {
+        return { status: claim?.status || "NOT_CLAIMED", duplicate: true };
+      }
+
+      try {
+        const result = await capability.execute(Object.freeze({
+          ...context,
+          request: Object.freeze(claim.request),
+          leaseToken: claim.leaseToken,
+          attemptCount: claim.attemptCount,
+          startedAt: now()
+        }));
+        if (!isRecord(result) || result.ok !== true) {
+          const reason = isRecord(result) && /^[A-Z0-9_]{1,80}$/.test(String(result.code || ""))
+            ? result.code : "CAPABILITY_OUTCOME_NOT_CONFIRMED";
+          const recovery = await store.markOperationUncertain({
+            ...identity, leaseToken: claim.leaseToken, reason
+          });
+          return { status: recovery.status, code: reason };
+        }
+        const completed = await store.completeOperation({
+          ...identity,
+          leaseToken: claim.leaseToken,
+          result,
+          providerReference: typeof result.providerReference === "string" ? result.providerReference : null
+        });
+        return { status: completed.status, taskState: completed.taskState || null };
+      } catch (error) {
+        try {
+          const recovery = await store.markOperationUncertain({
+            ...identity,
+            leaseToken: claim.leaseToken,
+            reason: "CAPABILITY_EXECUTION_OUTCOME_UNKNOWN"
+          });
+          return { status: recovery.status, code: "CAPABILITY_EXECUTION_OUTCOME_UNKNOWN" };
+        } catch (_) {
+          // If the lease expired, another reconciler must inspect the provider
+          // before any retry. Never repeat an operation whose outcome is unknown.
+          return { status: "RECOVERY_REQUIRED", code: "EXECUTION_RESULT_NOT_DURABLY_CONFIRMED" };
+        }
+      }
+    }
+  });
+}
