@@ -19,6 +19,7 @@ function descriptor(overrides = {}) {
 function setup({ capability = descriptor(), operation = {}, claim = {}, execute } = {}) {
   const calls = [];
   const store = {
+    listPreparedOperations:async()=>[],
     loadOperation:async()=>({operationId:"op-1",operationKey:"a".repeat(64),
       capabilityId:"orders.create",capabilityVersion:"1.2.3",taskHash:"b".repeat(64),
       status:"PREPARED",task:{taskId:"task-1"},request:{orderId:"order-1"},...operation}),
@@ -72,5 +73,14 @@ test("Core 3 executor returns a completed result without executing twice",async(
   const result=await executor.execute(identity);
   assert.equal(result.status,"COMPLETED");
   assert.equal(result.duplicate,true);
+  assert.deepEqual(calls,[]);
+});
+
+test("Core 3 bounded outbox dispatcher processes only listed durable operations",async()=>{
+  const calls=[];
+  const {executor}=setup();
+  executor.execute = async identity => { calls.push(identity.eventId); return {status:"COMPLETED"}; };
+  const result=await executor.dispatchPending(5);
+  assert.equal(result.scanned,0);
   assert.deepEqual(calls,[]);
 });
