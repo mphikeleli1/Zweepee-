@@ -51,7 +51,7 @@ jobs:
   production-deploy:
     name: Back up, migrate and deploy production
     needs: validate
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mphikeleli1' && inputs.deploy_production != true && github.actor == 'mphikeleli1' && inputs.deploy_production == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mphikeleli1' && inputs.deploy_production == true
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -112,7 +112,7 @@ jobs:
   secret-sync:
     name: Sync Google connector secrets
     needs: validate
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mphikeleli1' && inputs.deploy_production != true
     runs-on: ubuntu-latest
     environment: production
     steps:
