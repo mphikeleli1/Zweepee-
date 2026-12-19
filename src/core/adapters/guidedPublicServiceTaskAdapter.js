@@ -12,6 +12,7 @@ import { getTask, transitionTask } from '../tasks/taskManager.js';
 
 const ADAPTER = 'core.guided-public-service.v1';
 const FINANCIAL_ADAPTER = 'core.guided-financial-referral.v1';
+const EDUCATION_ADAPTER = 'core.guided-education-application.v1';
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const clean = (value, max = 500) => typeof value === 'string'
   ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -244,3 +245,4 @@ export function createGuidedPublicServiceTaskAdapter({
 }
 
 export function resolveGuidedFinancialReferralAnswerSchema(journey) { return resolveGuidedPublicServiceAnswerSchema(journey, FINANCIAL_ADAPTER); }
+export function resolveGuidedEducationApplicationAnswerSchema(journey) { return resolveGuidedPublicServiceAnswerSchema(journey, EDUCATION_ADAPTER); }

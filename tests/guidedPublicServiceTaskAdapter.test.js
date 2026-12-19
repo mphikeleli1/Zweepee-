@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   createGuidedPublicServiceTaskAdapter,
   resolveGuidedPublicServiceAnswerSchema,
-  resolveGuidedFinancialReferralAnswerSchema
+  resolveGuidedFinancialReferralAnswerSchema,
+  resolveGuidedEducationApplicationAnswerSchema
 } from '../src/core/adapters/guidedPublicServiceTaskAdapter.js';
 
 function makeTaskStore(task) {
@@ -232,6 +233,8 @@ test('education applications prepare a distinct school, university and TVET path
   assert.equal(started.ok, true);
   assert.equal(started.task.status, 'WAITING_FOR_USER_INPUT');
   assert.match(started.journey.currentQuestion.text, /school place, university, TVET college/i);
+  assert.equal(resolveGuidedEducationApplicationAnswerSchema(started.journey).validate('University degree'), true);
+  assert.equal(resolveGuidedPublicServiceAnswerSchema(started.journey), null);
   const answers = ['University degree','Already matriculated','University of Johannesburg','BCom','Gauteng','2027 first semester; not yet applied','Final matric results and proof of residence'];
   let journey = started.journey, result;
   for (let index = 0; index < answers.length; index++) {
