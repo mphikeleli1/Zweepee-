@@ -205,3 +205,37 @@ test('project command runs through Core single-use action approval before the pr
   assert.equal(executed.outcome, 'VERIFIED_SUCCESS');
   assert.equal(f.calls.some(([name]) => name === 'applyCommand'), true);
 });
+
+
+test('budget baseline and project closeout keep their separate project approval bindings', async () => {
+  for (const scenario of [
+    {
+      type: 'BUDGET_BASELINE_SET',
+      action: 'project.budget.baseline',
+      command: { baseline: { baselineId: 'budget-baseline-1', lines: [{ budgetLineId: 'budget-line-1', approvedAmountMinor: 5000 }] } },
+      expectedRefPath: 'baseline'
+    },
+    {
+      type: 'PROJECT_COMPLETE',
+      action: 'project.lifecycle.complete',
+      command: {},
+      expectedRefPath: 'top'
+    }
+  ]) {
+    const f = fixture();
+    const adapter = new ProjectCommandExecutionAdapter({ projectService: f.service, now: () => 100 });
+    const prepared = await adapter.prepare({
+      projectId: 'project-1', command: { type: scenario.type, ...scenario.command }
+    }, { userId: 'actor-1', action: 'project.command.apply' });
+    const bound = prepared.operation.command;
+    assert.equal(scenario.expectedRefPath === 'baseline'
+      ? bound.baseline.approvalRef : bound.approvalRef, bound.commandId);
+    await adapter.execute(prepared.operation, {
+      userId: 'actor-1', executionId: 'execution-1', action: 'project.command.apply'
+    });
+    const issued = f.calls.find(([name]) => name === 'issueApproval')?.[1];
+    assert.equal(issued.action, scenario.action);
+    assert.equal(issued.approvalRef, bound.commandId);
+    assert.equal(f.calls.some(([name]) => name === 'applyCommand'), true);
+  }
+});
