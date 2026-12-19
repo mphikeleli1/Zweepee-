@@ -7102,11 +7102,14 @@ export class WhatsAppSessionEngine {
     if (intentMode === INTENT_MODES.A2A_SELL) {
       if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured. No listing was created.' };
       const inbox = await this.marketplaceStore.listSellerEnquiries({ actorId: waId });
-      const pending = inbox.ok ? inbox.enquiries.filter(item => item.status === 'NEW') : [];
-      if (pending.length) {
+      const enquiries = inbox.ok ? inbox.enquiries : [];
+      if (enquiries.length) {
         session.step = 'AWAITING_P2P_SELLER_REPLY_TARGET';
         await this.saveSession(waId, session);
-        return { text: 'You have new buyer enquiries:\n\n' + pending.map(item => item.enquiryId + ' — ' + item.listingTitle + ': ' + item.message).join('\n\n') + '\n\nSend the enquiry ID you want to answer.' };
+        return { text: 'Your buyer enquiries (new and previously answered):\\n\\n' + enquiries.map(item =>
+          item.enquiryId + ' — ' + item.listingTitle + ' [' + (item.status === 'NEW' ? 'NEW' : 'REPLIED') + ']\\nBuyer: ' + item.message +
+          (item.reply ? '\\nYour latest reply: ' + item.reply : '')
+        ).join('\\n\\n') + '\\n\\nSend an enquiry ID to reply or update your latest reply.' };
       }
       const ownListings = await this.marketplaceStore.listSellerListings({ actorId: waId, includeInactive: true });
       if (ownListings.ok && ownListings.listings.length) {
