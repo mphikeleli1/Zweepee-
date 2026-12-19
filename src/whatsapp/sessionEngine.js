@@ -2646,6 +2646,12 @@ export class WhatsAppSessionEngine {
         return { text: saved.ok ? 'Your personal memory and activity recording are paused. Your existing records remain private and are not deleted. Say “my records” to review or delete them.' : 'I could not update your memory settings. Nothing was changed.' };
       }
       if (vaultSession.vaultPinSetupPending) {
+        if (/^(?:later|not now|skip for now)[.! ]*$/i.test(vaultText)) {
+          delete vaultSession.vaultPinSetupPending;
+          vaultSession.vaultPinSetupDeferred = true;
+          await this.saveSession(waId, vaultSession);
+          return { text: 'No problem. You can set up your private PIN later by saying “set up my pin”.' };
+        }
         if (!/^\d{6}$/.test(vaultText)) return { text: 'Please send exactly six numbers for your private Vault PIN, or say CANCEL.' };
         const setup = await this.vaultPinGuard.setup(waId, vaultText);
         delete vaultSession.vaultPinSetupPending;
