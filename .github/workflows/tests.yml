@@ -15,4 +15,5 @@ jobs:
           node-version: 20
       - run: npm test
       - name: Validate complete SQL migration history
+        if: always()
         run: npm run validate:migrations
