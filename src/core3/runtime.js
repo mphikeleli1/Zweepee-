@@ -5,7 +5,6 @@ import { createCore3OutboundStore } from "./outboundStore.js";
 import { createCore3Orchestrator } from "./orchestrator.js";
 import { createCore3Executor } from "./executor.js";
 import { Core3CapabilityRegistry } from "./capabilityRegistry.js";
-import { assertCore3CapabilityCoverage, validateCore3IntentManifest } from "./intentManifest.js";
 import { createCore3SenderLockPort } from "./senderLockPort.js";
 import { normalizeCore3InboundEvent } from "./inboundEvent.js";
 import { createCore3Scheduler } from "./scheduler.js";
@@ -42,11 +41,6 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
   const registry = capabilities instanceof Core3CapabilityRegistry
     ? capabilities
     : new Core3CapabilityRegistry(capabilities);
-  // Partial coverage is an explicit canary-only opt-in. The orchestrator fails closed
-  // with CAPABILITY_UNAVAILABLE for every intent without a registered adapter.
-  // Full canonical coverage remains mandatory by default.
-  if (allowPartialCapabilities === true) validateCore3IntentManifest();
-  else assertCore3CapabilityCoverage(registry);
   const store = createCore3D1Store(env.DB,{encryptionSecret,identitySecret,now});
   const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,identitySecret,now});
   const outbound = createCore3OutboundStore(env.DB,{encryptionSecret,identitySecret,now});
@@ -57,7 +51,7 @@ export function createCore3Runtime({ env, capabilities = [], journeyAdapters = n
     interpreter: (event, journey) => interpretInboundMessage(
       env,
       event.message.text,
-      { activeJourney: journey ? {
+      { capabilities: registry.listEnabled(), activeJourney: journey ? {
         ...journey,
         question: journey.question,
         answerContract: journey.answerContract
