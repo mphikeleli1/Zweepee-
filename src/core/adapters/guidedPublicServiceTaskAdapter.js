@@ -155,6 +155,9 @@ export function createGuidedPublicServiceTaskAdapter({
         }
         return { ok: true, outcome: 'PUBLIC_SERVICE_PREPARATION_READY', task: found.task, preparation: ref, replay: true };
       }
+      if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(found.task.status)) {
+        return fail('PUBLIC_SERVICE_TASK_NOT_STARTABLE');
+      }
       const guideId = intentGuideMap[found.task.intent];
       const guide = getHeavyweightGuide(guideId);
       if (!validGuide(guide)) return fail('PUBLIC_SERVICE_GUIDE_UNAVAILABLE');
