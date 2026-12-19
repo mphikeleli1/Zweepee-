@@ -45,6 +45,13 @@ export function createCore3EmploymentJourneyAdapter() {
         journey: legacyJourney, actorId, answer
       });
       if (!prepared.ok) return prepared;
+      // Candidate-profile persistence and identity linking are consequential
+      // D1 writes handled by the existing Core2 adapter after its CAS. Core3
+      // must not mark this journey complete until an equivalent executor action
+      // and reconciliation path is registered.
+      if (prepared.completed === true) {
+        return { ok: false, code: "EMPLOYMENT_PROFILE_SAVE_ADAPTER_NOT_REGISTERED" };
+      }
       if (prepared.accepted === false) {
         return {
           ok: true, accepted: false,
@@ -55,8 +62,8 @@ export function createCore3EmploymentJourneyAdapter() {
       return {
         ok: true,
         accepted: true,
-        complete: prepared.completed === true,
-        nextQuestion: prepared.completed ? null : core3Question(prepared.nextQuestion),
+        complete: false,
+        nextQuestion: core3Question(prepared.nextQuestion),
         nextData: prepared.nextData,
         response: prepared.message || prepared.nextQuestion?.text || null
       };
