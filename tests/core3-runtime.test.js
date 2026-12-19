@@ -12,7 +12,8 @@ const senderLocks = {assertOwned:async()=>true};
 const env = {
   DB:{prepare(){return {bind(){return this;},first:async()=>null,run:async()=>({meta:{changes:0}}),all:async()=>({results:[]})};},batch:async()=>[]},
   AI:{run:async()=>({response:{}})},
-  EXECUTION_DATA_ENCRYPTION_KEY:"core3-runtime-test-encryption-secret-32"
+  EXECUTION_DATA_ENCRYPTION_KEY:"core3-runtime-test-encryption-secret-32",
+  CORE3_IDENTITY_HMAC_KEY:"core3-stable-identity-hmac-key-secret-32"
 };
 
 test("Core 3 runtime refuses incomplete canonical capability coverage",()=>{
