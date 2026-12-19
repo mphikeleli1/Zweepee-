@@ -173,6 +173,19 @@ export function createMarketplaceTransactionStore(db, {
         const quote = await db.prepare(`SELECT * FROM marketplace_courier_quotes
           WHERE quote_id=? AND expires_at>?`).bind(quoteId,createdAt).first();
         if (!quote) return fail('MARKETPLACE_COURIER_QUOTE_EXPIRED');
+        const quoteDetails = await unseal(quote.quote_json,encryptionSecret,'marketplace:quote:'+quoteId);
+        if (!quoteDetails || quoteDetails.insuranceIncluded !== true ||
+            !Number.isSafeInteger(quoteDetails.insuranceCoverageCents) ||
+            quoteDetails.insuranceCoverageCents < salePriceCents) {
+          return fail('MARKETPLACE_COURIER_INSURANCE_INSUFFICIENT');
+        }
+        const buyerParty = await db.prepare(`SELECT tradesafe_token_id FROM marketplace_tradesafe_party_tokens
+          WHERE actor_hash=? AND party_role='BUYER' AND status='ACTIVE' LIMIT 1`).bind(buyerHash).first();
+        const sellerParty = await db.prepare(`SELECT tradesafe_token_id FROM marketplace_tradesafe_party_tokens
+          WHERE actor_hash=? AND party_role='SELLER' AND status='ACTIVE' LIMIT 1`).bind(listing.seller_hash).first();
+        if (!buyerParty?.tradesafe_token_id || !sellerParty?.tradesafe_token_id) {
+          return fail('MARKETPLACE_TRADESAFE_PARTY_TOKEN_NOT_REGISTERED');
+        }
         const expectedMarkup = Math.round(quote.base_price_cents * 0.20);
         if (quote.markup_cents !== expectedMarkup ||
             quote.customer_price_cents !== quote.base_price_cents + expectedMarkup) {
