@@ -89,6 +89,21 @@ async function constantTimeSecretMatch(expected, supplied) {
   return diff === 0;
 }
 
+export function isCoreV2ExecutionEnabledForActor(env, actorId) {
+  const configured = env?.CORE_V2_EXECUTION_ACTORS;
+  if (typeof configured !== 'string' || !configured.trim()) return false;
+  const allowlist = configured.trim();
+  if (allowlist === '*') return true;
+
+  const actor = String(actorId || '').replace(/\D/g, '');
+  if (!actor) return false;
+  return allowlist.split(/[\n,]/).some((entry) => {
+    const candidate = entry.trim();
+    if (!candidate || !/^[+\d\s()-]+$/.test(candidate)) return false;
+    return candidate.replace(/\D/g, '') === actor;
+  });
+}
+
 export function buildGoogleConnectionResultMessage(linked = {}) {
   const requestedCapabilities = Array.isArray(linked.requestedCapabilities)
     ? linked.requestedCapabilities : linked.requestedCapabilities ? [linked.requestedCapabilities] : [];
@@ -2098,6 +2113,7 @@ const worker = {
           return true;
         };
         if (frontDoorInterpretation?.ok &&
+            isCoreV2ExecutionEnabledForActor(env, sender) &&
             typeof internalDeps.coordinateCoreInboundForTest !== 'function') {
           if (!inboundEventClaim?.token || !inboundMessageId) {
             await transportAdapter.sendMessage(sender, {
