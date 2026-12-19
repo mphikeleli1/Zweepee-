@@ -450,7 +450,8 @@ export function createMarketplaceTransactionStore(db, {
           courierProviderName:quote.provider_name, courierProviderQuoteRef:quote.provider_quote_ref
         },encryptionSecret,'marketplace:transaction:'+transactionId);
         if (!record) {
-          await this.releaseListingReservation({listingId,transactionId});
+          // TradeSafe already has a transaction at this point. Keep the listing
+          // reserved until reconciliation proves cancellation/refund.
           return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
         }
         const chatId = 'MPC-' + crypto.randomUUID();
@@ -480,7 +481,9 @@ export function createMarketplaceTransactionStore(db, {
           courierMarkupCents:quote.markup_cents, courierTotalCents:quote.customer_price_cents,
           inspectionDays, paymentUrl, chatExpiresAt, chatPurgeAt };
       } catch {
-        await this.releaseListingReservation({listingId,transactionId});
+        // The provider escrow exists. Never free the listing on local persistence
+        // uncertainty; a support reconciliation or TradeSafe terminal callback
+        // must release the reservation.
         return fail('MARKETPLACE_DEAL_SAVE_FAILED');
       }
     },
