@@ -774,7 +774,7 @@ const worker = {
         eventType:payload.eventType,
         details:payload.details && typeof payload.details === 'object' ? payload.details : {}
       });
-      if (result.ok && String(payload.eventType).toUpperCase()==='DELIVERED') {
+      if (result.ok && result.replay !== true && String(payload.eventType).toUpperCase()==='DELIVERED') {
         const deal=await transactionStore.getTransactionForSystem({transactionId:payload.transactionId});
         const buyerActorId=deal.ok ? deal.transaction.record.buyerActorId : null;
         if (buyerActorId) {
