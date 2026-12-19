@@ -250,6 +250,29 @@ export function createMarketplaceTransactionStore(db, {
       } catch { return fail('MARKETPLACE_DEAL_IDEMPOTENCY_LOOKUP_FAILED'); }
     },
 
+    async getListingFulfilmentForBuyer({ listingId, buyerActorId } = {}) {
+      if (!validActor(buyerActorId) || typeof listingId !== 'string') {
+        return fail('MARKETPLACE_LISTING_LOOKUP_INVALID');
+      }
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      try {
+        const row = await db.prepare(`SELECT listing_id,seller_hash,title,category,condition_label,
+          price_cents,suburb,description,seller_type,city,province,media_json,record_json
+          FROM marketplace_listings WHERE listing_id=? AND status='ACTIVE' AND expires_at>? LIMIT 1`)
+          .bind(listingId,now()).first();
+        if (!row) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
+        if (row.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_BUY_OWN_LISTING');
+        const seller = await unseal(row.record_json,encryptionSecret,'marketplace:list:'+listingId);
+        if (!validActor(seller?.actorId) || typeof seller.pickupAddress !== 'string' ||
+            seller.pickupAddress.trim().length < 8) return fail('MARKETPLACE_SELLER_PICKUP_ADDRESS_UNAVAILABLE');
+        return {ok:true,listing:{listingId:row.listing_id,title:row.title,category:row.category,
+          condition:row.condition_label,priceCents:row.price_cents,suburb:row.suburb,
+          city:row.city || '',province:row.province || '',description:row.description,
+          sellerType:row.seller_type || 'INDIVIDUAL',media:(()=>{try{return JSON.parse(row.media_json||'[]')}catch{return[]}})()},
+          sellerActorId:seller.actorId,pickupAddress:seller.pickupAddress}};
+      } catch { return fail('MARKETPLACE_LISTING_LOOKUP_FAILED'); }
+    },
+
     async getTradeSafeDealPreparation({ listingId, buyerActorId, salePriceCents, quoteId } = {}) {
       if (!validActor(buyerActorId) || typeof listingId !== 'string' ||
           !validMoney(salePriceCents) || typeof quoteId !== 'string') {
