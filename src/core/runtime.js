@@ -23,6 +23,7 @@ import { prepareCoreAction, executeCoreAction } from './execution/executionGatew
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
 import { createPersonalProfileReadAdapter } from './adapters/personalProfileReadAdapter.js';
+import { createConversationAdapter } from './adapters/conversationAdapter.js';
 
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
@@ -90,6 +91,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
+  const conversation = createConversationAdapter({ taskStore });
 
 
   // Source-backed public-service preparation only. These adapters collect
@@ -160,6 +162,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.retail': publicRetailDiscovery,
     'business.administration': businessBackOffice,
     'profile.personal_details': personalProfileRead,
+    'conversation': conversation,
     'public.procurement': publicProcurement,
     'services.sa_administration': publicAdministration,
     'services.legal_navigation': publicLegalNavigation,
