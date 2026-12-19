@@ -759,7 +759,7 @@ export function createMarketplaceTransactionStore(db, {
       if (!event.ok) return event;
       const statusMap = {
         FUNDS_RECEIVED:'FUNDS_RECEIVED',
-        INITIATED:'DISPATCHED',
+        INITIATED:'COURIER_BOOKING',
         DELIVERY_STARTED:'DISPATCHED',
         IN_TRANSIT:'DISPATCHED',
         DELIVERED:'INSPECTION',
