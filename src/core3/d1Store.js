@@ -138,14 +138,14 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       expectedTasks.push({ taskId: task.taskId, taskHash, taskOrder: index });
       statements.push(db.prepare(`INSERT OR IGNORE INTO core_v3_plan_tasks
         (provider,message_id,actor_id,task_id,task_order,capability_id,capability_version,
-         intent,task_hash,status,task_json,created_at,updated_at)
-        SELECT ?,?,?,?,?,?,?,?,?, 'PLANNED',?,?,?
+         intent,task_hash,requires_approval,status,task_json,created_at,updated_at)
+        SELECT ?,?,?,?,?,?,?,?,?,?,'PLANNED',?,?,?
         FROM core_v3_plans p
         JOIN whatsapp_inbound_events e ON e.provider=p.provider AND e.message_id=p.message_id
         WHERE p.provider=? AND p.message_id=? AND p.actor_id=? AND p.plan_hash=?
           AND e.status='PROCESSING' AND e.processing_token=?`)
         .bind(event.provider,event.eventId,actorDigest,task.taskId,index,task.capability.id,
-          task.capability.version,task.intent,taskHash,encryptedTask,createdAt,createdAt,
+          task.capability.version,task.intent,taskHash,task.requiresApproval ? 1 : 0,encryptedTask,createdAt,createdAt,
           event.provider,event.eventId,actorDigest,durablePlan.planHash,event.claimToken));
     }
 
