@@ -2647,7 +2647,7 @@ export class WhatsAppSessionEngine {
 
     if ((vaultTaskAuthorized && (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch ||
         vaultExportCommand || vaultHistoryCommand || vaultCorrectMatch || vaultDeleteCommand || vaultDeleteConfirm)) ||
-        (vaultPendingControlAuthorized && vaultCancel)) {
+        (vaultPendingControlAuthorized && (vaultCancel || vaultDeleteConfirm))) {
       if (!this.vaultPinGuard || !this.personalRecordStore) {
         return { text: 'Your private Vault is not switched on yet. Your information has not been saved. Please try again later.' };
       }
