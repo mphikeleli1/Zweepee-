@@ -109,7 +109,7 @@ export async function collectCore2ArchitectureAudit() {
     backOfficeAdapter.includes("readOnly: true") &&
     backOfficeAdapter.includes("BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED") &&
     backOfficeAdapter.includes("return fail('BUSINESS_BACK_OFFICE_OPERATION_NOT_YET_SUPPORTED'");
-  const coreFailureGateIndex = worker.indexOf('if (frontDoorAiFailure && coreInterpretationInput.length > 0)');
+  const coreFailureGateIndex = worker.indexOf('if (coreInterpretationInput.length > 0 && frontDoorAiFailure)');
   const documentDispatchIndex = worker.indexOf("if (greenMessage?.media?.kind === 'document')");
   const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
   const intentGateChecks = {
@@ -122,7 +122,7 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes('unsupportedMedia') &&
       worker.includes('getMetaUnsupportedMediaType(metaMessage)') &&
       !worker.includes('if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection'),
-    workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && coreInterpretationInput.length > 0)'),
+    workerFailsClosedOnCoreFailure: worker.includes('if (coreInterpretationInput.length > 0 && frontDoorAiFailure)'),
     workerTypedInteractionsFailClosedOnCoreFailure:
       worker.includes('if (coreInterpretationInput.length > 0 && frontDoorAiFailure)') &&
       !worker.includes('if (!buttonPayload && !locationObj && coreInterpretationInput.length > 0 && frontDoorAiFailure)'),
