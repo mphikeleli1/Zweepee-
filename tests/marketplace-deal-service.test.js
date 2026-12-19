@@ -32,7 +32,7 @@ const input={
   inboundEventId:'inbound-123'
 };
 
-test('marketplace deal creates TradeSafe-only escrow and charges courier price as buyer-funded agent allocation', async () => {
+test('marketplace deal charges 2% seller commission on sale value and keeps courier outside escrow fee', async () => {
   const {service,calls}=setup();
   const result=await service.createDeal(input);
   assert.equal(result.ok,true);
@@ -46,9 +46,11 @@ test('marketplace deal creates TradeSafe-only escrow and charges courier price a
   assert.deepEqual(create.parties.create.map(p=>p.role),['BUYER','SELLER','AGENT']);
   const agent=create.parties.create[2];
   assert.equal(agent.token,'mrai-agent-token');
-  assert.equal(agent.fee,120);
-  assert.equal(agent.feeType,'FIXED');
-  assert.equal(agent.feeAllocation,'BUYER');
+  assert.equal(agent.fee,2);
+  assert.equal(agent.feeType,'PERCENT');
+  assert.equal(agent.feeAllocation,'SELLER');
+  assert.equal(create.feeAllocation,'SELLER');
+  assert.equal(create.allocations.create[0].value,1000);
   assert.equal(calls.some(call=>call[0]==='saveDeal' && call[1].tradesafeAllocationId==='ts-allocation-1'),true);
 });
 
