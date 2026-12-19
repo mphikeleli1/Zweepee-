@@ -266,7 +266,12 @@ export async function collectCore2ArchitectureAudit() {
     scope: 'tracked JavaScript source under src/',
     sourceFileCount: files.length,
     core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),
-    workerInstantiatesCore2Runtime: worker.includes('createCoreV2Runtime('),
+    workerConditionallyActivatesCore2Runtime:
+      worker.includes("import { coordinateCoreWhatsAppInbound } from './core/transport/workerCoreInbound.js'") &&
+      worker.includes('coordinateCoreWhatsAppInbound({') &&
+      get('src/core/transport/workerCoreInbound.js').includes("import { createCoreV2Runtime } from '../runtime.js'") &&
+      get('src/core/transport/workerCoreInbound.js').includes('runtime = createCoreV2Runtime({'),
+    workerRoutesAllInboundThroughCore2Runtime: false,
     legacyPhraseCounts,
     intentGateChecks,
     intentGateStatus,
