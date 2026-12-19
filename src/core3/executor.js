@@ -89,11 +89,11 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
       return { scanned: pending.length, results };
     },
 
-    async dispatchPending(limit = 20) {
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+    async dispatchPending(limit = 20, scope = {}) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25 || !isRecord(scope)) {
         throw new Error("CORE3_OPERATION_DISPATCH_LIMIT_INVALID");
       }
-      const pending = await store.listPreparedOperations(limit);
+      const pending = await store.listPreparedOperations(limit,scope);
       if (!Array.isArray(pending)) throw new Error("CORE3_OPERATION_OUTBOX_INVALID");
       const results = [];
       for (const identity of pending) {
