@@ -26,4 +26,5 @@ Status: OPEN. This register is a release blocker list, not a claim of production
 - Branch is based directly on production `main` at `21bf80b5bd3bb4198c113835b77d9fa35abf38c4`.
 - Core 3 foundation modules, migration, focused tests, and static release audit exist on the branch.
 - Production Worker has not been switched to Core 3; no PR has been merged and no deployment is claimed.
+- Expired execution-lease promotion is now scoped to the actor whose sender fence is held; the executor rejects unscoped recovery requests. Focused regression coverage was added, but has not been executed.
 - Automated tests and migration validation have not been executed in this environment.
