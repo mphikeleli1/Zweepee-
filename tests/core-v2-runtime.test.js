@@ -500,6 +500,29 @@ test('Core runtime registers only the read-only project intents when a trusted p
   assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_UNLINK').supportedIntents.includes('WHATSAPP_ACCOUNT_UNLINK'), false);
 });
 
+test('Core runtime composes the D1 project application service only with a trusted workspace authority resolver', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const env = {
+    DB: db,
+    AI: { async run() { return { response: '{}' }; } },
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456'
+  };
+  const runtime = createCoreV2Runtime({
+    env,
+    resolveWorkspaceAuthorityContext: async ({ actorId, workspaceId }) => ({
+      actorId, workspaceId, organizationId: 'trusted-org'
+    })
+  });
+  const capability = runtime.capabilityRegistry.getByIntent('PROJECT_MANAGEMENT');
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  assert.deepEqual(capability.supportedIntents, ['PROJECT_MANAGEMENT', 'PROJECT_REMINDER_STATUS']);
+  assert.equal(typeof runtime.taskAdapters['work.project-management'].start, 'function');
+  assert.throws(() => createCoreV2Runtime({
+    env,
+    resolveWorkspaceAuthorityContext: {}
+  }), /workspace authority resolver must be a trusted function/);
+});
+
 test('Core runtime rejects a project service without all trusted read methods and rejects duplicate adapter composition', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   const env = { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' };
