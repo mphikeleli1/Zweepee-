@@ -16,7 +16,7 @@ import { prepareCore3ActorForInbound } from "./actorRecovery.js";
  * provider event and the existing durable WhatsApp inbound claim token.
  * No legacy session/router is imported here.
  */
-export function createCore3Runtime({ env, capabilities = [], senderLocks, now = () => Date.now() } = {}) {
+export function createCore3Runtime({ env, capabilities = [], journeyAdapters = null, senderLocks, now = () => Date.now() } = {}) {
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     throw new Error("CORE3_D1_BINDING_REQUIRED");
   }
@@ -59,6 +59,7 @@ export function createCore3Runtime({ env, capabilities = [], senderLocks, now = 
     claims,
     senderLocks: senderLockPort,
     journeys,
+    journeyAdapters,
     store,
     now
   });
