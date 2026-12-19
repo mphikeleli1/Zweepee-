@@ -518,6 +518,49 @@ const worker = {
     const path = url.pathname;
     const method = request.method;
 
+    // PINs are entered only on this same-origin HTTPS page, never as WhatsApp
+    // message text. The query token is short-lived and consumed exactly once.
+    if (path === '/vault/pin' && method === 'GET') {
+      const token = url.searchParams.get('token') || '';
+      if (token.length < 40 || token.length > 100) {
+        return new Response('This secure setup link is invalid or has expired. Return to WhatsApp and ask for a new link.', {
+          status: 400, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
+        });
+      }
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Protect your mrAI Vault</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:48px auto;padding:0 20px;color:#17202a}h1{font-size:24px}p{line-height:1.5;color:#4b5563}input,button{box-sizing:border-box;width:100%;padding:14px;margin:10px 0;font-size:18px;border-radius:8px}input{border:1px solid #9ca3af}button{border:0;background:#17202a;color:white;font-weight:600}#message{min-height:48px}</style></head><body><h1>Protect your mrAI Vault</h1><p>Choose a six-number PIN. Do not use your bank card PIN or a PIN you use elsewhere.</p><form id="pin-form"><label for="pin">Your six-number PIN</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required><button type="submit">Protect my Vault</button></form><p id="message" role="status"></p><script>const form=document.getElementById('pin-form');const field=document.getElementById('pin');const message=document.getElementById('message');const token=new URLSearchParams(location.search).get('token');form.addEventListener('submit',async event=>{event.preventDefault();if(!/^[0-9]{6}$/.test(field.value)){message.textContent='Enter exactly six numbers.';return;}const pin=field.value;field.value='';message.textContent='Checking…';try{const response=await fetch('/api/v25/vault/pin/challenge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,pin})});const result=await response.json();if(!response.ok||!result.ok){message.textContent=result.message||'That link or PIN could not be accepted. Return to WhatsApp and request a fresh link.';return;}history.replaceState(null,'','/vault/pin/done');form.remove();message.textContent='Your Vault is protected. Return to WhatsApp and say “my records”.';}catch{message.textContent='Connection problem. Return to WhatsApp and request a fresh link.';}});</script></body></html>`;
+      return new Response(html, { headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store, max-age=0',
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+      }});
+    }
+    if (path === '/api/v25/vault/pin/challenge' && method === 'POST') {
+      if (!env?.DB?.prepare || !env?.VAULT_DATA_ENCRYPTION_KEY) {
+        return Response.json({ ok: false, message: 'Secure Vault setup is not available right now.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+      const parsed = await readJsonBodyLimited(request, 4096);
+      if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
+        return Response.json({ ok: false, message: 'Invalid request.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+      }
+      try {
+        const guard = createVaultPinGuard({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
+        const result = await guard.completeChallenge(parsed.value.token, parsed.value.pin);
+        if (!result.ok) {
+          const message = result.code === 'PIN_TEMPORARILY_LOCKED'
+            ? 'Too many incorrect attempts. Wait before requesting another link.'
+            : 'That link or PIN could not be accepted. Return to WhatsApp and request a fresh link.';
+          return Response.json({ ok: false, message }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+        }
+        return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[vault-pin] challenge failed:', String(error?.message || 'UNKNOWN').slice(0, 100));
+        return Response.json({ ok: false, message: 'Secure Vault setup could not be completed. Please try again.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
+
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
