@@ -21,6 +21,9 @@ function setup({ capability = descriptor(), operation = {}, claim = {}, execute 
   const calls = [];
   const store = {
     listPreparedOperations:async()=>[],
+    listRecoveryRequiredOperations:async()=>[],
+    reconcileCompletedOperation:async()=>({status:"COMPLETED"}),
+    requeueOperationAfterConfirmedNoEffect:async()=>({status:"PREPARED"}),
     loadOperation:async()=>({operationId:"op-1",operationKey:"a".repeat(64),
       capabilityId:"orders.create",capabilityVersion:"1.2.3",taskHash:"b".repeat(64),
       status:"PREPARED",task:{taskId:"task-1"},request:{orderId:"order-1"},...operation}),
@@ -82,4 +85,16 @@ test("Core 3 bounded outbox dispatcher processes only listed durable operations"
   const result=await executor.dispatchPending(5);
   assert.equal(result.scanned,0);
   assert.deepEqual(result.results,[]);
+});
+
+test("Core 3 leaves unknown provider outcomes in recovery without retrying",async()=>{
+  let executed=false;
+  const {executor}=setup({
+    operation:{status:"RECOVERY_REQUIRED"},
+    capability:{reconcile:async()=>({status:"UNKNOWN"})},
+    execute:async()=>{executed=true;return {ok:true};}
+  });
+  const result=await executor.reconcilePending(5);
+  assert.equal(result.scanned,0);
+  assert.equal(executed,false);
 });
