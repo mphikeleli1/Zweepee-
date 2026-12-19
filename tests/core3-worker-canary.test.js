@@ -21,6 +21,8 @@ test("Core 3 canary enters Core 3 only for typed Green-API messages and fails cl
   assert.match(block, /CORE3_CANARY_MODALITY_NOT_READY/);
   assert.match(block, /createCore3Runtime\(/);
   assert.match(block, /core3\.handleInbound\(/);
+  assert.match(block, /plan\.code === 'CAPABILITY_UNAVAILABLE'/);
+  assert.match(block, /that service is not connected to Core 3 yet/);
   assert.match(block, /senderLock:\{token:senderLock\.token,fence:senderLock\.fence\}/);
   assert.match(block, /return await retryCore3\(code\)/);
   assert.doesNotMatch(block, /CORE3_RUNTIME_NOT_READY/);
