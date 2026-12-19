@@ -126,7 +126,18 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   // Remove the new encrypted Vault, PIN verifier, consent settings and
   // personal activity records before reporting account erasure as complete.
   // These stores are enabled only when the dedicated secret and R2 binding exist.
-  if (env?.VAULT_DATA_ENCRYPTION_KEY) {
+  // A missing secret must not make us report success while encrypted Vault
+  // documents still exist. Check the table itself first; if rows exist, fail
+  // closed because the owner pseudonym cannot be derived without the secret.
+  if (!env?.VAULT_DATA_ENCRYPTION_KEY) {
+    const vaultTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='mrai_vault_items' LIMIT 1"
+    ).first();
+    if (vaultTable) {
+      const vaultRows = await env.DB.prepare('SELECT COUNT(*) AS total FROM mrai_vault_items').first();
+      if (Number(vaultRows?.total || 0) > 0) throw new Error('VAULT_ENCRYPTION_KEY_UNAVAILABLE_FOR_ERASURE');
+    }
+  } else {
     // If Vault data is enabled, never claim erasure while its document bucket
     // is unavailable. Personal activity and PIN data share the same key.
     if (!env?.MRAI_VAULT_BUCKET) throw new Error('VAULT_BUCKET_UNAVAILABLE_FOR_ERASURE');
@@ -136,9 +147,13 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     });
     const pin = createVaultPinGuard({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
     const records = createPersonalRecordStore({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
-    await vault.eraseOwner(rawId);
-    await pin.erase(rawId);
-    await records.erase(rawId);
+    // Different entry points may have retained either the original WhatsApp
+    // sender form or its digits-only phone form. Erase both owner namespaces.
+    for (const identity of identities) {
+      await vault.eraseOwner(identity);
+      await pin.erase(identity);
+      await records.erase(identity);
+    }
   }
 
   const statements = [
