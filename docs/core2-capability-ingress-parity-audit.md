@@ -9,7 +9,7 @@ Audit basis: repository source at the current Core 2.0 integration head.
 
 - The canonical interpretation schema contains 53 intents.
 - The deterministic intent-to-capability registry maps those intents to 26 capability domains.
-- The runtime now has fifteen built-in capability domain registrations (fourteen distinct adapter instances because candidate CV and employment share one adapter):
+- The runtime now has sixteen built-in capability domain registrations (fifteen distinct adapter instances because candidate CV and employment share one adapter):
   - `employment.candidate` and `employment.cv` → candidate-facing employment task adapter
   - `commerce.food` and `commerce.retail` → public click-and-collect discovery adapters
   - `business.administration` → read-only back-office adapter
@@ -23,7 +23,7 @@ Audit basis: repository source at the current Core 2.0 integration head.
   - `travel.booking` → accommodation preparation guide only
   - `services.insurance_navigation` → FSCA financial-services provider verification and complaint-preparation guide only
   - `education.applications` → school, university, TVET and post-school application preparation guide only
-- Therefore, 15 of 26 capability domains have a built-in adapter registration. The remaining 11 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
+- Therefore, 16 of 26 capability domains have a built-in adapter registration. The remaining 10 are not executable through the Core task/journey dispatcher unless an explicit adapter is supplied.
 - The conversation resume adapter restores only one actor-owned Core `PARKED` journey. It preserves that journey's exact pending question, reconciles a retry after the journey transition, and fails closed if multiple saved journeys require the user to choose. Legacy KV/session checkpoints are not migrated by this adapter.
 - The public-service, financial-referral and education adapters use source-backed guides and Core's encrypted D1 task/journey stores. They ask one bounded question at a time and prepare an information/checklist record with the official destination. They do not determine eligibility, give legal/medical/tax advice, access government accounts, submit applications or claim that a filing has been lodged.
 - Adapter registration is not proof that every feature within a domain is production-complete. Food and retail adapters still cover discovery/preparation, not full legacy ordering, delivery, payment and fulfilment. Employment adapters do not establish parity for every CV, vacancy, application-lodging or employer-related subfeature.
@@ -65,8 +65,8 @@ The `BUSINESS_HELP` intent is mapped by `src/core/planning/capabilityRegistry.js
 **Not ready for Core-only production cutover.** The interpretation bridge is in production; full Core runtime adoption and capability parity are not.
 
 Required next work:
-1. Implement real deterministic adapters for the 11 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
-2. Complete end-to-end parity for all fifteen registered capability domains (fourteen distinct adapter instances), especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
+1. Implement real deterministic adapters for the 10 uncovered capability domains, grouping related legacy handlers only where their state and authorization boundaries are compatible.
+2. Complete end-to-end parity for all sixteen registered capability domains (fifteen distinct adapter instances), especially food ordering/delivery/payment, the full employment journey and action-specific approval/recovery.
 3. Implement and test modality adapters for buttons, locations, audio, documents and images while retaining provider event identity, sender fencing, idempotency and recovery.
 4. Reconcile legacy KV, D1, Durable Object, queue and provider state before ownership changes.
 5. Wire the authenticated production Worker to Core runtime only after every preserved feature has a tested adapter and no legacy orchestration fallback remains.
@@ -121,7 +121,7 @@ This crosswalk is generated from the canonical intent registry and the feature c
 
 ### `clarification`
 - Intents: `OTHER`
-- Built-in runtime adapter: No — capability remains `DISABLED` until a deterministic adapter passes parity and recovery tests.
+- Built-in runtime adapter: Yes — deterministic, actor-owned clarification prompt for the validated `OTHER` intent. It asks the user to restate the desired outcome; the next inbound message must be interpreted afresh by Core. This does not migrate WhatsApp transport, voice, privacy, security or dispute features listed in the crosswalk.
 
   - `communication.whatsapp` — WhatsApp inbound/outbound, onboarding, branding and interactive UI (PHASE_1_OR_LATER)
     - Legacy modules: `src/worker.js`, `src/intentLayer.js`, `src/whatsapp/aiReply.js`, `src/whatsapp/transport.js`, `src/whatsapp/onboarding.js`, `src/whatsapp/branding.js`, `src/whatsapp/uiBuilder.js`, `src/whatsapp/inboundActionLedger.js`, `src/whatsapp/inboundQuarantine.js`, `src/whatsapp/inboundRecovery.js`, `src/whatsapp/inboundPayloadCrypto.js`, `src/whatsapp/journeyCheckpoint.js`, `src/whatsapp/regressionHandlers.js`, `src/whatsapp/round2Handlers.js`, `src/whatsapp/ruleBookRender.js`, `src/whatsapp/sessionEngine.js`, `src/whatsapp/sessionLock.js`
@@ -456,7 +456,7 @@ The same evidence rule applies platform-wide to every destination and service fa
 - Added `public.procurement` as its own capability domain and `public.tenders` as a source-backed feature catalogue entry, referencing the existing eTenders declaration, destination catalogue, heavyweight guide and regression suites.
 - Added explicit interpretation guidance to preserve buyer/tender/date/category/supplier facts only when stated or evidenced, and to avoid invented eligibility, returnables, prices, declarations or submission receipts.
 - The Core runtime intentionally has **no tender adapter**. The new capability is therefore `DISABLED` in the runtime and planning fails closed. The existing legacy eTenders guide remains preparation-only behind the current Core interpretation bridge; it is not a Core task-runtime migration or a connected eTenders integration.
-- The canonical schema contains **53 intents mapped to 26 capability domains**. The current runtime registers **15 domains** (14 distinct adapter instances, because employment CV and candidate tasks share one adapter); **11 domains remain disabled**: `clarification`, `commerce.delivery`, `commerce.marketplace`, `commerce.trades`, `payments`, `privacy.account_management`, `productivity.work_assistant`, `memory.personal_vault`, `transport.ground`, `trust.disputes` and `work.project-management`. The registered adapters are limited in scope: they do not establish full feature parity or production cutover. Personal-vault management remains disabled until trusted PIN verification is integrated; it must not be exposed through an ordinary task. Public-service navigation and education/CIPC/accommodation/tender/financial-referral adapters prepare information and direct users to official destinations; they do not submit applications, file returns, transact, determine eligibility or provide professional advice. The business-administration adapter is read-only; business writes remain on the legacy path pending full Core approval, execution and recovery migration.
+- The canonical schema contains **53 intents mapped to 26 capability domains**. The current runtime registers **16 domains** (15 distinct adapter instances, because employment CV and candidate tasks share one adapter); **10 domains remain disabled**: `commerce.delivery`, `commerce.marketplace`, `commerce.trades`, `payments`, `privacy.account_management`, `productivity.work_assistant`, `memory.personal_vault`, `transport.ground`, `trust.disputes` and `work.project-management`. The registered adapters are limited in scope: they do not establish full feature parity or production cutover. Personal-vault management remains disabled until trusted PIN verification is integrated; it must not be exposed through an ordinary task. Public-service navigation and education/CIPC/accommodation/tender/financial-referral adapters prepare information and direct users to official destinations; they do not submit applications, file returns, transact, determine eligibility or provide professional advice. The business-administration adapter is read-only; business writes remain on the legacy path pending full Core approval, execution and recovery migration.
 - This addition does not change the platform-wide rule: one Core ingress and task owner for every service, with capability-specific deterministic adapters and no independent natural-language gates.
 
 ### Tender destination crosswalk correction (18 December 2026)
