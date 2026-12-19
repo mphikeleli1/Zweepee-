@@ -41,3 +41,11 @@ test("Core 3 permits an explicitly partial canary registry while keeping strict 
   assert.ok(runtime.registry.resolve("OTHER"));
   assert.equal(runtime.registry.resolve("FOOD_GROCERY_ORDER"),null);
 });
+
+
+test("Core 3 runtime exposes its durable outbound store",()=>{
+  const runtime=createCore3Runtime({env,capabilities:[capability],senderLocks,allowPartialCapabilities:true});
+  assert.equal(typeof runtime.outbound.enqueue,"function");
+  assert.equal(typeof runtime.outbound.claim,"function");
+  assert.equal(typeof runtime.outbound.markSent,"function");
+});
