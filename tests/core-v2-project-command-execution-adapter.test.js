@@ -83,7 +83,8 @@ test('schedule baseline command consumes its separate project-specific approval'
   await adapter.execute(prepared.operation, { userId: 'actor-1', executionId: 'execution-1' });
   const issue = f.calls.find(([name]) => name === 'issueApproval')?.[1];
   assert.equal(issue.action, 'project.schedule.baseline');
-  assert.equal(issue.approvalRef, 'execution-1');
+  assert.equal(issue.approvalRef, prepared.operation.command.commandId);
+  assert.equal(issue.command.baseline.approvalRef, prepared.operation.command.commandId);
   assert.equal(issue.command.expectedVersion, 7);
   assert.equal(issue.expiresAt, 600100);
 });
@@ -110,4 +111,15 @@ test('project command operation cannot be replayed under another actor', async (
     command: { commandId: 'command-1', type: 'WORK_ITEM_CREATE', expectedVersion: 7 }
   }, { userId: 'actor-2', executionId: 'execution-1' }), /PROJECT_COMMAND_OPERATION_INVALID/);
   assert.equal(f.calls.some(([name]) => name === 'applyCommand'), false);
+});
+
+
+test('unsupported project operations that lack a project-service approval verifier stay blocked', async () => {
+  const f = fixture();
+  const adapter = new ProjectCommandExecutionAdapter({ projectService: f.service });
+  for (const type of ['BUDGET_BASELINE_SET', 'PROJECT_COMPLETE', 'EVIDENCE_UNREGISTER']) {
+    await assert.rejects(adapter.prepare({
+      projectId: 'project-1', command: { type }
+    }, { userId: 'actor-1' }), /PROJECT_COMMAND_INPUT_INVALID/);
+  }
 });
