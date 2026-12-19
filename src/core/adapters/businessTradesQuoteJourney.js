@@ -25,7 +25,7 @@ function entityValue(task, type) {
 // Only a canonical, validated Core entity may select this write-free preparation.
 // Never inspect raw inbound text or fuzzy-match operation names here.
 function isTradesQuoteTask(task) {
-  return normalize(entityValue(task, 'operation')) === 'createtradesquote' &&
+  return entityValue(task, 'business_operation') === 'CREATE_TRADES_QUOTE' &&
     Boolean(entityValue(task, 'trade'));
 }
 
