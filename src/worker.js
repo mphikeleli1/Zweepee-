@@ -610,7 +610,7 @@ const worker = {
           }
           const bookedDeal=await store.getTransactionForSystem({transactionId:result.transactionId});
           const sellerActorId=bookedDeal.ok ? bookedDeal.transaction.record.sellerActorId : null;
-          if (sellerActorId) {
+          if (sellerActorId && booking.replay !== true) {
             try {
               const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
               await whatsapp.sendMessage(sellerActorId,{
