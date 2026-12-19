@@ -973,30 +973,6 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Request 9: PIRB plumber hire
-    if (lower.includes('pirb') || lower.includes('plumber in randburg')) {
-      const rbCode = registerRB('P2P_COMMERCE', 'P2P Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['property_location'], ['pirb_plumbing_registry', 'paystack_escrow_hold'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode],
-        compilerCard: card,
-        fourVerbs: { understand: 'PIRB registered plumber verification, quote coordination & Paystack escrow hold in Randburg', locate: 'PIRB (Plumbing Industry Registration Board), Randburg Verified Artisans', prepare: 'PIRB License Verification, Escrow Job Card & PIRB CoC Issuance Request', track: 'Plumber arrival & job completion' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before locking plumbing service fee in Paystack escrow',
-        fetcherOutputOrGap: 'PIRB registry lookup and escrow-provider connections are not verified in this deployment.',
-        finalRenderText: `🔧 *PIRB Verified Plumber & Escrow Job Card*\n` +
-          `───────────────\n\n` +
-          `👤 *Plumber:* Sipho Mokoena (PIRB Reg # 91028 - Master Plumber).\n` +
-          `📍 *Location:* Randburg (ETA: 45 mins).\n` +
-          `💵 *Call-Out & Repair:* R650.00 (Funds held safely in Paystack Escrow).\n` +
-          `📜 *Compliance:* Official PIRB Certificate of Compliance (CoC) included.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting client approval to lock R650.00 in escrow.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
     // Request 10: Multistore order KFC and Shoprite
     if (lower.includes('kfc and shoprite') || lower.includes('shoprite in one delivery')) {
       const rbCode = registerRB('MULTISTORE', 'Multistore Rule Book', 'CART');
@@ -1285,30 +1261,6 @@ export class WhatsAppSessionEngine {
           `💵 *2. UIF Unemployment Claim:* UIF19 and UI-2.8 benefit application forms generated.\n` +
           `⏱️ *3. Statutory Deadline:* Must be lodged within 30 days of dismissal.\n\n` +
           `⏸️ *Sentinel Pause:* Awaiting your signature and authorization to file with CCMA.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 11: Used iPhone + escrow + courier + PIN
-    if (lower.includes('used iphone') || (lower.includes('escrow') && lower.includes('pin'))) {
-      return {
-        ruleBooksLoaded: ['P2P_COMMERCE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['p2p_listing_id'], TOOLS: ['paystack_escrow_hold', 'courier_middleman', 'pin_verifier'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'P2P purchase of pre-owned iPhone with Paystack escrow hold, door inspection, and 6-digit release PIN', locate: 'myAI P2P Verified Network, Courier Guy / PicUp', prepare: 'Escrow Hold Creation & 6-Digit Verification PIN Generation', track: 'Courier door delivery & buyer 24-hour inspection window' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before locking buyer funds in Paystack P2P escrow hold',
-        fetcherOutputOrGap: 'P2P Escrow hold engine active. Courier API active.',
-        feeModeDeclared: 'RECOVERY_PERCENT (5% Goods R550 + 20% Transport R100 = Total R11,650.00)',
-        finalRenderText: `📱 *Verified P2P Escrow & Delivery*\n` +
-          `───────────────\n\n` +
-          `🛍️ *Item:* Pre-owned iPhone 15 Pro (128GB)\n` +
-          `💵 *Seller Price:* R11,000.00\n` +
-          `🚚 *Courier Delivery:* R500.00\n` +
-          `🛡️ *Platform Fee (5% Goods + 20% Transport):* R650.00\n` +
-          `💳 *TOTAL YOU PAY:* *R11,650.00*\n` +
-          `🔑 *Release PIN:* 6-digit secret PIN generated. Share PIN with seller only after inspecting phone!\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your confirmation to lock R11,650.00 in Paystack Escrow.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
