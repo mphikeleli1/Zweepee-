@@ -1205,7 +1205,7 @@ const worker = {
             let reply = null;
             if (plan.status === 'HELP') {
               reply = 'I can help. Tell me what you want to achieve in your own words.';
-            } else if (plan.status === 'NEEDS_CLARIFICATION' && plan.code === 'CAPABILITY_UNAVAILABLE') {
+            } else if (plan.status === 'NEEDS_CLARIFICATION' && plan.code === 'CAPABILITY_ADAPTER_UNAVAILABLE') {
               reply = 'I understood the request, but that service is not connected to Core 3 yet. I have not taken action.';
             } else if (plan.status === 'NEEDS_CLARIFICATION') {
               reply = 'I’m not confident I understood that request, so I have not taken action. Please rephrase it or tell me the outcome you want.';
