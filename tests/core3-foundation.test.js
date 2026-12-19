@@ -36,6 +36,7 @@ function capability(overrides = {}) {
     policy: async () => ({ allowed: true }),
     prepare: async ({ task }) => ({ ok: true, payload: { intent: task.intent } }),
     execute: async () => { throw new Error("EXECUTION_MUST_NOT_RUN_DURING_PLANNING"); },
+    reconcile: async () => ({ status: "UNKNOWN" }),
     ...overrides
   };
 }
