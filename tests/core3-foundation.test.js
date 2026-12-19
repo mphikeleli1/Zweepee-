@@ -9,7 +9,8 @@ import { CORE_INTENTS } from "../src/core/interpretation/schema.js";
 
 const event = {
   provider: "GREEN_API", eventId: "message-1", actorId: "27820000000",
-  claimToken: "claim-1", message: { kind: "TEXT", text: "hello" }
+  claimToken: "claim-1", senderLock: { token: "lock-1", fence: 1 },
+  message: { kind: "TEXT", text: "hello" }
 };
 
 function validatedEnvelope({ tasks, journey = { disposition: "NONE" }, text = "hello" }) {
@@ -51,6 +52,7 @@ function setup({ envelope, descriptor = capability(), prepare, savePlan, recordC
     interpreter: async () => { calls.push("interpret"); return { ok: true, value: envelope || validatedEnvelope({}) }; },
     registry,
     claims: { assertOwned: async () => { calls.push("claim"); if (claim) await claim(); } },
+    senderLocks: { assertOwned: async () => { calls.push("sender-lock"); } },
     journeys: { load: async () => null },
     store: {
       loadPlan: async event => { calls.push("load-plan"); return loadPlan ? loadPlan(event) : null; },
@@ -67,6 +69,7 @@ test("Core 3 planning persists the complete validated plan and never executes", 
   assert.equal(result.status, "PLANNED");
   assert.equal(result.taskCount, 1);
   assert.equal(calls.filter(x => x === "claim").length, 2);
+  assert.equal(calls.filter(x => x === "sender-lock").length, 2);
   assert.ok(calls.indexOf("persist") > calls.indexOf("interpret"));
 });
 
