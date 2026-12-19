@@ -61,7 +61,7 @@ test('TradeSafe transaction and hosted checkout use the sandbox provider', async
   }});
   const tx = await client.createTransaction({
     title:'Marketplace item', description:'Test item', industry:'GENERAL_GOODS_SERVICES',
-    currency:'ZAR', feeAllocation:'SELLER',
+    currency:'ZAR', feeAllocation:'SELLER', reference:'MPT-1',
     allocations:{ create:[{ title:'Item', description:'Item price', value:1000, daysToDeliver:5, daysToInspect:3 }] },
     parties:{ create:[{ token:'buyer-token', role:'BUYER' },{ token:'seller-token', role:'SELLER' }] }
   });
