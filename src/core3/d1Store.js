@@ -285,10 +285,21 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     requireOperationEvent(event);
     if (typeof taskId !== "string" || !taskId) throw new Error("CORE3_TASK_ID_REQUIRED");
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
-    const task = await db.prepare(`SELECT task_hash,requires_approval,status
+    const task = await db.prepare(`SELECT task_hash,requires_approval,status,task_json
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
       .bind(event.provider,event.eventId,taskId,actorDigest).first();
     if (!task) throw new Error("CORE3_TASK_NOT_FOUND");
+    if (typeof task.task_json !== "string" || !task.task_json.startsWith("enc:v1:")) throw new Error("CORE3_TASK_PAYLOAD_INVALID");
+    const sealedTask = await decryptInboundPayload(task.task_json,encryptionSecret);
+    if (!sealedTask || await sha256Hex(sealedTask) !== task.task_hash || !Array.isArray(sealedTask.dependsOn)) {
+      throw new Error("CORE3_TASK_PAYLOAD_INTEGRITY_FAILED");
+    }
+    for (const dependencyId of sealedTask.dependsOn) {
+      const dependency = await db.prepare(`SELECT status FROM core_v3_operations
+        WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
+        .bind(event.provider,event.eventId,dependencyId,actorDigest).first();
+      if (dependency?.status !== "COMPLETED") throw new Error("CORE3_TASK_DEPENDENCIES_NOT_COMPLETED");
+    }
     let result;
     if (Number(task.requires_approval) === 1) {
       if (typeof approvalId !== "string" || !approvalId) throw new Error("CORE3_EXACT_APPROVAL_REQUIRED");
@@ -325,7 +336,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       throw new Error("CORE3_OPERATION_IDENTITY_INVALID");
     }
     const actorDigest = await actorKey(event.actorId, encryptionSecret);
-    const task = await db.prepare(`SELECT task_hash,requires_approval,status,task_json,capability_id
+    const task = await db.prepare(`SELECT task_hash,requires_approval,status,task_json,capability_id,capability_version
       FROM core_v3_plan_tasks WHERE provider=? AND message_id=? AND task_id=? AND actor_id=? LIMIT 1`)
       .bind(event.provider,event.eventId,taskId,actorDigest).first();
     if (!task || task.status !== "READY") throw new Error("CORE3_TASK_NOT_READY");
@@ -358,9 +369,9 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     const timestamp = now();
     const operationId = crypto.randomUUID();
     await db.prepare(`INSERT OR IGNORE INTO core_v3_operations
-      (operation_id,provider,message_id,actor_id,task_id,capability_id,task_hash,
+      (operation_id,provider,message_id,actor_id,task_id,capability_id,capability_version,task_hash,
        operation_key,request_hash,approval_id,status,request_json,attempt_count,created_at,updated_at)
-      SELECT ?,?,?,?,?,?,?,?,?,?,'PREPARED',?,0,?,?
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,'PREPARED',?,0,?,?
       FROM core_v3_plan_tasks t
       WHERE t.provider=? AND t.message_id=? AND t.task_id=? AND t.actor_id=?
         AND t.task_hash=? AND t.capability_id=? AND t.status='READY'
@@ -373,15 +384,15 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
               AND a.status='CONSUMED' AND a.expires_at>?
           ))
         )`)
-      .bind(operationId,event.provider,event.eventId,actorDigest,taskId,capabilityId,task.task_hash,
+      .bind(operationId,event.provider,event.eventId,actorDigest,taskId,capabilityId,task.capability_version,task.task_hash,
         operationKey,requestHash,approvalId,encryptedRequest,timestamp,timestamp,
         event.provider,event.eventId,taskId,actorDigest,task.task_hash,capabilityId,
         approvalId,actorDigest,approvalId,event.provider,event.eventId,taskId,task.task_hash,now()).run();
-    const saved = await db.prepare(`SELECT operation_id,actor_id,task_id,capability_id,task_hash,
+    const saved = await db.prepare(`SELECT operation_id,actor_id,task_id,capability_id,capability_version,task_hash,
         request_hash,approval_id,status,attempt_count FROM core_v3_operations WHERE operation_key=? LIMIT 1`)
       .bind(operationKey).first();
     if (!saved || saved.actor_id !== actorDigest || saved.task_id !== taskId ||
-        saved.capability_id !== capabilityId || saved.task_hash !== task.task_hash ||
+        saved.capability_id !== capabilityId || saved.capability_version !== task.capability_version || saved.task_hash !== task.task_hash ||
         saved.request_hash !== requestHash || saved.approval_id !== approvalId) throw new Error("CORE3_OPERATION_IDENTITY_CONFLICT");
     return { operationId: saved.operation_id, operationKey, status: saved.status, attemptCount: Number(saved.attempt_count) };
   }
@@ -413,8 +424,8 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
         )`)
       .bind(token,timestamp+leaseMs,timestamp,operationKey,event.provider,event.eventId,actorDigest,timestamp).run();
     if (Number(claimed?.meta?.changes || 0) === 1) {
-      const row = await db.prepare(`SELECT request_json,task_id,capability_id,task_hash,attempt_count
-        FROM core_v3_operations WHERE operation_key=? AND lease_token=? LIMIT 1`)
+      const row = await db.prepare(`SELECT o.request_json,o.task_id,o.capability_id,o.capability_version,o.task_hash,o.attempt_count
+        FROM core_v3_operations o WHERE o.operation_key=? AND o.lease_token=? LIMIT 1`)
         .bind(operationKey,token).first();
       const request = row?.request_json?.startsWith("enc:v1:")
         ? await decryptInboundPayload(row.request_json,encryptionSecret) : null;
@@ -427,10 +438,10 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       return {
         claimed: true, operationKey, leaseToken: token, request,
         taskId: row.task_id, capabilityId: row.capability_id,
-        taskHash: row.task_hash, attemptCount: Number(row.attempt_count)
+        capabilityVersion: row.capability_version, taskHash: row.task_hash, attemptCount: Number(row.attempt_count)
       };
     }
-    const row = await db.prepare(`SELECT status,lease_expires_at,attempt_count,provider_reference,approval_id
+    const row = await db.prepare(`SELECT status,lease_expires_at,attempt_count,provider_reference,approval_id,capability_version
       FROM core_v3_operations WHERE operation_key=? AND provider=? AND message_id=? AND actor_id=? LIMIT 1`)
       .bind(operationKey,event.provider,event.eventId,actorDigest).first();
     if (!row) throw new Error("CORE3_OPERATION_NOT_FOUND");
@@ -446,7 +457,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
       claimed: false, status: row.status,
       duplicate: row.status === "COMPLETED",
       providerReference: row.provider_reference || null,
-      attemptCount: Number(row.attempt_count)
+      attemptCount: Number(row.attempt_count), capabilityVersion: row.capability_version
     };
   }
 
@@ -513,7 +524,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     return {
       operationId: row.operation_id, operationKey: row.operation_key,
       taskId: row.task_id, capabilityId: row.capability_id,
-      taskHash: row.task_hash, status: row.status,
+      capabilityVersion: row.capability_version, taskHash: row.task_hash, status: row.status,
       request, result, providerReference: row.provider_reference || null,
       lastErrorCode: row.last_error_code || null,
       attemptCount: Number(row.attempt_count)
