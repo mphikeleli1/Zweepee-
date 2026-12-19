@@ -232,6 +232,49 @@ export function createMarketplaceTransactionStore(db, {
       } catch { return fail('MARKETPLACE_COURIER_QUOTE_SAVE_FAILED'); }
     },
 
+    async reserveListingForDeal({ listingId, buyerActorId, transactionId, ttlMs = 24 * 60 * 60 * 1000 } = {}) {
+      if (!validActor(buyerActorId) || typeof listingId !== 'string' ||
+          typeof transactionId !== 'string' || !/^MPT-[A-Za-z0-9-]{12,80}$/.test(transactionId) ||
+          !Number.isSafeInteger(ttlMs) || ttlMs < 5 * 60 * 1000 || ttlMs > 7 * 86400000) {
+        return fail('MARKETPLACE_LISTING_RESERVATION_INPUT_INVALID');
+      }
+      const buyerHash = await actorHash(buyerActorId,encryptionSecret);
+      const timestamp = now();
+      try {
+        const listing = await db.prepare(`SELECT seller_hash FROM marketplace_listings
+          WHERE listing_id=? AND status='ACTIVE' AND expires_at>? LIMIT 1`)
+          .bind(listingId,timestamp).first();
+        if (!listing) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
+        if (listing.seller_hash === buyerHash) return fail('MARKETPLACE_CANNOT_BUY_OWN_LISTING');
+        await db.prepare('DELETE FROM marketplace_listing_reservations WHERE expires_at<=?')
+          .bind(timestamp).run();
+        const inserted = await db.prepare(`INSERT OR IGNORE INTO marketplace_listing_reservations
+          (listing_id,transaction_id,buyer_hash,expires_at,created_at,updated_at)
+          VALUES (?,?,?,?,?,?)`)
+          .bind(listingId,transactionId,buyerHash,timestamp+ttlMs,timestamp,timestamp).run();
+        if (!inserted.meta?.changes) {
+          const existing = await db.prepare('SELECT transaction_id,buyer_hash,expires_at FROM marketplace_listing_reservations WHERE listing_id=?')
+            .bind(listingId).first();
+          if (existing?.transaction_id === transactionId && existing?.buyer_hash === buyerHash) {
+            return { ok:true,transactionId,expiresAt:existing.expires_at,replay:true };
+          }
+          return fail('MARKETPLACE_LISTING_RESERVED');
+        }
+        return { ok:true,transactionId,expiresAt:timestamp+ttlMs };
+      } catch { return fail('MARKETPLACE_LISTING_RESERVATION_FAILED'); }
+    },
+
+    async releaseListingReservation({ listingId, transactionId } = {}) {
+      if (typeof listingId !== 'string' || typeof transactionId !== 'string') {
+        return fail('MARKETPLACE_LISTING_RESERVATION_INPUT_INVALID');
+      }
+      try {
+        const result = await db.prepare('DELETE FROM marketplace_listing_reservations WHERE listing_id=? AND transaction_id=?')
+          .bind(listingId,transactionId).run();
+        return { ok:true,released:(result.meta?.changes || 0) > 0 };
+      } catch { return fail('MARKETPLACE_LISTING_RESERVATION_RELEASE_FAILED'); }
+    },
+
     async createDeal({ listingId, buyerActorId, salePriceCents, quoteId, inspectionDays = 3,
       tradesafeTransactionId, tradesafeAllocationId, tradesafeReference = null, paymentUrl,
       fulfilmentDetails = {}, inboundEventId = null } = {}) {
@@ -290,13 +333,20 @@ export function createMarketplaceTransactionStore(db, {
         }
         const sellerRecord = await unseal(listing.record_json,encryptionSecret,'marketplace:list:'+listingId);
         if (!validActor(sellerRecord?.actorId)) return fail('MARKETPLACE_SELLER_IDENTITY_UNAVAILABLE');
+        const reservation = await this.reserveListingForDeal({
+          listingId,buyerActorId,transactionId,ttlMs:7*86400000
+        });
+        if (!reservation.ok) return reservation;
         const record = await seal({
           buyerActorId, sellerActorId:sellerRecord.actorId, listingTitle:listing.title,
           paymentUrl, tradesafeReference, tradesafeAllocationId,
           fulfilmentDetails, courierProviderId:quote.provider_id,
           courierProviderName:quote.provider_name, courierProviderQuoteRef:quote.provider_quote_ref
         },encryptionSecret,'marketplace:transaction:'+transactionId);
-        if (!record) return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
+        if (!record) {
+          await this.releaseListingReservation({listingId,transactionId});
+          return fail('MARKETPLACE_TRANSACTION_ENCRYPTION_FAILED');
+        }
         const chatId = 'MPC-' + crypto.randomUUID();
         const eventId = 'MPEV-' + crypto.randomUUID();
         const eventJson = await seal({ listingId, salePriceCents, courierTotalCents:quote.customer_price_cents },
@@ -323,7 +373,10 @@ export function createMarketplaceTransactionStore(db, {
           salePriceCents, courierBaseCents:quote.base_price_cents,
           courierMarkupCents:quote.markup_cents, courierTotalCents:quote.customer_price_cents,
           inspectionDays, paymentUrl, chatExpiresAt, chatPurgeAt };
-      } catch { return fail('MARKETPLACE_DEAL_SAVE_FAILED'); }
+      } catch {
+        await this.releaseListingReservation({listingId,transactionId});
+        return fail('MARKETPLACE_DEAL_SAVE_FAILED');
+      }
     },
 
     async getCourierQuote({ quoteId } = {}) {
@@ -606,6 +659,19 @@ export function createMarketplaceTransactionStore(db, {
       }
       await db.prepare('UPDATE marketplace_transactions SET status=?,updated_at=? WHERE transaction_id=? AND status=?')
         .bind(nextStatus,now(),transactionId,transaction.status).run();
+      if (nextStatus === 'COMPLETED') {
+        await db.prepare(`UPDATE marketplace_listings SET status='SOLD',updated_at=?
+          WHERE listing_id=(SELECT listing_id FROM marketplace_transactions WHERE transaction_id=?) AND status='ACTIVE'`)
+          .bind(now(),transactionId).run();
+        await db.prepare('DELETE FROM marketplace_listing_reservations WHERE transaction_id=?')
+          .bind(transactionId).run();
+      } else if (['CANCELLED','REFUNDED','EXPIRED'].includes(nextStatus)) {
+        await db.prepare('DELETE FROM marketplace_listing_reservations WHERE transaction_id=?')
+          .bind(transactionId).run();
+      } else if (nextStatus === 'FUNDS_RECEIVED') {
+        await db.prepare('UPDATE marketplace_listing_reservations SET expires_at=?,updated_at=? WHERE transaction_id=?')
+          .bind(now()+30*86400000,now(),transactionId).run();
+      }
       if (TERMINAL.has(nextStatus)) await this.closeDealChat(transactionId,nextStatus);
       return { ok:true, recorded:true, status:nextStatus };
     }
