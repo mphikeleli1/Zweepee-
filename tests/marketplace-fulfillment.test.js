@@ -62,7 +62,7 @@ function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER', disputeFails = fa
     async disputeAllocationDelivery(id) { calls.push(['disputeDelivery',id]); if(this.failDispute) throw new Error('provider unavailable'); this.disputed=true; return {id,state:'DISPUTED'}; },
     failDispute:disputeFails,
     disputed:false,
-    async getTransaction() { calls.push(['getTradeSafeTransaction']); const state=this.disputed?'DISPUTED':'INITIATED'; return {state,allocations:[{id:'ts-allocation-1',state}]}; }
+    async getTransaction() { calls.push(['getTradeSafeTransaction']); const state=this.disputed?'DISPUTED':'CREATED'; return {state,allocations:[{id:'ts-allocation-1',state}]}; }
   };
   return { service:createMarketplaceFulfillmentService({transport,marketplaceStore,transactionStore,tradeSafe}),calls,transactionStore,tradeSafe };
 }
