@@ -17,8 +17,8 @@ const entry = (id, name, intent, sourceModules, regressionTests, approval = 'ACT
 
 export const CORE_V2_FEATURE_CATALOG = Object.freeze([
   entry('memory.personal_vault', 'User-owned encrypted personal memory vault, consent, recall and deletion', ['PERSONAL_MEMORY'],
-    ['src/memory/personalMemoryStore.js'],
-    ['tests/personal-memory-store.test.js'],
+    ['src/memory/personalMemoryStore.js', 'src/memory/economicTrackRecord.js', 'src/core/adapters/personalMemoryTaskAdapter.js', 'src/core/runtime.js', 'src/agents/personalAgent.js'],
+    ['tests/personal-memory-store.test.js', 'tests/core-v2-personal-memory-task-adapter.test.js', 'tests/core-v2-runtime.test.js'],
     'ACTION_SPECIFIC_WHEN_WRITING', 'PHASE_1_OR_LATER'),
   entry('memory.personal_vault_controls', 'PIN-protected recall, export, correction and deletion controls for the person-owned vault', ['PERSONAL_MEMORY_MANAGEMENT'],
     ['src/agents/personalAgent.js', 'src/worker.js', 'src/memory/personalMemoryStore.js'],
