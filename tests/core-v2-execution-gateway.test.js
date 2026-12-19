@@ -51,7 +51,9 @@ function executionService(overrides = {}) {
       const existing = items.get(item.id);
       if (existing) {
         if (JSON.stringify(existing.operation) !== JSON.stringify(item.operation)) {
-          throw new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+          const error = new Error('EXECUTION_IDEMPOTENCY_CONFLICT');
+          error.code = 'EXECUTION_IDEMPOTENCY_CONFLICT';
+          throw error;
         }
         return { id: existing.id, state: existing.state, previewVersion: existing.previewVersion, preview: existing.preview };
       }
