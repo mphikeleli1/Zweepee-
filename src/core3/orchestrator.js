@@ -193,8 +193,8 @@ export function createCore3Orchestrator({ interpreter, registry, claims, senderL
         const task = envelope.tasks[index];
         const capability = registry.getById(task.capabilityId);
         if (!capability) {
-          await store.recordClarification(event, { code: "CAPABILITY_UNAVAILABLE", taskIndex: index, capabilityId: task.capabilityId });
-          return { status: "NEEDS_CLARIFICATION", code: "CAPABILITY_UNAVAILABLE", taskIndex: index };
+          await store.recordClarification(event, { code: "CAPABILITY_ADAPTER_UNAVAILABLE", taskIndex: index, capabilityId: task.capabilityId });
+          return { status: "NEEDS_CLARIFICATION", code: "CAPABILITY_ADAPTER_UNAVAILABLE", taskIndex: index };
         }
         const capabilityContext = Object.freeze({
           actorId: event.actorId,
