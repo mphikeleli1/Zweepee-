@@ -1,0 +1,48 @@
+import { interpretInboundMessage } from "../core/interpretation/interpreter.js";
+import { createCore3D1Store } from "./d1Store.js";
+import { createCore3D1JourneyStore } from "./d1JourneyStore.js";
+import { createCore3Orchestrator } from "./orchestrator.js";
+import { createCore3Executor } from "./executor.js";
+import { Core3CapabilityRegistry } from "./capabilityRegistry.js";
+
+/**
+ * Single Core 3 assembly point. The Worker supplies its already-authenticated
+ * provider event and the existing durable WhatsApp inbound claim token.
+ * No legacy session/router is imported here.
+ */
+export function createCore3Runtime({ env, capabilities = [], now = () => Date.now() } = {}) {
+  if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
+    throw new Error("CORE3_D1_BINDING_REQUIRED");
+  }
+  const encryptionSecret = env.EXECUTION_DATA_ENCRYPTION_KEY;
+  if (typeof encryptionSecret !== "string" || encryptionSecret.length < 32) {
+    throw new Error("CORE3_EXECUTION_DATA_KEY_REQUIRED");
+  }
+
+  const registry = capabilities instanceof Core3CapabilityRegistry
+    ? capabilities
+    : new Core3CapabilityRegistry(capabilities);
+  const store = createCore3D1Store(env.DB,{encryptionSecret,now});
+  const journeys = createCore3D1JourneyStore(env.DB,{encryptionSecret,now});
+  const claims = Object.freeze({ assertOwned: event => store.assertOwned(event) });
+
+  const orchestrator = createCore3Orchestrator({
+    interpreter: (event, journey) => interpretInboundMessage(
+      env,
+      event.message.text,
+      { activeJourney: journey ? {
+        ...journey,
+        question: journey.question,
+        answerContract: journey.answerContract
+      } : null }
+    ),
+    registry,
+    claims,
+    journeys,
+    store,
+    now
+  });
+  const executor = createCore3Executor({ registry,store,now });
+
+  return Object.freeze({ registry,store,journeys,claims,orchestrator,executor });
+}
