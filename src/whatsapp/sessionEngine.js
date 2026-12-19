@@ -5575,6 +5575,26 @@ export class WhatsAppSessionEngine {
       ).join('\n\n') + '\n\nReply ENQUIRE and I will ask for the listing ID and your message. No payment is taken by mrAI.' };
     }
 
+    if (session.step === 'AWAITING_P2P_SELLER_REPLY_TARGET') {
+      const enquiryId = String(text || '').trim().toUpperCase();
+      if (!/^MPE-[A-F0-9-]{20,60}$/.test(enquiryId)) return { text: 'Please send the enquiry ID shown in your mrAI seller inbox.' };
+      session.marketplaceReplyEnquiryId = enquiryId;
+      session.step = 'AWAITING_P2P_SELLER_REPLY';
+      await this.saveSession(waId, session);
+      return { text: 'What would you like to reply to the buyer? Keep all payment arrangements with authorised providers.' };
+    }
+
+    if (session.step === 'AWAITING_P2P_SELLER_REPLY') {
+      const result = await this.marketplaceStore?.replyToEnquiry({
+        actorId: waId, enquiryId: session.marketplaceReplyEnquiryId, reply: text
+      });
+      delete session.marketplaceReplyEnquiryId;
+      session.step = 'STATE_IDLE';
+      await this.saveSession(waId, session);
+      if (!result?.ok) return { text: 'I could not save that reply. Check that the enquiry belongs to one of your listings.' };
+      return { text: 'Your reply has been saved to the buyer’s mrAI inbox. No payment or transaction has been created.' };
+    }
+
     if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
       const listingId = String(text || '').trim().toUpperCase();
       if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Please send the listing ID shown in the search results.' };
@@ -6527,6 +6547,13 @@ export class WhatsAppSessionEngine {
       if (!this.marketplaceStore) return { text: 'The marketplace is unavailable because secure D1 storage or its encryption key is not configured. No listing was created.' };
       const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
       if (!velocityCheck.allowed) return { text: velocityCheck.message };
+      const inbox = await this.marketplaceStore.listSellerEnquiries({ actorId: waId });
+      const pending = inbox.ok ? inbox.enquiries.filter(item => item.status === 'NEW') : [];
+      if (pending.length) {
+        session.step = 'AWAITING_P2P_SELLER_REPLY_TARGET';
+        await this.saveSession(waId, session);
+        return { text: 'You have new buyer enquiries:\n\n' + pending.map(item => item.enquiryId + ' — ' + item.listingTitle + ': ' + item.message).join('\n\n') + '\n\nSend the enquiry ID you want to answer.' };
+      }
       session.marketplaceDraft = {};
       session.step = 'AWAITING_P2P_ITEM_TITLE';
       await this.saveSession(waId, session);
@@ -6544,13 +6571,13 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'No active listing matched that request yet. What exact item, make or model should I search for?' };
       }
-      session.step = 'STATE_IDLE';
+      session.step = 'AWAITING_P2P_ENQUIRY_TARGET';
       await this.saveSession(waId, session);
       return { text: 'mrAI Marketplace results\n\n' + results.listings.map((item,i) =>
         (i+1) + '. ' + item.title + ' — R' + (item.priceCents/100).toFixed(2) + '\n' +
         item.category + ' · ' + item.condition + ' · ' + item.suburb + '\n' + item.description +
         '\nListing: ' + item.listingId
-      ).join('\n\n') + '\n\nReply ENQUIRE and I will ask for the listing ID and your message. No payment is taken by mrAI.' };
+      ).join('\n\n') + '\n\nSend the listing ID you want to enquire about. No payment is taken by mrAI.' };
     }
 
     // Catalog access is available only to grounded commerce tasks. Unsupported
