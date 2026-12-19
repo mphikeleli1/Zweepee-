@@ -21,6 +21,7 @@ import { createD1OrganizationAuthorityStore } from './organizations/d1Organizati
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOfficeReadAdapter.js';
+import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -86,6 +87,41 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const businessBackOffice = createBusinessBackOfficeReadAdapter({ taskStore, env });
 
+  // Source-backed public-service preparation only. These adapters collect
+  // bounded information and route users to official destinations; they do
+  // not file forms, transact, or provide professional advice.
+  const publicProcurement = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'public.procurement',
+    intentGuideMap: { PUBLIC_TENDERS: 'TENDERS' }
+  });
+  const publicAdministration = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'services.sa_administration',
+    intentGuideMap: {
+      GOV_APPLICATION: 'HOME_AFFAIRS',
+      SASSA: 'SASSA',
+      TAX_SARS: 'SARS',
+      PROPERTY_MUNICIPAL: 'MUNICIPAL',
+      IMMIGRATION_DIASPORA: 'HOME_AFFAIRS',
+      FAMILY_LIFE_EVENTS: 'HOME_AFFAIRS'
+    }
+  });
+  const publicLegalNavigation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'services.legal_navigation',
+    intentGuideMap: { LEGAL_HELP: 'LEGAL' }
+  });
+  const publicHealthNavigation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'services.health_navigation',
+    intentGuideMap: { HEALTH_REFERRAL: 'HEALTH' }
+  });
+  const businessRegistration = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'business.registration',
+    intentGuideMap: { BUSINESS_REGISTRATION: 'CIPC' }
+  });
+  const accommodationPreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'travel.booking',
+    intentGuideMap: { ACCOMMODATION: 'ACCOMMODATION_BOOKING' }
+  });
+
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
   }
@@ -103,13 +139,25 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'employment.cv': employment,
     'commerce.food': publicFoodDiscovery,
     'commerce.retail': publicRetailDiscovery,
-    'business.administration': businessBackOffice
+    'business.administration': businessBackOffice,
+    'public.procurement': publicProcurement,
+    'services.sa_administration': publicAdministration,
+    'services.legal_navigation': publicLegalNavigation,
+    'services.health_navigation': publicHealthNavigation,
+    'business.registration': businessRegistration,
+    'travel.booking': accommodationPreparation
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
     'commerce.food': publicFoodDiscovery,
     'commerce.retail': publicRetailDiscovery,
-    'business.administration': businessBackOffice
+    'business.administration': businessBackOffice,
+    'public.procurement': publicProcurement,
+    'services.sa_administration': publicAdministration,
+    'services.legal_navigation': publicLegalNavigation,
+    'services.health_navigation': publicHealthNavigation,
+    'business.registration': businessRegistration,
+    'travel.booking': accommodationPreparation
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
@@ -470,7 +518,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters,
         journeyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGuidedPublicServiceAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, now } = {}) {
@@ -502,7 +550,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
           resolveAnswerSchema: (journey) =>
             resolveApplicationPackAnswerSchema(journey) ||
             resolveEmploymentOnboardingAnswerSchema(journey) ||
-            resolvePublicClickCollectAnswerSchema(journey)
+            resolvePublicClickCollectAnswerSchema(journey) ||
+            resolveGuidedPublicServiceAnswerSchema(journey)
         },
         now
       });
