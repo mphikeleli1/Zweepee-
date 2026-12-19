@@ -181,5 +181,26 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, now = () => Da
     return { status, version: next.version };
   }
 
-  return Object.freeze({ create, load, get, advance, setStatus });
+  async function resume({ actorId, journeyId, expectedVersion }) {
+    if (!safeId(actorId) || !safeId(journeyId) || !Number.isSafeInteger(expectedVersion)) {
+      throw new Error("CORE3_JOURNEY_RESUME_INPUT_INVALID");
+    }
+    const current = await get(actorId,journeyId);
+    if (!current || current.status !== "PARKED" || current.version !== expectedVersion) {
+      throw new Error("CORE3_JOURNEY_RESUME_VERSION_CONFLICT");
+    }
+    if (!validQuestion(current.question)) throw new Error("CORE3_PARKED_JOURNEY_QUESTION_INVALID");
+    const next = { ...current,status:"ACTIVE",version:expectedVersion+1,updatedAt:now() };
+    const digest = await actorKey(actorId,encryptionSecret);
+    const encrypted = await encryptInboundPayload(next,encryptionSecret);
+    if (!encrypted) throw new Error("CORE3_JOURNEY_ENCRYPTION_FAILED");
+    const result = await db.prepare(`UPDATE core_v3_journeys
+      SET status='ACTIVE',version=?,journey_json=?,updated_at=?
+      WHERE actor_id=? AND journey_id=? AND status='PARKED' AND version=?`)
+      .bind(next.version,encrypted,next.updatedAt,digest,journeyId,expectedVersion).run();
+    if (Number(result?.meta?.changes || 0) !== 1) throw new Error("CORE3_JOURNEY_CONCURRENT_RESUME");
+    return { status:"ACTIVE",version:next.version,questionId:next.question.id };
+  }
+
+  return Object.freeze({ create, load, get, advance, setStatus, resume });
 }
