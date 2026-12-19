@@ -2628,7 +2628,7 @@ export class WhatsAppSessionEngine {
     const vaultDeleteConfirm = /^CONFIRM DELETE MY RECORDS[.! ]*$/i.test(vaultText);
     const vaultCancel = /^CANCEL[.! ]*$/i.test(vaultText);
     const vaultRecordMatch = vaultText.match(/^record (purchase|rent|income|bill|airtime|education|employment|other)\s+(.{2,200})$/i);
-    if (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch || vaultExportCommand || vaultHistoryCommand || vaultCorrectMatch || vaultDeleteCommand || vaultDeleteConfirm || vaultCancel || vaultSession.vaultPinSetupPending || vaultSession.vaultPinVerifyPending) {
+    if (vaultSetupCommand || vaultCommand || vaultConsentOn || vaultConsentOff || vaultRecordMatch || vaultExportCommand || vaultHistoryCommand || vaultCorrectMatch || vaultDeleteCommand || vaultDeleteConfirm || (vaultCancel && (vaultSession.vaultPinSetupPending || vaultSession.vaultPinVerifyPending || vaultSession.pendingVaultRecordDeletion)) || vaultSession.vaultPinSetupPending || vaultSession.vaultPinVerifyPending) {
       if (!this.vaultPinGuard || !this.personalRecordStore) {
         return { text: 'Your private Vault is not switched on yet. Your information has not been saved. Please try again later.' };
       }
