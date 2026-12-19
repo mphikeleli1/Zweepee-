@@ -99,6 +99,22 @@ test('marketplace courier booking uses the selected quote and starts delivery th
   assert.ok(calls.some(c=>c[0]==='startDelivery' && c[1]==='ts-allocation-1'));
 });
 
+
+test('courier tracking is rejected unless both provider and booking identities match', async () => {
+  const {service,calls}=setup('DISPATCHED','BUYER');
+  const missing = await service.recordTracking({
+    transactionId:'MPT-deal1',providerEventId:'evt-no-booking',eventType:'delivered',
+    details:{providerId:'picup'}
+  });
+  assert.equal(missing.code,'MARKETPLACE_COURIER_BOOKING_MISMATCH');
+  const wrongProvider = await service.recordTracking({
+    transactionId:'MPT-deal1',providerEventId:'evt-wrong-provider',eventType:'delivered',
+    details:{providerId:'unapproved',bookingId:'booking-1'}
+  });
+  assert.equal(wrongProvider.code,'MARKETPLACE_COURIER_PROVIDER_MISMATCH');
+  assert.equal(calls.some(c=>c[0]==='tracking'),false);
+});
+
 test('courier delivery opens buyer inspection without triggering TradeSafe auto-acceptance', async () => {
   const {service,calls}=setup();
   const result=await service.recordTracking({
