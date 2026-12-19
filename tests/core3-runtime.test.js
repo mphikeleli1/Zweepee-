@@ -8,6 +8,7 @@ const capability = {
   health:async()=>({ready:true}),authorize:async()=>true,policy:async()=>({allowed:true}),
   prepare:async()=>({ok:true,payload:{}}),execute:async()=>({ok:true}),reconcile:async()=>({status:"UNKNOWN"})
 };
+const senderLocks = {assertOwned:async()=>true};
 const env = {
   DB:{prepare(){return {bind(){return this;},first:async()=>null,run:async()=>({meta:{changes:0}}),all:async()=>({results:[]})};},batch:async()=>[]},
   AI:{run:async()=>({response:{}})},
@@ -15,12 +16,12 @@ const env = {
 };
 
 test("Core 3 runtime refuses incomplete canonical capability coverage",()=>{
-  assert.throws(()=>createCore3Runtime({env,capabilities:[capability]}),/CORE3_CAPABILITY_COVERAGE_INCOMPLETE/);
+  assert.throws(()=>createCore3Runtime({env,capabilities:[capability],senderLocks}),/CORE3_CAPABILITY_COVERAGE_INCOMPLETE/);
 });
 
 test("Core 3 runtime refuses to start without the production encryption key",()=>{
   const invalid={...env}; delete invalid.EXECUTION_DATA_ENCRYPTION_KEY;
-  assert.throws(()=>createCore3Runtime({env:invalid,capabilities:[capability]}),/CORE3_EXECUTION_DATA_KEY_REQUIRED/);
+  assert.throws(()=>createCore3Runtime({env:invalid,capabilities:[capability],senderLocks}),/CORE3_EXECUTION_DATA_KEY_REQUIRED/);
 });
 
 test("Core 3 runtime refuses to start without Workers AI",()=>{
