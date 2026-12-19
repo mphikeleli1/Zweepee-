@@ -11,7 +11,7 @@ import { assertCore3CapabilityCoverage } from "./intentManifest.js";
  * provider event and the existing durable WhatsApp inbound claim token.
  * No legacy session/router is imported here.
  */
-export function createCore3Runtime({ env, capabilities = [], now = () => Date.now() } = {}) {
+export function createCore3Runtime({ env, capabilities = [], senderLocks, now = () => Date.now() } = {}) {
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     throw new Error("CORE3_D1_BINDING_REQUIRED");
   }
@@ -21,6 +21,10 @@ export function createCore3Runtime({ env, capabilities = [], now = () => Date.no
   const encryptionSecret = env.EXECUTION_DATA_ENCRYPTION_KEY;
   if (typeof encryptionSecret !== "string" || encryptionSecret.length < 32) {
     throw new Error("CORE3_EXECUTION_DATA_KEY_REQUIRED");
+  }
+
+  if (typeof senderLocks?.assertOwned !== "function") {
+    throw new Error("CORE3_SENDER_LOCK_VERIFIER_REQUIRED");
   }
 
   const registry = capabilities instanceof Core3CapabilityRegistry
@@ -43,6 +47,7 @@ export function createCore3Runtime({ env, capabilities = [], now = () => Date.no
     ),
     registry,
     claims,
+    senderLocks,
     journeys,
     store,
     now
