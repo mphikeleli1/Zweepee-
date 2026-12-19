@@ -116,7 +116,7 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
     mode,
     async createUserToken({ user, organization, bankAccount, settings } = {}) {
       if (!user || typeof user !== 'object') throw new TypeError('TRADESAFE_USER_DETAILS_REQUIRED');
-      for (const key of ['givenName', 'familyName', 'email', 'mobile', 'idNumber']) {
+      for (const key of ['givenName', 'familyName', 'email', 'mobile', 'idNumber', 'idType', 'idCountry']) {
         if (!safeText(user[key], 300)) throw new TypeError('TRADESAFE_USER_' + key.toUpperCase() + '_REQUIRED');
       }
       const input = { user, organization, bankAccount, settings };
@@ -128,6 +128,18 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
       if (typeof tokenId !== 'string' || !tokenId) throw new Error('TRADESAFE_USER_TOKEN_NOT_RETURNED');
       return { id: tokenId, name: token.name || token.data?.[0]?.name || null,
         reference: token.reference || token.data?.[0]?.reference || null };
+    },
+
+    async createBuyerToken(user, options = {}) {
+      return this.createUserToken({ user, organization: options.organization,
+        settings: options.settings });
+    },
+
+    async createSellerToken(user, { organization, bankAccount, settings } = {}) {
+      if (!bankAccount || typeof bankAccount !== 'object') {
+        throw new TypeError('TRADESAFE_SELLER_BANK_ACCOUNT_REQUIRED');
+      }
+      return this.createUserToken({ user, organization, bankAccount, settings });
     },
 
     async createTransaction(input) {
@@ -168,6 +180,51 @@ export function createTradeSafeClient(env = {}, { fetchImpl = globalThis.fetch, 
         throw new Error('TRADESAFE_CHECKOUT_URL_INVALID');
       }
       return url;
+    },
+
+    async startAllocationDelivery(allocationId) {
+      const id = safeText(allocationId,128);
+      if (!id) throw new TypeError('TRADESAFE_ALLOCATION_ID_REQUIRED');
+      const data = await graphql('mutation StartMarketplaceDelivery { allocationStartDelivery(id: ' +
+        JSON.stringify(id) + ') { id state } }');
+      if (!data.allocationStartDelivery?.id) throw new Error('TRADESAFE_DELIVERY_START_NOT_CONFIRMED');
+      return data.allocationStartDelivery;
+    },
+
+    async markAllocationInTransit(allocationId) {
+      const id = safeText(allocationId,128);
+      if (!id) throw new TypeError('TRADESAFE_ALLOCATION_ID_REQUIRED');
+      const data = await graphql('mutation MarketplaceAllocationInTransit { allocationInTransit(id: ' +
+        JSON.stringify(id) + ') { id state } }');
+      if (!data.allocationInTransit?.id) throw new Error('TRADESAFE_IN_TRANSIT_NOT_CONFIRMED');
+      return data.allocationInTransit;
+    },
+
+    async completeAllocationDelivery(allocationId) {
+      const id = safeText(allocationId,128);
+      if (!id) throw new TypeError('TRADESAFE_ALLOCATION_ID_REQUIRED');
+      const data = await graphql('mutation CompleteMarketplaceDelivery { allocationCompleteDelivery(id: ' +
+        JSON.stringify(id) + ') { id state } }');
+      if (!data.allocationCompleteDelivery?.id) throw new Error('TRADESAFE_DELIVERY_COMPLETION_NOT_CONFIRMED');
+      return data.allocationCompleteDelivery;
+    },
+
+    async acceptAllocationDelivery(allocationId) {
+      const id = safeText(allocationId,128);
+      if (!id) throw new TypeError('TRADESAFE_ALLOCATION_ID_REQUIRED');
+      const data = await graphql('mutation AcceptMarketplaceDelivery { allocationAcceptDelivery(id: ' +
+        JSON.stringify(id) + ') { id state } }');
+      if (!data.allocationAcceptDelivery?.id) throw new Error('TRADESAFE_ACCEPTANCE_NOT_CONFIRMED');
+      return data.allocationAcceptDelivery;
+    },
+
+    async disputeAllocationDelivery(allocationId) {
+      const id = safeText(allocationId,128);
+      if (!id) throw new TypeError('TRADESAFE_ALLOCATION_ID_REQUIRED');
+      const data = await graphql('mutation DisputeMarketplaceDelivery { allocationDisputeDelivery(id: ' +
+        JSON.stringify(id) + ') { id state } }');
+      if (!data.allocationDisputeDelivery?.id) throw new Error('TRADESAFE_DISPUTE_NOT_CONFIRMED');
+      return data.allocationDisputeDelivery;
     },
 
     async getTransaction(transactionId) {
