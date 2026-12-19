@@ -837,12 +837,14 @@ export function createD1ProjectApplicationService({
       if (!resolved) return { ok: false, code: 'PROJECT_WORKSPACE_AUTHORITY_UNAVAILABLE', retrySafe: true };
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) return { ok: false, code: 'PROJECT_CLOCK_INVALID' };
-      const access = await authority.authorize({
-        actorId, organizationId: resolved.organizationId,
-        businessId: resolved.businessId ?? null, permissionKey: 'project.read', now: timestamp
-      });
-      if (access.ok !== true || access.allowed !== true) {
-        return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+      if (actorId !== project.ownerActorId) {
+        const access = await authority.authorize({
+          actorId, organizationId: resolved.organizationId,
+          businessId: resolved.businessId ?? null, permissionKey: 'project.read', now: timestamp
+        });
+        if (access.ok !== true || access.allowed !== true) {
+          return { ok: false, code: 'PROJECT_ACCESS_NOT_AUTHORIZED' };
+        }
       }
       const event = (project.events || []).find((item) => item.commandId === commandId) || null;
       return {
