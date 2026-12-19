@@ -30,14 +30,14 @@ export class StitchPaymentExecutionAdapter {
     const reference = requiredText(input.reference, 'A stable payment reference', 64);
     if (!SAFE_REFERENCE.test(reference)) throw new TypeError('Invalid payment reference');
     const description = requiredText(input.description || 'mrAI payment request', 'Payment description', 160);
+    if (typeof context.userId !== 'string' || !context.userId.trim()) {
+      throw new TypeError('The paying actor is required');
+    }
     const actorDigest = new Uint8Array(await crypto.subtle.digest(
       'SHA-256', new TextEncoder().encode(context.userId + ':' + reference)
     ));
     const sessionRef = 'mrai-' + [...actorDigest.slice(0, 20)]
       .map((byte) => byte.toString(16).padStart(2, '0')).join('');
-    if (typeof context.userId !== 'string' || !context.userId.trim()) {
-      throw new TypeError('The paying actor is required');
-    }
     return {
       preview: {
         provider: 'Stitch / PayShap',
