@@ -36,5 +36,15 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Check changed JavaScript syntax
+        run: |
+          node --check src/worker.js
+          node --check src/whatsapp/sessionEngine.js
+          node --check src/core/interpretation/interpreter.js
+          node --check src/core/interpretation/schema.js
+          node --check src/core/interpretation/entitySchemas.js
+          node --check src/core/planning/capabilityRegistry.js
+          node --check src/core/planning/featureCatalog.js
+          node --check src/intentLayer.js
       - name: Build Worker without deploying
         run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.json
