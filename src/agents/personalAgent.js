@@ -290,10 +290,10 @@ export class UserPassportDO {
         await this.state.storage.put('vault_settings', { ...settings, categories, updatedAt: now });
         return jsonNoStore({ success: true, action, category, enabled: categories[category] });
       }
-      if (!['list', 'export', 'forget', 'forget_all'].includes(action)) {
+      if (!['list', 'export', 'forget', 'forget_all', 'correct'].includes(action)) {
         return jsonNoStore({ success: false, code: 'MEMORY_ACTION_INVALID' }, 400);
       }
-      if (['export', 'forget', 'forget_all'].includes(action) && body.confirm !== true) {
+      if (['export', 'forget', 'forget_all', 'correct'].includes(action) && body.confirm !== true) {
         return jsonNoStore({ success: false, code: 'EXPLICIT_CONFIRMATION_REQUIRED' }, 409);
       }
       if (settings.enabled !== true) return jsonNoStore({ success: false, code: 'MEMORY_DISABLED' }, 409);
@@ -311,6 +311,15 @@ export class UserPassportDO {
           if (!memoryId) return jsonNoStore({ success: false, code: 'MEMORY_ID_REQUIRED' }, 400);
           const result = await memoryStore.forget(ownerId, memoryId);
           return jsonNoStore({ success: result.ok === true, deleted: result.deleted === true });
+        }
+        if (action === 'correct') {
+          const memoryId = String(body.memoryId || '').trim();
+          const statement = typeof body.statement === 'string' ? body.statement.trim() : '';
+          if (!memoryId || !statement || statement.length > 500) {
+            return jsonNoStore({ success: false, code: 'CORRECTION_DETAILS_REQUIRED' }, 400);
+          }
+          const result = await memoryStore.correct(ownerId, memoryId, { statement });
+          return jsonNoStore({ success: result.ok === true, corrected: result.ok === true, code: result.code || null });
         }
         const limit = Number.isSafeInteger(body.limit) ? Math.max(1, Math.min(100, body.limit)) : 100;
         let records = await memoryStore.list(ownerId, limit);
