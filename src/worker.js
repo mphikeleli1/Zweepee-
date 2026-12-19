@@ -608,6 +608,19 @@ const worker = {
               status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'60'}
             });
           }
+          const bookedDeal=await store.getTransactionForSystem({transactionId:result.transactionId});
+          const sellerActorId=bookedDeal.ok ? bookedDeal.transaction.record.sellerActorId : null;
+          if (sellerActorId) {
+            try {
+              const whatsapp=new WhatsAppTransportAdapter(env?.WHATSAPP_PROVIDER_TYPE || 'GREEN_API',env);
+              await whatsapp.sendMessage(sellerActorId,{
+                text:'*TradeSafe funds cleared — courier booked*\\nDeal: '+result.transactionId+
+                  '\\nCourier booking: '+booking.bookingId+
+                  (booking.trackingUrl ? '\\nTracking: '+booking.trackingUrl : '')+
+                  '\\n\\nPlease have the item securely packaged and ready for the approved courier. Do not arrange personal collection or share contact details with the buyer.'
+              });
+            } catch {}
+          }
         }
       }
       return new Response(JSON.stringify({ success:true,recorded:result.recorded === true }), {
