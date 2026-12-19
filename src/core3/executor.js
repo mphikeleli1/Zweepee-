@@ -14,13 +14,31 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
     loadOperation: store?.loadOperation,
     claimOperation: store?.claimOperation,
     completeOperation: store?.completeOperation,
-    markOperationUncertain: store?.markOperationUncertain
+    markOperationUncertain: store?.markOperationUncertain,
+    listPreparedOperations: store?.listPreparedOperations
   })) {
     if (typeof fn !== "function") throw new TypeError("CORE3_EXECUTOR_PORT_REQUIRED:" + name);
   }
   if (!registry || typeof registry.getById !== "function") throw new TypeError("CORE3_EXECUTOR_REGISTRY_REQUIRED");
 
   return Object.freeze({
+    async dispatchPending(limit = 20) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+        throw new Error("CORE3_OPERATION_DISPATCH_LIMIT_INVALID");
+      }
+      const pending = await store.listPreparedOperations(limit);
+      if (!Array.isArray(pending)) throw new Error("CORE3_OPERATION_OUTBOX_INVALID");
+      const results = [];
+      for (const identity of pending) {
+        try {
+          results.push(await this.execute(identity));
+        } catch (_) {
+          results.push({ status: "RECOVERY_REQUIRED", code: "OUTBOX_OPERATION_FAILED" });
+        }
+      }
+      return { scanned: pending.length, results };
+    },
+
     async execute({ provider, eventId, actorId, operationKey }) {
       const identity = { provider, eventId, actorId, operationKey };
       const operation = await store.loadOperation(identity);
