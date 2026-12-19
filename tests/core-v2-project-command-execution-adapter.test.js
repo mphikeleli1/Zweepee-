@@ -159,7 +159,7 @@ test('project command runs through Core single-use action approval before the pr
       assert.equal(item.userId, userId);
       assert.equal(item.previewVersion, previewVersion);
       const submission = await adapter.execute(item.operation, { userId, executionId, action: item.action });
-      const verification = await adapter.verify(submission, { userId, executionId });
+      const verification = await adapter.verify(submission, { userId, executionId, action: item.action });
       const result = { ...item, state: verification.verified ? 'SUCCEEDED' : 'UNKNOWN',
         submission, evidence: verification.evidence };
       items.set(executionId, structuredClone(result));
