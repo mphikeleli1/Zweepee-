@@ -61,6 +61,7 @@ test("Core 3 advances a validated journey answer through its deterministic adapt
   assert.equal(calls.advances[0].inboundEventId,"evt-1");
   assert.equal(calls.advances[0].expectedVersion,4);
   assert.equal(calls.advances[0].questionId,"name");
+  assert.equal(calls.advances[0].response,"Where are you based?");
   assert.deepEqual(calls.advances[0].nextData,{adapter:"employment-onboarding-v1",state:{name:"Busani"}});
   assert.equal(calls.clarifications.length,0);
 });
