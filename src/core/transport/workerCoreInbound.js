@@ -35,6 +35,21 @@ export async function coordinateCoreWhatsAppInbound({
   }
 
   const identity = { provider, eventId, actorId, token: eventClaim.token };
+  // These existing high-volume flows have real production behaviour beyond
+  // the current Core adapter's parity. Core has already validated their intent;
+  // keep execution with the preserved deterministic Worker flow until parity
+  // and user-facing result rendering are complete.
+  const legacyParityIntents = new Set([
+    'JOB_SEEKING', 'CV_REQUEST', 'APPLICATION_ANSWER_CORRECTION',
+    'APPLICATION_PACK_ANSWER', 'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING',
+    'BUSINESS_HELP', 'PROFILE_MANAGEMENT'
+  ]);
+  const requestedIntents = Array.isArray(validatedEnvelope.tasks)
+    ? validatedEnvelope.tasks.map((task) => task?.intent).filter((intent) => typeof intent === 'string')
+    : [];
+  if (requestedIntents.some((intent) => legacyParityIntents.has(intent))) {
+    return { handled: false, handoffToWorker: true, reason: 'CORE_ADAPTER_PARITY_PENDING' };
+  }
   const assertClaimOwnership = async (expected) => {
     await assertWriteOwnership();
     const row = await env.DB.prepare(`
