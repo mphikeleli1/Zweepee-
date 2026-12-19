@@ -67,7 +67,9 @@ export function createCore3Runtime({
     modalityAdapters, interpretInbound, assertWriteOwnership, inboundEventStore
   });
 
-  async function handleInboundEnvelope(envelope, { now } = {}) {
+  async function handleInboundEnvelope(envelope, {
+    now, validatedInterpretation = null, legacyJourneyContextPresent = false
+  } = {}) {
     const valid = validateEnvelope(envelope);
     if (!valid.ok) return valid;
     if (envelope.provider !== identity.provider ||
@@ -82,7 +84,9 @@ export function createCore3Runtime({
     }
     let result;
     try {
-      result = await core.coordinateInboundEnvelope({ envelope, now });
+      result = await core.coordinateInboundEnvelope({
+        envelope, validatedInterpretation, legacyJourneyContextPresent, now
+      });
     } catch (_) {
       return fail('CORE3_COORDINATION_FAILED', { retrySafe: true });
     }
