@@ -52,6 +52,7 @@ export async function collectCore3BoundaryAudit() {
     inboundNormalizerPreservesTypedModalities: ["VOICE_TRANSCRIPT","IMAGE_TEXT","DOCUMENT_TEXT","BUTTON","LOCATION"].every(kind => inboundEvent.includes(kind)),
     inboundNormalizerRequiresMediaProvenance: inboundEvent.includes("CORE3_MEDIA_PROVENANCE_REQUIRED"),
     runtimeUsesProductionEncryptionKey: runtime.includes("env.EXECUTION_DATA_ENCRYPTION_KEY"),
+    runtimeRequiresStableIdentityHmacKey: runtime.includes("env.CORE3_IDENTITY_HMAC_KEY"),
     d1EncryptsDurablePlans: d1Store.includes("encryptInboundPayload(durablePlan, encryptionSecret)"),
     d1BindsApprovalToTaskHash: d1Store.includes("a.task_hash=?"),
     d1BindsClaimToEncryptedActor: d1Store.includes("CORE3_INBOUND_ACTOR_BINDING_FAILED"),
