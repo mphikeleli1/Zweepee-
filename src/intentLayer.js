@@ -596,7 +596,6 @@ export const INTENT_DESTINATIONS = Object.freeze({
   JOB_SEEKING: 'Employment',
   CV_REQUEST: 'Employment',
   PERSONAL_VAULT: 'Personal Vault',
-  PERSONAL_VAULT: 'Personal Vault',
   GOV_APPLICATION: 'Government services',
   NSFAS: 'NSFAS Rule Book',
   SASSA: 'SASSA services',
