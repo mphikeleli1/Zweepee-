@@ -80,7 +80,7 @@ test('marketplace commission uses configured basis points rather than a fixed ra
 });
 
 test('marketplace deal fails closed when commission rate is not configured', async () => {
-  const {service,calls}=setup({commissionRateBps:undefined});
+  const {service,calls}=setup({commissionRateBps:null});
   const result=await service.createDeal(input);
   assert.equal(result.code,'MARKETPLACE_COMMISSION_RATE_NOT_CONFIGURED');
   assert.equal(calls.some(call=>call[0]==='reserve'),false);
