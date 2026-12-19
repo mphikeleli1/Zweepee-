@@ -1,4 +1,5 @@
 import { createPersonalMemoryStore } from '../memory/personalMemoryStore.js';
+import { createEconomicTrackRecord } from '../memory/economicTrackRecord.js';
 
 /**
  * Shared, fail-closed settlement coordinator for signed Paystack webhooks and
@@ -119,6 +120,20 @@ export async function settleVerifiedFoodOrder({
     });
     if (!remembered.ok) {
       console.warn('[personal-memory] verified food purchase was not saved:', remembered.code);
+    }
+    const economicTrack = createEconomicTrackRecord({ memoryStore });
+    const economicRecord = await economicTrack.record(owner, {
+      eventType: 'OTHER_PURCHASE',
+      amountMinor: amountCents,
+      currency: 'ZAR',
+      occurredAt: Number(paymentData.paidAt) || Date.now(),
+      counterparty: merchant
+    }, {
+      sourceType: 'PAYMENT_PROVIDER',
+      sourceRef: 'food-order:' + String(settledOrder.order_id)
+    });
+    if (!economicRecord.ok) {
+      console.warn('[economic-track-record] verified food purchase was not saved:', economicRecord.code);
     }
   } catch (memoryError) {
     console.warn('[personal-memory] verified food purchase capture failed:', memoryError?.message || 'unknown');
