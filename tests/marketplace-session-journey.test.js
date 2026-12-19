@@ -41,6 +41,11 @@ test('TradeSafe funding callback automatically books the previously approved cou
   assert.match(dealService,/feeType:'FIXED'/);
 });
 
+test('delivery notification carries the transaction reference for explicit buyer actions', () => {
+  assert.match(worker,/ACCEPT '\+payload\.transactionId\+/);
+  assert.match(worker,/DISPUTE '\+payload\.transactionId\+/);
+});
+
 test('buyer can accept or dispute from an ordinary WhatsApp session after delivery', () => {
   assert.match(session,/Delivery decisions must work from any normal WhatsApp session state/);
   assert.match(session,/explicitDecision = decisionText\.match\(\/\^\(ACCEPT\|DISPUTE\)/);
