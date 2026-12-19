@@ -187,6 +187,28 @@ export function createD1AccountErasureJobStore(db, { encryptionSecret } = {}) {
     async acknowledgeNotification({ jobId, expectedVersion, now = Date.now() } = {}) {
       if (!ID.test(jobId || '') || !Number.isSafeInteger(expectedVersion) ||
           !Number.isSafeInteger(now) || now < 0) return fail('ERASURE_JOB_ACK_INPUT_INVALID');
+      const row = await db.prepare(
+        `SELECT job_id, actor_hash, status, version, record_json FROM ${TABLE}
+         WHERE job_id = ? AND status = 'NOTIFICATION_PENDING' AND version = ? LIMIT 1`
+      ).bind(jobId, expectedVersion).first();
+      const current = await decode(row, encryptionSecret);
+      if (!current || current.version !== expectedVersion) return fail('ERASURE_JOB_ACK_CONFLICT');
+      if (current.outcome === 'ERASURE_PARTIAL') {
+        const next = {
+          ...current, status: 'REVIEW_REQUIRED', version: current.version + 1,
+          reviewReason: 'ACCOUNT_ERASURE_PARTIAL_AFTER_NOTIFICATION'
+        };
+        const encrypted = await encryptCoreRecord(next, encryptionSecret, context(next));
+        if (!encrypted) return fail('ERASURE_JOB_ENCRYPTION_FAILED');
+        const moved = await db.prepare(
+          `UPDATE ${TABLE} SET status = 'REVIEW_REQUIRED', version = ?,
+            record_json = ?, updated_at = ?
+           WHERE job_id = ? AND status = 'NOTIFICATION_PENDING' AND version = ?`
+        ).bind(next.version, encrypted, now, jobId, expectedVersion).run();
+        return Number(moved?.meta?.changes || 0) === 1
+          ? { ok: true, reviewRequired: true }
+          : fail('ERASURE_JOB_ACK_CONFLICT');
+      }
       const result = await db.prepare(
         `DELETE FROM ${TABLE} WHERE job_id = ? AND status = 'NOTIFICATION_PENDING' AND version = ?`
       ).bind(jobId, expectedVersion).run();
