@@ -6,7 +6,7 @@ import { createCore3Executor } from "../src/core3/executor.js";
 function descriptor(overrides = {}) {
   return {
     id:"orders.create",version:"1.2.3",intents:["FOOD_ORDER"],risk:"HIGH",
-    requiresApproval:true,enabled:true,
+    requiresApproval:true,enabled:true,prepareSideEffectFree:true,idempotencyMode:"PROVIDER_KEY",
     health:async()=>({ready:true}),
     authorize:async()=>true,
     policy:async()=>({allowed:true}),
