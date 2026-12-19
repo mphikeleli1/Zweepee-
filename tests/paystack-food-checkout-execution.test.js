@@ -20,7 +20,8 @@ function foodDb({ status = 'ACCEPTED_BY_RESTAURANT', paymentStatus = 'NOT_STARTE
     prepare(sql) {
       return { bind(...args) {
         return {
-          first:async()=> sql.includes('WHERE o.order_id=? AND o.customer_phone=?')\n            ? (String(args[0])===order.order_id && String(args[1])===order.customer_phone ? {...order} : null)\n            : ({...order}),
+          first:async()=> sql.includes('WHERE o.order_id=? AND o.customer_phone=?')
+            ? (String(args[0])===order.order_id && String(args[1])===order.customer_phone ? {...order} : null)\n            : ({...order}),
           run:async()=>{
             if (sql.includes('SET payment_reference=?')) {
               if (order.status !== 'ACCEPTED_BY_RESTAURANT' ||
