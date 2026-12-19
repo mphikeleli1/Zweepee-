@@ -549,7 +549,7 @@ A source inspection of the exact PR head confirms that production ingress is not
 - Added migration `0077_core_v2_project_workspace_authority.sql` for an explicit, insert-only workspace-to-organisation binding. It stores the organisation and optional business scope; it does not infer authority from a workspace ID or WhatsApp message.
 - Added `createD1ProjectWorkspaceAuthority`: provisioning requires an active `organization.manage` grant; a business-scoped binding must reference an active business belonging to that organisation.
 - Runtime resolution requires an active organisation, active membership for the requesting actor, an active workspace binding and, where applicable, an active business in the same organisation.
-- A workspace can be bound only once through this API. Rebinding requires a separately audited revoke/reprovision workflow.
+- A workspace can be bound only once through this API. Unknown workspaces and workspaces containing projects owned by multiple actors are rejected. Rebinding requires a separately audited revoke/reprovision workflow.
 - This is a trusted authority foundation, not a completed production project-management cutover. The default Worker still does not compose Core as its execution runtime; production must provision bindings through a trusted server workflow and pass the resolver into Core. Project write commands remain outside Core's action-specific approval lifecycle.
 - New tests cover denied provisioning, business-scope validation, active membership resolution and invalid identifiers. They have been added but not run against this branch.
 
