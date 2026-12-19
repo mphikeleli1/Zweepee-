@@ -654,9 +654,23 @@ const worker = {
       });
       try {
         const provider = createTradeSafeClient(env);
+        const user = {
+          givenName:payload.user.givenName,familyName:payload.user.familyName,
+          email:payload.user.email,mobile:payload.user.mobile,
+          idNumber:payload.user.idNumber,idType:payload.user.idType,idCountry:payload.user.idCountry
+        };
+        const organization = sessionInfo.role === 'SELLER' && sessionInfo.sellerType === 'BUSINESS'
+          ? { name:payload.organization.name,tradeName:payload.organization.tradeName || undefined,
+              type:'PRIVATE',registrationNumber:payload.organization.registrationNumber,
+              taxNumber:payload.organization.taxNumber || undefined }
+          : undefined;
+        const bankAccount = sessionInfo.role === 'SELLER'
+          ? { bank:payload.bankAccount.bank,accountNumber:payload.bankAccount.accountNumber,
+              accountType:payload.bankAccount.accountType }
+          : undefined;
         const providerToken = sessionInfo.role === 'SELLER'
-          ? await provider.createSellerToken(payload.user,{organization:payload.organization,bankAccount:payload.bankAccount})
-          : await provider.createBuyerToken(payload.user);
+          ? await provider.createSellerToken(user,{organization,bankAccount})
+          : await provider.createBuyerToken(user);
         const saved = await onboardingStore.completeTradeSafeOnboardingSession({
           tokenHash:claimed.tokenHash,actorHashValue:claimed.actorHash,role:claimed.role,providerTokenId:providerToken.id
         });
