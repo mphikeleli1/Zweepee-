@@ -274,6 +274,7 @@ test('Core 2.0 default runtime exposes only its eighteen implemented capability 
     'employment.candidate',
     'employment.cv',
     'payments',
+    'productivity.work_assistant',
     'profile.personal_details',
     'public.procurement',
     'services.health_navigation',
@@ -301,7 +302,11 @@ test('Core 2.0 default runtime exposes only its eighteen implemented capability 
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('SMALL_TALK_GREETING').supportedIntents, ['SMALL_TALK_GREETING', 'RESUME_SAVED_TASK']);
   assert.equal(runtime.capabilityRegistry.getByIntent('OTHER').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('OTHER').supportedIntents, ['OTHER']);
-  assert.equal(disabled.length, 8);
+  assert.equal(disabled.length, 7);
+  assert.equal(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('WORK_ASSISTANT').supportedIntents, ['WORK_ASSISTANT']);
+  assert.equal(runtime.capabilityRegistry.getByIntent('GOOGLE_DRIVE').availability, 'DISABLED',
+    'Google operations must remain disabled until their specific connected adapters are registered');
   assert.equal(runtime.capabilityRegistry.getByIntent('COMPLAINT_DISPUTE').supportedIntents.includes('COMPLAINT_DISPUTE'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('SAFETY_SECURITY').supportedIntents.includes('SAFETY_SECURITY'), false);
   for (const item of runtimeDomains) {
