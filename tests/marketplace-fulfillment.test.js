@@ -77,14 +77,22 @@ test('marketplace quote selection persists approved insured courier options and 
 });
 
 test('marketplace courier booking is blocked until TradeSafe confirms funds received', async () => {
-  const {service,calls}=setup('AWAITING_PAYMENT');
+  const {service,calls}=setup('AWAITING_PAYMENT','SELLER');
   const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
   assert.equal(result.code,'MARKETPLACE_ESCROW_NOT_FUNDED');
   assert.equal(calls.some(c=>c[0]==='book'),false);
 });
 
+
+test('buyer cannot initiate courier booking on the seller behalf', async () => {
+  const {service,calls}=setup('FUNDS_RECEIVED','BUYER');
+  const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
+  assert.equal(result.code,'MARKETPLACE_SELLER_ACTION_ONLY');
+  assert.equal(calls.some(c=>c[0]==='book'),false);
+});
+
 test('marketplace courier booking uses the selected quote and starts delivery through TradeSafe', async () => {
-  const {service,calls}=setup();
+  const {service,calls}=setup('FUNDS_RECEIVED','SELLER');
   const result=await service.bookDelivery({transactionId:'MPT-deal1',actorId:'whatsapp-actor',quoteId:'MPQ-quote1'});
   assert.equal(result.ok,true);
   assert.equal(result.bookingId,'booking-1');
