@@ -96,3 +96,15 @@ test('courier lifecycle updates notify both transaction parties without exposing
   assert.ok(worker.includes('whatsapp.sendMessage(actorId,{text:message})'));
   assert.ok(worker.includes('TradeSafe still controls release of the sale funds'));
 });
+
+
+test('TradeSafe final-state callbacks notify both parties once for completion, refund, cancellation or dispute', () => {
+  for (const state of ['COMPLETED','REFUNDED','CANCELLED','DISPUTED']) {
+    assert.ok(worker.includes(state+':{'));
+  }
+  assert.ok(worker.includes("result.replay !== true"));
+  assert.ok(worker.includes("finalDeal.transaction.record.buyerActorId"));
+  assert.ok(worker.includes("finalDeal.transaction.record.sellerActorId"));
+  assert.ok(worker.includes("TradeSafe has confirmed release of the escrow funds"));
+  assert.ok(worker.includes("TradeSafe retains control of the escrow funds"));
+});
