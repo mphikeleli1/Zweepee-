@@ -30,10 +30,15 @@ function details(key) {
  */
 export function createCvVaultStorage(env, actorId) {
   const kv = env?.RESUMES_KV || env?.USERS_KV || null;
+  // Green-API identifies direct chats as "<phone>@c.us", while Meta and the
+  // employment candidate table use the digits-only phone. Canonicalise both
+  // forms here so uploads and later ATS reads resolve to the same Vault owner.
+  const rawActor = String(actorId || '').trim();
+  const ownerId = /@c\.us$/i.test(rawActor) ? rawActor.replace(/@c\.us$/i, '').replace(/[^0-9]/g, '') : rawActor;
   const configured = !!(env?.DB?.prepare && env?.MRAI_VAULT_BUCKET?.put &&
     env?.MRAI_VAULT_BUCKET?.get && env?.MRAI_VAULT_BUCKET?.delete &&
     typeof env?.VAULT_DATA_ENCRYPTION_KEY === 'string' &&
-    env.VAULT_DATA_ENCRYPTION_KEY.length >= 32 && actorId);
+    env.VAULT_DATA_ENCRYPTION_KEY.length >= 32 && ownerId);
   const vault = configured ? createEncryptedVaultStore({
     db: env.DB, bucket: env.MRAI_VAULT_BUCKET,
     encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY
@@ -48,7 +53,7 @@ export function createCvVaultStorage(env, actorId) {
       }
       if (!vault) throw new Error('CV_VAULT_STORAGE_UNAVAILABLE');
       const meta = details(name);
-      const saved = await vault.put(actorId, {
+      const saved = await vault.put(ownerId, {
         ...meta,
         ...(typeof options?.fileName === 'string' ? { fileName: options.fileName } : {}),
         ...(typeof options?.contentType === 'string' ? { contentType: options.contentType } : {}),
@@ -62,14 +67,14 @@ export function createCvVaultStorage(env, actorId) {
       const name = String(key || '');
       if (!name.startsWith('vault-item/')) return kv?.get?.(name) ?? null;
       if (!vault) return null;
-      const result = await vault.get(actorId, name.slice('vault-item/'.length));
+      const result = await vault.get(ownerId, name.slice('vault-item/'.length));
       return result?.bytes ? toBase64(result.bytes) : null;
     },
     async delete(key) {
       const name = String(key || '');
       if (!name.startsWith('vault-item/')) return kv?.delete?.(name);
       if (!vault) return;
-      return vault.delete(actorId, name.slice('vault-item/'.length));
+      return vault.delete(ownerId, name.slice('vault-item/'.length));
     }
   });
 }
