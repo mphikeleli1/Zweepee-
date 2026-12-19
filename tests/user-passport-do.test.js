@@ -80,6 +80,8 @@ test('personal vault starts requiring PIN setup and enables all memory areas aft
 
   response = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
   assert.equal(response.status, 200);
+  assert.equal((await response.json()).step, 'CONSENT');
+  response = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'accept_memory_consent' });
   assert.equal((await response.json()).step, 'CREATE_PIN');
 
   response = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
@@ -107,6 +109,7 @@ test('personal vault requires matching PIN confirmation and does not enable on m
   const state = makeVaultState();
   const durable = new UserPassportDO(state, { EXECUTION_DATA_ENCRYPTION_KEY: 'test-personal-vault-encryption-secret-123456789', DB: makeMemoryDb() });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'begin' });
+  await vaultRequest(durable, '/vault/setup', 'POST', { action: 'accept_memory_consent' });
   await vaultRequest(durable, '/vault/setup', 'POST', { action: 'create_pin', pin: '482719' });
   const mismatch = await vaultRequest(durable, '/vault/setup', 'POST', { action: 'confirm_pin', pin: '482710' });
   assert.equal(mismatch.status, 400);
