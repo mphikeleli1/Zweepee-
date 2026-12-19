@@ -1230,6 +1230,23 @@ const worker = {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
         }
+        // Core 3 canary actors remain isolated before transcription, media handling,
+        // interpretation, session access or any legacy domain dispatch. Keep the inbound
+        // claim RETRYABLE: inboundResponse() would incorrectly mark this 503 as completed.
+        if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS)) {
+          console.error('[core3-rollout] canary actor blocked: production runtime is not yet wired');
+          await failWhatsAppInboundEvent(
+            env?.DB, providerType, inboundMessageId,
+            inboundEventClaim?.token, true, 'CORE3_RUNTIME_NOT_READY'
+          );
+          return new Response(JSON.stringify({
+            success: false, retry: true, error: 'CORE3_RUNTIME_NOT_READY'
+          }), {
+            status: 503,
+            headers: { 'Retry-After': '30', 'Content-Type': 'application/json' }
+          });
+        }
+
         // Acknowledge receipt immediately with WhatsApp's native typing indicator.
         // Keep it off the critical path: a slow presence API must never delay the actual reply.
         if (sender && (String(messageText || '').trim() || buttonPayload || locationObj || greenMessage?.media)) {
@@ -1273,16 +1290,6 @@ const worker = {
           return await inboundResponse(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
           });
-        }
-
-        // Core 3 canary actors must never fall through to the legacy interpreter/session engine.
-        // Until the complete production capability registry and Core 3 runtime are wired here,
-        // fail closed with a retryable response rather than silently executing through Core 2.
-        if (isCore3ActorEnabled(sender, env?.CORE3_CANARY_ACTORS)) {
-          console.error('[core3-rollout] canary actor blocked: production runtime is not yet wired');
-          return await inboundResponse(JSON.stringify({
-            success: false, retry: true, error: 'CORE3_RUNTIME_NOT_READY'
-          }), { status: 503, headers: { 'Retry-After': '30', 'Content-Type': 'application/json' } });
         }
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
