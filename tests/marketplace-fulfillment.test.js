@@ -15,7 +15,7 @@ function setup(status = 'FUNDS_RECEIVED') {
     transaction:{
       transactionId:'MPT-deal1',status,courierQuoteId:quote.quoteId,
       record:{
-        courierProviderId:'picup',courierProviderQuoteRef:'provider-quote-1',
+        courierProviderId:'picup',courierProviderQuoteRef:'provider-quote-1',courierBookingId:'booking-1',
         tradesafeAllocationId:'ts-allocation-1',
         fulfilmentDetails:{pickupLocation:'A, Johannesburg',dropoffLocation:'B, Pretoria',items:[{name:'Laptop'}]}
       }
