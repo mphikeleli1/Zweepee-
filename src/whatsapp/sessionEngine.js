@@ -5895,11 +5895,10 @@ export class WhatsAppSessionEngine {
 
     // Delivery decisions must work from any normal WhatsApp session state.
     // The buyer may have left the payment prompt before the courier arrives.
-    if (this.marketplaceTransactions && this.marketplaceFulfillment &&
-        session.step !== 'AWAITING_P2P_TRANSACTION_CHAT') {
+    if (this.marketplaceTransactions && this.marketplaceFulfillment) {
       const decisionText = String(text || '').trim().toUpperCase();
       const explicitDecision = decisionText.match(/^(ACCEPT|DISPUTE)\s+(MPT-[A-Z0-9-]{12,80})$/);
-      const pendingDecision = /^(ACCEPT|DISPUTE)$/.test(decisionText)
+      const pendingDecision = session.step !== 'AWAITING_P2P_TRANSACTION_CHAT' && /^(ACCEPT|DISPUTE)$/.test(decisionText)
         ? decisionText : null;
       const transactionId = explicitDecision?.[2] || (pendingDecision ? session.marketplacePendingTransactionId : null);
       const decision = explicitDecision?.[1] || pendingDecision;
