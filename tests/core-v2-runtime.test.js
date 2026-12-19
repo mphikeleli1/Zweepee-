@@ -461,3 +461,45 @@ test('Core back-office read adapter refuses invoice creation, paid marking, docu
   assert.deepEqual(writeAttempts, [],
     'unmigrated back-office writes must not alter the legacy ledger or business profile');
 });
+
+
+test('Core runtime registers only the read-only project intents when a trusted project service is supplied', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const projectService = {
+    async readWorkQueue() { return { ok: true, queue: { items: [] } }; },
+    async readScheduleCalendar() { return { ok: true, calendar: { entries: [] } }; },
+    async readProjectReminderDeliveryStatus() { return { ok: true, status: {} }; }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' },
+    projectService
+  });
+  const capability = runtime.capabilityRegistry.getByIntent('PROJECT_MANAGEMENT');
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  assert.deepEqual(capability.supportedIntents, ['PROJECT_MANAGEMENT', 'PROJECT_REMINDER_STATUS']);
+  assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_LINK').availability, 'DISABLED');
+  assert.equal(runtime.capabilityRegistry.getByIntent('WHATSAPP_ACCOUNT_UNLINK').availability, 'DISABLED');
+  assert.equal(runtime.taskAdapters['work.project-management'].capabilityId, 'work.project-management');
+});
+
+test('Core runtime rejects a project service without all trusted read methods and rejects duplicate adapter composition', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const env = { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' };
+  assert.throws(() => createCoreV2Runtime({ env, projectService: { async readWorkQueue() {} } }),
+    /trusted project read service/);
+  const projectService = {
+    async readWorkQueue() { return { ok: true }; },
+    async readScheduleCalendar() { return { ok: true }; },
+    async readProjectReminderDeliveryStatus() { return { ok: true }; }
+  };
+  const injected = {
+    capabilityId: 'work.project-management',
+    supportedIntents: ['PROJECT_MANAGEMENT'],
+    async start() { return { ok: true }; },
+    async advance() { return { ok: true }; },
+    async reconcile() { return { ok: true }; }
+  };
+  assert.throws(() => createCoreV2Runtime({
+    env, projectService, capabilityAdapters: { 'work.project-management': injected }
+  }), /Supply projectService or a project capability adapter, not both/);
+});
