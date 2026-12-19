@@ -2600,7 +2600,7 @@ export class WhatsAppSessionEngine {
       if (!challenge.ok) return null;
       const base = this.env?.MRAI_PUBLIC_URL || 'https://mr-everything.busanigama.workers.dev';
       const link = new URL('/vault/pin', base);
-      link.searchParams.set('token', challenge.token);
+      link.hash = challenge.token;
       link.searchParams.set('purpose', purpose);
       return link.toString();
     };
