@@ -133,3 +133,5 @@ The Core 3 branch now contains:
 - Focused tests for interpretation/planning, encrypted journey state, journey version fencing, executor gates and uncertainty handling. These tests have been authored but have not yet been run in this environment.
 
 The new source audit and package scripts are release gates, not evidence of a successful audit. The audit must remain failing until the production Worker is wired to the Core 3 runtime and all legacy decision paths are removed. No service adapter parity, production migration, live D1 validation, CI result, canary or deployment is claimed.
+
+- The durable operation ledger now exposes bounded prepared-operation and recovery queues. Recovery handlers must prove either provider-confirmed completion or provider-confirmed non-execution before changing the durable state. Unknown outcomes remain quarantined; retries are not triggered by a timeout alone.
