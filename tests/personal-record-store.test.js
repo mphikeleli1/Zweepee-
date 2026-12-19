@@ -58,10 +58,11 @@ test('personal records can be corrected, exported and erased by their owner', as
   const store = createPersonalRecordStore({ db: f.db, encryptionSecret: SECRET, uuid: () => 'record-2', now: () => 456 });
   await store.setConsent('actor-a', { memoryEnabled: true, economicRecordsEnabled: true });
   await store.add('actor-a', { type: 'BILL', description: 'Electricity estimate', evidence: 'USER_REPORTED' });
-  assert.equal((await store.correct('actor-a', 'record-2', { description: 'Electricity bill paid', evidence: 'PROVIDER_CONFIRMED' })).ok, true);
+  assert.equal((await store.correct('actor-a', 'record-2', { description: 'Electricity bill paid' })).ok, true);
+  assert.equal((await store.correct('actor-a', 'record-2', { evidence: 'PROVIDER_CONFIRMED' })).code, 'EVIDENCE_CANNOT_BE_USER_EDITED');
   const exported = await store.export('actor-a');
   assert.equal(exported.records[0].description, 'Electricity bill paid');
-  assert.equal(exported.records[0].evidence, 'PROVIDER_CONFIRMED');
+  assert.equal(exported.records[0].evidence, 'USER_REPORTED');
   await store.erase('actor-a');
   assert.equal((await store.list('actor-a')).length, 0);
   assert.deepEqual(await store.getConsent('actor-a'), { memoryEnabled: false, economicRecordsEnabled: false });
@@ -72,5 +73,6 @@ test('invalid evidence and amounts are rejected', async () => {
   const store = createPersonalRecordStore({ db: f.db, encryptionSecret: SECRET });
   await store.setConsent('actor-a', { memoryEnabled: true, economicRecordsEnabled: true });
   assert.equal((await store.add('actor-a', { type: 'RENT', description: 'Rent', evidence: 'PAID', amountCents: 1 })).code, 'INVALID_RECORD');
+  assert.equal((await store.add('actor-a', { type: 'RENT', description: 'Rent', evidence: 'PROVIDER_CONFIRMED', amountCents: 1 })).code, 'INVALID_RECORD');
   assert.equal((await store.add('actor-a', { type: 'RENT', description: 'Rent', evidence: 'USER_REPORTED', amountCents: -1 })).code, 'INVALID_RECORD');
 });
