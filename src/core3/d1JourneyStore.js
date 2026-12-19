@@ -138,6 +138,7 @@ export function createCore3D1JourneyStore(db, { encryptionSecret, identitySecret
         (inboundEventId != null && !safeId(inboundEventId)) ||
         !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
         (complete !== true && complete !== false) ||
+        (nextData !== undefined && !isRecord(nextData)) ||
         (complete && nextQuestion != null) || (!complete && !validQuestion(nextQuestion))) {
       throw new Error("CORE3_JOURNEY_ADVANCE_INPUT_INVALID");
     }
