@@ -59,7 +59,10 @@ function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER', disputeFails = fa
     async startAllocationDelivery(id) { calls.push(['startDelivery',id]); return {id,state:'INITIATED'}; },
     async markAllocationInTransit(id) { calls.push(['inTransit',id]); return {id,state:'IN_TRANSIT'}; },
     async completeAllocationDelivery(id) { calls.push(['completeDelivery',id]); return {id,state:'DELIVERED'}; },
-    async disputeAllocationDelivery(id) { calls.push(['disputeDelivery',id]); if(this.failDispute) throw new Error('provider unavailable'); return {id,state:'DISPUTED'}; },\n    failDispute:disputeFails,\n    async getTransaction() { return {state:'DISPUTED',allocations:[{id:'ts-allocation-1',state:'DISPUTED'}]}; }
+    async disputeAllocationDelivery(id) { calls.push(['disputeDelivery',id]); if(this.failDispute) throw new Error('provider unavailable'); this.disputed=true; return {id,state:'DISPUTED'}; },
+    failDispute:disputeFails,
+    disputed:false,
+    async getTransaction() { calls.push(['getTradeSafeTransaction']); const state=this.disputed?'DISPUTED':'INITIATED'; return {state,allocations:[{id:'ts-allocation-1',state}]}; }
   };
   return { service:createMarketplaceFulfillmentService({transport,marketplaceStore,transactionStore,tradeSafe}),calls,transactionStore,tradeSafe };
 }
@@ -92,6 +95,8 @@ test('system books the already-approved courier automatically after TradeSafe fu
   assert.equal(result.bookingId,'booking-1');
   assert.ok(calls.some(c=>c[0]==='book'));
   assert.ok(calls.some(c=>c[0]==='startDelivery'));
+  assert.ok(calls.findIndex(c=>c[0]==='getTradeSafeTransaction') < calls.findIndex(c=>c[0]==='book'),
+    'TradeSafe delivery must be started/reconciled before courier booking');
 });
 
 test('buyer cannot initiate courier booking on the seller behalf', async () => {
