@@ -14,10 +14,14 @@ const RETIRED_MODELS = new Set([
 ]);
 
 const DEFAULT_MODELS = Object.freeze([
-  ...STRUCTURED_OUTPUT_MODELS,
-  '@cf/zai-org/glm-4.7-flash',
+  // Production telemetry showed GPT-OSS was the first model to return a valid
+  // interpretation after the earlier defaults failed. Put that proven primary
+  // and its successful independent verifier next, so consensus does not spend
+  // tens of seconds walking through failed model fallbacks first.
   '@cf/openai/gpt-oss-120b',
-  '@cf/google/gemma-4-26b-a4b-it'
+  '@cf/google/gemma-4-26b-a4b-it',
+  ...STRUCTURED_OUTPUT_MODELS,
+  '@cf/zai-org/glm-4.7-flash'
 ]);
 
 // Native Workers AI expects a bare JSON Schema in response_format.json_schema.
