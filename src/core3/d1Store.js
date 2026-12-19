@@ -905,8 +905,8 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
   }
 
   async function promoteExpiredExecutionLeases(scope = {}) {
-    if (!isRecord(scope) || !safeId(scope.actorId)) {
-      throw new Error("CORE3_RECOVERY_ACTOR_SCOPE_REQUIRED");
+    if (!isRecord(scope) || !safeId(scope.actorId) || typeof scope.assertOwned !== "function") {
+      throw new Error("CORE3_RECOVERY_ACTOR_SCOPE_AND_FENCE_REQUIRED");
     }
     if (scope.provider != null || scope.eventId != null) {
       if (!PROVIDERS.has(scope.provider) || !safeId(scope.eventId)) {
@@ -917,6 +917,7 @@ export function createCore3D1Store(db, { now = () => Date.now(), encryptionSecre
     const actorDigest=await actorKey(scope.actorId,identitySecret);
     const eventFilter=scope.provider != null ? " AND provider=? AND message_id=?" : "";
     const eventBindings=scope.provider != null ? [scope.provider,scope.eventId] : [];
+    await scope.assertOwned();
     const results=await db.batch([
       db.prepare(`UPDATE core_v3_operations SET status='RECOVERY_REQUIRED',
         lease_token=NULL,lease_expires_at=NULL,last_error_code='EXECUTION_LEASE_EXPIRED',updated_at=?
