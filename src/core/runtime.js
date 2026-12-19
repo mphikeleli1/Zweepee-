@@ -29,6 +29,7 @@ import { createConversationAdapter } from './adapters/conversationAdapter.js';
 import { createClarificationAdapter } from './adapters/clarificationAdapter.js';
 import { createProjectManagementReadAdapter } from './adapters/projectManagementReadAdapter.js';
 import { createD1ProjectApplicationService } from './projects/d1ProjectApplicationService.js';
+import { createD1ProjectWorkspaceAuthority } from './projects/d1ProjectWorkspaceAuthority.js';
 
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { createGuidedDisputeTaskAdapter } from './adapters/guidedDisputeTaskAdapter.js';
@@ -42,7 +43,7 @@ import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.j
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { MRAI_CONSTITUTION_MANIFEST } from './planning/constitutionManifest.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, projectService = null, resolveWorkspaceAuthorityContext = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, projectService = null, resolveWorkspaceAuthorityContext = null, projectWorkspaceAuthority = null } = {}) {
   // Compose the shared encrypted execution service at the Core boundary by default.
   // Tests and controlled integrations may still inject an explicit service.
   const universalExecutionRuntime = executionService ? null : createUniversalExecutionRuntime(env);
@@ -103,17 +104,25 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   // Compose the existing encrypted D1 project application service when the
   // host supplies its trusted workspace-to-organisation authority resolver.
   // The resolver is server configuration, never a user/message-selected value.
-  if (projectService && resolveWorkspaceAuthorityContext) {
-    throw new TypeError('Supply projectService or resolveWorkspaceAuthorityContext, not both');
+  const suppliedWorkspaceAuthorityResolver = projectWorkspaceAuthority
+    ? projectWorkspaceAuthority.resolveWorkspaceAuthorityContext
+    : resolveWorkspaceAuthorityContext;
+  if (projectService && (resolveWorkspaceAuthorityContext || projectWorkspaceAuthority)) {
+    throw new TypeError('Supply projectService or one trusted workspace authority source, not both');
   }
   if (resolveWorkspaceAuthorityContext !== null && typeof resolveWorkspaceAuthorityContext !== 'function') {
     throw new TypeError('Core 2.0 workspace authority resolver must be a trusted function');
   }
-  const resolvedProjectService = projectService || (resolveWorkspaceAuthorityContext
+  if (projectWorkspaceAuthority !== null &&
+      (!projectWorkspaceAuthority || typeof projectWorkspaceAuthority.resolveWorkspaceAuthorityContext !== 'function' ||
+       typeof projectWorkspaceAuthority.bindWorkspace !== 'function')) {
+    throw new TypeError('Core 2.0 projectWorkspaceAuthority must expose trusted resolve and bind methods');
+  }
+  const resolvedProjectService = projectService || (suppliedWorkspaceAuthorityResolver
     ? createD1ProjectApplicationService({
         db,
         encryptionSecret: coreRecordEncryptionSecret,
-        resolveWorkspaceAuthorityContext
+        resolveWorkspaceAuthorityContext: suppliedWorkspaceAuthorityResolver.bind(projectWorkspaceAuthority || null)
       })
     : null);
   const projectManagementRead = resolvedProjectService
