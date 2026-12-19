@@ -19,7 +19,7 @@ const read = async relative => {
 const count = (source, pattern) => [...source.matchAll(pattern)].length;
 
 export async function collectCore3BoundaryAudit() {
-  const [worker, session, round2, regression, router, core3, runtime, d1Store, journeyStore, executor, manifest, senderLock, inboundEvent] = await Promise.all([
+  const [worker, session, round2, regression, router, core3, runtime, d1Store, journeyStore, executor, manifest, senderLock, inboundEvent, scheduler] = await Promise.all([
     read("src/worker.js"),
     read("src/whatsapp/sessionEngine.js"),
     read("src/whatsapp/round2Handlers.js"),
@@ -32,7 +32,8 @@ export async function collectCore3BoundaryAudit() {
     read("src/core3/executor.js"),
     read("src/core3/intentManifest.js"),
     read("src/core3/senderLockPort.js"),
-    read("src/core3/inboundEvent.js")
+    read("src/core3/inboundEvent.js"),
+    read("src/core3/scheduler.js")
   ]);
 
   const requiredCore3Markers = {
@@ -58,6 +59,8 @@ export async function collectCore3BoundaryAudit() {
     journeyUsesVersionCompareAndSwap: journeyStore.includes("expectedVersion") && journeyStore.includes("CORE3_JOURNEY_CONCURRENT_ADVANCE"),
     executorPinsCapabilityVersion: executor.includes("capability.version !== operation.capabilityVersion"),
     executorNeverInterpretsMessages: !executor.includes("interpretInboundMessage"),
+    schedulerRequiresExactApprovalForProtectedTasks: scheduler.includes("item.requiresApproval && item.approvalStatus!==\"CONSUMED\""),
+    schedulerUsesDurableOutbox: scheduler.includes("executor.dispatchPending"),
     manifestMapsAllCanonicalIntents: manifest.includes("validateCore3IntentManifest")
   };
 
