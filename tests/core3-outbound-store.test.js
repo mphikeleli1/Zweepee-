@@ -40,7 +40,7 @@ test("Core 3 outbound store persists an encrypted reply, claims it once, and rec
             return {meta:{changes:1}};
           }
           if(sql.includes("SET status='SENDING'")){
-            if(outboundRow?.status==="PENDING" && outboundRow.actor_id===args[4]){
+            if(outboundRow?.status==="PENDING" && outboundRow.actor_id===args[5]){
               outboundRow.status="SENDING";outboundRow.lease_token=args[0];
               outboundRow.lease_expires_at=args[1];return {meta:{changes:1}};
             }
