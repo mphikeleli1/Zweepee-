@@ -15,6 +15,7 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
     env: { DB: db, AI: { async run() { return { response: '{}' }; } }, EXECUTION_DATA_ENCRYPTION_KEY: 'test-only-core-record-encryption-key-123456' }
   });
   assert.equal(typeof runtime.coordinateInbound, 'function');
+  assert.equal(typeof runtime.cancelTask, 'function');
   assert.equal(typeof runtime.journeyStore.listByActor, 'function');
   assert.equal(typeof runtime.taskStore.createBatch, 'function');
   assert.equal(typeof runtime.approvalStore.insert, 'function');
