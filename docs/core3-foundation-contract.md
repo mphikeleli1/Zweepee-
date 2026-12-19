@@ -146,3 +146,5 @@ The new source audit and package scripts are release gates, not evidence of a su
 
 - The live-request scheduler and outbox can be scoped to the exact actor and provider event. A WhatsApp message from one person cannot opportunistically trigger another person's already-prepared work. A separate scheduled recovery process may scan globally, but must use the same actor-bound durable operation checks and reconciliation gates.
 - The Core 3 runtime now exposes a single `handleInbound` entry: typed normalization, claim ownership, sender-fence verification, interpretation/planning, durable task staging, a second sender-fence check, then dispatch scoped to that exact inbound event. This is an integration surface only; the production Worker has not yet been switched to call it.
+
+- Payload encryption and actor/operation identity hashing now use separate secrets. `EXECUTION_DATA_ENCRYPTION_KEY` protects encrypted records; `CORE3_IDENTITY_HMAC_KEY` provides stable actor and operation identities. Rotating the identity key requires a deliberate re-key migration of every Core 3 actor index and operation key; it must never be silently rotated with the data-encryption key.
