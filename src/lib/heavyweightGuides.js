@@ -266,8 +266,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     prompt: 'I can prepare a clear cancellation request and checklist for your service provider. Tell me the provider, service, contract type and reason. Do not send account numbers, ID numbers, passwords, OTPs or banking details.',
     checklist: ['Provider and exact service/package name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and provider response', 'Request for written cancellation confirmation and final-bill breakdown'],
     nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the prepared request through the provider’s verified official cancellation channel and keep its acknowledgement. Check any final bill and ask the provider to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
-  }
-,
+  },
   EDUCATION_APPLICATIONS: {
     steps: [
       { key: 'pathway', question: 'What are you applying for: a school place, university, TVET college, skills programme, adult learning or another course?' },
