@@ -2071,6 +2071,7 @@ const worker = {
         const personalMemoryTasks = frontDoorTasks.filter(task => task.intent === 'PERSONAL_MEMORY');
         if (personalMemoryTasks.length && !buttonPayload && !locationObj) {
           let savedMemoryCount = 0;
+          let savedEconomicCount = 0;
           const allowedMemoryCategories = new Set(['HOME', 'PURCHASE', 'CAREER', 'EDUCATION', 'BUSINESS', 'TRAVEL', 'PREFERENCE', 'GOAL', 'FAMILY', 'ECONOMIC_ACTIVITY']);
           for (const task of personalMemoryTasks) {
             const entityValue = (type) => Array.isArray(task.entities)
@@ -2140,8 +2141,10 @@ const worker = {
                   status: 'USER_PROVIDED'
                 });
               }
-              if (remembered?.ok) savedMemoryCount += 1;
-              else console.warn('[personal-memory] user fact was not saved:', remembered?.code || 'UNKNOWN');
+              if (remembered?.ok) {
+                savedMemoryCount += 1;
+                if (category === 'ECONOMIC_ACTIVITY') savedEconomicCount += 1;
+              } else console.warn('[personal-memory] user fact was not saved:', remembered?.code || 'UNKNOWN');
             } catch (memoryError) {
               console.warn('[personal-memory] user fact capture failed:', memoryError?.message || 'unknown');
             }
@@ -2152,7 +2155,9 @@ const worker = {
           );
           if (!remainingActionTasks.length) {
             await transportAdapter.sendMessage(sender, {
-              text: savedMemoryCount
+              text: savedEconomicCount
+                ? 'I’ve added that to your economic activity record as information you told me. It has not been independently verified.'
+                : savedMemoryCount
                 ? 'I’ll remember that and use it to make future help more relevant.'
                 : 'I couldn’t safely save that detail just now, so I haven’t stored it. You can tell me again later.'
             });
@@ -2163,7 +2168,11 @@ const worker = {
             }), { headers: { 'Content-Type': 'application/json' } });
           }
           if (savedMemoryCount) {
-            await transportAdapter.sendMessage(sender, { text: 'I’ll remember that and use it to make future help more relevant.' });
+            await transportAdapter.sendMessage(sender, {
+              text: savedEconomicCount
+                ? 'I’ve added that to your economic activity record as information you told me. It has not been independently verified.'
+                : 'I’ll remember that and use it to make future help more relevant.'
+            });
           }
         }
         // Diagnostics must remain available even when unrelated journeys are parked.
