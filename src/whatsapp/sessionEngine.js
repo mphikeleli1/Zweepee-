@@ -5720,7 +5720,8 @@ export class WhatsAppSessionEngine {
     if (session.step === 'AWAITING_P2P_ENQUIRY_TARGET') {
       const listingId = String(text || '').trim().toUpperCase();
       if (!/^MPL-[A-F0-9-]{20,60}$/.test(listingId)) return { text: 'Please send the listing ID shown in the search results.' };
-      if (!this.marketplaceTransactions || !this.marketplaceDeals || !this.marketplaceFulfillment) {
+      if (!this.marketplaceTransactions || !this.marketplaceDeals || !this.marketplaceFulfillment ||
+          !this.env?.TRADESAFE_MARKETPLACE_AGENT_TOKEN_ID) {
         return {text:'Secure marketplace checkout is not fully configured yet. No enquiry, escrow or payment has been created.'};
       }
       session.marketplacePurchaseDraft = {listingId,transactionId:'MPT-'+crypto.randomUUID()};
