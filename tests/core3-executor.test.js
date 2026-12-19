@@ -66,15 +66,14 @@ test("Core 3 executor passes stable idempotency identity and persists completion
   assert.deepEqual(calls,["claim","complete"]);
 });
 
-test("Core 3 executor stops before provider side effects if the sender fence is lost after claim",async()=>{
+test("Core 3 executor persists uncertainty then propagates sender fence loss",async()=>{
   let checks=0;
   let executed=false;
   const {executor,calls}=setup({execute:async()=>{executed=true;return {ok:true};}});
-  const result=await executor.execute(identity,{assertOwned:async()=>{
+  await assert.rejects(()=>executor.execute(identity,{assertOwned:async()=>{
     checks++;
     if(checks===3) throw new Error("SENDER_FENCE_LOST");
-  }});
-  assert.equal(result.status,"RECOVERY_REQUIRED");
+  }}),/SENDER_FENCE_LOST/);
   assert.equal(executed,false);
   assert.ok(calls.includes("uncertain"));
 });
@@ -183,4 +182,15 @@ test("Core 3 recovery promotes crashed expired leases before scanning recoverabl
   const result=await executor.reconcilePending(5,{actorId:"actor-1",assertOwned:async()=>true});
   assert.equal(result.promotedExpiredLeases,2);
   assert.deepEqual(calls,["promote-expired:actor-1"]);
+});
+
+
+test("Core 3 recovery aborts immediately when sender ownership is lost",async()=>{
+  const {executor}=setup({operation:{status:"RECOVERY_REQUIRED"},recoveryPending:[identity]});
+  let checks=0;
+  await assert.rejects(()=>executor.reconcilePending(5,{actorId:"actor-1",assertOwned:async()=>{
+    checks++;
+    if(checks===2) throw new Error("CORE3_SENDER_LOCK_FENCE_MISMATCH");
+  }}),/CORE3_SENDER_LOCK_FENCE_MISMATCH/);
+  assert.equal(checks,2);
 });
