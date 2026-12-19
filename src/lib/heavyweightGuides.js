@@ -267,6 +267,22 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Provider and exact service/package name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and provider response', 'Request for written cancellation confirmation and final-bill breakdown'],
     nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the prepared request through the provider’s verified official cancellation channel and keep its acknowledgement. Check any final bill and ask the provider to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
   }
+,
+  EDUCATION_APPLICATIONS: {
+    steps: [
+      { key: 'pathway', question: 'What are you applying for: a school place, university, TVET college, skills programme, adult learning or another course?' },
+      { key: 'learnerStage', question: 'What is your current stage: school learner, Grade 12, already matriculated, adult returning to study or international applicant?' },
+      { key: 'institution', question: 'Which school, college or institution are you interested in? Give its public name only, or say you need help choosing.' },
+      { key: 'programme', question: 'Which grade, course, qualification or field of study are you applying for?' },
+      { key: 'location', question: 'Which province or town should we use to identify the correct official application route?' },
+      { key: 'intake', question: 'When do you want to start, and have you already applied or received a response? Give the year or term and summarise any response without personal reference numbers.' },
+      { key: 'readiness', question: 'What supporting information do you already have: latest results, previous qualifications, proof of residence or other documents? Do not send ID/passport numbers, passwords or document images here.' }
+    ],
+    officialUrl: 'https://www.education.gov.za/FurtherStudies/Howtoapply.aspx',
+    prompt: 'I can organise your education application requirements and identify the correct official route. Tell me whether this is for a school, university, TVET college, skills programme or adult learning. Do not send ID or passport numbers, passwords, student numbers or payment details.',
+    checklist: ['Education pathway, institution and intended grade/course', 'Province or town and intended intake year/term', 'Current entry requirements and closing dates checked directly with the institution or provincial education department', 'Relevant results and prior qualifications, kept ready for the official application channel', 'Application acknowledgement and any response, with personal identifiers removed', 'Funding needs checked separately through the official funding provider; NSFAS is a separate process'],
+    nextStep: 'Application routes differ. School placement is handled through the relevant provincial education department or school. University applicants must verify the institution’s own requirements and apply through its official channel; some KwaZulu-Natal institutions use the Central Applications Office (CAO). TVET applicants should confirm the route directly with the college. Check current dates, fees, entry requirements and programme availability on the official provider site. International applicants must verify study-permit and qualification-evaluation requirements. This guide does not decide admission or funding eligibility, submit an application, or guarantee a place.'
+  },
 
 });
 

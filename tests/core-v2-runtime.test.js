@@ -128,6 +128,8 @@ test('Core 2.0 exposes only implemented capabilities and keeps unsupported inten
   assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').availability, 'PREPARATION_ONLY');
   assert.equal(runtime.capabilityRegistry.getByIntent('PUBLIC_TENDERS').supportedIntents.includes('PUBLIC_TENDERS'), true);
   assert.equal(runtime.capabilityRegistry.getByIntent('SASSA').supportedIntents.includes('SASSA'), true);
+  assert.equal(runtime.capabilityRegistry.getByIntent('EDUCATION_APPLICATION').availability, 'PREPARATION_ONLY');
+  assert.deepEqual(runtime.capabilityRegistry.getByIntent('EDUCATION_APPLICATION').supportedIntents, ['EDUCATION_APPLICATION']);
   assert.equal(runtime.capabilityRegistry.getByIntent('INSURANCE').availability, 'PREPARATION_ONLY');
   assert.deepEqual(runtime.capabilityRegistry.getByIntent('INSURANCE').supportedIntents, ['INSURANCE']);
   assert.equal(runtime.capabilityRegistry.getByIntent('NSFAS').supportedIntents.includes('NSFAS'), true,
@@ -258,6 +260,7 @@ test('Core 2.0 default runtime exposes only its twelve implemented capability do
     'public.procurement',
     'services.health_navigation',
     'services.insurance_navigation',
+    'education.applications',
     'services.legal_navigation',
     'services.sa_administration',
     'travel.booking'
@@ -276,7 +279,7 @@ test('Core 2.0 default runtime exposes only its twelve implemented capability do
   assert.equal(defaultDomains.length, 26);
   assert.equal(runtimeDomains.length, 26);
   assert.deepEqual(registered, expectedRegistered);
-  assert.equal(disabled.length, 14);
+  assert.equal(disabled.length, 13);
   for (const item of runtimeDomains) {
     if (expectedRegistered.includes(item.capabilityId)) {
       assert.ok(item.supportedIntents.length > 0, item.capabilityId + ' must have an explicit intent allowlist');

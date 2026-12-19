@@ -128,6 +128,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     adapterId: 'core.guided-financial-referral.v1',
     preparationKind: 'GUIDED_FINANCIAL_REFERRAL_PREPARATION'
   });
+  const educationApplicationPreparation = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'education.applications',
+    intentGuideMap: { EDUCATION_APPLICATION: 'EDUCATION_APPLICATIONS' },
+    adapterId: 'core.guided-education-application.v1',
+    preparationKind: 'GUIDED_EDUCATION_APPLICATION_PREPARATION'
+  });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -153,7 +159,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.health_navigation': publicHealthNavigation,
     'business.registration': businessRegistration,
     'travel.booking': accommodationPreparation,
-    'services.insurance_navigation': financialReferralPreparation
+    'services.insurance_navigation': financialReferralPreparation,
+    'education.applications': educationApplicationPreparation
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
@@ -166,7 +173,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.health_navigation': publicHealthNavigation,
     'business.registration': businessRegistration,
     'travel.booking': accommodationPreparation,
-    'services.insurance_navigation': financialReferralPreparation
+    'services.insurance_navigation': financialReferralPreparation,
+    'education.applications': educationApplicationPreparation
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {

@@ -217,3 +217,37 @@ test('insurance navigation prepares a source-backed financial-services referral 
   assert.equal(result.preparation.preparationOnly, true); assert.equal(result.preparation.externalSubmissionEnabled, false);
   assert.equal(result.preparation.professionalAdviceProvided, false); assert.match(result.preparation.nextStep, /FSCA official channels/i);
 });
+
+
+test('education applications prepare a distinct school, university and TVET pathway without submitting or deciding admission', async () => {
+  const task = { actorId: 'wa:+27000000000', taskId: 'education-task-1', intent: 'EDUCATION_APPLICATION', capabilityId: 'education.applications', status: 'PLANNED', version: 1, entities: [] };
+  const taskStore = makeTaskStore(task), journeyStore = makeJourneyStore();
+  const adapter = createGuidedPublicServiceTaskAdapter({
+    taskStore, journeyStore, capabilityId: 'education.applications',
+    intentGuideMap: { EDUCATION_APPLICATION: 'EDUCATION_APPLICATIONS' },
+    adapterId: 'core.guided-education-application.v1',
+    preparationKind: 'GUIDED_EDUCATION_APPLICATION_PREPARATION'
+  });
+  const started = await adapter.start({ actorId: task.actorId, task, now: 1000 });
+  assert.equal(started.ok, true);
+  assert.equal(started.task.status, 'WAITING_FOR_USER_INPUT');
+  assert.match(started.journey.currentQuestion.text, /school place, university, TVET college/i);
+  const answers = ['University degree','Already matriculated','University of Johannesburg','BCom','Gauteng','2027 first semester; not yet applied','Final matric results and proof of residence'];
+  let journey = started.journey, result;
+  for (let index = 0; index < answers.length; index++) {
+    result = await adapter.advance({ actorId: task.actorId, journey, answer: answers[index], inboundEventId: 'GREEN_API:education-answer-' + index, now: 2000 + index });
+    assert.equal(result.ok, true);
+    if (index < answers.length - 1) { assert.equal(result.task.status, 'WAITING_FOR_USER_INPUT'); journey = result.journey; }
+  }
+  assert.equal(result.outcome, 'PUBLIC_SERVICE_PREPARATION_READY');
+  assert.equal(result.task.status, 'PREPARED');
+  assert.equal(result.preparation.kind, 'GUIDED_EDUCATION_APPLICATION_PREPARATION');
+  assert.equal(result.preparation.adapter, 'core.guided-education-application.v1');
+  assert.equal(result.preparation.guideId, 'EDUCATION_APPLICATIONS');
+  assert.equal(result.preparation.officialUrl, 'https://www.education.gov.za/FurtherStudies/Howtoapply.aspx');
+  assert.equal(result.preparation.preparationOnly, true);
+  assert.equal(result.preparation.externalSubmissionEnabled, false);
+  assert.equal(result.preparation.professionalAdviceProvided, false);
+  assert.match(result.preparation.nextStep, /TVET applicants should confirm the route directly with the college/i);
+  assert.match(result.preparation.nextStep, /some KwaZulu-Natal institutions use the Central Applications Office/i);
+});
