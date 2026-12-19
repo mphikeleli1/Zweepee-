@@ -18,10 +18,10 @@ Examples include airtime and data purchases, rent and utility payments, work com
 
 ## Scoring rule
 
-The first release produces an evidence profile, not a home-made credit score. It reports activity counts, totals by currency, source quality and verified on-time/late payment evidence. It does not infer earnings from spending or rank people.
+The first release produces an evidence profile, not a home-made credit score. It reports activity counts, month-by-month activity, totals by currency, source quality and verified on-time/late payment evidence. User-declared, document-supplied and provider-confirmed evidence are counted separately. It does not infer earnings from spending or rank people.
 
 A future score must be developed with a qualified, lawful scoring partner, tested for accuracy and unfair bias, explained to the person, and used only with the person's explicit permission. A partner such as Notto may be assessed; no partnership or provider connection is implied by this document.
 
 ## Current implementation status
 
-The domain validation and evidence-summary module is implemented with tests and stores structured event details inside the encrypted personal memory record. Users can also tell mrAI about their own economic activity in WhatsApp; these entries are labelled user-declared, never provider-verified. Verified paid mrAI food orders are written to the economic activity history. Automatic airtime, rent, utility, income and wider business-event integrations, user-facing WhatsApp controls, score validation, portability/export and production rollout are not yet implemented.
+The domain validation and evidence-summary module is implemented with tests and stores structured event details inside the encrypted personal memory record. Users can also tell mrAI about their own economic activity in WhatsApp; these entries are labelled user-declared, never provider-verified. Verified paid mrAI food orders are written to the economic activity history. The WhatsApp intent gate now recognises economic activity and can capture user-declared airtime/data purchases, rent, utilities, income received, work completed, business sales and stokvel contributions when the user clearly states them. These records are explicitly labelled as user-declared. Automatic airtime, rent, utility, income and wider business-event integrations, user-facing WhatsApp controls, score validation, portability/export and production rollout are not yet implemented.
