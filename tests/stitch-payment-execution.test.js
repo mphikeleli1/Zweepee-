@@ -45,8 +45,13 @@ test('Stitch idempotency reference is stable per payer and invoice without stori
   const first = await adapter.prepare(input, { userId:'27820000000', action:'payment.request' });
   const replay = await adapter.prepare(input, { userId:'27820000000', action:'payment.request' });
   const otherPayer = await adapter.prepare(input, { userId:'27820000001', action:'payment.request' });
+  const changedAmount = await adapter.prepare({ ...input, amountCents:7500 }, {
+    userId:'27820000000', action:'payment.request'
+  });
   assert.equal(first.operation.sessionRef, replay.operation.sessionRef);
   assert.notEqual(first.operation.sessionRef, otherPayer.operation.sessionRef);
+  assert.notEqual(first.operation.sessionRef, changedAmount.operation.sessionRef,
+    'a changed amount must never reuse the original provider idempotency key');
   assert.equal(Object.hasOwn(first.operation, 'userBank'), false);
 });
 
