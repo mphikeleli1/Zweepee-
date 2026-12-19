@@ -25,6 +25,7 @@ import { createBusinessBackOfficeReadAdapter } from './adapters/businessBackOffi
 import { createPersonalProfileReadAdapter } from './adapters/personalProfileReadAdapter.js';
 import { createConversationAdapter } from './adapters/conversationAdapter.js';
 import { createClarificationAdapter } from './adapters/clarificationAdapter.js';
+import { createProjectManagementReadAdapter } from './adapters/projectManagementReadAdapter.js';
 
 import { createGuidedPublicServiceTaskAdapter, resolveGuidedPublicServiceAnswerSchema, resolveGuidedFinancialReferralAnswerSchema, resolveGuidedEducationApplicationAnswerSchema } from './adapters/guidedPublicServiceTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
@@ -37,7 +38,7 @@ import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.j
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { MRAI_CONSTITUTION_MANIFEST } from './planning/constitutionManifest.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, projectService = null } = {}) {
   // Compose the shared encrypted execution service at the Core boundary by default.
   // Tests and controlled integrations may still inject an explicit service.
   const universalExecutionRuntime = executionService ? null : createUniversalExecutionRuntime(env);
@@ -94,6 +95,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const personalProfileRead = createPersonalProfileReadAdapter({ taskStore, env });
   const conversation = createConversationAdapter({ taskStore, journeyStore });
   const clarification = createClarificationAdapter({ taskStore });
+  // Project read capability is composed only when a trusted project service
+  // with its own workspace/organisation authority checks is supplied.
+  const projectManagementRead = projectService
+    ? createProjectManagementReadAdapter({ taskStore, projectService })
+    : null;
 
 
   // Source-backed public-service preparation only. These adapters collect
@@ -157,6 +163,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (!capabilityAdapters || typeof capabilityAdapters !== 'object' || Array.isArray(capabilityAdapters)) {
     throw new TypeError('Core 2.0 capabilityAdapters must be a capability-ID map');
   }
+  if (projectManagementRead && capabilityAdapters['work.project-management']) {
+    throw new TypeError('Supply projectService or a project capability adapter, not both');
+  }
   const taskAdapterMap = {
     'employment.candidate': employment,
     'employment.cv': employment,
@@ -173,7 +182,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'business.registration': businessRegistration,
     'travel.booking': accommodationPreparation,
     'services.insurance_navigation': financialReferralPreparation,
-    'education.applications': educationApplicationPreparation
+    'education.applications': educationApplicationPreparation,
+    ...(projectManagementRead ? { 'work.project-management': projectManagementRead } : {})
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
@@ -189,7 +199,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'business.registration': businessRegistration,
     'travel.booking': accommodationPreparation,
     'services.insurance_navigation': financialReferralPreparation,
-    'education.applications': educationApplicationPreparation
+    'education.applications': educationApplicationPreparation,
+    ...(projectManagementRead ? { 'work.project-management': projectManagementRead } : {})
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
