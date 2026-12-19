@@ -201,6 +201,11 @@ test('creates a pending restaurant order only against an active owner-managed re
   const quoteExpiresAt = Date.now() + 60000;
   const db = {
     prepare: (sql) => ({
+      all: async () => ({ results: [
+        { key:'STORE_CART_THRESHOLD_CENTS',value:'10000' },
+        { key:'STORE_TRANSPORT_MARGIN_LOW_PERCENT',value:'10' },
+        { key:'STORE_TRANSPORT_MARGIN_HIGH_PERCENT',value:'20' }
+      ] }),
       bind: (...args) => ({
         first: async () => sql.includes('SELECT owner_phone, restaurant_name')
           ? { owner_phone: '+27820000000', restaurant_name: 'Local Grill', status: 'ACTIVE', pickup_address: '12 Main Road, Sandton, Johannesburg', confirmed_at: Date.now(), items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }, { id: 'menu_2', name: 'Chips', priceCents: 2500 }]) }
@@ -238,6 +243,11 @@ test('rejects reuse of a transaction ID with a different order ID', async () => 
   const quoteExpiresAt = Date.now() + 60000;
   const db = {
     prepare: (sql) => ({
+      all: async () => ({ results: [
+        { key:'STORE_CART_THRESHOLD_CENTS',value:'10000' },
+        { key:'STORE_TRANSPORT_MARGIN_LOW_PERCENT',value:'10' },
+        { key:'STORE_TRANSPORT_MARGIN_HIGH_PERCENT',value:'20' }
+      ] }),
       bind: (...args) => ({
         first: async () => sql.includes('SELECT owner_phone, restaurant_name')
           ? { owner_phone: '+27820000000', restaurant_name: 'Local Grill', status: 'ACTIVE',
