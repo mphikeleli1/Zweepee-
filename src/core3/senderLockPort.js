@@ -29,7 +29,7 @@ export function createCore3SenderLockPort(namespace) {
       try { grant = await response.json(); } catch (_) {
         throw new Error("CORE3_SENDER_LOCK_RESPONSE_INVALID");
       }
-      if (grant?.status !== "VERIFIED" || grant?.fence !== fence || grant?.success !== true) {
+      if (grant?.status !== "VERIFIED" || grant?.fence !== fence) {
         throw new Error("CORE3_SENDER_LOCK_FENCE_MISMATCH");
       }
       return true;
