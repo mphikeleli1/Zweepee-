@@ -13,9 +13,9 @@ const ALLOWED = new Set([
   'WORK_ITEM_REVIEW_REQUEST','WORK_ITEM_REVIEW_DECIDE','DEPENDENCY_ADD',
   'RISK_CREATE','ASSUMPTION_RECORD','ASSUMPTION_STATUS_SET','ISSUE_CREATE',
   'DECISION_RECORD','CHANGE_PROPOSE','RESOURCE_ASSIGN','RESOURCE_ASSIGNMENT_RELEASE',
-  'BUDGET_LINE_CREATE','COST_RECORD','SCHEDULE_BASELINE_SET','BUDGET_BASELINE_SET',
+  'BUDGET_LINE_CREATE','COST_RECORD','SCHEDULE_BASELINE_SET',
   'PROCUREMENT_REQUEST_CREATE','PROCUREMENT_BID_RECORD','PROCUREMENT_AWARD_PROPOSE',
-  'PROJECT_ACTIVATE','PROJECT_PAUSE','PROJECT_RESUME','PROJECT_CLOSE','PROJECT_COMPLETE'
+  'PROJECT_ACTIVATE','PROJECT_PAUSE','PROJECT_RESUME','PROJECT_CLOSE'
 ]);
 const INTERNAL_APPROVAL = Object.freeze({
   SCHEDULE_BASELINE_SET: 'project.schedule.baseline',
@@ -54,6 +54,11 @@ export class ProjectCommandExecutionAdapter {
       throw error;
     }
     const boundCommand = { ...command, commandId, expectedVersion: current.project.version };
+    if (boundCommand.type === 'SCHEDULE_BASELINE_SET') {
+      boundCommand.baseline = { ...boundCommand.baseline, approvalRef: commandId };
+    } else if (boundCommand.type === 'PROCUREMENT_AWARD_PROPOSE') {
+      boundCommand.award = { ...boundCommand.award, approvalRef: commandId };
+    }
     const timestamp = this.now();
     if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('PROJECT_CLOCK_INVALID');
     return {
@@ -91,7 +96,7 @@ export class ProjectCommandExecutionAdapter {
         actorId: operation.actorId,
         projectId: operation.projectId,
         action,
-        approvalRef: context.executionId,
+        approvalRef: operation.command.commandId,
         command: operation.command,
         expiresAt: timestamp + 10 * 60 * 1000
       });
