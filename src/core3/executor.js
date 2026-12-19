@@ -1,4 +1,9 @@
 const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+function isSenderFenceFailure(error) {
+  const code = typeof error?.code === "string" ? error.code : "";
+  const message = typeof error?.message === "string" ? error.message : "";
+  return /SENDER_LOCK|SENDER_FENCE|OWNERSHIP|FENCE_MISMATCH/.test(code + " " + message);
+}
 function deepFreeze(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
   for (const child of Object.values(value)) deepFreeze(child);
@@ -91,7 +96,10 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
           } else {
             results.push({ status: "RECOVERY_REQUIRED", code: "PROVIDER_OUTCOME_STILL_UNKNOWN" });
           }
-        } catch (_) {
+        } catch (error) {
+          // A lost sender lease invalidates the entire actor-scoped recovery pass.
+          // Do not disguise it as an operation-local reconciliation failure.
+          if (isSenderFenceFailure(error)) throw error;
           results.push({ status: "RECOVERY_REQUIRED", code: "RECONCILIATION_FAILED_CLOSED" });
         }
       }
@@ -203,8 +211,12 @@ export function createCore3Executor({ registry, store, now = () => Date.now() })
             leaseToken: claim.leaseToken,
             reason: "CAPABILITY_EXECUTION_OUTCOME_UNKNOWN"
           });
+          // Persist uncertainty first, then propagate a lost sender fence so the
+          // caller aborts the complete actor pass without retrying the side effect.
+          if (isSenderFenceFailure(error)) throw error;
           return { status: recovery.status, code: "CAPABILITY_EXECUTION_OUTCOME_UNKNOWN" };
-        } catch (_) {
+        } catch (recoveryError) {
+          if (isSenderFenceFailure(error)) throw error;
           // If the lease expired, another reconciler must inspect the provider
           // before any retry. Never repeat an operation whose outcome is unknown.
           return { status: "RECOVERY_REQUIRED", code: "EXECUTION_RESULT_NOT_DURABLY_CONFIRMED" };
