@@ -424,7 +424,10 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
     }
     // 10 MB source limit becomes ~13.4 MB base64, within Cloudflare KV's 25 MiB value limit.
-    const storedKey = await store.put(key, btoa(binary), { expirationTtl: 60 * 60 * 24 * 90 });
+    const storedKey = await store.put(key, btoa(binary), {
+      expirationTtl: 60 * 60 * 24 * 90, fileName, contentType,
+      category: /cv|resume/i.test(fileName) ? 'CV' : 'OTHER'
+    });
     let extractedText = '';
     let extractionMethod = 'none';
     if (extension === 'pdf') {
