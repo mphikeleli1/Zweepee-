@@ -63,9 +63,9 @@ export async function collectCore3BoundaryAudit() {
     d1UsesFencedOperationLeases: d1Store.includes("lease_expires_at>?"),
     d1PromotesExpiredExecutionLeases: d1Store.includes("EXECUTION_LEASE_EXPIRED"),
     executorPromotesExpiredLeasesBeforeRecovery: executor.includes("store.promoteExpiredExecutionLeases(scope)"),
-    executorHasDurableOutboxDispatcher: /async dispatchPending\\(/.test(executor),
+    executorHasDurableOutboxDispatcher: /async dispatchPending\(/.test(executor),
     executorRequiresActorScopedRecovery: executor.includes("CORE3_OPERATION_RECOVERY_LIMIT_OR_ACTOR_SCOPE_INVALID"),
-    executorRequiresSenderFenceForExecution: executor.includes("CORE3_EXECUTION_SENDER_FENCE_REQUIRED") && executor.includes("await assertOwned();\\n        const result = await capability.execute"),
+    executorRequiresSenderFenceForExecution: executor.includes("CORE3_EXECUTION_SENDER_FENCE_REQUIRED") && executor.includes("await assertOwned();\n        const result = await capability.execute"),
     d1LeasePromotionRequiresSenderFence: d1Store.includes("CORE3_RECOVERY_ACTOR_SCOPE_AND_FENCE_REQUIRED"),
     d1RebuildsOperationRequestFromSealedTask: d1Store.includes("CORE3_OPERATION_REQUEST_MUST_COME_FROM_SEALED_TASK"),
     journeyUsesVersionCompareAndSwap: journeyStore.includes("expectedVersion") && journeyStore.includes("CORE3_JOURNEY_CONCURRENT_ADVANCE"),
@@ -82,7 +82,7 @@ export async function collectCore3BoundaryAudit() {
     approvalButtonNeverAcceptsPlainYes: approvalButton.includes("event.message.kind!==\"BUTTON\""),
     actorRecoveryIsSenderFenced: actorRecovery.includes("await senderLocks.assertOwned(event)"),
     actorRecoveryBlocksUnknownProviderOutcomes: actorRecovery.includes("PRIOR_PROVIDER_OUTCOME_UNRESOLVED"),
-    actorRecoveryDrainsReconciledOutbox: /executor\\.dispatchPending\\(10,\\{actorId:event\\.actorId,assertOwned\\}\\)/.test(actorRecovery),
+    actorRecoveryDrainsReconciledOutbox: /executor\.dispatchPending\(10,\{actorId:event\.actorId,assertOwned\}\)/.test(actorRecovery),
     schedulerRequiresActorFence: scheduler.includes("CORE3_SCHEDULER_SENDER_FENCE_REQUIRED") && scheduler.includes("!scope.actorId"),
     manifestMapsAllCanonicalIntents: manifest.includes("validateCore3IntentManifest")
   };
