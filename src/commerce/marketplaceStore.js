@@ -206,8 +206,8 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       };
       const safeMedia = Array.isArray(media) ? media.slice(0,8).filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(id)) : [];
       if (Array.isArray(media) && media.length > 8) return fail('MARKETPLACE_MEDIA_LIMIT_EXCEEDED');
-      if (containsMarketplaceContactDetails(fields.title) || containsMarketplaceContactDetails(fields.category) ||
-          containsMarketplaceContactDetails(fields.description) || containsMarketplaceContactDetails(fields.suburb)) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
+      if ([fields.title,fields.category,fields.condition,fields.description,fields.suburb,fields.city,fields.province]
+          .some(value => containsMarketplaceContactDetails(value))) return fail('MARKETPLACE_CONTACT_DETAILS_BLOCKED');
       if (fields.sellerType === 'BUSINESS') {
         const profile = await db.prepare("SELECT status FROM marketplace_seller_profiles WHERE seller_hash=? AND seller_type='BUSINESS'")
           .bind(await actorHash(actorId,encryptionSecret)).first();
@@ -216,7 +216,7 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       const privatePickupAddress = clean(pickupAddress,240);
       if (!fields.title || !fields.category || !fields.condition || !fields.suburb ||
           !fields.description || privatePickupAddress.length < 8 ||
-          containsMarketplaceContactDetails(privatePickupAddress) || !validPrice(priceCents)) return fail('MARKETPLACE_LISTING_INVALID');
+          containsMarketplaceContactDetails(privatePickupAddress) || !validPrice(priceCents) || priceCents === 0) return fail('MARKETPLACE_LISTING_INVALID');
       const listingId = 'MPL-' + crypto.randomUUID();
       const createdAt = now();
       const sellerHash = await actorHash(actorId, encryptionSecret);
