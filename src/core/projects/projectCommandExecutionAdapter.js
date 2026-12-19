@@ -8,6 +8,7 @@
  * award commands, consumes its own project-specific approval.
  */
 const ID = /^[A-Za-z0-9:_-]{1,128}$/;
+const CORE_ACTION = 'project.command.apply';
 const ALLOWED = new Set([
   'WORK_ITEM_CREATE','WORK_ITEM_STATUS_SET','WORK_ITEM_UPDATE',
   'WORK_ITEM_REVIEW_REQUEST','WORK_ITEM_REVIEW_DECIDE','DEPENDENCY_ADD',
@@ -41,7 +42,8 @@ export class ProjectCommandExecutionAdapter {
     const command = input.command;
     if (!ID.test(projectId) || !command || typeof command !== 'object' ||
         Array.isArray(command) || !ALLOWED.has(command.type) ||
-        typeof context.userId !== 'string' || !context.userId.trim()) {
+        typeof context.userId !== 'string' || !context.userId.trim() ||
+        context.action !== CORE_ACTION) {
       throw new Error('PROJECT_COMMAND_INPUT_INVALID');
     }
     const commandId = crypto.randomUUID();
@@ -83,6 +85,7 @@ export class ProjectCommandExecutionAdapter {
 
   async execute(operation, context = {}) {
     if (operation?.kind !== 'core.project_command' ||
+        context.action !== CORE_ACTION ||
         operation.actorId !== context.userId ||
         !ID.test(operation.projectId || '') ||
         !ALLOWED.has(operation.command?.type) ||
