@@ -59,9 +59,9 @@ function setup(status = 'FUNDS_RECEIVED', partyRole = 'BUYER', disputeFails = fa
     async startAllocationDelivery(id) { calls.push(['startDelivery',id]); return {id,state:'INITIATED'}; },
     async markAllocationInTransit(id) { calls.push(['inTransit',id]); return {id,state:'IN_TRANSIT'}; },
     async completeAllocationDelivery(id) { calls.push(['completeDelivery',id]); return {id,state:'DELIVERED'}; },
-    async disputeAllocationDelivery(id) { calls.push(['disputeDelivery',id]); if(disputeFails) throw new Error('provider unavailable'); return {id,state:'DISPUTED'}; }
+    async disputeAllocationDelivery(id) { calls.push(['disputeDelivery',id]); if(this.failDispute) throw new Error('provider unavailable'); return {id,state:'DISPUTED'}; },\n    failDispute:disputeFails,\n    async getTransaction() { return {state:'DISPUTED',allocations:[{id:'ts-allocation-1',state:'DISPUTED'}]}; }
   };
-  return { service:createMarketplaceFulfillmentService({transport,marketplaceStore,transactionStore,tradeSafe}),calls };
+  return { service:createMarketplaceFulfillmentService({transport,marketplaceStore,transactionStore,tradeSafe}),calls,transactionStore,tradeSafe };
 }
 
 test('marketplace quote selection persists approved insured courier options and returns cheapest customer price', async () => {
@@ -151,6 +151,25 @@ test('courier damage is not marked disputed until TradeSafe confirms the dispute
   assert.equal(result.status,'DISPUTED');
   assert.ok(calls.some(c=>c[0]==='disputeDelivery'));
   assert.ok(calls.some(c=>c[0]==='providerEvent' && c[1].eventType==='DISPUTED'));
+});
+
+test('replayed LOST or DAMAGED courier events retry TradeSafe after a transient failure', async () => {
+  const {service,calls,transactionStore,tradeSafe}=setup('DISPATCHED','BUYER',true);
+  const input={
+    transactionId:'MPT-deal1',providerEventId:'evt-damaged-retry',eventType:'damaged',
+    details:{providerId:'picup',bookingId:'booking-1'}
+  };
+  const first=await service.recordTracking(input);
+  assert.equal(first.ok,false);
+  assert.equal(first.code,'TRADESAFE_COURIER_EVENT_RECONCILIATION_REQUIRED');
+  tradeSafe.failDispute=false;
+  transactionStore.recordCourierTrackingEvent=async()=>({ok:true,replay:true,status:'DISPATCHED'});
+  const retry=await service.recordTracking(input);
+  assert.equal(retry.ok,true);
+  assert.equal(retry.status,'DISPUTED');
+  assert.equal(retry.replay,true);
+  assert.equal(calls.filter(call=>call[0]==='disputeDelivery').length,2);
+  assert.ok(calls.some(call=>call[0]==='providerEvent' && call[1].eventType==='DISPUTED'));
 });
 
 test('courier damage does not create a local dispute when TradeSafe is unavailable', async () => {
