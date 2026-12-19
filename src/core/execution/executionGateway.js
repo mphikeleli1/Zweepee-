@@ -55,6 +55,7 @@ export async function prepareCoreAction({
   actorId,
   taskId,
   approvalId,
+  executionId = null,
   expiresAt,
   provider,
   domain,
@@ -81,7 +82,7 @@ export async function prepareCoreAction({
   }
   try {
     prepared = await executionService.prepare({
-      userId: actorId, provider, domain, action, input, accountId
+      userId: actorId, provider, domain, action, input, accountId, executionId
     });
     stored = await executionService.store.get(prepared.id);
   } catch (_) {
@@ -101,7 +102,7 @@ export async function prepareCoreAction({
   }
 
   const binding = actionBinding(stored, taskId);
-  const approval = await createApproval(approvalStore, {
+  const approvalInput = {
     approvalId,
     actorId,
     taskId,
@@ -111,7 +112,30 @@ export async function prepareCoreAction({
     previewHash,
     stateVersion: stored.previewVersion,
     expiresAt
-  }, now);
+  };
+  let approval;
+  if (typeof approvalStore.get === 'function') {
+    let existing;
+    try { existing = await approvalStore.get(actorId, approvalId); }
+    catch (_) { return { ok: false, code: 'APPROVAL_PERSISTENCE_FAILED', execution: prepared }; }
+    if (existing) {
+      const sameBinding = existing.actorId === actorId &&
+        existing.taskId === taskId &&
+        existing.actionId === binding.actionId &&
+        existing.targetRef === binding.targetRef &&
+        existing.payloadHash === payloadHash &&
+        existing.previewHash === previewHash &&
+        existing.stateVersion === stored.previewVersion &&
+        existing.expiresAt === expiresAt &&
+        existing.status === 'PENDING';
+      if (!sameBinding) return { ok: false, code: 'APPROVAL_ALREADY_EXISTS', execution: prepared };
+      approval = { ok: true, approval: existing };
+    } else {
+      approval = await createApproval(approvalStore, approvalInput, now);
+    }
+  } else {
+    approval = await createApproval(approvalStore, approvalInput, now);
+  }
   if (!approval.ok) return { ok: false, code: approval.code, execution: prepared };
 
   return {
