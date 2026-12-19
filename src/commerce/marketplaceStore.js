@@ -96,10 +96,27 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
       } catch { return fail('MARKETPLACE_SELLER_PROFILE_READ_FAILED'); }
     },
 
-    async createPromotion({ actorId, listingId = null, promotionType, amountCents, durationDays = 7, targeting = {} } = {}) {
+    async createPromotion({ actorId, listingId = null, promotionType, durationDays = 7, targeting = {} } = {}) {
       if (!validActor(actorId) || !['BOOST','FEATURED','LOCAL','CATEGORY','BUSINESS'].includes(promotionType) ||
-          !Number.isSafeInteger(amountCents) || amountCents < 100 || !Number.isInteger(durationDays) ||
-          durationDays < 1 || durationDays > 30) return fail('MARKETPLACE_PROMOTION_INPUT_INVALID');
+          !Number.isInteger(durationDays) || durationDays < 1 || durationDays > 30) return fail('MARKETPLACE_PROMOTION_INPUT_INVALID');
+      const priceKeys = {
+        BOOST:'MARKETPLACE_PROMOTION_BOOST_CENTS',
+        FEATURED:'MARKETPLACE_PROMOTION_FEATURED_CENTS',
+        LOCAL:'MARKETPLACE_PROMOTION_LOCAL_CENTS',
+        CATEGORY:'MARKETPLACE_PROMOTION_CATEGORY_CENTS',
+        BUSINESS:'MARKETPLACE_PROMOTION_BUSINESS_CENTS'
+      };
+      let configuredBasePrice;
+      try {
+        const row = await db.prepare('SELECT value FROM pricing_config WHERE key=? LIMIT 1')
+          .bind(priceKeys[promotionType]).first();
+        configuredBasePrice = Number(row?.value);
+      } catch { return fail('MARKETPLACE_PROMOTION_PRICING_UNAVAILABLE'); }
+      if (!Number.isSafeInteger(configuredBasePrice) || configuredBasePrice <= 0) {
+        return fail('MARKETPLACE_PROMOTION_NOT_CONFIGURED');
+      }
+      const amountCents = Math.ceil(configuredBasePrice * durationDays / 7);
+      if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return fail('MARKETPLACE_PROMOTION_PRICE_INVALID');
       const sellerHash = await actorHash(actorId,encryptionSecret);
       try {
         if (promotionType === 'BUSINESS') {
@@ -107,10 +124,8 @@ export function createMarketplaceStore(db, { encryptionSecret, now = () => Date.
             .bind(sellerHash).first();
           if (profile?.status !== 'ACTIVE' || profile.seller_type !== 'BUSINESS') return fail('MARKETPLACE_BUSINESS_PROFILE_REQUIRED');
         } else {
-          if (typeof listingId !== 'string') return fail('MARKETPLACE_PROMOTION_LISTING_REQUIRED');
-          const listing = await db.prepare(`SELECT listing_id FROM marketplace_listings
-            WHERE listing_id=? AND seller_hash=? AND status='ACTIVE' AND expires_at>? LIMIT 1`)
-            .bind(listingId,sellerHash,now()).first();
+          const listing = await db.prepare(`SELECT listing_id FROM marketplace_listings WHERE listing_id=? AND seller_hash=? AND status='ACTIVE' LIMIT 1`)
+            .bind(listingId,sellerHash).first();
           if (!listing) return fail('MARKETPLACE_PROMOTION_LISTING_NOT_OWNED');
         }
         const promotionId = 'MPP-' + crypto.randomUUID();
