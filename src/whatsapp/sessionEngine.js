@@ -5807,7 +5807,9 @@ export class WhatsAppSessionEngine {
       if (!created.ok) {
         return {text:created.manualReconciliationRequired
           ? 'TradeSafe may have created this escrow transaction, but I could not safely finish checkout. I have reserved the listing to prevent a duplicate sale. Support must reconcile transaction '+draft.transactionId+'. Do not pay or create another deal.'
-          : 'I could not create the TradeSafe escrow transaction ('+created.code+'). No payment link has been issued. Please try again later.'};
+          : created.code === 'MARKETPLACE_COURIER_ESCROW_SPLIT_NOT_IMPLEMENTED'
+            ? 'Secure checkout is temporarily unavailable while we complete the TradeSafe courier-payment arrangement. No deal has been created and no money has been taken.'
+            : 'I could not create the TradeSafe escrow transaction. No payment link has been issued. Please try again later.'};
       }
       try {
         await this.marketplaceTransport.sendMessage(draft.sellerActorId,{
@@ -5878,7 +5880,9 @@ export class WhatsAppSessionEngine {
       if (!created.ok) {
         return {text:created.manualReconciliationRequired
           ? 'TradeSafe may have created this escrow transaction, but I could not safely finish checkout. I have reserved the listing to prevent a duplicate sale. Support must reconcile transaction '+draft.transactionId+'. Do not pay or create another deal.'
-          : 'I could not create the TradeSafe escrow transaction ('+created.code+'). No payment link has been issued. Please try again later.'};
+          : created.code === 'MARKETPLACE_COURIER_ESCROW_SPLIT_NOT_IMPLEMENTED'
+            ? 'Secure checkout is temporarily unavailable while we complete the TradeSafe courier-payment arrangement. No deal has been created and no money has been taken.'
+            : 'I could not create the TradeSafe escrow transaction. No payment link has been issued. Please try again later.'};
       }
       try {
         await this.marketplaceTransport.sendMessage(listing.listing.sellerActorId,{
