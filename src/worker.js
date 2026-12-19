@@ -5336,6 +5336,19 @@ const worker = {
     const scheduledAt = Number(event?.scheduledTime) || Date.now();
     const runId = String(scheduledAt);
     const tasks = [];
+
+    const marketplaceChatPurgeTask = await runScheduledTask({
+      db: env?.DB, runId, taskName: 'marketplace_temporary_chat_retention_purge', scheduledAt,
+      work: async () => {
+        if (!env?.DB?.prepare || typeof env?.EXECUTION_DATA_ENCRYPTION_KEY !== 'string' ||
+            env.EXECUTION_DATA_ENCRYPTION_KEY.length < 32) throw new Error('MARKETPLACE_CHAT_STORAGE_UNAVAILABLE');
+        const marketplaceTransactions = createMarketplaceTransactionStore(env.DB, {
+          encryptionSecret: env.EXECUTION_DATA_ENCRYPTION_KEY
+        });
+        return marketplaceTransactions.purgeExpiredChatMessages(500);
+      }
+    });
+    tasks.push(marketplaceChatPurgeTask);
     const inboundDedupeCleanupTask = await runScheduledTask({
       db: env?.DB, runId, taskName: 'whatsapp_inbound_dedupe_cleanup', scheduledAt,
       work: async () => {
