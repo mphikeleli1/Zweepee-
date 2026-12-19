@@ -1,5 +1,5 @@
 import { isValidatedInterpretation } from "../core/interpretation/validator.js";
-import { sealPlan, validateTaskGraph } from "./plan.js";
+import { sealPlan, sha256Hex, validateTaskGraph } from "./plan.js";
 
 const PROVIDERS = new Set(["GREEN_API", "META_WEBHOOK"]);
 const MESSAGE_KINDS = new Set(["TEXT", "VOICE_TRANSCRIPT", "IMAGE_TEXT", "DOCUMENT_TEXT", "BUTTON", "LOCATION"]);
@@ -125,6 +125,15 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
       }
 
       const prepared = [];
+      const internalTaskIds = new Map();
+      for (let index = 0; index < envelope.tasks.length; index++) {
+        const task = envelope.tasks[index];
+        const internalIdHash = await sha256Hex({
+          provider: event.provider, eventId: event.eventId, index,
+          intent: task.intent, evidence: task.evidence
+        });
+        internalTaskIds.set(task.taskId, "task_" + internalIdHash.slice(0, 32));
+      }
       for (let index = 0; index < envelope.tasks.length; index++) {
         const task = envelope.tasks[index];
         const capability = registry.resolve(task.intent);
@@ -158,11 +167,13 @@ export function createCore3Orchestrator({ interpreter, registry, claims, journey
           await store.recordClarification(event, { code: preparedResult?.code || "TASK_PREPARATION_REJECTED", taskIndex: index });
           return { status: "NEEDS_CLARIFICATION", code: preparedResult?.code || "TASK_PREPARATION_REJECTED", taskIndex: index };
         }
-        const dependsOn = capability.buildDependencies
+        const sourceDependencies = capability.buildDependencies
           ? await capability.buildDependencies({ task, index, allTasks: envelope.tasks, prepared: preparedResult.payload })
           : [];
+        if (!Array.isArray(sourceDependencies)) throw new Error("CAPABILITY_DEPENDENCY_CONTRACT_INVALID");
+        const dependsOn = sourceDependencies.map(sourceId => internalTaskIds.get(sourceId) || sourceId);
         prepared.push({
-          taskId: task.taskId,
+          taskId: internalTaskIds.get(task.taskId),
           intent: task.intent,
           evidence: task.evidence,
           entities: task.entities,
