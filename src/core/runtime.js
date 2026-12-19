@@ -91,6 +91,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
+    'employment.cv': employment,
     'commerce.food': publicFoodDiscovery,
     'commerce.retail': publicRetailDiscovery
   };
