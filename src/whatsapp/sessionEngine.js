@@ -5789,6 +5789,47 @@ export class WhatsAppSessionEngine {
       return await this.continueMarketplaceBuyerSetup(waId,session);
     }
 
+    if (session.step === 'AWAITING_P2P_COURIER_SELECTION') {
+      const choice = String(text || '').trim().toUpperCase();
+      const options = Array.isArray(session.marketplaceCourierOptions) ? session.marketplaceCourierOptions : [];
+      const selectedIndex = choice === 'CHEAPEST' ? 0 : (/^\\d+$/.test(choice) ? Number(choice)-1 : -1);
+      if (selectedIndex < 0 || selectedIndex >= options.length) {
+        return {text:'Please reply with the number of the courier option you prefer, or CHEAPEST.'};
+      }
+      const selected = options[selectedIndex];
+      const draft = session.marketplacePurchaseDraft || {};
+      const created = await this.marketplaceDeals.createDeal({
+        listingId:draft.listingId,buyerActorId:waId,salePriceCents:draft.salePriceCents,
+        quoteId:selected.quoteId,inspectionDays:3,transactionId:draft.transactionId,
+        inboundEventId:this._currentInboundEventId || null,
+        fulfilmentDetails:{dropoffLocation:draft.dropoffLocation,items:draft.items}
+      });
+      if (!created.ok) {
+        return {text:created.manualReconciliationRequired
+          ? 'TradeSafe may have created this escrow transaction, but I could not safely finish checkout. I have reserved the listing to prevent a duplicate sale. Support must reconcile transaction '+draft.transactionId+'. Do not pay or create another deal.'
+          : 'I could not create the TradeSafe escrow transaction ('+created.code+'). No payment link has been issued. Please try again later.'};
+      }
+      try {
+        await this.marketplaceTransport.sendMessage(draft.sellerActorId,{
+          text:'*A buyer has started a protected mrAI Marketplace deal*\\nDeal: '+created.transactionId+
+            '\\nItem: '+draft.itemTitle+
+            '\\nThe buyer is arranging TradeSafe escrow. No dispatch is allowed until TradeSafe confirms cleared funds. '+
+            'Reply *CHAT '+created.transactionId+'* to open the temporary private deal chat. No phone numbers or external links are shared.'
+        });
+      } catch {}
+      session.marketplacePendingTransactionId=created.transactionId;
+      delete session.marketplacePurchaseDraft;
+      delete session.marketplaceCourierOptions;
+      session.step='AWAITING_P2P_BUYER_PAYMENT_APPROVAL';
+      await this.saveSession(waId,session);
+      return {text:'*Your mrAI Marketplace deal is ready*\\n\\nItem: '+draft.itemTitle+
+        '\\nItem price: R'+(created.salePriceCents/100).toFixed(2)+
+        '\\nCourier: '+selected.providerName+
+        '\\nCourier charge (includes mrAI 20% service margin): R'+(created.courierTotalCents/100).toFixed(2)+
+        '\\nTotal before TradeSafe payment processing fees: R'+((created.salePriceCents+created.courierTotalCents)/100).toFixed(2)+
+        '\\n\\nTradeSafe will hold the sale funds. Reply *PAY* to receive its secure checkout link, *CHAT* to message the seller privately, or *CANCEL* to cancel this deal. Personal collection is not available.'};
+    }
+
     if (session.step === 'AWAITING_P2P_BUYER_DELIVERY_ADDRESS') {
       const address = String(text || '').replace(/\s+/g,' ').trim();
       if (address.length < 8 || address.length > 240 || containsMarketplaceContactDetails(address)) {
@@ -5807,6 +5848,26 @@ export class WhatsAppSessionEngine {
       });
       if (!quotes.ok || !quotes.cheapestQuote) {
         return {text:'I could not obtain a live, insured courier quote for this route. No escrow transaction or payment has been created. Please check the address or try again later.'};
+      }
+      const courierOptions = quotes.quotes.slice(0,5);
+      if (courierOptions.length > 1) {
+        session.marketplacePurchaseDraft = {
+          ...draft,dropoffLocation:address,items,salePriceCents:listing.listing.priceCents,
+          sellerActorId:listing.listing.sellerActorId,itemTitle:listing.listing.title
+        };
+        session.marketplaceCourierOptions = courierOptions.map(option=>({
+          quoteId:option.quoteId,providerName:option.providerName,customerPriceCents:option.customerPriceCents,
+          etaMinutes:option.etaMinutes
+        }));
+        session.step='AWAITING_P2P_COURIER_SELECTION';
+        await this.saveSession(waId,session);
+        const choices=courierOptions.map((option,index)=>
+          (index+1)+'. *'+option.providerName+'* — R'+(option.customerPriceCents/100).toFixed(2)+
+          (Number.isInteger(option.etaMinutes)?', about '+Math.round(option.etaMinutes/60)+' hr':'')+
+          (option.quoteId===quotes.cheapestQuote.quoteId?' (cheapest)':'')
+        ).join('\\n');
+        return {text:'Choose your delivery provider. All options shown are live and insured; prices include mrAI’s 20% courier service margin.\\n\\n'+choices+
+          '\\n\\nReply with a number, or CHEAPEST. No escrow has been created yet.'};
       }
       const created = await this.marketplaceDeals.createDeal({
         listingId:draft.listingId,buyerActorId:waId,salePriceCents:listing.listing.priceCents,
