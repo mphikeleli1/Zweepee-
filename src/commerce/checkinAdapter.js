@@ -1,3 +1,5 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
+
 /**
  * 1Checkin adapter. No synthetic registrations, seats, check-in status,
  * boarding-pass URLs, or unverified webhook acknowledgements.
@@ -5,6 +7,7 @@
 export class CheckinAdapter {
   constructor(options = {}) {
     this.apiKey = options.apiKey || null;
+    this.env = options.env || {};
     this.client = options.client || null;
     this.webhookSecret = options.webhookSecret || null;
   }
@@ -14,6 +17,7 @@ export class CheckinAdapter {
   }
 
   async registerPassengerForAutoCheckin(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('checkin.register_passenger', { pnrPresent: Boolean(params.pnr) });
     if (!this.apiKey || !this.client || typeof this.client.registerPassengerForAutoCheckin !== 'function') return this.unavailable('REGISTER');
     if (!params.pnr || !params.passengerLastName) return { success: false, executed: false, code: 'REQUIRED_DETAILS_MISSING', error: 'A valid PNR and passenger surname are required.' };
     try {
@@ -28,6 +32,7 @@ export class CheckinAdapter {
   }
 
   async getCheckinStatus(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('checkin.get_status', { pnrPresent: Boolean(params.pnr) });
     if (!this.apiKey || !this.client || typeof this.client.getCheckinStatus !== 'function') return this.unavailable('STATUS');
     try {
       const result = await this.client.getCheckinStatus(params);
