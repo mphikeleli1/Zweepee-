@@ -4221,7 +4221,7 @@ export class WhatsAppSessionEngine {
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null, TRUSTED_INTERNAL_QUOTE_DISPATCH);
+        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH);
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
