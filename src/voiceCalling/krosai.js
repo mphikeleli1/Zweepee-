@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 /**
  * KrosAI outbound calling adapter.
  *
@@ -49,6 +50,7 @@ export async function startKrosAiOutboundCall({
   actionId,
   fetchImpl = (...args) => fetch(...args)
 }) {
+  if (externalSideEffectsDisabled(env)) return recordPreviewDryRun('krosai.start_outbound_call', { destinationPresent: Boolean(toNumber) });
   if (authorized !== true) {
     return { success: false, status: 'USER_APPROVAL_REQUIRED' };
   }
