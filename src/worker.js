@@ -1241,6 +1241,18 @@ const worker = {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
         }
+        // Preview inbound text is safe to classify, but media retrieval would call
+        // the external WhatsApp provider. Hold media events before any download/transcription.
+        if (externalSideEffectsDisabled(env) && (greenMessage?.media || greenMessage?.audio)) {
+          recordPreviewDryRun('whatsapp.inbound_media_retrieval', {
+            mediaPresent: Boolean(greenMessage?.media),
+            audioPresent: Boolean(greenMessage?.audio)
+          });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'preview-media-held', dryRun: true
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // Acknowledge receipt immediately with WhatsApp's native typing indicator.
         // Keep it off the critical path: a slow presence API must never delay the actual reply.
         if (sender && (String(messageText || '').trim() || buttonPayload || locationObj || greenMessage?.media)) {
