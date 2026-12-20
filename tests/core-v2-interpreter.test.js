@@ -164,7 +164,9 @@ test('independent agreement accepts different valid evidence spans for the same 
   });
   let calls = 0;
   const env = { AI: { run: async () => calls++ === 0 ? first : second } };
-  const result = await interpretInboundMessage(env, message);
+  const result = await interpretInboundMessage(env, message, {
+    activeJourney: { journeyId: 'j-1', questionId: 'q-1', stateVersion: 1, answerSchema: { validate: () => true } }
+  });
   assert.equal(result.ok, true);
   assert.equal(calls, 2);
 });
