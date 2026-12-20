@@ -36,6 +36,7 @@ export async function collectCore2ArchitectureAudit() {
   const round2 = get('src/whatsapp/round2Handlers.js');
   const regression = get('src/whatsapp/regressionHandlers.js');
   const legacyRouter = get('src/lib/router.js');
+  const resumeStorage = get('src/employment/resumeStorage.js');
 
   const legacyPhraseCounts = {
     sessionEngine: countMatches(session, /lower\.includes\(/g),
@@ -91,11 +92,17 @@ export async function collectCore2ArchitectureAudit() {
   // text (never raw bytes) may subsequently enter the natural-language intent gate.
   const structuredMediaExceptionChecks = {
     documentRouteIsExplicit: worker.includes("if (greenMessage?.media?.kind === 'document')"),
-    documentExtensionAllowlist: worker.includes("!(/\\.(pdf|doc|docx)$/i.test(fileName)"),
-    documentUsesValidatedPrivateStorage: worker.includes('saveJobResume(env, greenMessage.media, sender)'),
+    documentExtensionAllowlist: worker.includes("!/\\.(pdf|doc|docx)$/i.test(fileName)"),
+    documentUsesValidatedPrivateStorage: worker.includes('saveJobResume(env, greenMessage.media, sender)') &&
+      resumeStorage.includes('function validFileSignature(bytes, extension)') &&
+      resumeStorage.includes('if (!validFileSignature(bytes, extension))') &&
+      resumeStorage.includes('const store = env?.RESUMES_KV') &&
+      resumeStorage.includes('const MAX_RESUME_BYTES'),
     documentRouteReturnsBeforeFreeTextClassification: worker.includes("handled: 'document-saved-pending-classification'"),
     menuPhotoRequiresSetupDestination: worker.includes("if (ownerSession.restaurantMenuStep !== 'ITEMS')"),
     menuPhotoUsesDedicatedExtractor: worker.includes('extractRestaurantMenuFromImage(env, greenMessage.media)'),
+    menuPhotoMimeAllowlist: worker.includes("if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType))"),
+    menuPhotoTrustedHttpsHost: worker.includes("if (url.protocol !== 'https:' || !trustedHost)"),
     menuPhotoPassesExtractedTextNotBinaryToGate: worker.includes('messageText = extracted.text;')
   };
   const structuredMediaExceptionStatus = Object.values(structuredMediaExceptionChecks).every(Boolean)
@@ -111,6 +118,8 @@ export async function collectCore2ArchitectureAudit() {
       worker.includes("handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE'"),
     workerExplicitlyAccountsForStructuredMediaExceptions:
       structuredMediaExceptionStatus === 'STRUCTURED_MEDIA_EXCEPTIONS_VALIDATED',
+    workerDoesNotPersistPreCoreEmploymentHydration:
+      !worker.includes('await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);'),
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
     sessionDoesNotResolveRawDestination: !session.includes('resolveDestination(incoming)'),
