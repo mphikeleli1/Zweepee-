@@ -1930,7 +1930,7 @@ const worker = {
           normalizedSubmissionControl === 'cancel' ||
           normalizedSubmissionControl === 'status' ||
           (pendingAgentExecution.status === 'AWAITING_USER_PORTAL' &&
-            /^(?:i\\s+)?submitted\\s*:\\s*[^\\r\\n]{1,200}$/i.test(incomingForIntent))
+            /^(?:i\s+)?submitted\s*:\s*[^\r\n]{1,200}$/i.test(incomingForIntent))
         );
 
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0 &&
