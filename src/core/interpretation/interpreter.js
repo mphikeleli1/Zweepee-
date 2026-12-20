@@ -356,53 +356,169 @@ function validationOptions(context, overrides = {}) {
  * The result is untrusted until the strict envelope validator accepts it.
  * Active-journey answers additionally require an independent model agreement.
  */
+const HIGH_RISK_INTENTS = new Set([
+  'MONEY_PAYMENTS', 'GOOGLE_ACCOUNT_CONNECT', 'GOOGLE_GMAIL_REPLY',
+  'GOOGLE_GMAIL_ARCHIVE', 'GOOGLE_GMAIL_TRASH', 'GOOGLE_DOCS_CREATE',
+  'SELL_ITEM', 'BUY_USED_ITEM', 'APPLICATION_SUBMISSION'
+]);
+
+function interpretationNeedsVerification(envelope, context = {}) {
+  if (envelope.journey?.disposition === 'ANSWER') return true;
+  if (envelope.journey?.disposition === 'MIXED' || envelope.tasks.length > 1) return true;
+  return envelope.tasks.some((task) => {
+    if (HIGH_RISK_INTENTS.has(task.intent)) return true;
+    const operation = String(task.entities.find((entity) => entity.type === 'operation')?.value || '').toUpperCase();
+    if (task.intent === 'GOOGLE_CALENDAR') return operation !== 'LIST';
+    if (task.intent === 'GOOGLE_DRIVE' || task.intent === 'GOOGLE_GMAIL_READ') {
+      return !['LIST', 'SEARCH', 'READ', 'SHOW', 'VIEW', 'FIND', 'OPEN'].includes(operation);
+    }
+    return false;
+  });
+}
+
+function normalizeProviderPayload(output) {
+  if (typeof output === 'string') return output;
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return output;
+  if (output.response !== undefined) return normalizeProviderPayload(output.response);
+  if (output.result !== undefined) return normalizeProviderPayload(output.result);
+  const messageContent = output.choices?.[0]?.message?.content;
+  if (messageContent !== undefined) return normalizeProviderPayload(messageContent);
+  const choiceText = output.choices?.[0]?.text;
+  if (choiceText !== undefined) return normalizeProviderPayload(choiceText);
+  return output;
+}
+
+function deadlineFailure(attempts, timings, startedAt) {
+  return {
+    ok: false,
+    code: 'GATE_DEADLINE_EXCEEDED',
+    expired: true,
+    attempts,
+    timings,
+    durationMs: Date.now() - startedAt
+  };
+}
+
+/**
+ * Interpret every free-form inbound message through one bounded AI gate.
+ * A result arriving after either deadline is discarded and can never dispatch.
+ */
 export async function interpretInboundMessage(env, message, context = {}, options = {}) {
+  const startedAt = Date.now();
   if (typeof message !== 'string' || !message.trim()) return { ok: false, code: 'EMPTY_MESSAGE' };
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, code: 'AI_UNAVAILABLE' };
 
   const configured = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : DEFAULT_MODELS[0];
-  // Keep custom model configuration as a fallback, but never call a known retired ID.
-  const models = [...new Set([...DEFAULT_MODELS, configured])]
-    .filter((model) => !RETIRED_MODELS.has(model));
+  const models = [...new Set([...DEFAULT_MODELS, configured])].filter((model) => !RETIRED_MODELS.has(model));
   const messages = buildCoreInterpretationMessages(message, context);
   const validation = validationOptions(context, options);
-  const errors = [];
+  const attempts = [];
+  const timings = [];
   const checkedByModel = new Map();
+  const gateBudgetMs = Math.max(1000, Number(options.gateBudgetMs || context.gateBudgetMs || 18000));
+  const attemptTimeoutMs = Math.max(500, Math.min(Number(options.attemptTimeoutMs || context.attemptTimeoutMs || 6000), gateBudgetMs));
+  const deadlineAt = startedAt + gateBudgetMs;
+  const parentSignal = options.signal || context.signal || null;
+  let expired = !!parentSignal?.aborted;
+
+  const remainingMs = () => Math.max(0, deadlineAt - Date.now());
+  const markExpired = () => { expired = true; };
 
   async function getCheckedModel(model) {
+    if (expired || parentSignal?.aborted || remainingMs() <= 0) {
+      markExpired();
+      return { ok: false, code: 'GATE_DEADLINE_EXCEEDED', expired: true };
+    }
     if (checkedByModel.has(model)) return checkedByModel.get(model);
+    const attemptStartedAt = Date.now();
+    const timeoutMs = Math.min(attemptTimeoutMs, remainingMs());
+    const controller = new AbortController();
+    let timeoutId;
+    let timedOut = false;
+    const runPromise = Promise.resolve().then(() => env.AI.run(model, {
+      messages,
+      max_tokens: 1400,
+      temperature: 0,
+      ...(STRUCTURED_OUTPUT_MODELS.includes(model)
+        ? { response_format: { type: 'json_schema', json_schema: CORE_INTERPRETATION_JSON_SCHEMA } }
+        : {})
+    }, { signal: controller.signal }));
+    const timeoutPromise = new Promise((resolve) => {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        markExpiredIfGateDeadline();
+        controller.abort();
+        resolve({ __gateTimeout: true });
+      }, timeoutMs);
+    });
+    const markExpiredIfGateDeadline = () => {
+      if (remainingMs() <= 0) markExpired();
+    };
+
     let raw;
     try {
-      raw = await env.AI.run(model, {
-        messages,
-        max_tokens: 1400,
-        temperature: 0,
-        ...(STRUCTURED_OUTPUT_MODELS.includes(model)
-          ? { response_format: { type: 'json_schema', json_schema: CORE_INTERPRETATION_JSON_SCHEMA } }
-          : {})
-      });
+      const raced = await Promise.race([runPromise, timeoutPromise]);
+      clearTimeout(timeoutId);
+      if (timedOut || raced?.__gateTimeout || expired || parentSignal?.aborted || remainingMs() <= 0) {
+        controller.abort();
+        markExpiredIfGateDeadline();
+        const reason = remainingMs() <= 0 ? 'GATE_DEADLINE_EXCEEDED' : 'MODEL_ATTEMPT_TIMEOUT';
+        const entry = { model, durationMs: Date.now() - attemptStartedAt, outcome: 'timeout', reason };
+        attempts.push({ ...entry, reason });
+        timings.push(entry);
+        if (reason === 'GATE_DEADLINE_EXCEEDED') markExpired();
+        const result = { ok: false, code: reason, expired: reason === 'GATE_DEADLINE_EXCEEDED' };
+        checkedByModel.set(model, result);
+        return result;
+      }
+      raw = raced;
     } catch (error) {
+      clearTimeout(timeoutId);
+      if (expired || parentSignal?.aborted || remainingMs() <= 0) {
+        markExpired();
+        return { ok: false, code: 'GATE_DEADLINE_EXCEEDED', expired: true };
+      }
+      const entry = { model, durationMs: Date.now() - attemptStartedAt, outcome: 'error', reason: 'MODEL_UNAVAILABLE' };
+      attempts.push({ ...entry, details: { message: String(error?.message || error).slice(0, 120) } });
+      timings.push(entry);
       const result = { ok: false, code: 'MODEL_UNAVAILABLE' };
-      errors.push({ model, reason: String(error?.message || error).slice(0, 120) });
       checkedByModel.set(model, result);
       return result;
     }
 
-    const parsed = parseObject(raw);
+    // A timed-out provider promise may resolve later. Its result is never parsed,
+    // validated, cached, or exposed to the compatibility bridge.
+    if (expired || parentSignal?.aborted || remainingMs() <= 0) {
+      markExpired();
+      return { ok: false, code: 'GATE_DEADLINE_EXCEEDED', expired: true };
+    }
+
+    const normalizedPayload = normalizeProviderPayload(raw);
+    const parsed = parseObject(normalizedPayload);
     if (!parsed) {
-      errors.push({ model, reason: 'INTERPRETATION_NOT_OBJECT', details: { responseShape: responseShape(raw) } });
-      const result = { ok: false, code: 'INTERPRETATION_NOT_OBJECT', details: { responseShape: responseShape(raw) } };
+      const details = { responseShape: responseShape(raw) };
+      const entry = { model, durationMs: Date.now() - attemptStartedAt, outcome: 'rejected', reason: 'INTERPRETATION_NOT_OBJECT' };
+      attempts.push({ ...entry, details });
+      timings.push(entry);
+      const result = { ok: false, code: 'INTERPRETATION_NOT_OBJECT', details };
       checkedByModel.set(model, result);
       return result;
     }
     const grounded = alignExactEvidenceSpans(parsed, message);
     const normalized = normalizeActiveJourneyDisposition(grounded, context);
     const checked = validateInterpretationEnvelope(normalized, message, validation);
-    if (!checked.ok) errors.push({
+    const entry = {
       model,
+      durationMs: Date.now() - attemptStartedAt,
+      outcome: checked.ok ? 'validated' : 'rejected',
+      reason: checked.ok ? null : checked.code
+    };
+    if (!checked.ok) attempts.push({
+      ...entry,
       reason: checked.code,
       ...(checked.details ? { details: checked.details } : {})
     });
+    timings.push(entry);
     const result = checked.ok
       ? { ok: true, value: checked.value }
       : { ok: false, code: checked.code, ...(checked.details ? { details: checked.details } : {}) };
@@ -411,48 +527,82 @@ export async function interpretInboundMessage(env, message, context = {}, option
   }
 
   for (const model of models) {
+    if (expired || parentSignal?.aborted || remainingMs() <= 0) {
+      markExpired();
+      return deadlineFailure(attempts, timings, startedAt);
+    }
     const checked = await getCheckedModel(model);
+    if (expired || checked.expired || parentSignal?.aborted || remainingMs() <= 0) {
+      markExpired();
+      return deadlineFailure(attempts, timings, startedAt);
+    }
     if (!checked.ok) continue;
 
-    const disposition = checked.value.journey.disposition;
-    const requiresIndependentAgreement =
-      checked.value.tasks.length > 0 ||
-      (context.activeJourney && (disposition === 'ANSWER' || disposition === 'HELP'));
-
+    const requiresIndependentAgreement = interpretationNeedsVerification(checked.value, context);
     if (requiresIndependentAgreement) {
       let agreed = false;
       for (const verifierModel of models.filter((candidate) => candidate !== model)) {
+        if (remainingMs() <= 0 || expired || parentSignal?.aborted) {
+          markExpired();
+          return deadlineFailure(attempts, timings, startedAt);
+        }
         const verify = await getCheckedModel(verifierModel);
+        if (expired || verify.expired || remainingMs() <= 0) {
+          markExpired();
+          return deadlineFailure(attempts, timings, startedAt);
+        }
         if (verify.ok) {
           const differences = independentAgreementDifferences(checked.value, verify.value);
           if (differences.length === 0) {
             agreed = true;
             break;
           }
-          errors.push({
+          const mismatch = {
             model: verifierModel,
             reason: 'INDEPENDENT_AGREEMENT_MISMATCH',
+            outcome: 'mismatch',
             details: { comparedWith: model, differingFields: differences }
-          });
+          };
+          attempts.push(mismatch);
+          timings.push({ model: verifierModel, durationMs: 0, outcome: 'mismatch', reason: mismatch.reason });
         }
       }
       if (!agreed) {
-        errors.push({ model, reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED', details: { verifierModelsChecked: models.filter((candidate) => candidate !== model && checkedByModel.has(candidate)) } });
+        attempts.push({
+          model,
+          reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED',
+          outcome: 'rejected',
+          details: { verifierModelsChecked: models.filter((candidate) => candidate !== model && checkedByModel.has(candidate)) }
+        });
         continue;
       }
     }
 
+    if (expired || parentSignal?.aborted || remainingMs() <= 0) {
+      markExpired();
+      return deadlineFailure(attempts, timings, startedAt);
+    }
     return {
       ok: true,
       model,
       value: checked.value,
-      attempts: errors
+      attempts,
+      timings,
+      durationMs: Date.now() - startedAt,
+      expired: false
     };
   }
 
+  if (expired || parentSignal?.aborted || remainingMs() <= 0) {
+    markExpired();
+    return deadlineFailure(attempts, timings, startedAt);
+  }
   return {
     ok: false,
     code: 'INTERPRETATION_FAILED_CLOSED',
-    attempts: errors
+    attempts,
+    timings,
+    durationMs: Date.now() - startedAt,
+    expired: false
   };
 }
