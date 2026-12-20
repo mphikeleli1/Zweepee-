@@ -2344,11 +2344,13 @@ test('a generic YES cannot approve a Google write when no exact pending approval
   assert.equal(
     result.outbound.filter(item => item.url.includes('/sendMessage/')).length,
     1,
-    'the user receives one safe WhatsApp reply; typing indicators are not additional actions'
+    'the user receives exactly one safe WhatsApp reply'
   );
+  assert.equal(result.outbound.length, 2, 'only the reply and one typing indicator may be sent');
+  assert.match(result.outbound[1].url, /\/sendTyping\/$/, 'the second outbound fetch must be the typing indicator');
   assert.ok(
-    result.outbound.every(item => item.url.includes('/sendMessage/') || item.url.includes('/sendTyping/')),
-    'a generic YES must not trigger Google or any other external request'
+    result.outbound.every(item => /\/(?:sendMessage|sendTyping)\/$/.test(item.url)),
+    'a generic YES must not trigger any other fetch-based external request'
   );
 });
 
