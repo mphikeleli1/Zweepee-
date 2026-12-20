@@ -368,7 +368,7 @@ function interpretationNeedsVerification(envelope, context = {}) {
   return envelope.tasks.some((task) => {
     if (HIGH_RISK_INTENTS.has(task.intent)) return true;
     const operation = String(task.entities.find((entity) => entity.type === 'operation')?.value || '').toUpperCase();
-    if (task.intent === 'GOOGLE_CALENDAR') return operation !== 'LIST';
+    if (task.intent === 'GOOGLE_CALENDAR') return !['LIST', 'SHOW', 'CHECK', 'VIEW', 'SEE'].includes(operation);
     if (task.intent === 'GOOGLE_DRIVE' || task.intent === 'GOOGLE_GMAIL_READ') {
       return !['LIST', 'SEARCH', 'READ', 'SHOW', 'VIEW', 'FIND', 'OPEN'].includes(operation);
     }
