@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 /**
  * Employer-authorised Lever ATS application adapter.
  *
@@ -220,6 +221,7 @@ export class LeverApplicationAdapter {
   }
 
   async submitApplication({ vacancy, candidate } = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('lever.submit_application', { vacancyPresent: Boolean(vacancy), candidatePresent: Boolean(candidate) });
     const raw = (() => {
       try { return JSON.parse(vacancy?.raw_json || '{}'); } catch { return {}; }
     })();
