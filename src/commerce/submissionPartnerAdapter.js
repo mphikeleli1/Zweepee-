@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 const encoder = new TextEncoder();
 
 async function hmacHex(secret, value) {
