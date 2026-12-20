@@ -977,6 +977,9 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   const expectedClassifierQuestion = getWorkHistoryInterviewQuestion(original);
   const capturedContext = result.classifierContexts[0];
   assert.ok(capturedContext, 'the Worker must call the injected classifier');
+  assert.equal(capturedContext.gateBudgetMs, 18000, 'the Worker supplies one bounded gate deadline');
+  assert.equal(capturedContext.attemptTimeoutMs, 5500, 'the Worker bounds each model attempt');
+  assert.equal(typeof capturedContext.signal?.aborted, 'boolean', 'the Worker forwards an abort signal');
   const capturedEmploymentJourney = capturedContext.activeJourneys?.find(journey => journey.type === 'employment');
   assert.equal(
     capturedEmploymentJourney?.currentQuestion,
