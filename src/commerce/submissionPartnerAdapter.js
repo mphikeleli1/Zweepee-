@@ -24,6 +24,7 @@ function safeEqualHex(left, right) {
  */
 export class HttpSubmissionPartnerAdapter {
   constructor(env = {}, fetchImpl = globalThis.fetch) {
+    this.env = env;
     this.endpoint = String(env.SUBMISSION_PARTNER_URL || '').trim().replace(/\/+$/, '');
     this.token = env.SUBMISSION_PARTNER_TOKEN || '';
     this.secret = env.SUBMISSION_PARTNER_HMAC_SECRET || '';
@@ -46,6 +47,7 @@ export class HttpSubmissionPartnerAdapter {
   }
 
   async execute({ executionId, destination, action, payload, actorId, idempotencyKey } = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('submission_partner.execute', { destinationPresent: Boolean(destination), action: String(action || '').slice(0, 80) });
     const destinationId = String(destination || '').toUpperCase();
     if (!this.isConfigured() || !this.destinations.has(destinationId)) {
       return { verified: false, completed: false, status: 'PARTNER_NOT_CONFIGURED_FOR_DESTINATION' };
