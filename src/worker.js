@@ -1966,6 +1966,15 @@ const worker = {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        // Fail closed immediately after Core classification. No clarification, resume,
+        // employment, Google, or legacy destination handler may consume a failed gate.
+        if ((frontDoorAiFailure || frontDoorInterpretation?.expired === true) &&
+            !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+          const gateFailure = frontDoorAiFailure || 'GATE_DEADLINE_EXCEEDED';
+          console.error('[intent-gate] classification failed; no destination was executed:', gateFailure);
+          await transportAdapter.sendMessage(sender, { text: 'I’m not fully sure I understood that yet. Could you rephrase it or share a little more detail? I’ll pick it up from there. Nothing has been started or changed.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
         // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
@@ -2188,13 +2197,7 @@ const worker = {
         // Deterministic phrase shortcuts remain available only when no journey is active;
         // they must never override an ANSWER, UNCLEAR, or failed classification.
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if ((frontDoorAiFailure || frontDoorInterpretation?.expired === true) &&
-            !buttonPayload && !locationObj && incomingForIntent.length > 0) {
-          const gateFailure = frontDoorAiFailure || 'GATE_DEADLINE_EXCEEDED';
-          console.error('[intent-gate] classification failed; no destination was executed:', gateFailure);
-          await transportAdapter.sendMessage(sender, { text: 'I’m not fully sure I understood that yet. Could you rephrase it or share a little more detail? I’ll pick it up from there. Nothing has been started or changed.' });
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
-        }
+
         // Employment-mandate replies are handled only by the owning onboarding journey
         // after the universal gate has established answer ownership. Never intercept a
         // bare YES here: another active journey or approval may own that response.
