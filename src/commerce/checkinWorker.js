@@ -1,12 +1,15 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 import { CheckinAdapter } from './checkinAdapter.js';
 
 export class CheckinWorker {
-  constructor(flightIssuer, checkinAdapter) {
+  constructor(flightIssuer, checkinAdapter, options = {}) {
+    this.env = options.env || {};
     this.flightIssuer = flightIssuer;
-    this.checkinAdapter = checkinAdapter || new CheckinAdapter();
+    this.checkinAdapter = checkinAdapter || new CheckinAdapter({ env: this.env });
   }
 
   async runScheduledCheckinBatch() {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('checkin.scheduled_batch', { pnrCount: this.flightIssuer?.storedPnrs?.size || 0 });
     const records = Array.from(this.flightIssuer.storedPnrs.values())
       .filter(record => record.onecheckinRef && record.checkinStatus === 'REGISTERED_FOR_CHECKIN');
     const results = [];
