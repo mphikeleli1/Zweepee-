@@ -3308,8 +3308,22 @@ const worker = {
         }
         sessionEngine.lastInputWasVoice = !!voiceHeard;
         // Carry the already-computed front-door classification into the session engine.
-        // Active onboarding must not hide a new, independently classified request.
-        if (frontDoorInterpretation?.ok) {
+        // A numeric choice is exempt only when it selects an item in this sender's
+        // saved Google results, loaded from this sender's own WhatsApp session above.
+        // The empty envelope marks a state-bound continuation, not a new AI task.
+        if (isStoredGoogleSelection) {
+          sessionEngine._lastAiInterpretation = {
+            text: incomingForIntent,
+            result: {
+              ok: true,
+              interpretation: {
+                tasks: [],
+                active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+                clarifying_question: null
+              }
+            }
+          };
+        } else if (frontDoorInterpretation?.ok) {
           sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
         }
         const sessionStartedAt = Date.now();
