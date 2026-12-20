@@ -59,10 +59,13 @@ function makeDb() {
   const inboundActions = new Map();
   const inboundRejections = new Map();
   const journeyStates = new Map();
+  const preparedSql = [];
   return {
     inboundRejections,
     journeyStates,
+    preparedSql,
     prepare(sql) {
+      preparedSql.push(String(sql));
       return {
         bind(...args) {
           return {
@@ -2659,4 +2662,32 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
   assert.equal(saved.blockedOperations?.[0]?.status, 'DONE');
   assert.equal(saved.blockedOperations?.[0]?.channelUrl, 'https://order.kfc.co.za/sandton');
   assert.equal(saved.pendingPublicBranchSelection ?? undefined, undefined);
+});
+
+test('expired or invalid Core gate performs zero employment destination writes', async () => {
+  const original = completedState();
+  const db = makeDb();
+  const result = await sendWhatsAppMessage({
+    text: 'Find me a job as a drone specialist pilot',
+    initialState: original,
+    aiResults: ['not-a-valid-interpretation-envelope'],
+    db,
+    useCoreInterpreter: true
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.result.handled, 'intent-gate-unavailable');
+  assert.deepEqual(result.savedState, original, 'a failed gate must leave the candidate profile unchanged');
+  assert.equal(
+    result.outbound.filter(item => item.url.includes('/sendMessage/')).length,
+    1,
+    'the only outbound message should be the safe clarification hold'
+  );
+  const outboundText = JSON.stringify(result.outbound);
+  assert.match(outboundText, /Nothing has been started or changed/i);
+  const employmentWrites = db.preparedSql.filter(sql =>
+    /^\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) &&
+    /\bemployment_(?:candidates|vacancies|applications|application_events|outreach|recruitment_audit|candidate_notifications)\b/i.test(sql)
+  );
+  assert.deepEqual(employmentWrites, [], 'no employment destination write may occur after a failed gate');
 });
