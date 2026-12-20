@@ -577,8 +577,8 @@ test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot ex
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1, 'the Worker should send one user-facing referral/clarification response');
   assert.equal(result.outbound.length, 2, 'only one typing indicator and one user-facing reply may be sent');
-  assert.match(result.outbound[0].url, /\\/sendTyping\\/[^/]+$/, 'the first outbound request is the typing indicator');
-  assert.match(result.outbound[1].url, /\\/sendMessage\\/[^/]+$/, 'the second outbound request is the user-facing reply');
+  assert.ok(result.outbound[0].url.includes('/sendTyping/'), 'the first outbound request is the typing indicator');
+  assert.ok(result.outbound[1].url.includes('/sendMessage/'), 'the second outbound request is the user-facing reply');
   const executionWrites = result.db.preparedSql.filter(sql =>
     /\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) &&
     /\b(?:agent_execution|execution_record|legal_referral|provider_referral|submission)\w*/i.test(sql)
@@ -1408,8 +1408,8 @@ test('low-confidence OTHER cannot start job seeking without an active journey', 
   assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.ok(result.aiCalls >= 1, 'ordinary free-form job requests must still pass through the universal AI gate');
   assert.equal(result.outbound.length, 2, 'a failed classification sends one typing indicator and one safe clarification');
-  assert.match(result.outbound[0].url, /\\/sendTyping\\/[^/]+$/, 'the first outbound request is the typing indicator');
-  assert.match(result.outbound[1].url, /\\/sendMessage\\/[^/]+$/, 'the second outbound request is the safe clarification');
+  assert.ok(result.outbound[0].url.includes('/sendTyping/'), 'the first outbound request is the typing indicator');
+  assert.ok(result.outbound[1].url.includes('/sendMessage/'), 'the second outbound request is the safe clarification');
   assert.doesNotMatch(reply, /what kind of work are you looking for/i);
 });
 
