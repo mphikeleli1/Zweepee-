@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WhatsAppTransportAdapter } from '../src/whatsapp/transport.js';
+import { PaystackPaymentGateway } from '../src/payments/paystack.js';
+import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
+
+test('preview outbound WhatsApp action is logged as dry-run and never sent', async () => {
+  let providerCalls = 0;
+  const logs = [];
+  const originalInfo = console.info;
+  console.info = (...args) => logs.push(args.join(' '));
+  try {
+    const transport = new WhatsAppTransportAdapter('GREEN_API', {
+      DISABLE_EXTERNAL_SIDE_EFFECTS: 'true',
+      GREEN_API_INSTANCE_ID: 'preview-instance',
+      GREEN_API_TOKEN: 'preview-token',
+      GREEN_API_URL: 'https://green-api.example'
+    }, async () => {
+      providerCalls += 1;
+      return Response.json({ idMessage: 'must-not-exist' });
+    });
+
+    const result = await transport.sendMessage('27820000000', 'Preview-only reply');
+
+    assert.equal(providerCalls, 0, 'the Green-API provider must never be called in preview mode');
+    assert.equal(result.status, 'PREVIEW_SIDE_EFFECT_BLOCKED');
+    assert.equal(result.dryRun, true);
+    assert.equal(result.action, 'whatsapp.send_message');
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /mrai-preview-dry-run/);
+    assert.match(logs[0], /whatsapp.send_message/);
+    assert.match(logs[0], /DRY_RUN/);
+    assert.equal(logs[0].includes('27820000000'), false, 'dry-run logs must not expose the recipient');
+    assert.equal(logs[0].includes('Preview-only reply'), false, 'dry-run logs must not expose message content');
+  } finally {
+    console.info = originalInfo;
+  }
+});
+
+test('preview Paystack payment initialization is blocked before provider access', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_must_not_be_used', {
+    DISABLE_EXTERNAL_SIDE_EFFECTS: 'true'
+  });
+  const result = await gateway.initializeFoodSplitPayment({});
+  assert.equal(result.status, 'PREVIEW_SIDE_EFFECT_BLOCKED');
+  assert.equal(result.dryRun, true);
+});
+
+test('preview execution runtime does not register external Google connectors', () => {
+  const runtime = createUniversalExecutionRuntime({
+    DISABLE_EXTERNAL_SIDE_EFFECTS: 'true',
+    DB: { prepare() { throw new Error('preview must not initialise external execution'); } },
+    GOOGLE_CLIENT_ID: 'test-client',
+    GOOGLE_CLIENT_SECRET: 'test-secret',
+    GOOGLE_OAUTH_REDIRECT_URI: 'https://preview.example/callback',
+    GOOGLE_TOKEN_ENCRYPTION_KEY: 'test-key',
+    EXECUTION_DATA_ENCRYPTION_KEY: 'test-key'
+  });
+  assert.equal(runtime.service, null);
+  assert.equal(runtime.googleOAuth, null);
+  assert.equal(runtime.registry, null); // no external connector registry is exposed in preview
+});
