@@ -4834,7 +4834,7 @@ const worker = {
       const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
           healthReport = await sentinel.runHealthCheckAndSelfHeal();
       
-          console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
+          console.log(`Sentinel Scheduled Job: Cleaned ${draftResult?.cleanedCount ?? 'unavailable'} drafts. Report: ${healthReport.ownerAlertMessage}`);
     } });
     tasks.push(sentinel_healthTask);
 

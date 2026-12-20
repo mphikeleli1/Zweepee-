@@ -127,9 +127,18 @@ export class AgentFactory {
 
     if (this.db) {
       const cutoff = now - maxAgeMs;
-      await this.db.prepare(
-        `DELETE FROM agents WHERE status != 'ACTIVE' AND updated_at < ?`
-      ).bind(cutoff).run();
+      try {
+        await this.db.prepare(
+          `DELETE FROM agents WHERE status != 'ACTIVE' AND updated_at < ?`
+        ).bind(cutoff).run();
+      } catch (error) {
+        const message = String(error?.message || '');
+        if (/no such table:\s*agents\b/i.test(message)) {
+          console.warn('[agent-factory] draft cleanup skipped: agents table is missing');
+          return null;
+        }
+        throw error;
+      }
     }
 
     return { cleanedCount };
