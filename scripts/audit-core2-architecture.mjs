@@ -86,11 +86,31 @@ export async function collectCore2ArchitectureAudit() {
     "fulfillVerifiedFoodOrder({ env, restaurantOrders"
   ].filter(marker => worker.includes(marker));
 
+  // Structured media is an explicit exception to free-text NLP, not a gate bypass.
+  // Binary payloads are validated and routed to bounded destinations; only extracted
+  // text (never raw bytes) may subsequently enter the natural-language intent gate.
+  const structuredMediaExceptionChecks = {
+    documentRouteIsExplicit: worker.includes("if (greenMessage?.media?.kind === 'document')"),
+    documentExtensionAllowlist: worker.includes("!(/\\.(pdf|doc|docx)$/i.test(fileName)"),
+    documentUsesValidatedPrivateStorage: worker.includes('saveJobResume(env, greenMessage.media, sender)'),
+    documentRouteReturnsBeforeFreeTextClassification: worker.includes("handled: 'document-saved-pending-classification'"),
+    menuPhotoRequiresSetupDestination: worker.includes("if (ownerSession.restaurantMenuStep !== 'ITEMS')"),
+    menuPhotoUsesDedicatedExtractor: worker.includes('extractRestaurantMenuFromImage(env, greenMessage.media)'),
+    menuPhotoPassesExtractedTextNotBinaryToGate: worker.includes('messageText = extracted.text;')
+  };
+  const structuredMediaExceptionStatus = Object.values(structuredMediaExceptionChecks).every(Boolean)
+    ? 'STRUCTURED_MEDIA_EXCEPTIONS_VALIDATED'
+    : 'STRUCTURED_MEDIA_EXCEPTION_REVIEW_REQUIRED';
+
   const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
   const intentGateChecks = {
     workerDefaultsToCoreInterpreter: worker.includes(': interpretWhatsAppWithCore'),
     workerClassifiesFreeTextBeforeDispatch: worker.includes('incomingForIntent.length > 0 && !isStoredGoogleSelection'),
-    workerFailsClosedOnCoreFailure: worker.includes('if (frontDoorAiFailure && !buttonPayload && !locationObj'),
+    workerFailsClosedOnCoreFailure:
+      worker.includes('if ((frontDoorAiFailure || frontDoorInterpretation?.expired === true) &&') &&
+      worker.includes("handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE'"),
+    workerExplicitlyAccountsForStructuredMediaExceptions:
+      structuredMediaExceptionStatus === 'STRUCTURED_MEDIA_EXCEPTIONS_VALIDATED',
     workerReusesOneCoreInterpretation: worker.includes('CORE_FRONT_DOOR_CONTEXT_MISMATCH') && worker.includes('sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation }'),
     sessionRequiresCoreDestinationForNewLegacyGuides: session.includes('if (!authorisedDestinationId) return null;'),
     sessionDoesNotResolveRawDestination: !session.includes('resolveDestination(incoming)'),
@@ -128,6 +148,8 @@ export async function collectCore2ArchitectureAudit() {
     legacyPhraseCounts,
     intentGateChecks,
     intentGateStatus,
+    structuredMediaExceptionChecks,
+    structuredMediaExceptionStatus,
     workerBypassMarkers,
     workerLegacyDispatchMarkers,
     workerPreCoreDomainDispatchMarkers,
