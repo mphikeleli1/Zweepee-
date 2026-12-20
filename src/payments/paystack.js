@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 function normalizePaystackTransactionId(value) {
   let id;
   if (typeof value === 'number') {
@@ -47,8 +48,13 @@ async function readPaystackJsonLimited(response, maxBytes = 16 * 1024) {
 }
 
 export class PaystackPaymentGateway {
-  constructor(secretKey) {
+  constructor(secretKey, env = {}) {
     this.secretKey = secretKey || 'sk_test_mock_paystack_key';
+    this.env = env;
+  }
+
+  previewBlocked(action, details = {}) {
+    return externalSideEffectsDisabled(this.env) ? recordPreviewDryRun(action, details) : null;
   }
 
   async verifyWebhookSignature(rawBody, signature) {
@@ -99,6 +105,8 @@ export class PaystackPaymentGateway {
     callbackUrl,
     metadata = {}
   }) {
+    const blocked = this.previewBlocked('paystack.initialize_food_payment');
+    if (blocked) return blocked;
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
       throw new Error('A real Paystack secret key is required for food checkout.');
     }
@@ -180,6 +188,8 @@ export class PaystackPaymentGateway {
    * Only the generated subaccount code should be retained by mrAI.
    */
   async createPayoutSubaccount({ businessName, settlementBank, accountNumber, email, phone }) {
+    const blocked = this.previewBlocked('paystack.create_payout_subaccount');
+    if (blocked) return blocked;
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
       throw new Error('A real Paystack secret key is required to register payout accounts.');
     }
@@ -218,6 +228,8 @@ export class PaystackPaymentGateway {
    * A browser return or WhatsApp button is never payment evidence.
    */
   async verifyFoodPayment({ reference, expectedAmountCents }) {
+    const blocked = this.previewBlocked('paystack.verify_food_payment', { referencePresent: Boolean(reference) });
+    if (blocked) return { verified: false, status: blocked.status, dryRun: true };
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
       throw new Error('A real Paystack secret key is required to verify food payments.');
     }
@@ -268,6 +280,8 @@ export class PaystackPaymentGateway {
   }
 
   async processRefund({ transactionReference, refundReference, amountCents, customerNote, merchantNote }) {
+    const blocked = this.previewBlocked('paystack.process_refund', { referencePresent: Boolean(transactionReference) });
+    if (blocked) return blocked;
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
       throw new Error('A real Paystack secret key is required to submit a refund.');
     }
@@ -325,6 +339,8 @@ export class PaystackPaymentGateway {
   }
 
   async getRefundByReference(refundReference) {
+    const blocked = this.previewBlocked('paystack.get_refund_by_reference', { referencePresent: Boolean(refundReference) });
+    if (blocked) return { found: false, status: blocked.status, dryRun: true };
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
       throw new Error('A real Paystack secret key is required to reconcile a refund.');
     }
