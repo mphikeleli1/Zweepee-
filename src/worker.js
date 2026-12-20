@@ -70,7 +70,7 @@ const GOOGLE_SELECTION_CONTEXT_FIELDS = Object.freeze([
 ]);
 const GOOGLE_SELECTION_BOUND_ACTIONS = new Set([
   'rename file', 'replace file contents', 'delete file', 'share file', 'move file',
-  'archive email', 'move email to Trash', 'send email reply', 'reply to email'
+  'archive email', 'move email to Trash', 'send reply', 'reply to email'
 ]);
 
 function isSelectionBoundGoogleApproval(pending) {
@@ -150,7 +150,8 @@ function sanitizeGoogleSelectionSession(session, now = Date.now()) {
   const driveResultsFresh = isFreshGoogleSelectionRecord(session?.driveFileResults, now);
   const gmailResultsFresh = isFreshGoogleSelectionRecord(session?.gmailInboxResults, now);
 
-  if (session?.driveFileResults && !driveResultsFresh) {
+  if (session?.driveFileResults &&
+      (!driveResultsFresh || !Array.isArray(session.driveFileResults.files) || session.driveFileResults.files.length === 0)) {
     changed = clearGoogleDriveSelectionContext(session) || changed;
   }
   if (session?.driveBrowseDraft && !isFreshGoogleSelectionRecord(session.driveBrowseDraft, now)) {
@@ -170,7 +171,8 @@ function sanitizeGoogleSelectionSession(session, now = Date.now()) {
     }
   }
 
-  if (session?.gmailInboxResults && !gmailResultsFresh) {
+  if (session?.gmailInboxResults &&
+      (!gmailResultsFresh || !Array.isArray(session.gmailInboxResults.messages) || session.gmailInboxResults.messages.length === 0)) {
     changed = clearGoogleGmailSelectionContext(session) || changed;
   }
   if (session?.selectedGmailMessage && !isFreshGoogleSelectionRecord(session.selectedGmailMessage, now)) {
