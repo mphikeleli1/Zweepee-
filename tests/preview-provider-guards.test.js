@@ -27,7 +27,9 @@ test('preview mode blocks flight and check-in provider calls and records dry-run
     const checkin = new CheckinAdapter({
       env,
       apiKey: 'preview-only-key',
+      webhookSecret: 'preview-webhook-secret',
       client: {
+        verifyWebhook: async () => { providerCalls++; return true; },
         registerPassengerForAutoCheckin: async () => { providerCalls++; return { success: true }; },
         getCheckinStatus: async () => { providerCalls++; return { success: true }; }
       }
@@ -38,6 +40,7 @@ test('preview mode blocks flight and check-in provider calls and records dry-run
     const ticket = await flights.issueTicket({ offerId: 'offer-1' });
     const registration = await trip.executeAutoCheckIn({ pnr: 'ABC123', passengerLastName: 'Example' });
     const directRegistration = await checkin.registerPassengerForAutoCheckin({ pnr: 'ABC123', passengerLastName: 'Example' });
+    const webhook = await checkin.receiveBoardingPassWebhook({ pnr: 'ABC123', boardingPassUrl: 'https://example.com/boarding-pass.pdf' });
     const issuer = new FlightIssuer(flights, checkin, { env });
     const issued = await issuer.processAndIssueTicket({ offerId: 'offer-1', passengerDetails: { firstName: 'A', lastName: 'B' }, paymentReference: 'paid-ref', approved: true });
     const checkinWorker = new CheckinWorker({ storedPnrs: new Map() }, checkin, { env });
@@ -45,7 +48,7 @@ test('preview mode blocks flight and check-in provider calls and records dry-run
     const voice = await transcribeVoiceNote({ ...env, AI: { run: async () => { providerCalls++; return { text: 'hello' }; } } }, { url: 'https://api.green-api.com/media/voice.ogg' }, async () => { providerCalls++; throw new Error('must not fetch'); });
 
     assert.equal(providerCalls, 0);
-    for (const result of [search, ticket, registration, directRegistration, issued, batch]) {
+    for (const result of [search, ticket, registration, directRegistration, webhook, issued, batch]) {
       assert.equal(result.status, 'PREVIEW_SIDE_EFFECT_BLOCKED');
       assert.equal(result.dryRun, true);
     }
@@ -54,6 +57,7 @@ test('preview mode blocks flight and check-in provider calls and records dry-run
     assert.equal(logs.some(line => line.includes('[mrai-preview-dry-run]') && line.includes('"action":"checkin.execute_auto_checkin"')), true);
     assert.equal(logs.some(line => line.includes('[mrai-preview-dry-run]') && line.includes('"action":"checkin.register_passenger"')), true);
     assert.equal(logs.some(line => line.includes('[mrai-preview-dry-run]') && line.includes('"action":"checkin.scheduled_batch"')), true);
+    assert.equal(logs.some(line => line.includes('[mrai-preview-dry-run]') && line.includes('"action":"checkin.receive_boarding_pass_webhook"')), true);
     assert.equal(voice.reason, 'PREVIEW_SIDE_EFFECT_BLOCKED');
     assert.equal(voice.dryRun, true);
     assert.equal(logs.some(line => line.includes('[mrai-preview-dry-run]') && line.includes('"action":"voice.download_and_transcribe"')), true);
