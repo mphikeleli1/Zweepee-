@@ -2346,6 +2346,10 @@ test('a generic YES cannot approve a Google write when no exact pending approval
     1,
     'the user receives one safe WhatsApp reply; typing indicators are not additional actions'
   );
+  assert.ok(
+    result.outbound.every(item => item.url.includes('/sendMessage/') || item.url.includes('/sendTyping/')),
+    'a generic YES must not trigger Google or any other external request'
+  );
 });
 
 test('Google intent normalization rejects unsupported operation enums and requires SEARCH query', () => {
