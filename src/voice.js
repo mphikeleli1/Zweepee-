@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from './lib/sideEffectPolicy.js';
 /**
  * Voice notes: download from Green API (allow-listed hosts only) and transcribe with Workers AI Whisper.
  * Returns plain text only. The text then goes through the exact same flow as a typed message.
@@ -64,6 +65,10 @@ async function readAudioBytesLimited(response, maxBytes) {
 }
 
 export async function transcribeVoiceNote(env, audio, fetchImpl = (...a) => fetch(...a)) {
+  if (externalSideEffectsDisabled(env)) {
+    recordPreviewDryRun('voice.download_and_transcribe', { audioUrlPresent: Boolean(audio?.url) });
+    return { ok: false, reason: 'PREVIEW_SIDE_EFFECT_BLOCKED', dryRun: true };
+  }
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   if (!audio?.url || !isAllowedMediaUrl(audio.url, env)) return { ok: false, reason: `audio link host not allowed: ${(() => { try { return new URL(String(audio?.url)).hostname; } catch (_) { return 'unparseable'; } })()}` };
   let bytes;
