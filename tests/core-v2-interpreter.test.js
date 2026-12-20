@@ -524,3 +524,25 @@ test('fails closed when the overall gate deadline expires', async () => {
   assert.equal(result.code, 'GATE_DEADLINE_EXCEEDED');
   assert.equal(result.value, undefined);
 });
+
+
+test('aborts an in-flight model attempt when the ingress abort signal fires', async () => {
+  const gateController = new AbortController();
+  let attemptSignal;
+  const env = { AI: { run: async (_model, _input, options) => {
+    attemptSignal = options.signal;
+    return new Promise(() => {});
+  } } };
+  const pending = interpretInboundMessage(env, 'Find me a job', {}, {
+    gateBudgetMs: 5000,
+    attemptTimeoutMs: 4000,
+    signal: gateController.signal
+  });
+  await Promise.resolve();
+  gateController.abort();
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.expired, true);
+  assert.equal(result.code, 'GATE_DEADLINE_EXCEEDED');
+  assert.equal(attemptSignal.aborted, true);
+});
