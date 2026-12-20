@@ -34,9 +34,9 @@ test('routes every free-form message through JSON-mode models and parses Workers
   };
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, true);
-  assert.equal(calls, 2);
+  assert.equal(calls, 1, 'ordinary grounded intents do not require blanket verification');
   assert.equal(models[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
-  assert.equal(models[1].model, '@cf/zai-org/glm-4.7-flash');
+  assert.equal(models[1], undefined, 'ordinary intent stops after the first valid model');
   assert.equal(models.some(({ model }) => model === '@cf/meta/llama-3.1-8b-instruct'), false);
   assert.equal(models.some(({ model }) => model.includes('deepseek-r1-distill-qwen-32b')), false);
   assert.equal(models[0].responseFormat.type, 'json_schema');
@@ -82,7 +82,7 @@ test('recognises the exact drone specialist pilot request as a new request durin
   const env = { AI: { run: async () => { calls++; return interpretation; } } };
   const result = await interpretInboundMessage(env, message, { activeJourney });
   assert.equal(result.ok, true);
-  assert.equal(calls, 2, 'independent confirmation must still be required');
+  assert.equal(calls, 1, 'ordinary new requests do not require blanket verification');
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
   assert.equal(result.value.tasks[0].entities[0].value, role);
   assert.equal(result.value.tasks[0].entities[0].evidence.start, start);
@@ -123,7 +123,7 @@ test('normalizes omitted active-journey disposition to NEW_REQUEST only when gro
   const env = { AI: { run: async () => { calls++; return modelOutput; } } };
   const result = await interpretInboundMessage(env, message, { activeJourney });
   assert.equal(result.ok, true);
-  assert.equal(calls, 2, 'new request must still receive independent confirmation');
+  assert.equal(calls, 1, 'ordinary new requests do not require blanket verification');
   assert.equal(result.value.journey.disposition, 'NEW_REQUEST');
   assert.equal(result.value.tasks[0].intent, 'FOOD_GROCERY_ORDER');
   assert.equal(result.value.tasks[0].entities[0].value, 'KFC');
@@ -132,6 +132,7 @@ test('normalizes omitted active-journey disposition to NEW_REQUEST only when gro
 test('independent agreement accepts different valid evidence spans for the same grounded intent', async () => {
   const message = 'Find me a job as a drone specialist pilot';
   const first = responseFor(message, {
+    journey: { disposition: 'MIXED', journeyId: 'j-1', questionId: 'q-1', stateVersion: 1 },
     tasks: [{
       taskId: 'primary',
       intent: 'JOB_SEEKING',
@@ -146,6 +147,7 @@ test('independent agreement accepts different valid evidence spans for the same 
     }]
   });
   const second = responseFor(message, {
+    journey: { disposition: 'MIXED', journeyId: 'j-1', questionId: 'q-1', stateVersion: 1 },
     tasks: [{
       taskId: 'verifier',
       intent: 'JOB_SEEKING',
@@ -196,7 +198,7 @@ test('reports schema and entity validation diagnostics without exposing source t
 
 test('fails closed when independent models disagree on the requested capability', async () => {
   const message = 'Please help me with this';
-  const byCall = ['JOB_SEEKING', 'LEGAL_HELP', 'TAX_SARS', 'FOOD_GROCERY_ORDER', 'NSFAS'];
+  const byCall = ['MONEY_PAYMENTS', 'LEGAL_HELP', 'TAX_SARS', 'FOOD_GROCERY_ORDER', 'NSFAS'];
   let calls = 0;
   const env = {
     AI: {
@@ -449,8 +451,9 @@ test('records model response shape without logging response content', async () =
 
 test('reports exact semantic fields that differ between valid independent models', async () => {
   const message = 'Get KFC';
-  const job = responseFor(message);
+  const job = responseFor(message, { journey: { disposition: 'MIXED', journeyId: 'j-2', questionId: 'q-2', stateVersion: 2 } });
   const food = responseFor(message, {
+    journey: { disposition: 'MIXED', journeyId: 'j-2', questionId: 'q-2', stateVersion: 2 },
     tasks: [{
       taskId: 'food',
       intent: 'FOOD_GROCERY_ORDER',
@@ -462,10 +465,58 @@ test('reports exact semantic fields that differ between valid independent models
   });
   let calls = 0;
   const env = { AI: { run: async () => calls++ === 0 ? job : food } };
-  const result = await interpretInboundMessage(env, message);
+  const result = await interpretInboundMessage(env, message, {
+    activeJourney: { journeyId: 'j-2', questionId: 'q-2', stateVersion: 2, answerSchema: { validate: () => true } }
+  });
   assert.equal(result.ok, true);
   const mismatch = result.attempts.find((attempt) => attempt.reason === 'INDEPENDENT_AGREEMENT_MISMATCH');
   assert.ok(mismatch);
   assert.ok(mismatch.details.differingFields.includes('tasks[0].intent'));
   assert.ok(mismatch.details.differingFields.includes('tasks[0].entities(type,value)'));
+});
+
+
+test('normalizes OpenAI-style provider message content before strict validation', async () => {
+  const message = 'Find me a job';
+  const envelope = responseFor(message);
+  const env = { AI: { run: async () => ({ choices: [{ message: { content: JSON.stringify(envelope) } }] }) } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, true);
+  assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
+  assert.equal(result.timings[0].outcome, 'validated');
+});
+
+test('bounds each model attempt and ignores a late provider promise', async () => {
+  const message = 'Find me a job';
+  const envelope = responseFor(message);
+  let resolveLate;
+  let firstSignal;
+  let calls = 0;
+  const env = { AI: { run: async (_model, _input, options) => {
+    calls += 1;
+    if (calls === 1) {
+      firstSignal = options.signal;
+      return new Promise(resolve => { resolveLate = resolve; });
+    }
+    return envelope;
+  } } };
+  const result = await interpretInboundMessage(env, message, {}, { gateBudgetMs: 3000, attemptTimeoutMs: 30 });
+  assert.equal(result.ok, true);
+  assert.equal(calls, 2);
+  assert.equal(firstSignal.aborted, true);
+  assert.equal(result.timings[0].outcome, 'timeout');
+  resolveLate?.(envelope);
+  assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
+});
+
+test('fails closed when the overall gate deadline expires', async () => {
+  const env = { AI: { run: async () => new Promise(() => {}) } };
+  const result = await interpretInboundMessage(env, 'Find me a job', {}, {
+    gateBudgetMs: 1000,
+    attemptTimeoutMs: 1000
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.expired, true);
+  assert.equal(result.code, 'GATE_DEADLINE_EXCEEDED');
+  assert.equal(result.value, undefined);
 });
