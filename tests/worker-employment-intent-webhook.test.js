@@ -2128,6 +2128,9 @@ test('out-of-range Google Drive selection stays gated and never retrieves a file
     assert.match(reply, /file number is not in the latest Drive results|rephrase|understood/i);
     assert.equal(getCalls, 0, 'an invalid index must never retrieve a Drive file');
     assert.equal(listCalls, 0, 'an invalid index must not start a new Drive search');
+    const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+    assert.equal(savedSession.driveFileResults, undefined, 'an out-of-range index invalidates the old list');
+    assert.equal(savedSession.driveManagementDraft, undefined, 'an out-of-range index invalidates its dependent edit/delete draft');
   } finally {
     GoogleWorkspaceOAuth.prototype.getDriveFile = originalGet;
     GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
