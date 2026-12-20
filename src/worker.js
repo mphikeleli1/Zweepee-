@@ -898,7 +898,7 @@ const worker = {
           headers: { 'Content-Type': 'application/json' }
         });
         const body = parsed.value;
-        const engine = new AgentExecutionEngine(env?.DB);
+        const engine = new AgentExecutionEngine(env?.DB, { env });
         const result = await engine.confirmProviderEvidence(body, env.PROVIDER_CALLBACK_SECRET);
         const status = result.success ? 200 : result.status === 'INVALID_CALLBACK_SIGNATURE' ? 401 : 409;
         return new Response(JSON.stringify(result), {
