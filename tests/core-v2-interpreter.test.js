@@ -41,7 +41,7 @@ test('routes every free-form message through JSON-mode models and parses Workers
   assert.equal(models.some(({ model }) => model.includes('deepseek-r1-distill-qwen-32b')), false);
   assert.equal(models[0].responseFormat.type, 'json_schema');
   assert.equal(models[0].responseFormat.json_schema.properties.schemaVersion.enum[0], '2.0');
-  assert.equal(models[1].responseFormat, undefined);
+  assert.equal(models.length, 1, 'only the primary model should run for an ordinary intent');
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
 });
 
