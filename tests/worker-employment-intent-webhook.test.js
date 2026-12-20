@@ -201,6 +201,16 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
+function freshGoogleRecord(value = {}) {
+  const createdAt = Date.now();
+  return { ...value, createdAt, expiresAt: createdAt + 10 * 60 * 1000 };
+}
+
+function expiredGoogleRecord(value = {}) {
+  const createdAt = Date.now() - 20 * 60 * 1000;
+  return { ...value, createdAt, expiresAt: createdAt + 10 * 60 * 1000 };
+}
+
 async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
@@ -2072,7 +2082,7 @@ test('numbered Drive selection uses stored results and never starts a new search
       initialState: completedState(),
       googleEnabled: true,
       initialSession: {
-        driveFileResults: { email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] }
+        driveFileResults: freshGoogleRecord({ email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] })
       },
       aiResults: [{
         language: 'en',
@@ -2104,7 +2114,7 @@ test('out-of-range Google Drive selection stays gated and never retrieves a file
       initialState: completedState(),
       googleEnabled: true,
       initialSession: {
-        driveFileResults: { email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] }
+        driveFileResults: freshGoogleRecord({ email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] })
       },
       aiResults: [{
         language: 'en',
@@ -2122,6 +2132,188 @@ test('out-of-range Google Drive selection stays gated and never retrieves a file
     GoogleWorkspaceOAuth.prototype.getDriveFile = originalGet;
     GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
   }
+});
+
+test('expired Google selections cannot replay into Drive edit/delete or Gmail send/delete actions', async () => {
+  const originals = {
+    getDriveFile: GoogleWorkspaceOAuth.prototype.getDriveFile,
+    getGmailMessage: GoogleWorkspaceOAuth.prototype.getGmailMessage,
+    prepare: ExecutionService.prototype.prepare,
+    approveAndExecute: ExecutionService.prototype.approveAndExecute
+  };
+  let driveReads = 0;
+  let gmailReads = 0;
+  let prepareCalls = 0;
+  let approvalCalls = 0;
+  GoogleWorkspaceOAuth.prototype.getDriveFile = async () => { driveReads += 1; return { name: 'Unexpected file' }; };
+  GoogleWorkspaceOAuth.prototype.getGmailMessage = async () => { gmailReads += 1; return { id: 'unexpected-mail' }; };
+  ExecutionService.prototype.prepare = async () => { prepareCalls += 1; return { id: 'unexpected-execution', previewVersion: 1 }; };
+  ExecutionService.prototype.approveAndExecute = async () => { approvalCalls += 1; return { state: 'SUCCEEDED' }; };
+  const scenarios = [
+    { service: 'Google Drive', action: 'rename file', kind: 'drive' },
+    { service: 'Google Drive', action: 'replace file contents', kind: 'drive' },
+    { service: 'Google Drive', action: 'delete file', kind: 'drive' },
+    { service: 'Gmail', action: 'send email reply', kind: 'gmail' },
+    { service: 'Gmail', action: 'move email to Trash', kind: 'gmail' }
+  ];
+  try {
+    for (const [index, scenario] of scenarios.entries()) {
+      const expired = Date.now() - 10 * 60 * 1000;
+      const initialSession = {
+        pendingUniversalExecution: {
+          id: `stale-google-action-${index}`,
+          previewVersion: 1,
+          service: scenario.service,
+          action: scenario.action,
+          selectionExpiresAt: expired
+        }
+      };
+      if (scenario.kind === 'drive') {
+        initialSession.driveFileResults = expiredGoogleRecord({
+          email: 'connected@example.com',
+          files: [{ id: 'old-file', name: 'Old contract', mimeType: 'text/plain' }]
+        });
+        initialSession.driveManagementDraft = expiredGoogleRecord({
+          mode: scenario.action === 'delete file' ? 'delete' : 'edit',
+          step: 'select',
+          accountEmail: 'connected@example.com',
+          file: { id: 'old-file', name: 'Old contract', mimeType: 'text/plain' }
+        });
+      } else {
+        initialSession.gmailInboxResults = expiredGoogleRecord({
+          email: 'connected@example.com',
+          messages: [{ id: 'old-mail', subject: 'Old invoice' }]
+        });
+        initialSession.selectedGmailMessage = expiredGoogleRecord({
+          id: 'old-mail', email: 'connected@example.com', subject: 'Old invoice',
+          senderAddress: 'supplier@example.com', threadId: 'old-thread',
+          rfc822MessageId: '<old-message@example.com>'
+        });
+        initialSession.universalEmailDraft = expiredGoogleRecord({
+          mode: 'reply', step: 'body', messageId: 'old-mail', threadId: 'old-thread'
+        });
+      }
+      const result = await sendWhatsAppMessage({
+        text: 'YES',
+        initialState: completedState(),
+        initialSession,
+        googleEnabled: true,
+        aiResults: [noTask]
+      });
+      const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+      assert.equal(savedSession.pendingUniversalExecution, undefined, `${scenario.action} approval derived from an expired selection is invalidated`);
+      assert.equal(savedSession.driveFileResults, undefined, 'expired Drive result lists are cleared');
+      assert.equal(savedSession.driveManagementDraft, undefined, 'expired Drive edit/delete drafts are cleared');
+      assert.equal(savedSession.gmailInboxResults, undefined, 'expired Gmail result lists are cleared');
+      assert.equal(savedSession.selectedGmailMessage, undefined, 'expired Gmail message selections are cleared');
+      assert.equal(savedSession.universalEmailDraft, undefined, 'expired Gmail reply drafts are cleared');
+    }
+    assert.equal(driveReads, 0, 'expired Drive selections never open a file');
+    assert.equal(gmailReads, 0, 'expired Gmail selections never open a message');
+    assert.equal(prepareCalls, 0, 'expired selections never prepare a new write, edit, delete or send action');
+    assert.equal(approvalCalls, 0, 'expired selections cannot execute an old approval');
+  } finally {
+    GoogleWorkspaceOAuth.prototype.getDriveFile = originals.getDriveFile;
+    GoogleWorkspaceOAuth.prototype.getGmailMessage = originals.getGmailMessage;
+    ExecutionService.prototype.prepare = originals.prepare;
+    ExecutionService.prototype.approveAndExecute = originals.approveAndExecute;
+  }
+});
+
+test('switching journeys invalidates active Google selections instead of parking them', async () => {
+  const now = Date.now();
+  const result = await sendWhatsAppMessage({
+    text: 'Check my Google account',
+    initialState: completedState(),
+    googleEnabled: true,
+    initialSession: {
+      driveFileResults: freshGoogleRecord({
+        email: 'connected@example.com',
+        files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }]
+      }),
+      driveManagementDraft: freshGoogleRecord({
+        mode: 'delete', step: 'select', accountEmail: 'connected@example.com'
+      }),
+      gmailInboxResults: freshGoogleRecord({
+        email: 'connected@example.com',
+        messages: [{ id: 'mail-1', subject: 'Invoice' }]
+      }),
+      selectedGmailMessage: freshGoogleRecord({
+        id: 'mail-1', email: 'connected@example.com', subject: 'Invoice',
+        senderAddress: 'supplier@example.com', threadId: 'thread-1'
+      }),
+      universalEmailDraft: freshGoogleRecord({
+        mode: 'reply', step: 'body', messageId: 'mail-1', threadId: 'thread-1'
+      }),
+      pendingUniversalExecution: {
+        id: 'pending-old-drive-delete', previewVersion: 1,
+        service: 'Google Drive', action: 'delete file',
+        selectionExpiresAt: now + 10 * 60 * 1000
+      }
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [task('GOOGLE_ACCOUNT_STATUS', 'Check my Google account', 'check Google account')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  for (const field of [
+    'driveFileResults', 'driveManagementDraft', 'gmailInboxResults',
+    'selectedGmailMessage', 'universalEmailDraft', 'pendingUniversalExecution'
+  ]) {
+    assert.equal(savedSession[field], undefined, `${field} is invalidated when switching journeys`);
+  }
+  assert.equal(
+    (savedSession.parkedSessionJourneys || []).some(parked =>
+      ['driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'gmailInboxResults', 'selectedGmailMessage', 'universalEmailDraft']
+        .some(field => Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) ||
+      (parked.fields?.pendingUniversalExecution?.service &&
+        /google|gmail/i.test(parked.fields.pendingUniversalExecution.service))
+    ),
+    false,
+    'Google selections and selection-bound approvals must never be stored in a parked journey'
+  );
+});
+
+test('resuming a previously parked journey cannot restore old Google selections', async () => {
+  const now = Date.now();
+  const parkedFields = {
+    driveFileResults: freshGoogleRecord({ email: 'connected@example.com', files: [{ id: 'old-file', name: 'Old contract' }] }),
+    driveManagementDraft: freshGoogleRecord({ mode: 'delete', step: 'select', accountEmail: 'connected@example.com' }),
+    gmailInboxResults: freshGoogleRecord({ email: 'connected@example.com', messages: [{ id: 'old-mail', subject: 'Old invoice' }] }),
+    selectedGmailMessage: freshGoogleRecord({ id: 'old-mail', email: 'connected@example.com', subject: 'Old invoice' }),
+    universalEmailDraft: freshGoogleRecord({ mode: 'reply', step: 'body', messageId: 'old-mail', threadId: 'old-thread' }),
+    pendingUniversalExecution: {
+      id: 'parked-old-drive-delete', previewVersion: 1,
+      service: 'Google Drive', action: 'delete file', selectionExpiresAt: now + 10 * 60 * 1000
+    }
+  };
+  const result = await sendWhatsAppMessage({
+    text: 'Resume task 1',
+    initialState: completedState(),
+    initialSession: {
+      parkedSessionJourneys: [{
+        fields: parkedFields,
+        pausedAt: now,
+        taskSummary: 'Old Google selection journey'
+      }]
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [task('RESUME_SAVED_TASK', 'Resume task 1', 'resume saved task')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.driveFileResults, undefined);
+  assert.equal(savedSession.driveManagementDraft, undefined);
+  assert.equal(savedSession.gmailInboxResults, undefined);
+  assert.equal(savedSession.selectedGmailMessage, undefined);
+  assert.equal(savedSession.universalEmailDraft, undefined);
+  assert.equal(savedSession.pendingUniversalExecution, undefined);
 });
 
 test('a generic YES cannot approve a Google write when no exact pending approval exists', async () => {
@@ -2470,6 +2662,9 @@ test('grounded structured Google Drive LIST intent calls the Drive client throug
     });
     assert.equal(result.response.status, 200);
     assert.equal(listCalls, 1, 'a grounded structured task must invoke the Drive list handler once');
+    const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+    assert.ok(savedSession.driveFileResults.createdAt > 0, 'new Drive results receive a creation timestamp');
+    assert.ok(savedSession.driveFileResults.expiresAt > Date.now(), 'new Drive results receive a bounded future expiry');
     const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
     assert.match(reply, /Client contract/);
   } finally {
@@ -2503,6 +2698,9 @@ test('grounded Google Gmail LIST intent calls the Gmail client through the webho
     });
     assert.equal(result.response.status, 200);
     assert.equal(listCalls, 1);
+    const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+    assert.ok(savedSession.gmailInboxResults.createdAt > 0, 'new Gmail results receive a creation timestamp');
+    assert.ok(savedSession.gmailInboxResults.expiresAt > Date.now(), 'new Gmail results receive a bounded future expiry');
     const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
     assert.match(reply, /Invoice/);
   } finally {
