@@ -97,3 +97,34 @@ test('Green-API send preserves message ID when Content-Length is an ordinary dec
   assert.equal(result.success, true);
   assert.equal(result.messageId, 'provider-message-content-length');
 });
+
+
+test('preview mode blocks outbound WhatsApp delivery and records a dry-run event', async () => {
+  let providerCalls = 0;
+  const originalInfo = console.info;
+  const logs = [];
+  console.info = (...args) => logs.push(args.join(' '));
+  try {
+    const adapter = new WhatsAppTransportAdapter('GREEN_API', {
+      ...env,
+      DISABLE_EXTERNAL_SIDE_EFFECTS: 'true'
+    }, async () => {
+      providerCalls++;
+      return responseWithBody(JSON.stringify({ idMessage: 'must-not-exist' }));
+    });
+
+    const result = await adapter.sendMessage('27820000000', 'preview only');
+
+    assert.equal(providerCalls, 0);
+    assert.equal(result.status, 'PREVIEW_SIDE_EFFECT_BLOCKED');
+    assert.equal(result.dryRun, true);
+    assert.equal(result.action, 'whatsapp.send_message');
+    assert.equal(logs.some((line) =>
+      line.includes('[mrai-preview-dry-run]') &&
+      line.includes('"action":"whatsapp.send_message"') &&
+      line.includes('"outcome":"DRY_RUN"')
+    ), true);
+  } finally {
+    console.info = originalInfo;
+  }
+});
