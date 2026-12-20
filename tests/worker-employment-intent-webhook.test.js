@@ -791,7 +791,7 @@ test('job requests are not routed by a job phrase recogniser', async () => {
   assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /could not reliably understand|clarify/i);
+  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
 });
 
 test('an incomplete AI task is clarified before any service handler runs', async () => {
@@ -1431,9 +1431,9 @@ test('low-confidence OTHER cannot hijack an active employment interview', async 
   assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.ok(result.aiCalls >= 1, 'a new free-form request during an active journey must still pass through the universal AI gate');
   assert.equal(result.outbound.length, 2, 'a failed classification may send one typing indicator and one safe clarification only');
-  assert.match(result.outbound[0].url, /\/sendTyping\/$/, 'typing indicator is sent before the safe clarification');
-  assert.match(result.outbound[1].url, /\/sendMessage\/$/, 'the only user-facing outbound message is the safe clarification');
-  assert.ok(result.outbound.every(item => /\/(?:sendMessage|sendTyping)\/$/.test(item.url)),
+  assert.match(result.outbound[0].url, /\/sendTyping\/[^/]+$/, 'typing indicator is sent before the safe clarification');
+  assert.match(result.outbound[1].url, /\/sendMessage\/[^/]+$/, 'the only user-facing outbound message is the safe clarification');
+  assert.ok(result.outbound.every(item => /\/(?:sendMessage|sendTyping)\/[^/]+$/.test(item.url)),
     'a failed classification must not trigger any other fetch-based external request');
   assert.doesNotMatch(reply, /drone specialist pilot|job seeker profile/i);
 });
@@ -2353,10 +2353,10 @@ test('a generic YES cannot approve a Google write when no exact pending approval
     'the user receives exactly one safe WhatsApp reply'
   );
   assert.equal(result.outbound.length, 2, 'only one typing indicator and one safe reply may be sent');
-  assert.match(result.outbound[0].url, /\/sendTyping\/$/, 'the first outbound fetch must be the typing indicator');
-  assert.match(result.outbound[1].url, /\/sendMessage\/$/, 'the second outbound fetch must be the safe reply');
+  assert.match(result.outbound[0].url, /\/sendTyping\/[^/]+$/, 'the first outbound fetch must be the typing indicator');
+  assert.match(result.outbound[1].url, /\/sendMessage\/[^/]+$/, 'the second outbound fetch must be the safe reply');
   assert.ok(
-    result.outbound.every(item => /\/(?:sendMessage|sendTyping)\/$/.test(item.url)),
+    result.outbound.every(item => /\/(?:sendMessage|sendTyping)\/[^/]+$/.test(item.url)),
     'a generic YES must not trigger any other fetch-based external request'
   );
 });
