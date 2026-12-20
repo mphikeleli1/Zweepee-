@@ -1677,6 +1677,7 @@ const worker = {
               request.signal?.removeEventListener?.('abort', abortGateOnRequest);
             }
           } else {
+            request.signal?.removeEventListener?.('abort', abortGateOnRequest);
             frontDoorAiFailure = 'AI binding not configured';
           }
           const modelTimings = Array.isArray(frontDoorInterpretation?.timings)
