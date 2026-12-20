@@ -1665,12 +1665,16 @@ const worker = {
         const storedSelectionIndex = /^\d{1,2}$/.test(incomingForIntent)
           ? Number(incomingForIntent) - 1
           : -1;
-        const isStoredDriveSelection = storedSelectionIndex >= 0 &&
-          Array.isArray(savedWhatsAppSession?.driveFileResults?.files) &&
-          storedSelectionIndex < savedWhatsAppSession.driveFileResults.files.length;
-        const isStoredGmailSelection = storedSelectionIndex >= 0 &&
-          Array.isArray(savedWhatsAppSession?.gmailInboxResults?.messages) &&
-          storedSelectionIndex < savedWhatsAppSession.gmailInboxResults.messages.length;
+        const storedDriveFile = storedSelectionIndex >= 0
+          ? savedWhatsAppSession?.driveFileResults?.files?.[storedSelectionIndex]
+          : null;
+        const storedGmailMessage = storedSelectionIndex >= 0
+          ? savedWhatsAppSession?.gmailInboxResults?.messages?.[storedSelectionIndex]
+          : null;
+        const isStoredDriveSelection = !!storedDriveFile &&
+          typeof storedDriveFile.id === 'string' && storedDriveFile.id.trim().length > 0;
+        const isStoredGmailSelection = !!storedGmailMessage &&
+          typeof storedGmailMessage.id === 'string' && storedGmailMessage.id.trim().length > 0;
         const isStoredGoogleSelection = !buttonPayload && !locationObj &&
           (isStoredDriveSelection || isStoredGmailSelection);
 
