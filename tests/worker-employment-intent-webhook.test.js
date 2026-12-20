@@ -578,9 +578,9 @@ test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot ex
   assert.equal(savedSession.pendingExecution, undefined);
   assert.equal(savedSession.pendingApproval, undefined);
 
-  assert.doesNotMatch(reply, /\\b(?:completed|submitted|lodged|filed|approved|resolved)\\b/i,
+  assert.doesNotMatch(reply, /\b(?:completed|submitted|lodged|filed|approved|resolved)\b/i,
     'the Worker must not claim a legal matter or application was completed or submitted');
-  assert.doesNotMatch(reply, /\\b(?:we have filed|we submitted|your case is resolved|your claim is approved)\\b/i);
+  assert.doesNotMatch(reply, /\b(?:we have filed|we submitted|your case is resolved|your claim is approved)\b/i);
 });
 
 test('a vague legal request enters durable destination clarification instead of the generic referral screen', async () => {
