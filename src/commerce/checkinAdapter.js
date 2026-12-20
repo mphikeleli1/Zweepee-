@@ -47,6 +47,7 @@ export class CheckinAdapter {
   }
 
   async receiveBoardingPassWebhook(payload = {}, verification = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('checkin.receive_boarding_pass_webhook', { pnrPresent: Boolean(payload.pnr) });
     if (!this.webhookSecret || !this.client || typeof this.client.verifyWebhook !== 'function') {
       return { success: false, executed: false, code: 'WEBHOOK_VERIFICATION_NOT_CONFIGURED', error: 'Boarding-pass webhook authenticity cannot be verified.' };
     }
