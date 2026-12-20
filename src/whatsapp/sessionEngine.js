@@ -2583,8 +2583,33 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, trustedInternalDispatch = false) {
     const rawInboundText = String(incomingText || '').trim();
+    // A numeric choice is a deterministic continuation only when it points to
+    // exactly one item in this sender's saved, current Google result list.
+    // A one-shot quote dispatch is trusted only for the internal recursion that
+    // immediately follows an AI-validated answer to the saved business question.
+    const needsSelectionState = /^\\d{1,2}$/.test(rawInboundText);
+    const dispatchState = (needsSelectionState || trustedInternalDispatch)
+      ? await this.getSession(waId) : null;
+    const selectionIndex = needsSelectionState ? Number(rawInboundText) - 1 : -1;
+    const driveSelectionExpected = (!dispatchState?.driveManagementDraft || dispatchState.driveManagementDraft.step === 'select') &&
+      !dispatchState?.driveBrowseDraft && !dispatchState?.selectedGmailMessage && !dispatchState?.universalEmailDraft;
+    const gmailSelectionExpected = !dispatchState?.driveManagementDraft && !dispatchState?.driveBrowseDraft &&
+      !dispatchState?.selectedGmailMessage && !dispatchState?.universalEmailDraft;
+    const hasDriveSelectionList = driveSelectionExpected && Array.isArray(dispatchState?.driveFileResults?.files) &&
+      dispatchState.driveFileResults.files.length > 0;
+    const hasGmailSelectionList = gmailSelectionExpected && Array.isArray(dispatchState?.gmailInboxResults?.messages) &&
+      dispatchState.gmailInboxResults.messages.length > 0;
+    const selectedDriveFile = selectionIndex >= 0 ? dispatchState?.driveFileResults?.files?.[selectionIndex] : null;
+    const selectedGmailMessage = selectionIndex >= 0 ? dispatchState?.gmailInboxResults?.messages?.[selectionIndex] : null;
+    const googleSelectionSourceCount = Number(hasDriveSelectionList) + Number(hasGmailSelectionList);
+    const isStoredGoogleSelection = !buttonPayload && !locationObj && googleSelectionSourceCount === 1 &&
+      ((hasDriveSelectionList && typeof selectedDriveFile?.id === 'string' && selectedDriveFile.id.trim()) ||
+       (hasGmailSelectionList && typeof selectedGmailMessage?.id === 'string' && selectedGmailMessage.id.trim()));
+    const trustedQuoteDispatch = trustedInternalDispatch === true &&
+      ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(dispatchState?.orchestrationDispatch?.dispatch) &&
+      dispatchState.orchestrationDispatch.evidence === rawInboundText;
     // Mandatory AI gate: free-form text cannot enter the legacy Rule Book below
     // unless the Worker supplied a validated Core envelope for this exact text.
     const aiEnvelope = this._lastAiInterpretation?.text === rawInboundText
@@ -2593,7 +2618,8 @@ export class WhatsAppSessionEngine {
     const validAiEnvelope = aiEnvelope?.ok === true &&
       aiEnvelope.interpretation && typeof aiEnvelope.interpretation === 'object' &&
       Array.isArray(aiEnvelope.interpretation.tasks);
-    if (this.aiGateEnabled && rawInboundText && !buttonPayload && !locationObj && !validAiEnvelope) {
+    if (this.aiGateEnabled && rawInboundText && !buttonPayload && !locationObj && !validAiEnvelope &&
+        !isStoredGoogleSelection && !trustedQuoteDispatch) {
       return {
         text: "I’m sorry, I couldn’t safely understand that request just now. Please rephrase it or try again shortly. Your saved progress has not been changed."
       };
@@ -2716,7 +2742,7 @@ export class WhatsAppSessionEngine {
     const hasHelpRequest = activeJourneyResponse.is_help_request === true;
     const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
       (gateInterpretation?.interpretation?.tasks || []).length === 0;
-    if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
+    if (!buttonPayload && !isStoredGoogleSelection && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
         !isGroundedNewTask && !isAnswerToCurrentStep) {
       const clarification = String(gateInterpretation.interpretation.clarifying_question || '').trim();
       return { text: hasHelpRequest
@@ -4172,7 +4198,7 @@ export class WhatsAppSessionEngine {
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
+        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null, true);
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
