@@ -555,7 +555,7 @@ test('South African everyday intents map to capabilities and use only the verifi
     { label: 'accommodation booking', message: 'Find accommodation in Durban', intent: 'TRAVEL_BOOKING', entities: [['destination', 'Durban']], capability: 'travel.booking', calls: 2 },
     { label: 'bus tickets', message: 'Find me a bus ticket from Johannesburg to Durban', intent: 'TRAVEL_BOOKING', entities: [['origin', 'Johannesburg'], ['destination', 'Durban']], capability: 'travel.booking', calls: 2 },
     { label: 'flights', message: 'Find flights from Johannesburg to Cape Town', intent: 'TRAVEL_BOOKING', entities: [['origin', 'Johannesburg'], ['destination', 'Cape Town']], capability: 'travel.booking', calls: 2 },
-    { label: 'email reading', message: 'Check my inbox', intent: 'GOOGLE_GMAIL_READ', entities: [['operation', 'Check']], capability: 'productivity.work_assistant', calls: 1 },
+    { label: 'email reading', message: 'Show my inbox', intent: 'GOOGLE_GMAIL_READ', entities: [['operation', 'Show']], capability: 'productivity.work_assistant', calls: 1 },
     { label: 'NSFAS', message: 'Check my NSFAS funding status', intent: 'NSFAS', entities: [['service', 'funding status']], capability: 'services.sa_administration', calls: 2 },
     { label: 'SASSA', message: 'Check my SASSA grant status', intent: 'SASSA', entities: [['service', 'grant status']], capability: 'services.sa_administration', calls: 2 },
     { label: 'municipal services', message: 'Help me with my municipal account', intent: 'GOV_APPLICATION', entities: [['destination', 'municipal account']], capability: 'services.sa_administration', calls: 2 },
