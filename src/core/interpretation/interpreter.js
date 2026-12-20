@@ -445,6 +445,17 @@ export async function interpretInboundMessage(env, message, context = {}, option
         ? { response_format: { type: 'json_schema', json_schema: CORE_INTERPRETATION_JSON_SCHEMA } }
         : {})
     }, { signal: controller.signal }));
+    let parentAbortHandler;
+    const abortPromise = parentSignal ? new Promise((resolve) => {
+      if (parentSignal.aborted) resolve({ __gateAbort: true });
+      else {
+        parentAbortHandler = () => {
+          controller.abort();
+          resolve({ __gateAbort: true });
+        };
+        parentSignal.addEventListener?.('abort', parentAbortHandler, { once: true });
+      }
+    }) : null;
     const timeoutPromise = new Promise((resolve) => {
       timeoutId = setTimeout(() => {
         timedOut = true;
@@ -459,9 +470,17 @@ export async function interpretInboundMessage(env, message, context = {}, option
 
     let raw;
     try {
-      const raced = await Promise.race([runPromise, timeoutPromise]);
+      const raced = await Promise.race(abortPromise
+        ? [runPromise, timeoutPromise, abortPromise]
+        : [runPromise, timeoutPromise]);
       clearTimeout(timeoutId);
-      if (timedOut || raced?.__gateTimeout || expired || parentSignal?.aborted || remainingMs() <= 0) {
+      parentSignal?.removeEventListener?.('abort', parentAbortHandler);
+      if (raced?.__gateAbort || parentSignal?.aborted) {
+        markExpired();
+        controller.abort();
+        return { ok: false, code: 'GATE_DEADLINE_EXCEEDED', expired: true };
+      }
+      if (timedOut || raced?.__gateTimeout || expired || remainingMs() <= 0) {
         controller.abort();
         markExpiredIfGateDeadline();
         const reason = remainingMs() <= 0 ? 'GATE_DEADLINE_EXCEEDED' : 'MODEL_ATTEMPT_TIMEOUT';
@@ -476,6 +495,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
       raw = raced;
     } catch (error) {
       clearTimeout(timeoutId);
+      parentSignal?.removeEventListener?.('abort', parentAbortHandler);
       if (expired || parentSignal?.aborted || remainingMs() <= 0) {
         markExpired();
         return { ok: false, code: 'GATE_DEADLINE_EXCEEDED', expired: true };
