@@ -2597,7 +2597,7 @@ export class WhatsAppSessionEngine {
     // immediately follows an AI-validated answer to the saved business question.
     const needsSelectionState = /^[0-9]{1,2}$/.test(rawInboundText);
     const isPortalContinuationCommand = /^(?:submit|cancel|status)[.! ]*$/i.test(rawInboundText) ||
-      /^(?:i\\s+)?submitted\\s*:\\s*[^\\r\\n]{1,200}$/i.test(rawInboundText);
+      /^(?:i\s+)?submitted\s*:\s*[^\r\n]{1,200}$/i.test(rawInboundText);
     const dispatchState = (needsSelectionState ||
       internalDispatchToken === TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH ||
       isPortalContinuationCommand)
@@ -2630,7 +2630,7 @@ export class WhatsAppSessionEngine {
       portalControl === 'cancel' ||
       portalControl === 'status' ||
       (pendingPortalExecution.status === 'AWAITING_USER_PORTAL' &&
-        /^(?:i\\s+)?submitted\\s*:\\s*[^\\r\\n]{1,200}$/i.test(rawInboundText))
+        /^(?:i\s+)?submitted\s*:\s*[^\r\n]{1,200}$/i.test(rawInboundText))
     );
     // Mandatory AI gate: free-form text cannot enter the legacy Rule Book below
     // unless the Worker supplied a validated Core envelope for this exact text.
