@@ -1922,7 +1922,19 @@ const worker = {
           isStoredGoogleSelection = false;
         }
 
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
+        const pendingAgentExecution = savedWhatsAppSession?.pendingAgentExecution;
+        const normalizedSubmissionControl = incomingForIntent.toLowerCase().replace(/[.! ]+$/g, '');
+        const isStateBoundSubmissionControl = !!pendingAgentExecution?.executionId && (
+          (normalizedSubmissionControl === 'submit' &&
+            typeof pendingAgentExecution.payloadHash === 'string' && pendingAgentExecution.payloadHash.length > 0) ||
+          normalizedSubmissionControl === 'cancel' ||
+          normalizedSubmissionControl === 'status' ||
+          (pendingAgentExecution.status === 'AWAITING_USER_PORTAL' &&
+            /^(?:i\\s+)?submitted\\s*:\\s*[^\\r\\n]{1,200}$/i.test(incomingForIntent))
+        );
+
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 &&
+            !isStoredGoogleSelection && !isStateBoundSubmissionControl) {
           const intentStartedAt = Date.now();
           const gateController = new AbortController();
           const abortGateOnRequest = () => gateController.abort();
