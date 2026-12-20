@@ -95,6 +95,7 @@ test('preview Browser Run is disabled before an external browser session can be 
     }
   });
   assert.equal(bridge.isConfigured(), false);
+  await bridge.discover({ query: 'test restaurant', area: 'Sandton' });
   assert.equal(acquired, 0);
 });
 
