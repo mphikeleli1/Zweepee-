@@ -1652,21 +1652,41 @@ const worker = {
 
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
           const intentStartedAt = Date.now();
+          const gateController = new AbortController();
+          const abortGateOnRequest = () => gateController.abort();
+          if (request.signal?.aborted) gateController.abort();
+          else request.signal?.addEventListener?.('abort', abortGateOnRequest, { once: true });
           if (env?.AI) {
             try {
               frontDoorInterpretation = await classifyMessage(env, incomingForIntent, {
                 activeJourney: activeJourneyContext,
-                activeJourneys: activeJourneyContexts
+                activeJourneys: activeJourneyContexts,
+                gateBudgetMs: 18000,
+                attemptTimeoutMs: 5500,
+                signal: gateController.signal
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
-              if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
+              if (!frontDoorInterpretation?.ok || frontDoorInterpretation?.expired === true) {
+                frontDoorAiFailure = frontDoorInterpretation?.reason ||
+                  frontDoorInterpretation?.code ||
+                  (frontDoorInterpretation?.expired ? 'GATE_DEADLINE_EXCEEDED' : 'AI intent classification unavailable');
+              }
             } catch (error) {
               frontDoorAiFailure = error?.message || 'AI intent classification failed';
+            } finally {
+              request.signal?.removeEventListener?.('abort', abortGateOnRequest);
             }
           } else {
             frontDoorAiFailure = 'AI binding not configured';
           }
-          console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
+          const modelTimings = Array.isArray(frontDoorInterpretation?.timings)
+            ? frontDoorInterpretation.timings : [];
+          for (const timing of modelTimings) {
+            console.log(`[whatsapp-timing] stage=intent-model provider=${providerType} model=${String(timing.model || 'unknown').slice(0, 100)} duration_ms=${Number.isFinite(timing.durationMs) ? timing.durationMs : 0} outcome=${timing.outcome || 'unknown'} reason=${timing.reason || 'none'}`);
+          }
+          const modelMs = modelTimings.reduce((total, timing) =>
+            total + (Number.isFinite(timing.durationMs) ? timing.durationMs : 0), 0);
+          console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${modelTimings.length ? modelMs : (Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na')} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok && !frontDoorInterpretation?.expired ? 'ok' : 'failed'} expired=${frontDoorInterpretation?.expired === true}`);
         }
         const frontDoorRawTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks
