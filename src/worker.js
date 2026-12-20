@@ -70,7 +70,7 @@ const GOOGLE_SELECTION_CONTEXT_FIELDS = Object.freeze([
 ]);
 const GOOGLE_SELECTION_BOUND_ACTIONS = new Set([
   'rename file', 'replace file contents', 'delete file', 'share file', 'move file',
-  'archive email', 'move email to Trash', 'send reply', 'reply to email'
+  'archive email', 'move email to trash', 'send reply', 'reply to email'
 ]);
 
 function isSelectionBoundGoogleApproval(pending) {
