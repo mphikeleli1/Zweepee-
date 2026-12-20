@@ -1970,7 +1970,7 @@ const worker = {
           await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
           savedWhatsAppSession.parkedJobOnboarding = false;
           savedWhatsAppSession.jobOnboardingActive = true;
-          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          await persistSessionSnapshot(sessionEngine, sender, savedWhatsAppSession);
           await transportAdapter.sendMessage(sender, { text: getWorkHistoryInterviewQuestion(savedEmploymentState) });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'work-history-interview-resume', status: 'RESTORED'
@@ -2063,7 +2063,16 @@ const worker = {
           const fields = {};
           for (const field of interruptibleFields) {
             if (hasActiveSessionField(savedWhatsAppSession, field)) {
-              fields[field] = savedWhatsAppSession[field];
+              const value = savedWhatsAppSession[field];
+              const isSelectionBoundApproval = field === 'pendingUniversalExecution' &&
+                isSelectionBoundGoogleApproval(value);
+              // Google result lists and selection-dependent drafts are invalidated,
+              // never parked for a later replay. A pending action derived from one
+              // of those selections is invalidated with it; unrelated approvals
+              // retain their existing action-specific checkpoint behaviour.
+              if (!GOOGLE_SELECTION_CONTEXT_FIELDS.includes(field) && !isSelectionBoundApproval) {
+                fields[field] = value;
+              }
               delete savedWhatsAppSession[field];
             }
           }
@@ -3553,6 +3562,17 @@ const worker = {
         const sessionStartedAt = Date.now();
         let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
         console.log(`[whatsapp-timing] stage=session provider=${providerType} duration_ms=${Date.now() - sessionStartedAt}`);
+        // Lists created by the session engine receive their short-lived expiry
+        // metadata here, after the existing handler has persisted the result.
+        try {
+          const sessionAfterMessage = await sessionEngine.getSession(sender);
+          if (stampNewGoogleSelectionState(sessionAfterMessage)) {
+            await sessionEngine.saveSession(sender, sessionAfterMessage);
+          }
+        } catch (error) {
+          console.error('[google-selection] could not persist selection expiry metadata:', error?.message || 'unknown error');
+          screenResponse = { text: 'I could not safely save those Google results. Please ask me to search again; no Google change was made.' };
+        }
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
           console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
