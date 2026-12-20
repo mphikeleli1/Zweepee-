@@ -1395,7 +1395,9 @@ test('low-confidence OTHER cannot start job seeking without an active journey', 
   });
   assert.deepEqual(result.savedState, original);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
+  assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
+  assert.ok(result.aiCalls >= 1, 'ordinary free-form job requests must still pass through the universal AI gate');
+  assert.equal(result.outbound.length, 1, 'a failed classification must produce no external side effects');
   assert.doesNotMatch(reply, /what kind of work are you looking for/i);
 });
 
@@ -1414,7 +1416,9 @@ test('low-confidence OTHER cannot hijack an active employment interview', async 
   });
   assert.deepEqual(result.savedState, original, 'the active interview question and all answers must remain unchanged');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
+  assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
+  assert.ok(result.aiCalls >= 1, 'a new free-form request during an active journey must still pass through the universal AI gate');
+  assert.equal(result.outbound.length, 1, 'a failed classification must not execute an external action');
   assert.doesNotMatch(reply, /drone specialist pilot|job seeker profile/i);
 });
 
@@ -2085,6 +2089,67 @@ test('numbered Drive selection uses stored results and never starts a new search
     GoogleWorkspaceOAuth.prototype.getDriveFile = originalGet;
     GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
   }
+});
+
+test('out-of-range Google Drive selection stays gated and never retrieves a file', async () => {
+  const originalGet = GoogleWorkspaceOAuth.prototype.getDriveFile;
+  const originalList = GoogleWorkspaceOAuth.prototype.listDriveFiles;
+  let getCalls = 0;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.getDriveFile = async () => { getCalls += 1; return { name: 'Unexpected file' }; };
+  GoogleWorkspaceOAuth.prototype.listDriveFiles = async () => { listCalls += 1; return { files: [] }; };
+  try {
+    const result = await sendWhatsAppMessage({
+      text: '2',
+      initialState: completedState(),
+      googleEnabled: true,
+      initialSession: {
+        driveFileResults: { email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] }
+      },
+      aiResults: [{
+        language: 'en',
+        tasks: [{ intent: 'OTHER', summary: 'Unresolved selection', evidence: '2', entities: {}, missing: [], confidence: 0.2 }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.ok(result.aiCalls >= 1, 'an index not present in the saved results must not receive the selection exemption');
+    assert.match(reply, /file number is not in the latest Drive results|rephrase|understood/i);
+    assert.equal(getCalls, 0, 'an invalid index must never retrieve a Drive file');
+    assert.equal(listCalls, 0, 'an invalid index must not start a new Drive search');
+  } finally {
+    GoogleWorkspaceOAuth.prototype.getDriveFile = originalGet;
+    GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
+  }
+});
+
+test('a generic YES cannot approve a pending Google write without its action-specific approval context', async () => {
+  const approval = {
+    service: 'google-drive',
+    action: 'CREATE_FILE',
+    executionId: 'google-write-approval-keep-yes-001',
+    payloadHash: 'payload-hash-yes-001',
+    expiresAt: Date.now() + 5 * 60 * 1000
+  };
+  const result = await sendWhatsAppMessage({
+    text: 'YES',
+    initialState: completedState(),
+    initialSession: {
+      pendingUniversalExecution: approval,
+      workspaceDraft: { kind: 'google-doc', step: 'REVIEW', documentTitle: 'Client contract' }
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [{ intent: 'OTHER', summary: 'Unresolved approval', evidence: 'YES', entities: {}, missing: [], confidence: 0.2 }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.ok(result.aiCalls >= 1, 'a free-form YES must pass through the universal AI gate');
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.deepEqual(savedSession.pendingUniversalExecution, approval, 'the pending write approval must remain intact');
+  assert.equal(result.outbound.length, 1, 'no Google write or other external action may execute');
 });
 
 test('Google intent normalization rejects unsupported operation enums and requires SEARCH query', () => {
