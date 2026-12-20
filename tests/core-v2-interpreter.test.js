@@ -223,6 +223,8 @@ test('fails closed when independent models disagree on the requested capability'
   assert.equal(result.ok, false);
   assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
   assert.equal(calls, 4, 'the default rotation contains four non-retired models');
+  assert.ok(result.attempts.some(attempt => attempt.reason === 'INDEPENDENT_AGREEMENT_MISMATCH'));
+  assert.ok(result.attempts.some(attempt => attempt.reason === 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED'));
 });
 
 test('fails closed when the AI binding is unavailable', async () => {
