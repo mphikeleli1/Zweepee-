@@ -2245,10 +2245,6 @@ test('switching journeys invalidates active Google selections instead of parking
       driveManagementDraft: freshGoogleRecord({
         mode: 'delete', step: 'select', accountEmail: 'connected@example.com'
       }),
-      gmailInboxResults: freshGoogleRecord({
-        email: 'connected@example.com',
-        messages: [{ id: 'mail-1', subject: 'Invoice' }]
-      }),
       selectedGmailMessage: freshGoogleRecord({
         id: 'mail-1', email: 'connected@example.com', subject: 'Invoice',
         senderAddress: 'supplier@example.com', threadId: 'thread-1'
