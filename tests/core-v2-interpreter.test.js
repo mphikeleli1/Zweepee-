@@ -571,8 +571,10 @@ test('LEGAL_HELP requires independent verification before safe legal-navigation 
 
   const capability = createCapabilityRegistry().getByIntent('LEGAL_HELP');
   assert.equal(capability.capabilityId, 'services.legal_navigation');
-  // Registry metadata is descriptive only: the Worker integration test below
-  // verifies that a legal request cannot execute without an approval action.
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  // PREPARATION_ONLY and requiresApproval are registry defaults, not proof of
+  // enforcement. The Worker integration test below checks that no legal action
+  // or execution record is created without a separate action-specific approval.
 });
 
 test('LEGAL_HELP disagreement between independent models fails closed', async () => {
