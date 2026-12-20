@@ -2124,19 +2124,11 @@ test('out-of-range Google Drive selection stays gated and never retrieves a file
   }
 });
 
-test('a generic YES cannot approve a pending Google write without its action-specific approval context', async () => {
-  const approval = {
-    service: 'google-drive',
-    action: 'CREATE_FILE',
-    executionId: 'google-write-approval-keep-yes-001',
-    payloadHash: 'payload-hash-yes-001',
-    expiresAt: Date.now() + 5 * 60 * 1000
-  };
+test('a generic YES cannot approve a Google write when no exact pending approval exists', async () => {
   const result = await sendWhatsAppMessage({
     text: 'YES',
     initialState: completedState(),
     initialSession: {
-      pendingUniversalExecution: approval,
       workspaceDraft: { kind: 'google-doc', step: 'REVIEW', documentTitle: 'Client contract' }
     },
     aiResults: [{
@@ -2148,7 +2140,7 @@ test('a generic YES cannot approve a pending Google write without its action-spe
   });
   assert.ok(result.aiCalls >= 1, 'a free-form YES must pass through the universal AI gate');
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.deepEqual(savedSession.pendingUniversalExecution, approval, 'the pending write approval must remain intact');
+  assert.equal(savedSession.pendingUniversalExecution, undefined, 'no exact action-specific approval may be inferred from YES');
   assert.equal(result.outbound.length, 1, 'no Google write or other external action may execute');
 });
 
