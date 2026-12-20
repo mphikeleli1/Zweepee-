@@ -535,7 +535,7 @@ test('a valid OTHER classification cannot fall through to the legacy KFC route',
   assert.deepEqual(result.savedState, original);
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
+  assert.match(replies[0].body.message, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.doesNotMatch(replies[0].body.message, /which suburb and city|nearest KFC branch/i);
 });
 
@@ -556,7 +556,7 @@ test('a valid OTHER classification cannot fall through to the legacy trades quot
   assert.deepEqual(result.savedState, original);
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
+  assert.match(replies[0].body.message, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.doesNotMatch(replies[0].body.message, /quote|quotation|invoice/i);
 });
 
@@ -1505,7 +1505,7 @@ test('an unfamiliar short reply does not get saved as CV work history', async ()
     'an unfamiliar reply must not be written into candidate work-history data'
   );
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /could not reliably understand|cannot identify the request reliably|clarify/i);
+  assert.match(reply, /safely understand that request|saved progress has not been changed|rephrase/i);
 });
 
 
@@ -1872,7 +1872,7 @@ test('D1 round-trip restores business clarification and food recommendation budg
   assert.equal(restored.foodRecommendationBudgetCents, 25000);
 });
 
-test('real WhatsApp webhook parks and restores commerce and Google Workspace journeys without losing state', async () => {
+test('real WhatsApp webhook parks commerce and non-selection Google work while invalidating saved selections', async () => {
   const original = completedState();
   const message = 'Find me a job as a drone specialist pilot';
   const jobTask = {
@@ -1907,11 +1907,15 @@ test('real WhatsApp webhook parks and restores commerce and Google Workspace jou
   assert.equal(first.response.status, 200);
   const parkedSession = JSON.parse(first.sessionKvValues[`session:${sender}`]);
   const checkpoint = (parkedSession.parkedSessionJourneys || []).find(item =>
-    item.fields?.restaurantMenuStep === 'ITEMS' && item.fields?.gmailInboxResults
+    item.fields?.restaurantMenuStep === 'ITEMS' && item.fields?.googleDocDraft
   );
-  assert.ok(checkpoint, 'the webhook must checkpoint all active journeys before routing the new job task');
+  assert.ok(checkpoint, 'the webhook must checkpoint unrelated active journeys before routing the new job task');
   for (const key of Object.keys(active)) {
-    assert.deepEqual(checkpoint.fields[key], active[key], key + ' must be preserved in the parked checkpoint');
+    if (['driveManagementDraft', 'driveFileResults', 'gmailInboxResults'].includes(key)) {
+      assert.equal(checkpoint.fields[key], undefined, key + ' must be invalidated rather than parked');
+    } else {
+      assert.deepEqual(checkpoint.fields[key], active[key], key + ' must be preserved in the parked checkpoint');
+    }
   }
 
   const resumed = await sendWhatsAppMessage({
@@ -1931,7 +1935,11 @@ test('real WhatsApp webhook parks and restores commerce and Google Workspace jou
   assert.equal(resumed.response.status, 200);
   const restored = JSON.parse(resumed.sessionKvValues[`session:${sender}`]);
   for (const key of Object.keys(active)) {
-    assert.deepEqual(restored[key], active[key], key + ' must be restored exactly');
+    if (['driveManagementDraft', 'driveFileResults', 'gmailInboxResults'].includes(key)) {
+      assert.equal(restored[key], undefined, key + ' must not be restored from the parked journey');
+    } else {
+      assert.deepEqual(restored[key], active[key], key + ' must be restored exactly');
+    }
   }
   assert.equal(restored.parkedSessionJourneys?.length || 0, 0, 'the restored checkpoint must be removed only after restoration');
 });
@@ -1949,7 +1957,7 @@ test('Google account status cannot bypass the universal intent gate', async () =
   });
   assert.ok(result.aiCalls >= 1, 'Google status must pass through universal classification');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
+  assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.doesNotMatch(reply, /Google account linking is not configured yet|connected Google account/i);
 });
 
@@ -1982,7 +1990,7 @@ test('Google account connection cannot bypass the universal intent gate', async 
   });
   assert.ok(result.aiCalls >= 1, 'Google connection must pass through universal classification');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
+  assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.doesNotMatch(reply, /Connect your Google account|Google connection is not configured/i);
 });
 
