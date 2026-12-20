@@ -2729,9 +2729,9 @@ export class WhatsAppSessionEngine {
             delete gateSession[field];
           }
         }
-        gateSession.parkedSessionJourneys = [{
+        gateSession.parkedSessionJourneys = [...gateSession.parkedSessionJourneys, {
           fields: currentFields, pausedAt: Date.now(), taskSummary: 'Current journey paused for resume switch'
-        }, ...gateSession.parkedSessionJourneys];
+        }];
       }
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
         if (Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) gateSession[field] = parked.fields[field];
