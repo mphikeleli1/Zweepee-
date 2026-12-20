@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { WhatsAppTransportAdapter } from '../src/whatsapp/transport.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
+import { externalSideEffectsDisabled } from '../src/lib/sideEffectPolicy.js';
 
 test('preview outbound WhatsApp action is logged as dry-run and never sent', async () => {
   let providerCalls = 0;
@@ -59,4 +60,25 @@ test('preview execution runtime does not register external Google connectors', (
   assert.equal(runtime.service, null);
   assert.equal(runtime.googleOAuth, null);
   assert.ok(runtime.registry, 'an empty registry remains available for deterministic preview orchestration');
+});
+
+test('preview policy is opt-in and production behavior remains enabled when flag is absent or false', async () => {
+  assert.equal(externalSideEffectsDisabled({}), false);
+  assert.equal(externalSideEffectsDisabled({ DISABLE_EXTERNAL_SIDE_EFFECTS: 'false' }), false);
+  assert.equal(externalSideEffectsDisabled({ APP_ENV: 'production' }), false);
+  assert.equal(externalSideEffectsDisabled({ APP_ENV: 'preview' }), true);
+
+  let providerCalls = 0;
+  const transport = new WhatsAppTransportAdapter('GREEN_API', {
+    DISABLE_EXTERNAL_SIDE_EFFECTS: 'false',
+    GREEN_API_INSTANCE_ID: 'test-instance',
+    GREEN_API_TOKEN: 'test-token',
+    GREEN_API_URL: 'https://green-api.example'
+  }, async () => {
+    providerCalls += 1;
+    return Response.json({ idMessage: 'production-send-ok' });
+  });
+  const result = await transport.sendMessage('27820000000', 'Normal behavior');
+  assert.equal(providerCalls, 1);
+  assert.equal(result.success, true);
 });
