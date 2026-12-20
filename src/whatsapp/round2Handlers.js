@@ -1,7 +1,13 @@
 import { RuleBookDataLoader } from '../agents/factory.js';
 import { CompilerEngine } from '../lib/router.js';
 
-export function processRound2RuleBookRequest(waId, rawText, session, userProfile, agentFactory) {
+// Deprecated legacy handler. Disabled unless an explicitly validated Core envelope
+// and the AI gate flag are supplied by an authorised caller.
+export function processRound2RuleBookRequest(waId, rawText, session, userProfile, agentFactory, gate = null) {
+  if (gate?.aiGateEnabled !== true ||
+      gate?.envelope?.ok !== true ||
+      !gate.envelope.interpretation ||
+      !Array.isArray(gate.envelope.interpretation.tasks)) return null;
   const lower = (rawText || '').toLowerCase();
 
   const registerRB = (code, name, shape, isPurchase = false) => {
