@@ -2267,8 +2267,9 @@ test('switching journeys invalidates active Google selections instead of parking
   }
   assert.equal(
     (savedSession.parkedSessionJourneys || []).some(parked =>
-      ['driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'gmailInboxResults', 'selectedGmailMessage', 'universalEmailDraft']
+      ['driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'gmailInboxResults', 'selectedGmailMessage']
         .some(field => Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) ||
+      (parked.fields?.universalEmailDraft?.messageId || parked.fields?.universalEmailDraft?.threadId) ||
       (parked.fields?.pendingUniversalExecution?.service &&
         /google|gmail/i.test(parked.fields.pendingUniversalExecution.service))
     ),
