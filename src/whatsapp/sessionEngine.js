@@ -1,4 +1,7 @@
 import { INTENT_MODES, CompilerEngine } from '../lib/router.js';
+
+// Module-private capability: ordinary callers cannot manufacture a trusted quote continuation.
+const TRUSTED_INTERNAL_QUOTE_DISPATCH = Symbol('trusted-internal-quote-dispatch');
 import { RuleBookDataLoader } from '../agents/factory.js';
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
@@ -2583,14 +2586,14 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, trustedInternalDispatch = false) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatchToken = null) {
     const rawInboundText = String(incomingText || '').trim();
     // A numeric choice is a deterministic continuation only when it points to
     // exactly one item in this sender's saved, current Google result list.
     // A one-shot quote dispatch is trusted only for the internal recursion that
     // immediately follows an AI-validated answer to the saved business question.
     const needsSelectionState = /^[0-9]{1,2}$/.test(rawInboundText);
-    const dispatchState = (needsSelectionState || trustedInternalDispatch)
+    const dispatchState = (needsSelectionState || internalDispatchToken === TRUSTED_INTERNAL_QUOTE_DISPATCH)
       ? await this.getSession(waId) : null;
     const selectionIndex = needsSelectionState ? Number(rawInboundText) - 1 : -1;
     const driveSelectionExpected = (!dispatchState?.driveManagementDraft || dispatchState.driveManagementDraft.step === 'select') &&
@@ -2607,7 +2610,7 @@ export class WhatsAppSessionEngine {
     const isStoredGoogleSelection = !buttonPayload && !locationObj && googleSelectionSourceCount === 1 &&
       ((hasDriveSelectionList && typeof selectedDriveFile?.id === 'string' && selectedDriveFile.id.trim()) ||
        (hasGmailSelectionList && typeof selectedGmailMessage?.id === 'string' && selectedGmailMessage.id.trim()));
-    const trustedQuoteDispatch = trustedInternalDispatch === true &&
+    const trustedQuoteDispatch = internalDispatchToken === TRUSTED_INTERNAL_QUOTE_DISPATCH &&
       ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(dispatchState?.orchestrationDispatch?.dispatch) &&
       dispatchState.orchestrationDispatch.evidence === rawInboundText;
     // Mandatory AI gate: free-form text cannot enter the legacy Rule Book below
@@ -4198,7 +4201,7 @@ export class WhatsAppSessionEngine {
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null, true);
+        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null, TRUSTED_INTERNAL_QUOTE_DISPATCH);
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
