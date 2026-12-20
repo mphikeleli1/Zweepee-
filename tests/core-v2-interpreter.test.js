@@ -222,7 +222,7 @@ test('fails closed when independent models disagree on the requested capability'
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
-  assert.equal(calls, 4, 'the default rotation contains four non-retired models');
+  assert.equal(calls, 2, 'one primary model and one secondary verifier are sufficient');
   assert.ok(result.attempts.some(attempt => attempt.reason === 'INDEPENDENT_AGREEMENT_MISMATCH'));
   assert.ok(result.attempts.some(attempt => attempt.reason === 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED'));
 });
@@ -302,9 +302,10 @@ test('does not advance an active journey when independent models disagree', asyn
   };
   const env = { AI: { run: async () => { calls += 1; return calls === 1 ? answer : unclear; } } };
   const result = await interpretInboundMessage(env, message, { activeJourney });
-  assert.equal(result.ok, true);
-  assert.equal(result.value.journey.disposition, 'UNCLEAR');
-  assert.notEqual(result.value.journey.disposition, 'ANSWER');
+  assert.equal(result.ok, false, 'a disagreement must fail closed rather than return a dispatchable interpretation');
+  assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.equal(result.value, undefined);
+  assert.ok(result.attempts.some(attempt => attempt.reason === 'INDEPENDENT_AGREEMENT_MISMATCH'));
 });
 
 test('keeps mixed requests separate from the active journey answer', async () => {
@@ -472,7 +473,7 @@ test('reports exact semantic fields that differ between valid independent models
   const result = await interpretInboundMessage(env, message, {
     activeJourney: { journeyId: 'j-2', questionId: 'q-2', stateVersion: 2, answerSchema: { validate: () => true } }
   });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, false, 'a mismatched secondary interpretation must fail closed');
   const mismatch = result.attempts.find((attempt) => attempt.reason === 'INDEPENDENT_AGREEMENT_MISMATCH');
   assert.ok(mismatch);
   assert.ok(mismatch.details.differingFields.includes('tasks[0].intent'));
