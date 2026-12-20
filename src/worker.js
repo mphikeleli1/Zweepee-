@@ -1,4 +1,5 @@
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
+import { externalSideEffectsDisabled, recordPreviewDryRun } from './lib/sideEffectPolicy.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
@@ -517,6 +518,17 @@ const worker = {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
+
+    // Preview Workers may process inbound WhatsApp messages for safe journey testing,
+    // but every other externally-triggered route is held in dry-run mode.
+    if (externalSideEffectsDisabled(env) &&
+        !((path === '/api/v25/webhook/greenapi' || path === '/api/v25/webhook/whatsapp') && method === 'POST') &&
+        path !== '/' && path !== '/health') {
+      const blocked = recordPreviewDryRun('worker.route', { method, path });
+      return new Response(JSON.stringify(blocked), {
+        status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
 
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
@@ -3426,7 +3438,7 @@ const worker = {
           status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
         });
       }
-      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
+      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY, env);
       const rawPaymentBody = await readTextBodyLimited(request, 256 * 1024);
       if (!rawPaymentBody.ok) return new Response(rawPaymentBody.code, { status: rawPaymentBody.code === 'BODY_TOO_LARGE' ? 413 : 400 });
       const rawBody = rawPaymentBody.value;
@@ -3701,7 +3713,7 @@ const worker = {
           } : undefined
         }), { status: claim.duplicate ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
-      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
+      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY, env);
       try {
         const provider = await paystack.processRefund({
           transactionReference: claim.transactionReference,
@@ -3746,7 +3758,7 @@ const worker = {
         });
       }
       try {
-        const provider = await new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY)
+        const provider = await new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY, env)
           .getRefundByReference(saved.refund_reference);
         if (!provider.found) {
           return new Response(JSON.stringify({
@@ -3811,7 +3823,7 @@ const worker = {
         }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
       try {
-        const gateway = new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY);
+        const gateway = new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY, env);
         const verification = await gateway.verifyFoodPayment({
           reference: order.payment_reference,
           expectedAmountCents: Number(order.customer_total_cents)
@@ -3894,7 +3906,7 @@ const worker = {
         });
       }
       try {
-        const verification = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).verifyFoodPayment({
+        const verification = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY, env).verifyFoodPayment({
           reference: order.payment_reference, expectedAmountCents: Number(order.customer_total_cents)
         });
         const transactionId = String(verification.transactionId || '');
@@ -4343,6 +4355,10 @@ const worker = {
   },
 
   async scheduled(event, env, ctx) {
+    if (externalSideEffectsDisabled(env)) {
+      recordPreviewDryRun('worker.scheduled_event', { cron: String(event?.cron || 'unknown') });
+      return;
+    }
     const scheduledAt = Number(event?.scheduledTime) || Date.now();
     const runId = String(scheduledAt);
     const tasks = [];
