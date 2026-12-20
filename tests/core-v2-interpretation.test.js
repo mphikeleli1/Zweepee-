@@ -209,3 +209,21 @@ test('education applications are a first-class Core intent with a separate prepa
   assert.equal(capability.availability, 'PREPARATION_ONLY');
   assert.ok(capability.featureIds.includes('education.profile_and_application_domain'));
 });
+
+
+test('rejects entity types outside the intent-specific allowlist', () => {
+  const result = validateInterpretationEnvelope(
+    envelope({
+      tasks: [task({
+        entities: [{
+          type: 'destination',
+          value: 'CCMA',
+          evidence: { start: 0, end: 6, text: 'Please' }
+        }]
+      })]
+    }),
+    message
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ENTITY_NOT_ALLOWED_FOR_INTENT');
+});
