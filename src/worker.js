@@ -60,6 +60,200 @@ import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBr
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
+// Google result lists and selection-bound drafts are short-lived references, not
+// durable permissions. A ten-minute TTL prevents old numeric choices from
+// being replayed after a restart, journey switch, or delayed reply.
+const GOOGLE_SELECTION_TTL_MS = 10 * 60 * 1000;
+const GOOGLE_SELECTION_CONTEXT_FIELDS = Object.freeze([
+  'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+  'gmailInboxResults', 'selectedGmailMessage', 'universalEmailDraft'
+]);
+const GOOGLE_SELECTION_BOUND_ACTIONS = new Set([
+  'rename file', 'replace file contents', 'delete file', 'share file', 'move file',
+  'archive email', 'move email to Trash', 'send email reply', 'reply to email'
+]);
+
+function isSelectionBoundGoogleApproval(pending) {
+  const service = String(pending?.service || '').toLowerCase();
+  const action = String(pending?.action || '').toLowerCase();
+  return (service.includes('google') || service.includes('gmail')) &&
+    GOOGLE_SELECTION_BOUND_ACTIONS.has(action);
+}
+
+function isFreshGoogleSelectionRecord(record, now = Date.now()) {
+  if (!record || typeof record !== 'object') return false;
+  const createdAt = Number(record.createdAt);
+  const expiresAt = Number(record.expiresAt);
+  return Number.isFinite(createdAt) && createdAt > 0 && createdAt <= now &&
+    Number.isFinite(expiresAt) && expiresAt > now &&
+    expiresAt <= createdAt + GOOGLE_SELECTION_TTL_MS;
+}
+
+function clearGoogleDriveSelectionContext(session) {
+  let changed = false;
+  for (const field of ['driveBrowseDraft', 'driveManagementDraft', 'driveFileResults']) {
+    if (Object.prototype.hasOwnProperty.call(session || {}, field)) {
+      delete session[field];
+      changed = true;
+    }
+  }
+  if (isSelectionBoundGoogleApproval(session?.pendingUniversalExecution) &&
+      String(session.pendingUniversalExecution.service || '').toLowerCase().includes('google')) {
+    delete session.pendingUniversalExecution;
+    changed = true;
+  }
+  return changed;
+}
+
+function clearGoogleGmailSelectionContext(session) {
+  let changed = false;
+  for (const field of ['gmailInboxResults', 'selectedGmailMessage']) {
+    if (Object.prototype.hasOwnProperty.call(session || {}, field)) {
+      delete session[field];
+      changed = true;
+    }
+  }
+  if (session?.universalEmailDraft &&
+      (session.universalEmailDraft.messageId || session.universalEmailDraft.threadId)) {
+    delete session.universalEmailDraft;
+    changed = true;
+  }
+  if (isSelectionBoundGoogleApproval(session?.pendingUniversalExecution) &&
+      /gmail/i.test(String(session.pendingUniversalExecution.service || ''))) {
+    delete session.pendingUniversalExecution;
+    changed = true;
+  }
+  return changed;
+}
+
+function invalidateParkedGoogleSelections(session) {
+  let changed = false;
+  for (const parked of Array.isArray(session?.parkedSessionJourneys) ? session.parkedSessionJourneys : []) {
+    const fields = parked?.fields;
+    if (!fields || typeof fields !== 'object') continue;
+    for (const field of GOOGLE_SELECTION_CONTEXT_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(fields, field)) {
+        delete fields[field];
+        changed = true;
+      }
+    }
+    if (isSelectionBoundGoogleApproval(fields.pendingUniversalExecution)) {
+      delete fields.pendingUniversalExecution;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function sanitizeGoogleSelectionSession(session, now = Date.now()) {
+  let changed = invalidateParkedGoogleSelections(session);
+  const driveResultsFresh = isFreshGoogleSelectionRecord(session?.driveFileResults, now);
+  const gmailResultsFresh = isFreshGoogleSelectionRecord(session?.gmailInboxResults, now);
+
+  if (session?.driveFileResults && !driveResultsFresh) {
+    changed = clearGoogleDriveSelectionContext(session) || changed;
+  }
+  if (session?.driveBrowseDraft && !isFreshGoogleSelectionRecord(session.driveBrowseDraft, now)) {
+    changed = clearGoogleDriveSelectionContext(session) || changed;
+  }
+  if (session?.driveManagementDraft) {
+    const draft = session.driveManagementDraft;
+    const draftFresh = isFreshGoogleSelectionRecord(draft, now);
+    const selectionStep = ['select', 'replacement', 'newName', 'folderSelect', 'recipient', 'role'].includes(draft.step);
+    const selectedFileFresh = !draft.file ||
+      (driveResultsFresh && Number(draft.selectionExpiresAt) > now &&
+        Number(draft.selectionExpiresAt) <= Number(draft.createdAt) + GOOGLE_SELECTION_TTL_MS);
+    const foldersFresh = draft.step !== 'folderSelect' ||
+      (Array.isArray(draft.folders) && Number(draft.foldersExpiresAt) > now);
+    if (!draftFresh || (selectionStep && (!selectedFileFresh || !driveResultsFresh)) || !foldersFresh) {
+      changed = clearGoogleDriveSelectionContext(session) || changed;
+    }
+  }
+
+  if (session?.gmailInboxResults && !gmailResultsFresh) {
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  }
+  if (session?.selectedGmailMessage && !isFreshGoogleSelectionRecord(session.selectedGmailMessage, now)) {
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  }
+  if (session?.universalEmailDraft &&
+      (session.universalEmailDraft.messageId || session.universalEmailDraft.threadId) &&
+      (!isFreshGoogleSelectionRecord(session.universalEmailDraft, now) || !session.selectedGmailMessage)) {
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  }
+
+  const pending = session?.pendingUniversalExecution;
+  if (isSelectionBoundGoogleApproval(pending) &&
+      (!Number(pending.selectionExpiresAt) || Number(pending.selectionExpiresAt) <= now)) {
+    if (/gmail/i.test(String(pending.service || ''))) {
+      changed = clearGoogleGmailSelectionContext(session) || changed;
+    } else {
+      changed = clearGoogleDriveSelectionContext(session) || changed;
+    }
+  }
+  return changed;
+}
+
+function stampNewGoogleSelectionState(session, now = Date.now()) {
+  let changed = false;
+  const stamp = record => {
+    if (!record || typeof record !== 'object') return;
+    if (!Number.isFinite(Number(record.createdAt)) || !Number.isFinite(Number(record.expiresAt))) {
+      record.createdAt = now;
+      record.expiresAt = now + GOOGLE_SELECTION_TTL_MS;
+      changed = true;
+    }
+  };
+  stamp(session?.driveFileResults);
+  stamp(session?.gmailInboxResults);
+  stamp(session?.selectedGmailMessage);
+  stamp(session?.driveBrowseDraft);
+  stamp(session?.driveManagementDraft);
+  if (session?.driveManagementDraft?.file && !Number(session.driveManagementDraft.selectionExpiresAt)) {
+    const expiresAt = Number(session.driveFileResults?.expiresAt);
+    if (expiresAt > now) {
+      session.driveManagementDraft.selectionExpiresAt = expiresAt;
+      changed = true;
+    }
+  }
+  if (session?.driveManagementDraft?.step === 'folderSelect' &&
+      Array.isArray(session.driveManagementDraft.folders) &&
+      !Number(session.driveManagementDraft.foldersExpiresAt)) {
+    session.driveManagementDraft.foldersCreatedAt = now;
+    session.driveManagementDraft.foldersExpiresAt = now + GOOGLE_SELECTION_TTL_MS;
+    changed = true;
+  }
+  if (session?.universalEmailDraft &&
+      (session.universalEmailDraft.messageId || session.universalEmailDraft.threadId)) {
+    stamp(session.universalEmailDraft);
+  }
+  if (isSelectionBoundGoogleApproval(session?.pendingUniversalExecution) &&
+      !Number(session.pendingUniversalExecution.selectionExpiresAt)) {
+    const expiresAt = /gmail/i.test(String(session.pendingUniversalExecution.service || ''))
+      ? Number(session.gmailInboxResults?.expiresAt)
+      : Number(session.driveFileResults?.expiresAt);
+    if (expiresAt > now) {
+      session.pendingUniversalExecution.selectionExpiresAt = expiresAt;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+async function persistSessionSnapshot(sessionEngine, sender, session) {
+  if (sessionEngine?.employmentJourney?.saveUniversalJourneyState) {
+    if (typeof sessionEngine.assertWriteOwnership === 'function') {
+      await sessionEngine.assertWriteOwnership();
+    }
+    const persisted = await sessionEngine.employmentJourney.saveUniversalJourneyState(sender, session);
+    if (!persisted?.success && persisted?.status !== 'DECLARED_GAP') {
+      throw new Error('Could not persist the invalidated Google selection state.');
+    }
+  }
+  await sessionEngine.saveSession(sender, session);
+}
+
+
 async function findEmploymentCandidateIdentityId(db, phone) {
   const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
   if (!db?.prepare || !phoneNumber) return null;
