@@ -163,3 +163,15 @@ test('WhatsApp Core bridge exposes safe failure diagnostics without model respon
   assert.match(result.reason, /response/);
   assert.equal(result.reason.includes(secret), false);
 });
+
+
+test('WhatsApp bridge never exposes a dispatchable intent after the gate deadline', async () => {
+  const result = await interpretWhatsAppWithCore({
+    AI: { run: async () => new Promise(() => {}) }
+  }, 'Find me a job', { gateBudgetMs: 1000, attemptTimeoutMs: 1000 });
+  assert.equal(result.ok, false);
+  assert.equal(result.expired, true);
+  assert.equal(result.interpretation, undefined);
+  assert.match(result.reason, /GATE_DEADLINE_EXCEEDED/);
+  assert.ok(Array.isArray(result.timings));
+});
