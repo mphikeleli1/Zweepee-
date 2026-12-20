@@ -591,6 +591,34 @@ test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot ex
   assert.doesNotMatch(reply, /\b(?:we have filed|we submitted|your case is resolved|your claim is approved)\b/i);
 });
 
+test('non-labour LEGAL_HELP routes to rental housing without imposing CCMA wording', async () => {
+  const userText = 'My landlord refuses to repair the leaking roof';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [{
+      language: 'en',
+      tasks: [task('LEGAL_HELP', userText, 'landlord refuses to repair the leaking roof')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  const reply = String(replies[0].body.message || '');
+  assert.match(reply, /rental housing|landlord|tenant/i);
+  assert.doesNotMatch(reply, /CCMA and labour disputes/i,
+    'a clear landlord/housing matter must not be forced into the labour-dispute wording');
+  assert.doesNotMatch(reply, /you should sue|you have a claim|the law says|you are entitled to/i,
+    'the route must not provide legal advice');
+  assert.doesNotMatch(reply, /\\b(?:completed|submitted|lodged|filed|approved|resolved)\\b/i,
+    'the route must not claim a legal outcome or filing');
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.pendingOrchestration?.tasks?.[0]?.intent, 'LEGAL_HELP');
+});
+
 test('a vague legal request enters durable destination clarification instead of the generic referral screen', async () => {
   const userText = 'I need help';
   const result = await sendWhatsAppMessage({
