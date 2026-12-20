@@ -1882,7 +1882,7 @@ const worker = {
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
-          await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
+          await transportAdapter.sendMessage(sender, { text: 'I’m not fully sure I understood that yet. Could you rephrase it or share a little more detail? I’ll pick it up from there. Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
         // Employment-mandate replies are handled only by the owning onboarding journey
@@ -2617,7 +2617,7 @@ const worker = {
                 ? '*Current verified job matches — review the application pack before deciding:*\n' +
                   pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                 : queued.status === 'NO_MATCHING_VACANCIES'
-                  ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
+                  ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. What location or area would you prefer, or would you like to broaden the role keywords?'
                   : 'Your job search is refreshed. No new applications are waiting for your approval.';
             } else {
               const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
