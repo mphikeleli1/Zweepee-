@@ -1688,7 +1688,7 @@ const worker = {
             total + (Number.isFinite(timing.durationMs) ? timing.durationMs : 0), 0);
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${modelTimings.length ? modelMs : (Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na')} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok && !frontDoorInterpretation?.expired ? 'ok' : 'failed'} expired=${frontDoorInterpretation?.expired === true}`);
         }
-        const frontDoorRawTasks = frontDoorInterpretation?.ok
+        const frontDoorRawTasks = frontDoorInterpretation?.ok && frontDoorInterpretation?.expired !== true
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
