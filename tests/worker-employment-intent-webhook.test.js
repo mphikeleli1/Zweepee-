@@ -3016,7 +3016,7 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
 
 test('session gate exceptions cannot be invoked by ordinary text or a caller-supplied boolean', async () => {
   const sessions = makeKv({
-    [\`session:\${sender}\`]: JSON.stringify({
+    [`session:${sender}`]: JSON.stringify({
       waId: sender,
       step: 'STATE_IDLE',
       cart: [],
@@ -3030,13 +3030,13 @@ test('session gate exceptions cannot be invoked by ordinary text or a caller-sup
   const ordinaryGoogleText = await engine.handleIncomingMessage(
     sender, 'Please open the first file', null, null
   );
-  assert.match(ordinaryGoogleText.text, /could not safely understand that request/i,
+  assert.match(ordinaryGoogleText.text, /could(?: not|n't) safely understand that request/i,
     'non-numeric free text must not use the saved Google selection exception');
 
   const ordinaryQuoteText = await engine.handleIncomingMessage(
     sender, 'Make me a quote', null, null, true
   );
-  assert.match(ordinaryQuoteText.text, /could not safely understand that request/i,
+  assert.match(ordinaryQuoteText.text, /could(?: not|n't) safely understand that request/i,
     'a caller-supplied boolean must not use the private quote continuation exception');
 });
 
