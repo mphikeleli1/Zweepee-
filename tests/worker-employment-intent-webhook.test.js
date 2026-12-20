@@ -570,8 +570,8 @@ test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot ex
   assert.ok(result.outbound.every(item => item.url.includes('/sendMessage/')),
     'the only outbound request must be the user-facing WhatsApp reply');
   const executionWrites = result.db.preparedSql.filter(sql =>
-    /\\b(?:INSERT|UPDATE|DELETE|REPLACE)\\b/i.test(sql) &&
-    /\\b(?:agent_execution|execution_record|legal_referral|provider_referral|submission)\\w*/i.test(sql)
+    /\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) &&
+    /\b(?:agent_execution|execution_record|legal_referral|provider_referral|submission)\w*/i.test(sql)
   );
   assert.deepEqual(executionWrites, [], 'no legal execution, referral, or submission record may be written without action-specific approval');
   const reply = String(replies[0].body.message || '');
