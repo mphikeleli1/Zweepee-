@@ -224,6 +224,7 @@ test('universal destinations feed verified, definite-failure and uncertain outco
 
 test('preview mode blocks approved provider execution and records a dry-run event', async () => {
   const payload = { request: 'submit application' };
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
   const hash = await hashExecutionPayload(payload);
   const db = fakeDb({
     execution_id: 'exec_preview_1', actor_id: 'preview_user', destination: 'EMPLOYER',
