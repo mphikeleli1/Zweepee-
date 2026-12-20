@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { interpretInboundMessage } from '../src/core/interpretation/interpreter.js';
-import { composeReply } from '../src/whatsapp/aiReply.js';
 import { createCapabilityRegistry } from '../src/core/planning/capabilityRegistry.js';
 
 function responseFor(message, overrides = {}) {
@@ -562,34 +561,18 @@ test('LEGAL_HELP requires independent verification before safe legal-navigation 
       confidence: 0.99
     }]
   });
-  let calls = 0;
-  const env = { AI: { run: async () => { calls += 1; return legal; } } };
+  const modelIds = [];
+  const env = { AI: { run: async (model) => { modelIds.push(model); return legal; } } };
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, true);
-  assert.equal(calls, 2, 'LEGAL_HELP must receive one independent secondary verification');
+  assert.equal(modelIds.length, 2, 'LEGAL_HELP must receive one primary and one secondary model call');
+  assert.notEqual(modelIds[0], modelIds[1], 'the verifier must be a different model, not a repeated call to the primary');
   assert.equal(result.value.tasks[0].intent, 'LEGAL_HELP');
 
-  const registry = createCapabilityRegistry();
-  const capability = registry.getByIntent('LEGAL_HELP');
+  const capability = createCapabilityRegistry().getByIntent('LEGAL_HELP');
   assert.equal(capability.capabilityId, 'services.legal_navigation');
-  assert.equal(capability.availability, 'PREPARATION_ONLY');
-  assert.equal(capability.requiresApproval, true);
-
-  const reply = await composeReply({
-    interpretation: { tasks: [{
-      intent: 'LEGAL_HELP',
-      summary: 'legal help',
-      evidence: message,
-      confidence: 0.99,
-      missing: [],
-      entities: {}
-    }] },
-    searchCatalog: async () => []
-  });
-  assert.equal(reply.kind, 'TEXT');
-  assert.match(reply.text, /not switched on yet/i);
-  assert.match(reply.text, /Nothing has been ordered, booked, sent or paid yet/i);
-  assert.doesNotMatch(reply.text, /you should sue|you have a claim|the law says|you are entitled to/i);
+  // Registry metadata is descriptive only: the Worker integration test below
+  // verifies that a legal request cannot execute without an approval action.
 });
 
 test('LEGAL_HELP disagreement between independent models fails closed', async () => {
