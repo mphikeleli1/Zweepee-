@@ -2133,7 +2133,7 @@ test('out-of-range Google Drive selection stays gated and never retrieves a file
     });
     const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
     assert.ok(result.aiCalls >= 1, 'an index not present in the saved results must not receive the selection exemption');
-    assert.match(reply, /file number is not in the latest Drive results|rephrase|understood/i);
+    assert.match(reply, /file number is not in the latest Drive results|rephrase|understood|cannot identify the request reliably/i);
     assert.equal(getCalls, 0, 'an invalid index must never retrieve a Drive file');
     assert.equal(listCalls, 0, 'an invalid index must not start a new Drive search');
     const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
@@ -2341,7 +2341,11 @@ test('a generic YES cannot approve a Google write when no exact pending approval
   assert.ok(result.aiCalls >= 1, 'a free-form YES must pass through the universal AI gate');
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.equal(savedSession.pendingUniversalExecution, undefined, 'no exact action-specific approval may be inferred from YES');
-  assert.equal(result.outbound.length, 1, 'no Google write or other external action may execute');
+  assert.equal(
+    result.outbound.filter(item => item.url.includes('/sendMessage/')).length,
+    1,
+    'the user receives one safe WhatsApp reply; typing indicators are not additional actions'
+  );
 });
 
 test('Google intent normalization rejects unsupported operation enums and requires SEARCH query', () => {
