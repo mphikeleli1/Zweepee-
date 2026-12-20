@@ -549,6 +549,49 @@ test('aborts an in-flight model attempt when the ingress abort signal fires', as
   assert.equal(attemptSignal.aborted, true);
 });
 
+test('South African everyday intents map to capabilities and use only the verification each intent requires', async () => {
+  const cases = [
+    { label: 'KFC food ordering', message: 'Get me KFC', intent: 'FOOD_GROCERY_ORDER', entities: [['store', 'KFC']], capability: 'commerce.food', calls: 1 },
+    { label: 'accommodation booking', message: 'Find accommodation in Durban', intent: 'TRAVEL_BOOKING', entities: [['destination', 'Durban']], capability: 'travel.booking', calls: 2 },
+    { label: 'bus tickets', message: 'Find me a bus ticket from Johannesburg to Durban', intent: 'TRAVEL_BOOKING', entities: [['origin', 'Johannesburg'], ['destination', 'Durban']], capability: 'travel.booking', calls: 2 },
+    { label: 'flights', message: 'Find flights from Johannesburg to Cape Town', intent: 'TRAVEL_BOOKING', entities: [['origin', 'Johannesburg'], ['destination', 'Cape Town']], capability: 'travel.booking', calls: 2 },
+    { label: 'email reading', message: 'Check my inbox', intent: 'GOOGLE_GMAIL_READ', entities: [['operation', 'Check']], capability: 'productivity.work_assistant', calls: 1 },
+    { label: 'NSFAS', message: 'Check my NSFAS funding status', intent: 'NSFAS', entities: [['service', 'funding status']], capability: 'services.sa_administration', calls: 2 },
+    { label: 'SASSA', message: 'Check my SASSA grant status', intent: 'SASSA', entities: [['service', 'grant status']], capability: 'services.sa_administration', calls: 2 },
+    { label: 'municipal services', message: 'Help me with my municipal account', intent: 'GOV_APPLICATION', entities: [['destination', 'municipal account']], capability: 'services.sa_administration', calls: 2 },
+    { label: 'vague legal help', message: 'I need help', intent: 'LEGAL_HELP', entities: [], capability: 'services.legal_navigation', calls: 2 },
+    { label: 'non-labour legal help', message: 'My landlord refuses to repair the leaking roof', intent: 'LEGAL_HELP', entities: [['matter', 'landlord refuses to repair the leaking roof']], capability: 'services.legal_navigation', calls: 2 }
+  ];
+
+  const registry = createCapabilityRegistry();
+  for (const item of cases) {
+    const entities = item.entities.map(([type, value]) => {
+      const start = item.message.indexOf(value);
+      assert.notEqual(start, -1, item.label + ': test entity must be exact source text');
+      return { type, value, evidence: { start, end: start + value.length, text: value } };
+    });
+    const interpretation = responseFor(item.message, {
+      tasks: [{
+        taskId: 'everyday-' + item.intent,
+        intent: item.intent,
+        evidence: [{ start: 0, end: item.message.length, text: item.message }],
+        entities,
+        missing: [],
+        confidence: 0.99
+      }]
+    });
+    const modelIds = [];
+    const env = { AI: { run: async model => { modelIds.push(model); return interpretation; } } };
+    const result = await interpretInboundMessage(env, item.message);
+    assert.equal(result.ok, true, item.label + ': grounded intent should validate');
+    assert.equal(result.value.tasks[0].intent, item.intent, item.label + ': wrong canonical intent');
+    assert.equal(modelIds.length, item.calls, item.label + ': unexpected secondary-model count');
+    if (item.calls === 1) assert.equal(new Set(modelIds).size, 1, item.label + ': ordinary read/order request should remain on the primary-model fast path');
+    if (item.calls === 2) assert.equal(new Set(modelIds).size, 2, item.label + ': verification must use a distinct model');
+    assert.equal(registry.getByIntent(item.intent)?.capabilityId, item.capability, item.label + ': missing or incorrect capability mapping');
+  }
+});
+
 test('LEGAL_HELP requires independent verification before safe legal-navigation routing', async () => {
   const message = 'Please help me with an unfair dismissal at work';
   const legal = responseFor(message, {
