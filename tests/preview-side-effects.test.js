@@ -4,6 +4,8 @@ import { WhatsAppTransportAdapter } from '../src/whatsapp/transport.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { externalSideEffectsDisabled } from '../src/lib/sideEffectPolicy.js';
+import { CloudflareBrowserRunBridge } from '../src/commerce/cloudflareBrowserRun.js';
+import worker from '../src/worker.js';
 
 test('preview outbound WhatsApp action is logged as dry-run and never sent', async () => {
   let providerCalls = 0;
@@ -81,4 +83,34 @@ test('preview policy is opt-in and production behavior remains enabled when flag
   const result = await transport.sendMessage('27820000000', 'Normal behavior');
   assert.equal(providerCalls, 1);
   assert.equal(result.success, true);
+});
+
+test('preview Browser Run is disabled before an external browser session can be acquired', async () => {
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    DISABLE_EXTERNAL_SIDE_EFFECTS: 'true',
+    BROWSER: {
+      async acquire() { acquired += 1; return { sessionId: 'must-not-open' }; },
+      async script() { throw new Error('must not execute'); }
+    }
+  });
+  assert.equal(bridge.isConfigured(), false);
+  assert.equal(acquired, 0);
+});
+
+test('preview blocks non-inbound Worker routes and scheduled dispatch', async () => {
+  let dbCalls = 0;
+  const env = {
+    DISABLE_EXTERNAL_SIDE_EFFECTS: 'true',
+    DB: { prepare() { dbCalls += 1; throw new Error('preview must not run scheduled DB work'); } }
+  };
+  const response = await worker.handleWebhookRequest(
+    new Request('https://preview.example/api/v25/webhook/greenapi/setup', { method: 'POST' }),
+    env,
+    { waitUntil() {} }
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, 'PREVIEW_SIDE_EFFECT_BLOCKED');
+  await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() }, env, { waitUntil() {} });
+  assert.equal(dbCalls, 0, 'preview scheduled work must stop before queue or provider dispatch');
 });
