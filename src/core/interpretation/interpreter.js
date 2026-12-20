@@ -562,12 +562,13 @@ export async function interpretInboundMessage(env, message, context = {}, option
 
     const requiresIndependentAgreement = interpretationNeedsVerification(checked.value, context);
     if (requiresIndependentAgreement) {
+      // One secondary model is enough to check a high-risk or genuinely ambiguous
+      // interpretation. Do not fan out through the remaining model pool.
+      const verifierModel = models.find((candidate) =>
+        candidate !== model && !checkedByModel.has(candidate)
+      ) || models.find((candidate) => candidate !== model && checkedByModel.get(candidate)?.ok);
       let agreed = false;
-      for (const verifierModel of models.filter((candidate) => candidate !== model)) {
-        if (remainingMs() <= 0 || expired || parentSignal?.aborted) {
-          markExpired();
-          return deadlineFailure(attempts, timings, startedAt);
-        }
+      if (verifierModel && remainingMs() > 0 && !expired && !parentSignal?.aborted) {
         const verify = await getCheckedModel(verifierModel);
         if (expired || verify.expired || remainingMs() <= 0) {
           markExpired();
@@ -577,19 +578,19 @@ export async function interpretInboundMessage(env, message, context = {}, option
           const differences = independentAgreementDifferences(checked.value, verify.value);
           if (differences.length === 0) {
             agreed = true;
-            break;
-          }
-          const mismatch = {
-            model: verifierModel,
-            reason: 'INDEPENDENT_AGREEMENT_MISMATCH',
-            outcome: 'mismatch',
-            details: { comparedWith: model, differingFields: differences }
-          };
-          attempts.push(mismatch);
-          const verifierTiming = [...timings].reverse().find((item) => item.model === verifierModel);
-          if (verifierTiming) {
-            verifierTiming.outcome = 'mismatch';
-            verifierTiming.reason = mismatch.reason;
+          } else {
+            const mismatch = {
+              model: verifierModel,
+              reason: 'INDEPENDENT_AGREEMENT_MISMATCH',
+              outcome: 'mismatch',
+              details: { comparedWith: model, differingFields: differences }
+            };
+            attempts.push(mismatch);
+            const verifierTiming = [...timings].reverse().find((item) => item.model === verifierModel);
+            if (verifierTiming) {
+              verifierTiming.outcome = 'mismatch';
+              verifierTiming.reason = mismatch.reason;
+            }
           }
         }
       }
@@ -598,7 +599,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
           model,
           reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED',
           outcome: 'rejected',
-          details: { verifierModelsChecked: models.filter((candidate) => candidate !== model && checkedByModel.has(candidate)) }
+          details: { verifierModel: verifierModel || null }
         });
         timings.push({
           model,
@@ -606,7 +607,14 @@ export async function interpretInboundMessage(env, message, context = {}, option
           outcome: 'rejected',
           reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED'
         });
-        continue;
+        return {
+          ok: false,
+          code: 'INTERPRETATION_FAILED_CLOSED',
+          attempts,
+          timings,
+          durationMs: Date.now() - startedAt,
+          expired: false
+        };
       }
     }
 
