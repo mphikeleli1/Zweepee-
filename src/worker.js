@@ -1868,8 +1868,7 @@ const worker = {
                   : 'TARGET_ROLE';
                 savedEmploymentState.isPaused = false;
               }
-              await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
-              console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
+              console.log('[employment-profile] durable candidate fields hydrated in memory');
             }
           } catch (error) {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
@@ -2070,6 +2069,27 @@ const worker = {
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
           }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
+        const authorisedJobSeekingTask = frontDoorTasks.some(task =>
+          task.intent === 'JOB_SEEKING' &&
+          Array.isArray(task.evidence) &&
+          task.evidence.length > 0 &&
+          task.evidence.every(span =>
+            span && typeof span.text === 'string' && span.text.trim().length > 0
+          )
+        );
+        if (savedEmploymentState && hasDurableEmploymentCandidate &&
+            authorisedJobSeekingTask && !frontDoorAiFailure &&
+            frontDoorInterpretation?.ok === true &&
+            frontDoorInterpretation?.expired !== true) {
+          try {
+            await new JobSeekerOnboardingEngine(env.USERS_KV)
+              .saveOnboardingState(sender, savedEmploymentState);
+            console.log('[employment-profile] authorised candidate state persisted after Core classification');
+          } catch (error) {
+            console.warn('[employment-profile] candidate state persistence unavailable:', error?.message || 'unknown error');
+          }
         }
 
         // Park any active WhatsApp session journey before the worker routes a
