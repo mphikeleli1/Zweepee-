@@ -1,14 +1,21 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
+
 export class PayShapPaymentGateway {
-  constructor(stitchClientId, stitchClientSecret, fetchImpl = globalThis.fetch, merchantId = '') {
+  constructor(stitchClientId, stitchClientSecret, fetchImpl = globalThis.fetch, merchantId = '', env = {}) {
     this.clientId = stitchClientId || '';
     this.clientSecret = stitchClientSecret || '';
     this.merchantId = merchantId || '';
+    this.env = env;
     this.fetch = fetchImpl;
     this.accessToken = null;
     this.accessTokenExpiresAt = 0;
   }
 
   async getClientToken() {
+    if (externalSideEffectsDisabled(this.env)) {
+      recordPreviewDryRun('payshap.get_client_token');
+      throw new Error('PREVIEW_SIDE_EFFECT_BLOCKED');
+    }
     if (this.accessToken && Date.now() < this.accessTokenExpiresAt) return this.accessToken;
     const body = new URLSearchParams({
       grant_type: 'client_credentials',
@@ -40,6 +47,9 @@ export class PayShapPaymentGateway {
     amountCents = 0,
     description = 'mrAI payment'
   }) {
+    if (externalSideEffectsDisabled(this.env)) {
+      return recordPreviewDryRun('payshap.send_payment_request', { referencePresent: Boolean(sessionRef), amountPresent: Number(amountCents) > 0 });
+    }
     if (!this.clientId || !this.clientSecret) {
       return {
         success: false,
