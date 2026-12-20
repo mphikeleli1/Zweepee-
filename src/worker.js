@@ -2076,11 +2076,13 @@ const worker = {
               delete savedWhatsAppSession[field];
             }
           }
-          savedWhatsAppSession.parkedSessionJourneys = appendParkedSessionJourney(savedWhatsAppSession, {
-            fields, pausedAt: Date.now(),
-            taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
-          });
-          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          if (Object.keys(fields).length) {
+            savedWhatsAppSession.parkedSessionJourneys = appendParkedSessionJourney(savedWhatsAppSession, {
+              fields, pausedAt: Date.now(),
+              taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
+            });
+          }
+          await persistSessionSnapshot(sessionEngine, sender, savedWhatsAppSession);
         }
 
 
