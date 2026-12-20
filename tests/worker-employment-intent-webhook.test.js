@@ -2153,7 +2153,7 @@ test('expired Google selections cannot replay into Drive edit/delete or Gmail se
     { service: 'Google Drive', action: 'rename file', kind: 'drive' },
     { service: 'Google Drive', action: 'replace file contents', kind: 'drive' },
     { service: 'Google Drive', action: 'delete file', kind: 'drive' },
-    { service: 'Gmail', action: 'send email reply', kind: 'gmail' },
+    { service: 'Gmail', action: 'send reply', kind: 'gmail' },
     { service: 'Gmail', action: 'move email to Trash', kind: 'gmail' }
   ];
   try {
