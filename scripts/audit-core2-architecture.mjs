@@ -112,7 +112,8 @@ export async function collectCore2ArchitectureAudit() {
   const routerClassifier = legacyRouter.match(/export function classifyIntent[\s\S]*?^}/m)?.[0] || '';
   const intentGateChecks = {
     workerDefaultsToCoreInterpreter: worker.includes(': interpretWhatsAppWithCore'),
-    workerClassifiesFreeTextBeforeDispatch: worker.includes('incomingForIntent.length > 0 && !isStoredGoogleSelection'),
+    workerClassifiesFreeTextBeforeDispatch: worker.includes('incomingForIntent.length > 0 &&') &&
+      worker.includes('!isStoredGoogleSelection') && worker.includes('!isStateBoundSubmissionControl'),
     workerFailsClosedOnCoreFailure:
       worker.includes('if ((frontDoorAiFailure || frontDoorInterpretation?.expired === true) &&') &&
       worker.includes("handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE'"),
