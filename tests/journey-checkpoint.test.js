@@ -74,7 +74,7 @@ test('restoring and switching real session journeys preserves parked answers and
   assert.equal(restored.pendingAgentExecution.approvalId, 'agent-approval-22');
   assert.equal(restored.pendingUniversalExecution.status, 'AWAITING_APPROVAL');
   assert.equal(restored.pendingAgentExecution.status, 'AWAITING_APPROVAL');
-  assert.equal(restored.flow, undefined, 'the previous active flow must be parked, not merged into Google state');
+  assert.equal(restored.flow, null, 'the previous active flow must be parked, not merged into Google state');
   assert.deepEqual(
     restored.parkedSessionJourneys.find(item => item.taskSummary === jobJourney.taskSummary),
     originalJob,
