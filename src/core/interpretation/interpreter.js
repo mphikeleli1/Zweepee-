@@ -564,7 +564,11 @@ export async function interpretInboundMessage(env, message, context = {}, option
             details: { comparedWith: model, differingFields: differences }
           };
           attempts.push(mismatch);
-          timings.push({ model: verifierModel, durationMs: 0, outcome: 'mismatch', reason: mismatch.reason });
+          const verifierTiming = [...timings].reverse().find((item) => item.model === verifierModel);
+          if (verifierTiming) {
+            verifierTiming.outcome = 'mismatch';
+            verifierTiming.reason = mismatch.reason;
+          }
         }
       }
       if (!agreed) {
@@ -573,6 +577,12 @@ export async function interpretInboundMessage(env, message, context = {}, option
           reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED',
           outcome: 'rejected',
           details: { verifierModelsChecked: models.filter((candidate) => candidate !== model && checkedByModel.has(candidate)) }
+        });
+        timings.push({
+          model,
+          durationMs: 0,
+          outcome: 'rejected',
+          reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED'
         });
         continue;
       }
