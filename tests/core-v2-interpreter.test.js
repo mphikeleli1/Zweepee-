@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { interpretInboundMessage } from '../src/core/interpretation/interpreter.js';
+import { composeReply } from '../src/whatsapp/aiReply.js';
+import { createCapabilityRegistry } from '../src/core/planning/capabilityRegistry.js';
 
 function responseFor(message, overrides = {}) {
   return {
@@ -546,4 +548,79 @@ test('aborts an in-flight model attempt when the ingress abort signal fires', as
   assert.equal(result.expired, true);
   assert.equal(result.code, 'GATE_DEADLINE_EXCEEDED');
   assert.equal(attemptSignal.aborted, true);
+});
+
+test('LEGAL_HELP requires independent verification before safe legal-navigation routing', async () => {
+  const message = 'Please help me with an unfair dismissal at work';
+  const legal = responseFor(message, {
+    tasks: [{
+      taskId: 'legal-help',
+      intent: 'LEGAL_HELP',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [],
+      missing: [],
+      confidence: 0.99
+    }]
+  });
+  let calls = 0;
+  const env = { AI: { run: async () => { calls += 1; return legal; } } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(result.ok, true);
+  assert.equal(calls, 2, 'LEGAL_HELP must receive one independent secondary verification');
+  assert.equal(result.value.tasks[0].intent, 'LEGAL_HELP');
+
+  const registry = createCapabilityRegistry();
+  const capability = registry.getByIntent('LEGAL_HELP');
+  assert.equal(capability.capabilityId, 'services.legal_navigation');
+  assert.equal(capability.availability, 'PREPARATION_ONLY');
+  assert.equal(capability.requiresApproval, true);
+
+  const reply = await composeReply({
+    interpretation: { tasks: [{
+      intent: 'LEGAL_HELP',
+      summary: 'legal help',
+      evidence: message,
+      confidence: 0.99,
+      missing: [],
+      entities: {}
+    }] },
+    searchCatalog: async () => []
+  });
+  assert.equal(reply.kind, 'TEXT');
+  assert.match(reply.text, /not switched on yet/i);
+  assert.match(reply.text, /Nothing has been ordered, booked, sent or paid yet/i);
+  assert.doesNotMatch(reply.text, /you should sue|you have a claim|the law says|you are entitled to/i);
+});
+
+test('LEGAL_HELP disagreement between independent models fails closed', async () => {
+  const message = 'Please help me with an unfair dismissal at work';
+  const legal = responseFor(message, {
+    tasks: [{
+      taskId: 'legal-help',
+      intent: 'LEGAL_HELP',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [],
+      missing: [],
+      confidence: 0.99
+    }]
+  });
+  const unrelated = responseFor(message, {
+    tasks: [{
+      taskId: 'other-help',
+      intent: 'COMPLAINT_DISPUTE',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [],
+      missing: [],
+      confidence: 0.99
+    }]
+  });
+  let calls = 0;
+  const env = { AI: { run: async () => calls++ === 0 ? legal : unrelated } };
+  const result = await interpretInboundMessage(env, message);
+  assert.equal(calls, 2, 'the legal request must be independently checked');
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
+  assert.equal(result.value, undefined);
+  assert.ok(result.attempts.some(attempt => attempt.reason === 'INDEPENDENT_AGREEMENT_MISMATCH'));
+  assert.ok(result.attempts.some(attempt => attempt.reason === 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED'));
 });
