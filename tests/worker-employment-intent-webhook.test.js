@@ -207,6 +207,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
   const outbound = [];
   let aiCalls = 0;
   const aiInputs = [];
+  const aiModels = [];
   const classifierContexts = [];
   const classifierResults = [];
   const originalFetch = globalThis.fetch;
@@ -234,8 +235,9 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-data-encryption-key'
     } : {}),
     AI: {
-      run: async (_model, input) => {
+      run: async (model, input) => {
         if (beforeAI) await beforeAI();
+        aiModels.push(model);
         aiInputs.push(input);
         const result = aiResults[Math.min(aiCalls, aiResults.length - 1)];
         aiCalls += 1;
@@ -283,6 +285,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       outbound,
       aiCalls,
       aiInputs,
+      aiModels,
       classifierContexts,
       classifierResults,
       usersKv,
@@ -545,6 +548,39 @@ test('a valid OTHER classification cannot fall through to the legacy trades quot
   assert.equal(replies.length, 1);
   assert.match(replies[0].body.message, /cannot identify the request reliably/i);
   assert.doesNotMatch(replies[0].body.message, /quote|quotation|invoice/i);
+});
+
+test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot execute without approval', async () => {
+  const userText = 'I need help';
+  const legalRequest = coreEnvelope(userText, 'LEGAL_HELP');
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [legalRequest, legalRequest],
+    useCoreInterpreter: true
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.aiCalls, 2, 'the real Worker must use the Core primary and secondary legal classifiers');
+  assert.equal(new Set(result.aiModels).size, 2, 'the real Worker must call two distinct model IDs');
+
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1, 'the Worker should send one user-facing referral/clarification response');
+  const reply = String(replies[0].body.message || '');
+  assert.match(reply, /what kind of help you need/i);
+  assert.match(reply, /CCMA and labour disputes/i);
+  assert.doesNotMatch(reply, /you should sue|you have a claim|the law says|you are entitled to/i);
+
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.pendingOrchestration?.tasks?.[0]?.intent, 'LEGAL_HELP');
+  assert.ok(savedSession.pendingDestinationClarification, 'the request may be prepared for destination clarification');
+  assert.equal(savedSession.pendingAgentExecution, undefined, 'no legal action may be created without a separate action-specific approval');
+  assert.equal(savedSession.pendingExecution, undefined);
+  assert.equal(savedSession.pendingApproval, undefined);
+
+  assert.doesNotMatch(reply, /\\b(?:completed|submitted|lodged|filed|approved|resolved)\\b/i,
+    'the Worker must not claim a legal matter or application was completed or submitted');
+  assert.doesNotMatch(reply, /\\b(?:we have filed|we submitted|your case is resolved|your claim is approved)\\b/i);
 });
 
 test('a vague legal request enters durable destination clarification instead of the generic referral screen', async () => {
