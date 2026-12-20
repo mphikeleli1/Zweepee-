@@ -2589,7 +2589,7 @@ export class WhatsAppSessionEngine {
     // exactly one item in this sender's saved, current Google result list.
     // A one-shot quote dispatch is trusted only for the internal recursion that
     // immediately follows an AI-validated answer to the saved business question.
-    const needsSelectionState = /^\\d{1,2}$/.test(rawInboundText);
+    const needsSelectionState = /^[0-9]{1,2}$/.test(rawInboundText);
     const dispatchState = (needsSelectionState || trustedInternalDispatch)
       ? await this.getSession(waId) : null;
     const selectionIndex = needsSelectionState ? Number(rawInboundText) - 1 : -1;
