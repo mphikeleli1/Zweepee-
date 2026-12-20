@@ -155,6 +155,19 @@ function sanitizeGoogleSelectionSession(session, now = Date.now()) {
   const driveResultsFresh = isFreshGoogleSelectionRecord(session?.driveFileResults, now);
   const gmailResultsFresh = isFreshGoogleSelectionRecord(session?.gmailInboxResults, now);
 
+  // Two simultaneous result lists are ambiguous: the same number could name
+  // a Drive file or a Gmail message. A reply draft also owns numeric body text,
+  // and a Drive management step owns its own numeric file selection.
+  if (driveResultsFresh && gmailResultsFresh) {
+    changed = clearGoogleDriveSelectionContext(session) || changed;
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  } else if (session?.driveManagementDraft && session?.gmailInboxResults) {
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  } else if (session?.universalEmailDraft?.messageId && session?.gmailInboxResults) {
+    delete session.gmailInboxResults;
+    changed = true;
+  }
+
   if (session?.driveFileResults &&
       (!driveResultsFresh || !Array.isArray(session.driveFileResults.files) || session.driveFileResults.files.length === 0)) {
     changed = clearGoogleDriveSelectionContext(session) || changed;
@@ -1868,16 +1881,21 @@ const worker = {
         const storedSelectionIndex = /^\d{1,2}$/.test(incomingForIntent)
           ? Number(incomingForIntent) - 1
           : -1;
-        const hasDriveSelectionList = Array.isArray(savedWhatsAppSession?.driveFileResults?.files) &&
-          savedWhatsAppSession.driveFileResults.files.length > 0;
-        const hasGmailSelectionList = Array.isArray(savedWhatsAppSession?.gmailInboxResults?.messages) &&
-          savedWhatsAppSession.gmailInboxResults.messages.length > 0;
-        const driveSelectionExpected = !savedWhatsAppSession?.driveManagementDraft ||
-          savedWhatsAppSession.driveManagementDraft.step === 'select';
+        const driveSelectionExpected = (!savedWhatsAppSession?.driveManagementDraft ||
+          savedWhatsAppSession.driveManagementDraft.step === 'select') &&
+          !savedWhatsAppSession?.driveBrowseDraft &&
+          !savedWhatsAppSession?.selectedGmailMessage &&
+          !savedWhatsAppSession?.universalEmailDraft;
         const gmailSelectionExpected = !savedWhatsAppSession?.driveManagementDraft &&
           !savedWhatsAppSession?.driveBrowseDraft &&
           !savedWhatsAppSession?.selectedGmailMessage &&
           !savedWhatsAppSession?.universalEmailDraft;
+        const hasDriveSelectionList = driveSelectionExpected &&
+          Array.isArray(savedWhatsAppSession?.driveFileResults?.files) &&
+          savedWhatsAppSession.driveFileResults.files.length > 0;
+        const hasGmailSelectionList = gmailSelectionExpected &&
+          Array.isArray(savedWhatsAppSession?.gmailInboxResults?.messages) &&
+          savedWhatsAppSession.gmailInboxResults.messages.length > 0;
         const storedDriveFile = storedSelectionIndex >= 0 && driveSelectionExpected
           ? savedWhatsAppSession?.driveFileResults?.files?.[storedSelectionIndex]
           : null;
