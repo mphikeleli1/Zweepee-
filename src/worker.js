@@ -1612,7 +1612,10 @@ const worker = {
           : null;
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
-        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        let savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        if (sender && sanitizeGoogleSelectionSession(savedWhatsAppSession)) {
+          await persistSessionSnapshot(sessionEngine, sender, savedWhatsAppSession);
+        }
 
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
@@ -1852,25 +1855,48 @@ const worker = {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        // A numeric choice that resolves to an item in the sender's saved Google
-        // results is a state-bound continuation, not a new natural-language task.
-        // Let the session engine validate the index against those stored results;
-        // do not ask the classifier to reinterpret "1" or "01" as a fresh request.
+        // Only a fresh, unambiguous list in the current sender's active session
+        // can authorise a numeric selection. Invalid indices clear the stale list
+        // and any selection-dependent draft/approval before the session engine runs.
         const storedSelectionIndex = /^\d{1,2}$/.test(incomingForIntent)
           ? Number(incomingForIntent) - 1
           : -1;
-        const storedDriveFile = storedSelectionIndex >= 0
+        const hasDriveSelectionList = Array.isArray(savedWhatsAppSession?.driveFileResults?.files) &&
+          savedWhatsAppSession.driveFileResults.files.length > 0;
+        const hasGmailSelectionList = Array.isArray(savedWhatsAppSession?.gmailInboxResults?.messages) &&
+          savedWhatsAppSession.gmailInboxResults.messages.length > 0;
+        const driveSelectionExpected = !savedWhatsAppSession?.driveManagementDraft ||
+          savedWhatsAppSession.driveManagementDraft.step === 'select';
+        const gmailSelectionExpected = !savedWhatsAppSession?.driveManagementDraft &&
+          !savedWhatsAppSession?.driveBrowseDraft &&
+          !savedWhatsAppSession?.selectedGmailMessage &&
+          !savedWhatsAppSession?.universalEmailDraft;
+        const storedDriveFile = storedSelectionIndex >= 0 && driveSelectionExpected
           ? savedWhatsAppSession?.driveFileResults?.files?.[storedSelectionIndex]
           : null;
-        const storedGmailMessage = storedSelectionIndex >= 0
+        const storedGmailMessage = storedSelectionIndex >= 0 && gmailSelectionExpected
           ? savedWhatsAppSession?.gmailInboxResults?.messages?.[storedSelectionIndex]
           : null;
-        const isStoredDriveSelection = !!storedDriveFile &&
+        const validDriveSelection = !!storedDriveFile &&
           typeof storedDriveFile.id === 'string' && storedDriveFile.id.trim().length > 0;
-        const isStoredGmailSelection = !!storedGmailMessage &&
+        const validGmailSelection = !!storedGmailMessage &&
           typeof storedGmailMessage.id === 'string' && storedGmailMessage.id.trim().length > 0;
-        const isStoredGoogleSelection = !buttonPayload && !locationObj &&
-          (isStoredDriveSelection || isStoredGmailSelection);
+        const selectionSourceCount = Number(hasDriveSelectionList) + Number(hasGmailSelectionList);
+        let isStoredGoogleSelection = !buttonPayload && !locationObj && selectionSourceCount === 1 &&
+          (validDriveSelection || validGmailSelection);
+        if (!buttonPayload && !locationObj && storedSelectionIndex >= 0 && selectionSourceCount > 0 &&
+            !isStoredGoogleSelection) {
+          if (selectionSourceCount > 1) {
+            clearGoogleDriveSelectionContext(savedWhatsAppSession);
+            clearGoogleGmailSelectionContext(savedWhatsAppSession);
+          } else if (hasDriveSelectionList) {
+            clearGoogleDriveSelectionContext(savedWhatsAppSession);
+          } else {
+            clearGoogleGmailSelectionContext(savedWhatsAppSession);
+          }
+          await persistSessionSnapshot(sessionEngine, sender, savedWhatsAppSession);
+          isStoredGoogleSelection = false;
+        }
 
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
           const intentStartedAt = Date.now();
