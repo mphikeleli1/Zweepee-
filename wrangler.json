@@ -103,21 +103,21 @@
         {
           "binding": "DB",
           "database_name": "mrai-preview-db",
-          "database_id": "__PREVIEW_D1_DATABASE_ID__"
+          "database_id": "3f27a16f-9582-4e93-89f3-c0c2ab3f5acc"
         }
       ],
       "kv_namespaces": [
         {
           "binding": "USERS_KV",
-          "id": "__PREVIEW_USERS_KV_ID__"
+          "id": "74b605dc36034e57a7e61a899a4e19a4"
         },
         {
           "binding": "SESSIONS_KV",
-          "id": "__PREVIEW_SESSIONS_KV_ID__"
+          "id": "202e355d1a52424d94181339ab59bef9"
         },
         {
           "binding": "CATALOG_CACHE_KV",
-          "id": "__PREVIEW_CATALOG_KV_ID__"
+          "id": "1cbf8ffef952460f94f8f0a3aa1774e8"
         }
       ],
       "durable_objects": {
@@ -169,5 +169,5 @@
         }
       ]
     }
-  ]
+  }
 }
