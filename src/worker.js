@@ -3761,6 +3761,13 @@ const worker = {
             }
           }
           if (messageResult?.status === 503) return messageResult;
+          // The per-message processor returns explicit safe-hold responses for terminal
+          // inbound outcomes. Preserve the Core gate failure contract at the webhook
+          // boundary instead of silently replacing it with the generic batch ACK.
+          if (messageResult instanceof Response) {
+            const messageOutcome = await messageResult.clone().json().catch(() => null);
+            if (messageOutcome?.handled === 'intent-gate-unavailable') return messageResult;
+          }
           if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
           else processed++;
         }
