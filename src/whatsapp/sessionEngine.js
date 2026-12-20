@@ -4267,7 +4267,7 @@ export class WhatsAppSessionEngine {
         dispatch: singleFrontDoorTask.route.dispatch, destinationId: singleFrontDoorTask.route.destinationId || null
       };
       await this.saveSession(waId, session);
-      return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj);
+      return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH);
     }
     if (!buttonPayload && session.pendingPublicBranchSelection) {
       const pending = session.pendingPublicBranchSelection;
