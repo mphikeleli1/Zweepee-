@@ -2664,7 +2664,7 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
   assert.equal(saved.pendingPublicBranchSelection ?? undefined, undefined);
 });
 
-test('expired or invalid Core gate performs zero employment destination writes', async () => {
+test('failed Core gate performs zero employment destination writes', async () => {
   const original = completedState();
   const db = makeDb();
   const result = await sendWhatsAppMessage({
