@@ -124,6 +124,7 @@ export class WhatsAppSessionEngine {
     this.kvCatalog = kvCatalog;
     this.db = db;
     this.env = env;
+    this.aiGateEnabled = true;
     this.universalExecution = createUniversalExecutionRuntime(env);
     this.selfAwareness = new AgentSelfAwareness(db);
     this.commerce = new CommerceAggregator(db, { env });
@@ -2584,6 +2585,19 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const rawInboundText = String(incomingText || '').trim();
+    // Mandatory AI gate: free-form text cannot enter the legacy Rule Book below
+    // unless the Worker supplied a validated Core envelope for this exact text.
+    const aiEnvelope = this._lastAiInterpretation?.text === rawInboundText
+      ? this._lastAiInterpretation?.result
+      : null;
+    const validAiEnvelope = aiEnvelope?.ok === true &&
+      aiEnvelope.interpretation && typeof aiEnvelope.interpretation === 'object' &&
+      Array.isArray(aiEnvelope.interpretation.tasks);
+    if (this.aiGateEnabled && rawInboundText && !buttonPayload && !locationObj && !validAiEnvelope) {
+      return {
+        text: "I’m sorry, I couldn’t safely understand that request just now. Please rephrase it or try again shortly. Your saved progress has not been changed."
+      };
+    }
     if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = true;
