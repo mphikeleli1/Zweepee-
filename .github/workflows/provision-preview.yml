@@ -1,0 +1,117 @@
+name: Provision isolated mrAI preview resources
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mrai-preview-resource-provisioning
+  cancel-in-progress: false
+
+jobs:
+  provision-preview:
+    name: Create or verify preview-only Cloudflare resources
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create or verify isolated preview resources
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: afaaee91a3dc92ff6240c7f3a6643308
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is not configured."
+            exit 1
+          fi
+
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+          response="$(mktemp)"
+          trap 'rm -f "$response"' EXIT
+
+          request() {
+            local method="$1"
+            local endpoint="$2"
+            local payload="${3:-}"
+            local status
+
+            if [[ "$method" == "POST" ]]; then
+              status="$(curl --silent --show-error -o "$response" -w '%{http_code}' \
+                -X POST -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+                -H "Content-Type: application/json" --data "$payload" "${api}${endpoint}")"
+            else
+              status="$(curl --silent --show-error -o "$response" -w '%{http_code}' \
+                -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${api}${endpoint}")"
+            fi
+
+            if [[ ! "$status" =~ ^2[0-9][0-9]$ ]] || ! jq -e '.success == true' "$response" >/dev/null; then
+              echo "::error::Cloudflare API request failed (HTTP $status) for $endpoint."
+              jq -c '{success, errors, messages}' "$response" 2>/dev/null || true
+              return 1
+            fi
+          }
+
+          ensure_resource() {
+            local label="$1"
+            local endpoint="$2"
+            local create_payload="$3"
+            local selector="$4"
+
+            request GET "$endpoint"
+            if jq -e "$selector" "$response" >/dev/null; then
+              echo "$label already exists; leaving it unchanged."
+            else
+              request POST "$endpoint" "$create_payload"
+              echo "$label creation requested."
+            fi
+
+            request GET "$endpoint"
+            jq -e "$selector" "$response" >/dev/null || {
+              echo "::error::$label could not be verified after provisioning."
+              return 1
+            }
+            echo "$label verified:"
+            jq -c "$selector" "$response"
+          }
+
+          # These names are deliberately separate from every production resource.
+          ensure_resource "Preview D1 database" "/d1/database" \
+            '{"name":"mrai-preview-db"}' \
+            '.result[]? | select(.name == "mrai-preview-db")'
+
+          ensure_resource "Preview USERS_KV namespace" "/storage/kv/namespaces" \
+            '{"title":"mrai-preview-users"}' \
+            '.result[]? | select(.title == "mrai-preview-users")'
+
+          ensure_resource "Preview SESSIONS_KV namespace" "/storage/kv/namespaces" \
+            '{"title":"mrai-preview-sessions"}' \
+            '.result[]? | select(.title == "mrai-preview-sessions")'
+
+          ensure_resource "Preview CATALOG_CACHE_KV namespace" "/storage/kv/namespaces" \
+            '{"title":"mrai-preview-catalog"}' \
+            '.result[]? | select(.title == "mrai-preview-catalog")'
+
+          ensure_resource "Preview orders queue" "/queues" \
+            '{"queue_name":"mrai-preview-orders"}' \
+            '.result[]? | select(.queue_name == "mrai-preview-orders")'
+
+          ensure_resource "Preview transport queue" "/queues" \
+            '{"queue_name":"mrai-preview-transport"}' \
+            '.result[]? | select(.queue_name == "mrai-preview-transport")'
+
+          ensure_resource "Preview settlements queue" "/queues" \
+            '{"queue_name":"mrai-preview-settlements"}' \
+            '.result[]? | select(.queue_name == "mrai-preview-settlements")'
+
+          ensure_resource "Preview dead-letter queue" "/queues" \
+            '{"queue_name":"mrai-preview-dlq"}' \
+            '.result[]? | select(.queue_name == "mrai-preview-dlq")'
+
+          ensure_resource "Preview private R2 bucket" "/r2/buckets" \
+            '{"name":"mrai-user-vault-preview"}' \
+            '.result.buckets[]? | select(.name == "mrai-user-vault-preview")'
+
+          echo "All requested preview-only resources are present. No Worker was deployed and no production resource was changed."
