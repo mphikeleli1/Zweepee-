@@ -2615,7 +2615,9 @@ const worker = {
               if (!saved.success) {
                 employmentReply = 'Your YES permission is saved, but I could not refresh your job profile yet. Your answers are safe. Send *find jobs* to retry.';
               } else if (saved.authorised === true) {
-                const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
+                const queued = externalSideEffectsDisabled(env)
+                  ? recordPreviewDryRun('employment.queue_matching_applications', { candidateIdPresent: Boolean(saved.candidateId) })
+                  : await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
                 for (const item of pending.applications || []) await deliverApplicationPack(item, onboardingState.data || {});
                 employmentReply = (pending.applications || []).length
@@ -2657,7 +2659,9 @@ const worker = {
               employmentReply = `I could not refresh your job profile yet (${saved.status}). Please check that your name, target role and town/suburb are saved, then try again.`;
             } else if (saved.authorised === true) {
               employmentStage = 'queue-matching-applications';
-              const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data);
+              const queued = externalSideEffectsDisabled(env)
+                ? recordPreviewDryRun('employment.queue_matching_applications', { candidateIdPresent: Boolean(saved.candidateId) })
+                : await employment.queueMatchingApplications(saved.candidateId, onboardingState.data);
               employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
@@ -2794,7 +2798,9 @@ const worker = {
                     ? ''
                     : 'Your job profile is registered. I could not securely deliver the PDF in this chat yet, so I will not claim it was sent. Your answers remain saved.';
                   if (saved.authorised === true) {
-                    const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
+                    const queued = externalSideEffectsDisabled(env)
+                      ? recordPreviewDryRun('employment.queue_matching_applications', { candidateIdPresent: Boolean(saved.candidateId) })
+                      : await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
                     const pending = await employment.getPendingApplications(sender, { limit: 5 });
                     employmentReply += queued.status === 'NO_MATCHING_VACANCIES'
                       ? `${employmentReply ? ' ' : ''}I could not find a verified, current vacancy matching your role and area yet.`
