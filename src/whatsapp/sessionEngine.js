@@ -51,8 +51,10 @@ import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, custome
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
-// Module-private capability: ordinary callers cannot manufacture a trusted quote continuation.
-const TRUSTED_INTERNAL_QUOTE_DISPATCH = Symbol('trusted-internal-quote-dispatch');
+// Module-private capability: only internal code may resume a previously validated,
+// evidence-bound orchestration dispatch. Ordinary text and caller-supplied booleans
+// cannot manufacture this capability.
+const TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH = Symbol('trusted-internal-orchestration-dispatch');
 
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
@@ -2594,7 +2596,11 @@ export class WhatsAppSessionEngine {
     // A one-shot quote dispatch is trusted only for the internal recursion that
     // immediately follows an AI-validated answer to the saved business question.
     const needsSelectionState = /^[0-9]{1,2}$/.test(rawInboundText);
-    const dispatchState = (needsSelectionState || internalDispatchToken === TRUSTED_INTERNAL_QUOTE_DISPATCH)
+    const isPortalContinuationCommand = /^(?:submit|cancel|status)[.! ]*$/i.test(rawInboundText) ||
+      /^(?:i\\s+)?submitted\\s*:\\s*[^\\r\\n]{1,200}$/i.test(rawInboundText);
+    const dispatchState = (needsSelectionState ||
+      internalDispatchToken === TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH ||
+      isPortalContinuationCommand)
       ? await this.getSession(waId) : null;
     const selectionIndex = needsSelectionState ? Number(rawInboundText) - 1 : -1;
     const driveSelectionExpected = (!dispatchState?.driveManagementDraft || dispatchState.driveManagementDraft.step === 'select') &&
@@ -2611,9 +2617,21 @@ export class WhatsAppSessionEngine {
     const isStoredGoogleSelection = !buttonPayload && !locationObj && googleSelectionSourceCount === 1 &&
       ((hasDriveSelectionList && typeof selectedDriveFile?.id === 'string' && selectedDriveFile.id.trim()) ||
        (hasGmailSelectionList && typeof selectedGmailMessage?.id === 'string' && selectedGmailMessage.id.trim()));
-    const trustedQuoteDispatch = internalDispatchToken === TRUSTED_INTERNAL_QUOTE_DISPATCH &&
-      ['QUOTE_FLOW', 'TRADES_QUOTE_FLOW'].includes(dispatchState?.orchestrationDispatch?.dispatch) &&
+    const trustedInternalOrchestrationDispatch =
+      internalDispatchToken === TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH &&
+      typeof dispatchState?.orchestrationDispatch?.dispatch === 'string' &&
+      /^[A-Z][A-Z0-9_]{1,79}$/.test(dispatchState.orchestrationDispatch.dispatch) &&
+      typeof dispatchState.orchestrationDispatch.evidence === 'string' &&
       dispatchState.orchestrationDispatch.evidence === rawInboundText;
+    const pendingPortalExecution = dispatchState?.pendingAgentExecution;
+    const portalControl = rawInboundText.toLowerCase().replace(/[.! ]+$/g, '');
+    const isStateBoundPortalContinuation = !!pendingPortalExecution?.executionId && (
+      (portalControl === 'submit' && typeof pendingPortalExecution.payloadHash === 'string' && pendingPortalExecution.payloadHash.length > 0) ||
+      portalControl === 'cancel' ||
+      portalControl === 'status' ||
+      (pendingPortalExecution.status === 'AWAITING_USER_PORTAL' &&
+        /^(?:i\\s+)?submitted\\s*:\\s*[^\\r\\n]{1,200}$/i.test(rawInboundText))
+    );
     // Mandatory AI gate: free-form text cannot enter the legacy Rule Book below
     // unless the Worker supplied a validated Core envelope for this exact text.
     const aiEnvelope = this._lastAiInterpretation?.text === rawInboundText
@@ -2623,7 +2641,8 @@ export class WhatsAppSessionEngine {
       aiEnvelope.interpretation && typeof aiEnvelope.interpretation === 'object' &&
       Array.isArray(aiEnvelope.interpretation.tasks);
     if (this.aiGateEnabled && rawInboundText && !buttonPayload && !locationObj && !validAiEnvelope &&
-        !isStoredGoogleSelection && !trustedQuoteDispatch) {
+        !isStoredGoogleSelection && !trustedInternalOrchestrationDispatch &&
+        !isStateBoundPortalContinuation) {
       return {
         text: "I’m sorry, I couldn’t safely understand that request just now. Please rephrase it or try again shortly. Your saved progress has not been changed."
       };
@@ -6141,7 +6160,9 @@ export class WhatsAppSessionEngine {
         }
         session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, entities: item.entities || {} };
         await this.saveSession(waId, session);
-        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
+        const result = await this.handleIncomingMessage(
+          waId, item.evidence, null, null, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH
+        );
         return result && typeof result.text === 'string'
           ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
           : result;
@@ -6183,7 +6204,11 @@ export class WhatsAppSessionEngine {
                 destinationId: incomingTask.route.destinationId || null
               };
               await this.saveSession(waId, session);
-              return await this.handleIncomingMessage(waId, text, null, null);
+              const result = await this.handleIncomingMessage(
+                waId, text, null, null, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH
+              );
+              this._lastAiInterpretation = null;
+              return result;
             }
           }
           const plan = buildOrchestrationPlan(ai.interpretation);
@@ -6580,7 +6605,6 @@ export class WhatsAppSessionEngine {
       try {
         const cached = this._lastAiInterpretation?.text === text ? this._lastAiInterpretation.result : null;
         const ai = cached || await this.aiInterpreter(text);
-        this._lastAiInterpretation = null;
         if (ai && ai.ok) {
           // A single grounded request must reach its real deterministic handler too.
           // Previously only multi-request messages entered orchestration; single job/CV,
@@ -6609,9 +6633,14 @@ export class WhatsAppSessionEngine {
                 destinationId: task.route.destinationId || task.destinationId || null
               };
               await this.saveSession(waId, session);
-              return await this.handleIncomingMessage(waId, text, null, null);
+              const result = await this.handleIncomingMessage(
+                waId, task.evidence, null, null, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH
+              );
+              this._lastAiInterpretation = null;
+              return result;
             }
           }
+          this._lastAiInterpretation = null;
 
           const foodPreferenceUpdate = commerceTaskAuthorized ? extractFoodPreferences(text, userProfile.foodPreferences || {}) : null;
           if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });
