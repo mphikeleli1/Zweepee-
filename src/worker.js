@@ -66,7 +66,7 @@ import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext,
 const GOOGLE_SELECTION_TTL_MS = 10 * 60 * 1000;
 const GOOGLE_SELECTION_CONTEXT_FIELDS = Object.freeze([
   'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
-  'gmailInboxResults', 'selectedGmailMessage', 'universalEmailDraft'
+  'gmailInboxResults', 'selectedGmailMessage'
 ]);
 const GOOGLE_SELECTION_BOUND_ACTIONS = new Set([
   'rename file', 'replace file contents', 'delete file', 'share file', 'move file',
@@ -136,6 +136,11 @@ function invalidateParkedGoogleSelections(session) {
         delete fields[field];
         changed = true;
       }
+    }
+    if (fields.universalEmailDraft &&
+        (fields.universalEmailDraft.messageId || fields.universalEmailDraft.threadId)) {
+      delete fields.universalEmailDraft;
+      changed = true;
     }
     if (isSelectionBoundGoogleApproval(fields.pendingUniversalExecution)) {
       delete fields.pendingUniversalExecution;
@@ -2072,7 +2077,10 @@ const worker = {
               // never parked for a later replay. A pending action derived from one
               // of those selections is invalidated with it; unrelated approvals
               // retain their existing action-specific checkpoint behaviour.
-              if (!GOOGLE_SELECTION_CONTEXT_FIELDS.includes(field) && !isSelectionBoundApproval) {
+              const isSelectionBoundEmailDraft = field === 'universalEmailDraft' &&
+                (value?.messageId || value?.threadId);
+              if (!GOOGLE_SELECTION_CONTEXT_FIELDS.includes(field) &&
+                  !isSelectionBoundEmailDraft && !isSelectionBoundApproval) {
                 fields[field] = value;
               }
               delete savedWhatsAppSession[field];
