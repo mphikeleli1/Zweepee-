@@ -515,7 +515,7 @@ test('food requests are not routed by a restaurant phrase recogniser', async () 
   assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /could not reliably understand|clarify/i);
+  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
 });
 
 test('a valid OTHER classification cannot fall through to the legacy KFC route', async () => {
@@ -576,9 +576,9 @@ test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot ex
 
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1, 'the Worker should send one user-facing referral/clarification response');
-  assert.equal(result.outbound.length, 1, 'no external provider, legal filing, or submission call may occur');
-  assert.ok(result.outbound.every(item => item.url.includes('/sendMessage/')),
-    'the only outbound request must be the user-facing WhatsApp reply');
+  assert.equal(result.outbound.length, 2, 'only one typing indicator and one user-facing reply may be sent');
+  assert.match(result.outbound[0].url, /\\/sendTyping\\/[^/]+$/, 'the first outbound request is the typing indicator');
+  assert.match(result.outbound[1].url, /\\/sendMessage\\/[^/]+$/, 'the second outbound request is the user-facing reply');
   const executionWrites = result.db.preparedSql.filter(sql =>
     /\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) &&
     /\b(?:agent_execution|execution_record|legal_referral|provider_referral|submission)\w*/i.test(sql)
@@ -1407,7 +1407,9 @@ test('low-confidence OTHER cannot start job seeking without an active journey', 
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.ok(result.aiCalls >= 1, 'ordinary free-form job requests must still pass through the universal AI gate');
-  assert.equal(result.outbound.length, 1, 'a failed classification must produce no external side effects');
+  assert.equal(result.outbound.length, 2, 'a failed classification sends one typing indicator and one safe clarification');
+  assert.match(result.outbound[0].url, /\\/sendTyping\\/[^/]+$/, 'the first outbound request is the typing indicator');
+  assert.match(result.outbound[1].url, /\\/sendMessage\\/[^/]+$/, 'the second outbound request is the safe clarification');
   assert.doesNotMatch(reply, /what kind of work are you looking for/i);
 });
 
