@@ -17,18 +17,20 @@ export async function hashExecutionPayload(payload) {
 }
 
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
+import { externalSideEffectsDisabled, recordPreviewDryRun } from './sideEffectPolicy.js';
 
 const safeJson = (value) => {
   try { return JSON.stringify(value ?? {}); } catch { return '{}'; }
 };
 
 export class AgentExecutionEngine {
-  constructor(db, { adapters = {}, selfAwareness = null, clock = nowIso, idFactory = makeId } = {}) {
+  constructor(db, { adapters = {}, selfAwareness = null, clock = nowIso, idFactory = makeId, env = {} } = {}) {
     this.db = db;
     this.adapters = adapters;
     this.selfAwareness = selfAwareness || new AgentSelfAwareness(db);
     this.clock = clock;
     this.idFactory = idFactory;
+    this.env = env;
   }
 
   async reflectOutcome(row, outcome, details = {}) {
@@ -93,6 +95,14 @@ export class AgentExecutionEngine {
         !approval.approvedAt || !Number.isFinite(Date.parse(approval.approvedAt))) {
       return { success: false, status: 'EXPLICIT_APPROVAL_REQUIRED' };
     }
+    if (externalSideEffectsDisabled(this.env)) {
+      return recordPreviewDryRun('agent_execution.execute_approved', {
+        destination: String(row.destination || '').slice(0, 80),
+        action: String(row.action || '').slice(0, 80),
+        executionIdPresent: Boolean(executionId)
+      });
+    }
+
     const adapter = this.adapters[row.destination];
     if (!adapter || typeof adapter.execute !== 'function') {
       return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId };
