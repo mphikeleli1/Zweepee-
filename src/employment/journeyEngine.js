@@ -1341,7 +1341,7 @@ export class EmploymentJourneyEngine {
       JOIN employment_candidates c ON c.candidate_id=a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id=a.vacancy_id
       WHERE a.status='SUBMITTING' AND a.updated_at<?
-      ORDER BY updated_at ASC LIMIT ?
+      ORDER BY a.updated_at ASC LIMIT ?
     `).bind(cutoff, Math.min(500, Math.max(1, Number(limit) || 100))).all();
     let reconciled = 0;
     for (const row of rows.results || []) {
