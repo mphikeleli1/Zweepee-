@@ -302,8 +302,10 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   const concurrentJourneyClarification = activeJourneyTypes.length > 1 && !journeyType && !kept.length
     ? 'You have more than one unfinished task. Which task are you answering or would you like to continue? Your saved progress is unchanged.'
     : null;
-  if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request && !str(parsed.clarifying_question, 200) && !concurrentJourneyClarification) return null;
-  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, meta_request: ['CAPABILITIES', 'UNFINISHED_TASKS'].includes(parsed.meta_request) ? parsed.meta_request : 'NONE', groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || concurrentJourneyClarification || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
+  const metaRequest = ['CAPABILITIES', 'UNFINISHED_TASKS'].includes(parsed.meta_request) ? parsed.meta_request : 'NONE';
+  if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request &&
+      !str(parsed.clarifying_question, 200) && !concurrentJourneyClarification && metaRequest === 'NONE') return null;
+  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, meta_request: metaRequest, groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || concurrentJourneyClarification || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
 }
 
 function matchExplicitChoiceAnswer(userText, allowedValues = [], aliases = {}) {
