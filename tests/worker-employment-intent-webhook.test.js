@@ -428,10 +428,12 @@ test('KFC location answer reaches its owning journey while the Store Manager int
   assert.doesNotMatch(reply, /more than one unfinished task|which saved task/i);
   assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
   assert.equal(result.savedState.step, original.step);
-  assert.ok(
-    session.pendingPublicRestaurantBrand === undefined || /Sandton/i.test(reply),
-    'the location must be consumed by the restaurant journey, not the employment interview'
-  );
+  assert.equal(session.pendingPublicRestaurantBrand, undefined,
+    'the pending KFC location question must be consumed');
+  assert.ok(session.blockedOperations?.some(operation =>
+    operation.kind === 'PUBLIC_RESTAURANT_ORDER' && operation.area === 'Sandton'
+  ), 'Sandton must be saved on the KFC restaurant operation');
+  assert.match(reply, /KFC|ordering connection|request/i);
 });
 
 test('early clarification rejects a free-text answer with the wrong pending question', async () => {
