@@ -258,3 +258,78 @@ test('WhatsApp Core bridge canonicalises a read-only saved CV status request', a
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.interpretation.tasks[0].entities.operation, 'CHECK_SAVED');
 });
+
+
+test('WhatsApp Core bridge recognises a weekly grocery request', async () => {
+  const message = 'Help me buy groceries for the week';
+  const result = await interpretWhatsAppWithCore(
+    { AI: aiFor(modelEnvelope(message, 'FOOD_GROCERY_ORDER', [['item', 'groceries']])) },
+    message
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(result.interpretation.tasks[0].entities.item, 'groceries');
+});
+
+test('WhatsApp Core bridge preserves explicit food delivery fulfilment', async () => {
+  const message = 'Get KFC for delivery';
+  const result = await interpretWhatsAppWithCore(
+    { AI: aiFor(modelEnvelope(message, 'FOOD_GROCERY_ORDER', [
+      ['store', 'KFC'],
+      ['fulfilment', 'delivery']
+    ])) },
+    message
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].entities.store, 'KFC');
+  assert.equal(result.interpretation.tasks[0].entities.fulfilment, 'delivery');
+});
+
+test('WhatsApp Core bridge recognises accommodation as a travel request', async () => {
+  const message = 'Can you also help me with accommodation';
+  const result = await interpretWhatsAppWithCore(
+    { AI: aiFor(modelEnvelope(message, 'TRAVEL_BOOKING', [['accommodation_type', 'accommodation']])) },
+    message
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].intent, 'TRAVEL_BOOKING');
+  assert.equal(result.interpretation.tasks[0].entities.accommodation_type, 'accommodation');
+});
+
+test('WhatsApp Core bridge distinguishes hiring a plumber from business quoting', async () => {
+  const message = 'Help me find a plumber';
+  const result = await interpretWhatsAppWithCore(
+    { AI: aiFor(modelEnvelope(message, 'TRADES_HIRE', [['trade', 'plumber']])) },
+    message
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].intent, 'TRADES_HIRE');
+  assert.equal(result.interpretation.tasks[0].entities.trade, 'plumber');
+});
+
+test('WhatsApp Core bridge recognises an item offered for sale', async () => {
+  const message = 'Can u help me sell my phone';
+  const result = await interpretWhatsAppWithCore(
+    { AI: aiFor(modelEnvelope(message, 'SELL_ITEM', [['item', 'phone']])) },
+    message
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].intent, 'SELL_ITEM');
+  assert.equal(result.interpretation.tasks[0].entities.item, 'phone');
+});
+
+test('WhatsApp Core bridge preserves read-only unfinished-task meta requests', async () => {
+  const message = 'What are my unfinished tasks?';
+  const envelope = {
+    schemaVersion: '2.0',
+    interpretationId: 'unfinished-test',
+    language: 'en',
+    meta_request: 'UNFINISHED_TASKS',
+    tasks: [],
+    journey: { disposition: 'NONE' }
+  };
+  const result = await interpretWhatsAppWithCore({ AI: aiFor(envelope) }, message);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.meta_request, 'UNFINISHED_TASKS');
+  assert.deepEqual(result.interpretation.tasks, []);
+});
