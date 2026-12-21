@@ -47,7 +47,9 @@ function fakeDb({ changes = [1, 1, 1], failBatch = false } = {}) {
     },
     async batch(items) {
       assert.equal(items.length, 6);
-      if (failBatch) throw new Error('D1 batch rolled back after a failed guard');
+      if (failBatch || changes.some((count) => count !== 1)) {
+        throw new Error('D1 batch rolled back after a failed conditional guard');
+      }
       return [
         { meta: { changes: changes[0] } }, { meta: { changes: 0 } },
         { meta: { changes: changes[1] } }, { meta: { changes: 0 } },
@@ -75,7 +77,7 @@ test('atomic handover batches Core insert, legacy owner fence and Worker event b
 });
 
 test('a failed conditional guard aborts the D1 batch instead of leaving partial ownership', async () => {
-  const db = fakeDb({ failBatch: true });
+  const db = fakeDb({ changes: [1, 0, 1] });
   const result = await createD1LegacyJourneyHandoverStore(db).transfer(input());
   assert.equal(result.ok, false);
   assert.equal(result.code, 'LEGACY_HANDOVER_TRANSACTION_FAILED');
