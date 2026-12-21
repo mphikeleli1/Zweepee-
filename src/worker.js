@@ -1488,6 +1488,13 @@ const worker = {
           currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
           step: pendingApplicationPackQuestionContext.step
         });
+        if (s.pendingCompositeText) activeJourneyContexts.push({
+          type: 'age-verification',
+          journeyLabel: 'Age verification',
+          currentQuestion: 'The user must provide their own 13-digit South African identity number to complete the pending age check. Do not treat any other message as this answer.',
+          answerContract: { type: 'free_text' },
+          step: 'AWAITING_RSA_ID'
+        });
         if (s.cvAwaiting === true) activeJourneyContexts.push({
           type: 'cv-work-history-follow-up',
           journeyLabel: 'CV work-history follow-up',
@@ -1542,7 +1549,11 @@ const worker = {
           step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
         });
         if (s.flow?.rb) activeJourneyContexts.push({
-          type: 'rulebook-flow', ruleBook: s.flow.rb, step: s.flow.step || 0,
+          type: 'rulebook-flow',
+          journeyLabel: String(s.flow.rb || 'Rule Book') + ' preparation',
+          currentQuestion: 'A Rule Book preparation journey is active. Treat the message as an answer only when it supplies the current question; a separate request must not be consumed as an answer.',
+          answerContract: { type: 'free_text' },
+          ruleBook: s.flow.rb, step: s.flow.step || 0,
           problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {})
         });
         if (s.pendingLeverQuestions?.applicationId && !pendingEmployerQuestionContext) {
