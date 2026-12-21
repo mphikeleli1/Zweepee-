@@ -1,3 +1,6 @@
+import { inventoryLegacySnapshot } from './legacyStateInventory.js';
+import { planLegacyJourneyHandover } from './legacyJourneyHandoverPlanner.js';
+
 /**
  * Atomic D1 ownership transfer from the legacy WhatsApp checkpoint to Core.
  *
@@ -32,17 +35,15 @@ export function createD1LegacyJourneyHandoverStore(db) {
 
   return Object.freeze({
     async transfer({
-      plan, legacyPhoneNumber, sourcePayload, identity, inboundClaim,
+      legacyPhoneNumber, sourceVersion, sourcePayload, identity, inboundClaim,
       coreJourney, messageHash, now
     } = {}) {
-      if (plan?.ok !== true || plan.automaticTransferAllowed !== true ||
-          plan.source !== 'mrai_journey_state' ||
-          !Number.isSafeInteger(plan.sourceVersion) ||
-          !HASH.test(plan.sourceHash || '') ||
+      if (!Number.isSafeInteger(sourceVersion) || sourceVersion < 0 ||
           typeof sourcePayload !== 'string' ||
           typeof legacyPhoneNumber !== 'string' || !PHONE.test(legacyPhoneNumber) ||
           typeof identity?.actorId !== 'string' || !ID.test(identity.actorId) ||
           identity.verified !== true || identity.channel !== 'WHATSAPP' ||
+          identity.address !== legacyPhoneNumber + '@c.us' ||
           !PROVIDERS.has(identity.provider) ||
           typeof identity.identityVersion !== 'string' || !identity.identityVersion ||
           !inboundClaim || inboundClaim.ok !== true ||
@@ -62,17 +63,28 @@ export function createD1LegacyJourneyHandoverStore(db) {
           coreJourney.version !== 1 ||
           !validTime(coreJourney.createdAt) || !validTime(coreJourney.updatedAt) ||
           coreJourney.createdAt !== now || coreJourney.updatedAt !== now ||
-          !validTime(now) || plan.actorId !== identity.actorId) {
+          !validTime(now)) {
         return { ok: false, code: 'LEGACY_HANDOVER_TRANSFER_INPUT_INVALID', retrySafe: false };
       }
 
-      let actualHash;
-      try { actualHash = await sha256Hex(sourcePayload); }
-      catch (_) {
-        return { ok: false, code: 'LEGACY_HANDOVER_HASH_UNAVAILABLE', retrySafe: true };
+      let state;
+      try { state = JSON.parse(sourcePayload); }
+      catch (_) { return { ok: false, code: 'LEGACY_HANDOVER_SOURCE_PAYLOAD_INVALID', retrySafe: false }; }
+      if (!state || typeof state !== 'object' || Array.isArray(state)) {
+        return { ok: false, code: 'LEGACY_HANDOVER_SOURCE_PAYLOAD_INVALID', retrySafe: false };
       }
-      if (actualHash !== plan.sourceHash) {
-        return { ok: false, code: 'LEGACY_HANDOVER_SOURCE_HASH_MISMATCH', retrySafe: false };
+      let inventory;
+      try {
+        inventory = await inventoryLegacySnapshot({
+          ok: true, source: 'mrai_journey_state', actorId: identity.actorId,
+          sourceVersion, sourcePayload, state
+        });
+      } catch (_) {
+        return { ok: false, code: 'LEGACY_HANDOVER_INVENTORY_UNAVAILABLE', retrySafe: true };
+      }
+      const plan = planLegacyJourneyHandover(inventory);
+      if (plan.ok !== true || plan.automaticTransferAllowed !== true) {
+        return { ok: false, code: plan.code || 'LEGACY_HANDOVER_REQUIRES_REVIEW', retrySafe: false };
       }
 
       const eventPrefix = identity.provider + ':';
@@ -109,7 +121,7 @@ export function createD1LegacyJourneyHandoverStore(db) {
                 AND (e.core_actor_id IS NULL OR e.core_actor_id=?)
             )`)
             .bind(coreJourney.journeyId, coreJourney.actorId, coreJourney.taskId,
-              recordJson, now, now, legacyPhoneNumber, plan.sourceVersion,
+              recordJson, now, now, legacyPhoneNumber, sourceVersion,
               sourcePayload, identity.provider, messageId, inboundClaim.fencingToken,
               ...senders, identity.actorId),
           db.prepare(`UPDATE mrai_journey_state
@@ -127,7 +139,7 @@ export function createD1LegacyJourneyHandoverStore(db) {
                   AND e.actor_id IN (?, ?, ?)
                   AND (e.core_actor_id IS NULL OR e.core_actor_id=?)
               )`)
-            .bind(legacyPhoneNumber, plan.sourceVersion, sourcePayload,
+            .bind(legacyPhoneNumber, sourceVersion, sourcePayload,
               coreJourney.actorId, coreJourney.journeyId, recordJson,
               identity.provider, messageId, inboundClaim.fencingToken,
               ...senders, identity.actorId),
@@ -148,7 +160,7 @@ export function createD1LegacyJourneyHandoverStore(db) {
               )`)
             .bind(identity.actorId, messageHash, now,
               identity.provider, messageId, inboundClaim.fencingToken,
-              ...senders, identity.actorId, legacyPhoneNumber, plan.sourceVersion,
+              ...senders, identity.actorId, legacyPhoneNumber, sourceVersion,
               sourcePayload, coreJourney.actorId, coreJourney.journeyId, recordJson)
         ]);
 
