@@ -30,7 +30,7 @@ export function assessLegacyJourneyHandoverReadiness({
   if (!identity?.verified || identity.actorId !== actorId ||
       identity.provider !== 'GREEN_API' || identity.channel !== 'WHATSAPP' ||
       typeof identity.identityVersion !== 'string' ||
-      !/^\\d{1,16}$/.test(identity.identityVersion)) {
+      !/^\d{1,16}$/.test(identity.identityVersion)) {
     return fail('HANDOVER_IDENTITY_NOT_VERIFIED');
   }
   if (!sourceSnapshot?.ok || sourceSnapshot.actorId !== actorId ||
