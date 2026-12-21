@@ -16,9 +16,15 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 const isText = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const isInteger = Number.isInteger;
 const VALIDATED_ENVELOPES = new WeakSet();
+const VALIDATED_ENVELOPE_MESSAGES = new WeakMap();
 
 export function isValidatedInterpretation(value) {
   return isRecord(value) && VALIDATED_ENVELOPES.has(value);
+}
+
+export function isValidatedInterpretationForMessage(value, message) {
+  return isValidatedInterpretation(value) &&
+    typeof message === 'string' && VALIDATED_ENVELOPE_MESSAGES.get(value) === message;
 }
 
 function failure(code, details = undefined) {
@@ -215,5 +221,6 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
   });
 
   VALIDATED_ENVELOPES.add(envelope);
+  VALIDATED_ENVELOPE_MESSAGES.set(envelope, message);
   return { ok: true, value: envelope };
 }
