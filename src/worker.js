@@ -1501,6 +1501,7 @@ const worker = {
           applicationRef: pendingApplicationPackQuestionContext.applicationRef,
           journeyLabel: pendingApplicationPackQuestionContext.journeyLabel || 'application pack',
           currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
+          answerContract: { type: 'free_text' },
           step: pendingApplicationPackQuestionContext.step
         });
         if (s.pendingCompositeText) activeJourneyContexts.push({
@@ -1540,6 +1541,15 @@ const worker = {
             step: Number(pendingQuestion?.index || 0)
           });
         }
+        if (s.pendingApplicationPack &&
+            !s.pendingApplicationPack.screeningAnswers?.some(item => !item.answer) &&
+            !pendingApplicationPackQuestionContext) activeJourneyContexts.push({
+          type: 'application-pack-management',
+          journeyLabel: 'Saved application pack',
+          currentQuestion: 'A saved application pack is available for review. The user may ask to show its questions or explicitly discard the pack.',
+          answerContract: { type: 'choice', values: ['SHOW APPLICATION QUESTIONS', 'CANCEL PACK', 'DISCARD APPLICATION PACK'] },
+          step: 'PACK_REVIEW'
+        });
         if (pendingEmployerQuestionContext) activeJourneyContexts.push({
           type: 'employer-screening-questions',
           journeyLabel: 'Employer screening questions',
