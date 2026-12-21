@@ -25,35 +25,29 @@ function makeCoreJourney(context = {}) {
   const active = Array.isArray(context.activeJourneys)
     ? context.activeJourneys.filter(Boolean)
     : (context.activeJourney ? [context.activeJourney] : []);
-  if (!active.length) return null;
-  if (active.length > 1) {
-    const identity = active.map((item) => String(item.type || 'journey')).sort().join('|');
+  const answerable = active.filter(item =>
+    typeof (item.currentQuestion || item.question) === 'string' &&
+    String(item.currentQuestion || item.question).trim()
+  );
+  if (!answerable.length) return null;
+  const toCoreJourney = (item) => {
+    const type = String(item.type || 'legacy-whatsapp-journey');
+    const question = String(item.currentQuestion || item.question).slice(0, 600);
+    const step = String(item.step ?? 'current');
+    const contract = item.answerContract || { type: 'free_text' };
     return {
-      journeyId: 'legacy-multiple-' + hash(identity),
-      questionId: 'select-journey',
-      stateVersion: hash(identity),
+      journeyId: 'legacy-' + hash(type),
+      questionId: type + ':' + hash(step + '|' + question),
+      stateVersion: hash(type + '|' + step + '|' + question),
       capability: 'legacy.whatsapp',
-      question: 'There are multiple unfinished tasks. Ask which saved task the user means; do not advance any task.',
-      answerContract: { type: 'choice', values: [] },
-      answerSchema: answerSchemaFor({ type: 'choice', values: [] }),
-      legacyType: 'multiple-active-journeys'
+      question,
+      answerContract: contract,
+      answerSchema: answerSchemaFor(contract),
+      legacyType: type
     };
-  }
-  const item = active[0];
-  const type = String(item.type || 'legacy-whatsapp-journey');
-  const question = String(item.currentQuestion || item.question || item.journeyLabel || type);
-  const step = String(item.step ?? 'current');
-  const contract = item.answerContract || { type: 'free_text' };
-  return {
-    journeyId: 'legacy-' + hash(type),
-    questionId: type + ':' + hash(step + '|' + question),
-    stateVersion: hash(type + '|' + step + '|' + question),
-    capability: 'legacy.whatsapp',
-    question,
-    answerContract: contract,
-    answerSchema: answerSchemaFor(contract),
-    legacyType: type
   };
+  const candidates = answerable.map(toCoreJourney);
+  return candidates.length === 1 ? candidates[0] : { journeys: candidates };
 }
 
 const ENTITY_ALIASES = Object.freeze({
@@ -192,13 +186,20 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
   }));
   const disposition = envelope.journey.disposition;
   const answer = disposition === 'ANSWER';
-  const help = disposition === 'HELP' && activeJourney?.legacyType !== 'multiple-active-journeys';
+  const help = disposition === 'HELP';
+  const journeyOwner = Array.isArray(activeJourney?.journeys)
+    ? activeJourney.journeys.find(candidate =>
+        candidate.journeyId === envelope.journey.journeyId &&
+        candidate.questionId === envelope.journey.questionId &&
+        candidate.stateVersion === envelope.journey.stateVersion
+      )
+    : activeJourney;
   const active_journey_response = {
     is_answer: answer,
     is_help_request: help,
     evidence: answer || help ? message : '',
     answer_value: answer ? String(envelope.journey.answer.value) : '',
-    journey_type: answer || help ? (activeJourney?.legacyType || '') : ''
+    journey_type: answer || help ? (journeyOwner?.legacyType || '') : ''
   };
   return {
     ok: true,
@@ -207,9 +208,8 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
       tasks,
       droppedUnsupported: [],
       active_journey_response,
-      clarifying_question: disposition === 'UNCLEAR' || tasks.some(task => task.intent === 'OTHER') || (disposition === 'HELP' && activeJourney?.legacyType === 'multiple-active-journeys')
-        ? 'You have more than one unfinished task. Which saved task do you mean? Your progress is unchanged.'
-        : null
+      meta_request: envelope.meta_request || 'NONE',
+      clarifying_question: null
     },
     model: result.model,
     ms: null,
