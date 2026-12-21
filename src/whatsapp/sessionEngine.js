@@ -5860,11 +5860,11 @@ export class WhatsAppSessionEngine {
         await this.onboardingEngine.saveUserProfile(waId, prof);
       }
 
-      const savedCompositeText = session.pendingCompositeText;
       session.pendingCompositeText = null;
       await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
+      return {
+        text: 'Age verification is complete. Please resend the request you want me to continue so I can interpret that request through the normal AI gate. No purchase, booking or external action has been started.'
+      };
     }
 
     // 5c. Proactive Clarification Intercept for Vague Product Queries
