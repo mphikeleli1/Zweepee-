@@ -224,7 +224,7 @@ export class WhatsAppTransportAdapter {
     }
     const baseUrl = String(apiUrl).replace(/\/+$/, '');
     const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendFileByUrl/${encodeURIComponent(token)}`;
-    const response = await this.fetchImpl(url, {
+    const response = await this.fetchWithDeadline(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chatId: toChatId(toPhoneNumber), urlFile: parsedUrl.href, fileName, caption: String(caption || '').slice(0, 1024) })
@@ -243,7 +243,7 @@ export class WhatsAppTransportAdapter {
       if (this.providerType !== 'GREEN_API' || !instanceId || !token || !apiUrl) return null;
       const digits = String(toPhoneNumber).replace(/\D/g, '');
       const url = `${String(apiUrl).replace(/\/+$/, '')}/waInstance${encodeURIComponent(instanceId)}/checkWhatsapp/${encodeURIComponent(token)}`;
-      const response = await this.fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phoneNumber: Number(digits) }) });
+      const response = await this.fetchWithDeadline(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phoneNumber: Number(digits) }) });
       if (!response.ok) return null;
       const result = await readProviderJsonLimited(response);
       return typeof result.existsWhatsapp === 'boolean' ? result.existsWhatsapp : null;
