@@ -3081,13 +3081,9 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Flight search retry command
+    // Retired flight retry control: never assume Johannesburg to Cape Town.
     if (buttonPayload === 'search_flights_retry') {
-      if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
-      const flight = await this.tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: 'CPT' });
-      session.pendingFlight = flight;
-      await this.saveSession(waId, session);
-      return this.uiBuilder.renderFlightOptionsScreen({ flight });
+      return { text: FLIGHTS_NOT_LIVE_TEXT };
     }
 
     // 0b. Employer Legal Contracts Retrieval & Export Commands
