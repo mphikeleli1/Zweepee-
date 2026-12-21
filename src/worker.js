@@ -1537,8 +1537,8 @@ const worker = {
             currentQuestion: q?.label || q?.text || null, step: s.pendingLeverQuestions.index || 0
           });
         }
-        if (s.workspaceDraft) activeJourneyContexts.push({ type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null });
-        if (s.universalEmailDraft) activeJourneyContexts.push({ type: 'google-email-draft', step: s.universalEmailDraft.step || null });
+        if (s.workspaceDraft) activeJourneyContexts.push({ type: 'google-workspace-draft', journeyLabel: 'Google Workspace draft', currentQuestion: `Your Google Workspace ${String(s.workspaceDraft.kind || 'task')} draft is at the ${String(s.workspaceDraft.step || 'current')} step. Treat this message as an answer only if it supplies that step's requested information; otherwise it may be a new request.`, answerContract: { type: 'free_text' }, service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null });
+        if (s.universalEmailDraft) activeJourneyContexts.push({ type: 'google-email-draft', journeyLabel: 'Google email draft', currentQuestion: `Your Google email draft is at the ${String(s.universalEmailDraft.step || 'current')} step. Treat this message as an answer only if it supplies that step's requested information; otherwise it may be a new request.`, answerContract: { type: 'free_text' }, step: s.universalEmailDraft.step || null });
         if (s.driveManagementDraft?.step === 'folderSelect' && Array.isArray(s.driveManagementDraft.folders)) {
           const count = Math.min(s.driveManagementDraft.folders.length, 10);
           activeJourneyContexts.push({
@@ -1549,7 +1549,7 @@ const worker = {
             step: 'SELECT_DESTINATION_FOLDER'
           });
         } else if (s.driveManagementDraft) {
-          activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
+          activeJourneyContexts.push({ type: 'google-drive-management', journeyLabel: 'Google Drive management draft', currentQuestion: `Your Google Drive ${String(s.driveManagementDraft.mode || 'management')} task is at the ${String(s.driveManagementDraft.step || 'current')} step. Treat this message as an answer only if it supplies that step's requested information; otherwise it may be a new request.`, answerContract: { type: 'free_text' }, action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
         }
         if (s.driveBrowseDraft?.step === 'folderSelect' && Array.isArray(s.driveBrowseDraft.folders)) {
           const count = Math.min(s.driveBrowseDraft.folders.length, 10);
@@ -1561,7 +1561,7 @@ const worker = {
             step: 'SELECT_FOLDER'
           });
         } else if (s.driveBrowseDraft) {
-          activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
+          activeJourneyContexts.push({ type: 'google-drive-browse', journeyLabel: 'Google Drive browse task', currentQuestion: `Your Google Drive browse task is at the ${String(s.driveBrowseDraft.step || 'current')} step. Treat this message as an answer only if it supplies that step's requested information; otherwise it may be a new request.`, answerContract: { type: 'free_text' }, step: s.driveBrowseDraft.step || null });
         }
         if (s.driveManagementDraft?.step !== 'folderSelect' &&
             s.driveBrowseDraft?.step !== 'folderSelect' &&
@@ -1585,7 +1585,7 @@ const worker = {
             step: 'SELECT_MESSAGE'
           });
         }
-        if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', step: s.googleDocDraft.step || null });
+        if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', journeyLabel: 'Google Docs draft', currentQuestion: `Your Google Docs draft is awaiting ${String(s.googleDocDraft.step || 'the next detail')}. Treat this message as an answer only if it supplies that detail; otherwise it may be a new request.`, answerContract: { type: 'free_text' }, step: s.googleDocDraft.step || null });
         if (s.pendingUniversalExecution) activeJourneyContexts.push({
           type: 'google-workspace-approval',
           journeyLabel: 'Google Workspace action approval',
