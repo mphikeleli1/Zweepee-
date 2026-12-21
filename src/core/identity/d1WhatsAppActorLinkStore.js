@@ -219,7 +219,8 @@ export function createD1WhatsAppActorLinkStore(db) {
         return { ok: false, code: 'WHATSAPP_ACTOR_LINK_LOOKUP_INVALID' };
       }
       try {
-        const row = await db.prepare(`SELECT l.actor_id, l.provider, l.inbound_message_id,
+        const cutoff = Math.max(0, now - maxProofAgeMs);
+        const linked = await db.prepare(`SELECT l.actor_id, l.provider, l.inbound_message_id,
             e.actor_id AS verified_sender, e.updated_at AS proof_updated_at
           FROM core_v2_whatsapp_actor_links l
           JOIN whatsapp_inbound_events e
@@ -228,18 +229,43 @@ export function createD1WhatsAppActorLinkStore(db) {
             AND e.status='COMPLETED' AND e.identity_verified=1
             AND e.updated_at>=?
           LIMIT 1`)
-          .bind(actorId, Math.max(0, now - maxProofAgeMs)).first();
-        if (!row || !PHONE.test(row.verified_sender || '') ||
-            !Number.isSafeInteger(row.proof_updated_at) ||
-            now - row.proof_updated_at > maxProofAgeMs) {
-          return { ok: false, code: 'WHATSAPP_ACTOR_LINK_UNVERIFIED' };
+          .bind(actorId, cutoff).first();
+
+        if (linked && PHONE.test(linked.verified_sender || '') &&
+            Number.isSafeInteger(linked.proof_updated_at) &&
+            now - linked.proof_updated_at <= maxProofAgeMs) {
+          return {
+            ok: true, actorId, provider: 'GREEN_API', channel: 'WHATSAPP',
+            verified: true, active: true,
+            identityVersion: String(linked.proof_updated_at),
+            address: linked.verified_sender + '@c.us'
+          };
         }
-        return {
-          ok: true, actorId, provider: 'GREEN_API', channel: 'WHATSAPP',
-          verified: true, active: true,
-          identityVersion: String(row.proof_updated_at),
-          address: row.verified_sender + '@c.us'
-        };
+
+        // Meta identities are not actor-linked by invitation. A canonical
+        // phone actor may inspect its legacy checkpoint only when a completed,
+        // signed Meta event has already been fenced to that exact Core actor.
+        if (PHONE.test(actorId)) {
+          const meta = await db.prepare(`SELECT actor_id AS verified_sender,
+              updated_at AS proof_updated_at
+            FROM whatsapp_inbound_events
+            WHERE provider='META_WEBHOOK' AND status='COMPLETED'
+              AND identity_verified=1 AND core_actor_id=? AND actor_id=?
+              AND updated_at>=?
+            ORDER BY updated_at DESC LIMIT 1`)
+            .bind(actorId, actorId, cutoff).first();
+          if (meta && meta.verified_sender === actorId &&
+              Number.isSafeInteger(meta.proof_updated_at) &&
+              now - meta.proof_updated_at <= maxProofAgeMs) {
+            return {
+              ok: true, actorId, provider: 'META_WEBHOOK', channel: 'WHATSAPP',
+              verified: true, active: true,
+              identityVersion: String(meta.proof_updated_at),
+              address: meta.verified_sender + '@c.us'
+            };
+          }
+        }
+        return { ok: false, code: 'WHATSAPP_ACTOR_LINK_UNVERIFIED' };
       } catch (_) {
         return { ok: false, code: 'WHATSAPP_ACTOR_LINK_LOOKUP_UNAVAILABLE', retrySafe: true };
       }
