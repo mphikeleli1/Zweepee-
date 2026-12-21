@@ -3282,17 +3282,28 @@ const worker = {
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
         sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
-          let incoming = text;
-          if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
-            const s1 = await sessionEngine.getSession(id);
-            const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
-            if (mapped) { btn = mapped; incoming = ''; }
+          // The Worker already loaded this exact KV+D1 snapshot for AI context.
+          // Reuse it through routing and last-option persistence; do not re-read
+          // a second, potentially different snapshot during the same webhook.
+          sessionEngine._requestSessionSnapshot = {
+            waId: id,
+            session: id === sender ? savedWhatsAppSession : null
+          };
+          try {
+            let incoming = text;
+            if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
+              const s1 = await sessionEngine.getSession(id);
+              const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
+              if (mapped) { btn = mapped; incoming = ''; }
+            }
+            const res = await innerHandle(id, incoming, btn, loc);
+            const s2 = await sessionEngine.getSession(id);
+            s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
+            await sessionEngine.saveSession(id, s2);
+            return res;
+          } finally {
+            sessionEngine._requestSessionSnapshot = null;
           }
-          const res = await innerHandle(id, incoming, btn, loc);
-          const s2 = await sessionEngine.getSession(id);
-          s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
-          await sessionEngine.saveSession(id, s2);
-          return res;
         };
         // Reuse the front-door interpretation; never make a second, competing
         // classification for the same WhatsApp message.
