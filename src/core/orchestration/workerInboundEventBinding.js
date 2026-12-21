@@ -50,6 +50,15 @@ export function createWorkerInboundEventBinding(db) {
         : fail(bound.code || 'WORKER_CORE_EVENT_BINDING_REJECTED');
     },
 
+    async recordPreparedResult({
+      provider, eventId, actorId, messageHash, token, result, now = Date.now()
+    } = {}) {
+      return this.recordPreparedResultForWorker({
+        provider, messageId: eventId, actorId, messageHash,
+        workerClaimToken: token, result, now
+      });
+    },
+
     async complete({
       provider, eventId, actorId, messageHash, token, result, now = Date.now()
     } = {}) {
@@ -90,7 +99,7 @@ export function createWorkerInboundEventBinding(db) {
         : fail('WORKER_CORE_EVENT_BINDING_REJECTED');
     },
 
-    async recordPreparedResult({
+    async recordPreparedResultForWorker({
       provider, messageId, actorId, messageHash, workerClaimToken, result, now = Date.now()
     } = {}) {
       if (!validIdentity({ provider, messageId, actorId, messageHash, workerClaimToken }) ||
