@@ -5052,6 +5052,11 @@ export class WhatsAppSessionEngine {
 
     // 4. New User Onboarding Check
     let userProfile = await this.onboardingEngine.getUserProfile(waId);
+    if (!userProfile && session.onboardingStep &&
+        session.onboardingStep !== 'ONBOARDING_COMPLETED' &&
+        !locationObj && verifiedSelectionOwner !== 'user-onboarding') {
+      return { text: 'I could not verify that this message answers the current profile-setup question. Your profile has not been changed. Please answer the question shown or share a location pin.' };
+    }
     if (!userProfile) {
       if (!session.onboardingStep) {
         session.onboardingStep = 'ONBOARDING_START';
@@ -5797,7 +5802,7 @@ export class WhatsAppSessionEngine {
         return { text: 'The business profile preview is incomplete. Nothing has been published; please restart the setup.' };
       }
       this.agentFactory.collectData(draftId, {
-        catalog: [{ name: session.businessServices, priceCents: 0 }]
+        catalog: [{ name: session.businessServices }]
       });
       const activeAgent = this.agentFactory.activate(draftId);
       const businessName = session.businessName;
