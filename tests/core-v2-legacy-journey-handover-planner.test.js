@@ -79,3 +79,12 @@ test('opaque references are not carried until an explicit Core reference mapping
   assert.equal(result.code, 'LEGACY_HANDOVER_REQUIRES_DOMAIN_REVIEW');
   assert.deepEqual(result.fields, ['lastCompletedHeavyweightJourney']);
 });
+
+
+test('empty checkpoints are not treated as transferable journeys', () => {
+  const input = base();
+  input.groups = [];
+  const result = planLegacyJourneyHandover(input);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LEGACY_HANDOVER_NO_TRANSFERABLE_STATE');
+});
