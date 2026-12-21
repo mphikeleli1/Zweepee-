@@ -2121,6 +2121,7 @@ const worker = {
           const cvRequestTasks = frontDoorTasks.filter(task => task.intent === 'CV_REQUEST');
           // CV routing consumes constrained AI enums only; no synonym matching.
           const cvOperations = cvRequestTasks.map(task => task.entities?.operation);
+          const checkCvCommand = cvOperations.includes('CHECK_SAVED');
           const regenerateCvCommand = cvOperations.includes('REGENERATE_DRAFT') || cvOperations.includes('CREATE_DRAFT');
           const sendCvCommand = cvOperations.includes('SEND_APPROVED');
           const replaceCvCommand = cvOperations.includes('REPLACE_DOCUMENT');
@@ -2172,7 +2173,32 @@ const worker = {
           const isNotCvDocument = /^(?:other|no(?:,? this is not my cv)?|not my cv)$/i.test(cvJourneyAnswer);
           const isCvDetailsApproval = /^(?:yes|y|yeah|yep|correct|looks right|add (?:them|these details)|confirm)$/i.test(cvJourneyAnswer);
           const isCvDetailsDecline = /^(?:no|n|nope|cv only|attach (?:the )?cv only|do not add|don't add|leave them out)$/i.test(cvJourneyAnswer);
-          if (isEmploymentJourneyHelp && onboardingActive) {
+          if (checkCvCommand) {
+            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            const profile = baseProfile.jobProfile && typeof baseProfile.jobProfile === 'object'
+              ? baseProfile.jobProfile : {};
+            const cvKey = String(
+              onboardingState.data?.cvObjectKey ||
+              profile.cvObjectKey ||
+              onboardingState.data?.pendingCvDocument?.objectKey ||
+              profile.pendingCvDocument?.objectKey || ''
+            ).trim();
+            if (!cvKey) {
+              employmentReply = 'I cannot currently verify a saved CV file in your profile. Your profile and any existing documents have not been changed. If you still have the original CV, you can upload it again.';
+            } else {
+              let storedCv = null;
+              try { storedCv = await getCvStorage(env)?.get?.(cvKey); } catch {}
+              if (!storedCv) {
+                employmentReply = 'Your profile contains a CV record, but I could not verify that its private file is currently available. I have not sent, replaced or changed anything.';
+              } else {
+                const approval = String(onboardingState.data?.cvApproval || profile.cvApproval || 'NOT_RECORDED');
+                const status = approval === 'APPROVED' ? 'approved' :
+                  approval === 'PENDING_REVIEW' ? 'waiting for your review' : 'saved, but not marked approved';
+                const fileName = String(onboardingState.data?.cvFileName || profile.cvFileName || 'your CV').slice(0, 100);
+                employmentReply = 'Yes. I can verify a privately saved CV file (' + fileName + '). Its status is: ' + status + '. I have not sent, edited or shared it.';
+              }
+            }
+          } else if (isEmploymentJourneyHelp && onboardingActive) {
             // Help is not an answer. Preserve the exact saved step and repeat
             // its current deterministic guidance; never advance or save the request.
             const currentQuestion = getJobSeekerCurrentQuestion(onboardingState.step);
