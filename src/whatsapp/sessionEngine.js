@@ -4257,7 +4257,8 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj);
     }
-    if (!buttonPayload && session.pendingPublicBranchSelection) {
+    if (!buttonPayload && session.pendingPublicBranchSelection &&
+        verifiedSelectionOwner === 'public-restaurant-branch-selection') {
       const pending = session.pendingPublicBranchSelection;
       const unrelatedTask = frontDoorTasks.some(task =>
         !['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING'].includes(task.intent)
