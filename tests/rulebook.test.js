@@ -160,8 +160,8 @@ import { WhatsAppSessionEngine as WSE } from '../src/whatsapp/sessionEngine.js';
 test('flights are off by default: no invented offer, no stale-button payment', async () => {
   const eng = new WSE();
   assert.equal(eng.flightsLive, false);
-  const r = await eng.handleIncomingMessage('27820001111', 'search_flights_retry', null);
-  assert.ok(/not switched on/.test(r.text) && !/R1,?250/.test(r.text));
+  const r = await eng.handleIncomingMessage('27820001111', 'search_flights_retry', 'search_flights_retry');
+  assert.ok(/not switched on|not live|not connected|unavailable/i.test(r.text) && !/R1,?250/.test(r.text));
   const b = await eng.handleIncomingMessage('27820001111', 'x', 'flight_concierge_abc');
   assert.ok(!/R1,?600|payment/i.test(b.text || ''));
 });

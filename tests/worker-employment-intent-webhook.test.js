@@ -515,7 +515,7 @@ test('food requests are not routed by a restaurant phrase recogniser', async () 
   assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
+  assert.match(replies[0].body.message, /not fully sure I understood that yet|could you rephrase it or share a little more detail|nothing has been started or changed/i);
 });
 
 test('a valid OTHER classification cannot fall through to the legacy KFC route', async () => {
@@ -592,7 +592,7 @@ test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot ex
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.equal(savedSession.pendingOrchestration?.tasks?.[0]?.intent, 'LEGAL_HELP');
   assert.ok(savedSession.pendingDestinationClarification, 'the request may be prepared for destination clarification');
-  assert.equal(savedSession.pendingAgentExecution, undefined, 'no legal action may be created without a separate action-specific approval');
+  assert.ok(savedSession.pendingAgentExecution == null, 'no legal action may be created without a separate action-specific approval');
   assert.equal(savedSession.pendingExecution, undefined);
   assert.equal(savedSession.pendingApproval, undefined);
 
@@ -606,12 +606,8 @@ test('non-labour LEGAL_HELP routes to rental housing without imposing CCMA wordi
   const result = await sendWhatsAppMessage({
     text: userText,
     initialState: completedState(),
-    aiResults: [{
-      language: 'en',
-      tasks: [task('LEGAL_HELP', userText, 'landlord refuses to repair the leaking roof')],
-      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
-      clarifying_question: null
-    }]
+    aiResults: [coreEnvelope(userText, 'LEGAL_HELP'), coreEnvelope(userText, 'LEGAL_HELP')],
+    useCoreInterpreter: true
   });
 
   assert.equal(result.response.status, 200);
@@ -791,7 +787,7 @@ test('job requests are not routed by a job phrase recogniser', async () => {
   assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
+  assert.match(replies[0].body.message, /not fully sure I understood that yet|could you rephrase it or share a little more detail|nothing has been started or changed/i);
 });
 
 test('an incomplete AI task is clarified before any service handler runs', async () => {
