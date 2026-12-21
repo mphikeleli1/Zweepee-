@@ -27,8 +27,7 @@ function journeyDb() {
           };
         }
       };
-    }
-  ,
+    },
     setOwner(value) { owner = value; }
   };
 }
