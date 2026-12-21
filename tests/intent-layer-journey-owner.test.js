@@ -67,7 +67,7 @@ test('a unique free-text clarification can own a plain location reply while unre
     }
   ];
   assert.equal(
-    resolveGroundedJourneyOwner('Sandton', 'restaurant-area-selection', active),
+    resolveGroundedJourneyOwner('Sandton', 'restaurant-area-selection', active, active[2].currentQuestion),
     'restaurant-area-selection'
   );
 });
