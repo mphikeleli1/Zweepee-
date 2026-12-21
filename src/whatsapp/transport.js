@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 import { brandWhatsAppText } from './branding.js';
 
 const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
@@ -104,6 +105,7 @@ export class WhatsAppTransportAdapter {
   // Shows WhatsApp's native typing indicator without sending a placeholder message.
   // Green-API supports a 1–20 second typing notification; other providers are no-ops.
   async sendTyping(toPhoneNumber, typingTime = 20000) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('whatsapp.send_typing', { provider: this.providerType, recipientPresent: Boolean(toPhoneNumber) });
     if (this.providerType !== 'GREEN_API') return { success: false, unsupported: true };
     const instanceId = this.env?.GREEN_API_INSTANCE_ID;
     const token = this.env?.GREEN_API_TOKEN;
@@ -126,6 +128,10 @@ export class WhatsAppTransportAdapter {
   }
 
   async sendMessage(toPhoneNumber, messagePayload) {
+    if (externalSideEffectsDisabled(this.env)) {
+      const textLength = typeof messagePayload === 'string' ? messagePayload.length : String(messagePayload?.text || '').length;
+      return recordPreviewDryRun('whatsapp.send_message', { provider: this.providerType, recipientPresent: Boolean(toPhoneNumber), payloadType: typeof messagePayload === 'string' ? 'text' : 'structured', textLength });
+    }
     const text = typeof messagePayload === 'string'
       ? brandWhatsAppText(messagePayload)
       : this.renderText(messagePayload);
@@ -159,6 +165,7 @@ export class WhatsAppTransportAdapter {
   }
 
   async sendGreenApiText(toPhoneNumber, text) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('whatsapp.green_api.send_text', { recipientPresent: Boolean(toPhoneNumber), textLength: String(text || '').length });
     const instanceId = this.env?.GREEN_API_INSTANCE_ID;
     const token = this.env?.GREEN_API_TOKEN;
     const apiUrl = this.env?.GREEN_API_URL;
@@ -186,6 +193,7 @@ export class WhatsAppTransportAdapter {
 
 
   async sendGreenApiFile(toPhoneNumber, urlFile, fileName, caption) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('whatsapp.green_api.send_file', { recipientPresent: Boolean(toPhoneNumber), fileName: String(fileName || '').slice(0, 80) });
     const instanceId = this.env?.GREEN_API_INSTANCE_ID;
     const token = this.env?.GREEN_API_TOKEN;
     const apiUrl = this.env?.GREEN_API_URL;
@@ -213,6 +221,7 @@ export class WhatsAppTransportAdapter {
 
   /** Asks Green API whether a number has WhatsApp. Returns true/false, or null when it could not be checked. */
   async checkWhatsapp(toPhoneNumber) {
+    if (externalSideEffectsDisabled(this.env)) { recordPreviewDryRun('whatsapp.check_number', { recipientPresent: Boolean(toPhoneNumber) }); return null; }
     try {
       const instanceId = this.env?.GREEN_API_INSTANCE_ID; const token = this.env?.GREEN_API_TOKEN; const apiUrl = this.env?.GREEN_API_URL;
       if (this.providerType !== 'GREEN_API' || !instanceId || !token || !apiUrl) return null;
@@ -226,6 +235,7 @@ export class WhatsAppTransportAdapter {
   }
 
   async sendTextMessage(toPhoneNumber, text) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('whatsapp.send_text_message', { recipientPresent: Boolean(toPhoneNumber), textLength: String(text || '').length });
     return {
       success: true,
       to: toPhoneNumber,
@@ -236,6 +246,7 @@ export class WhatsAppTransportAdapter {
   }
 
   async sendInteractiveMessage(toPhoneNumber, interactivePayload) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('whatsapp.send_interactive_message', { recipientPresent: Boolean(toPhoneNumber), payloadType: String(interactivePayload?.type || 'INTERACTIVE') });
     return {
       success: true,
       to: toPhoneNumber,

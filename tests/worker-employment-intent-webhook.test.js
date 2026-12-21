@@ -59,10 +59,13 @@ function makeDb() {
   const inboundActions = new Map();
   const inboundRejections = new Map();
   const journeyStates = new Map();
+  const preparedSql = [];
   return {
     inboundRejections,
     journeyStates,
+    preparedSql,
     prepare(sql) {
+      preparedSql.push(String(sql));
       return {
         bind(...args) {
           return {
@@ -198,12 +201,23 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
+function freshGoogleRecord(value = {}) {
+  const createdAt = Date.now();
+  return { ...value, createdAt, expiresAt: createdAt + 10 * 60 * 1000 };
+}
+
+function expiredGoogleRecord(value = {}) {
+  const createdAt = Date.now() - 20 * 60 * 1000;
+  return { ...value, createdAt, expiresAt: createdAt + 10 * 60 * 1000 };
+}
+
 async function sendWhatsAppMessage({ text, initialState, initialSession = {}, additionalUserKv = {}, aiResults = [], usersKv: existingUsersKv = null, sessionsKv: existingSessionsKv = null, senderNamespace = null, beforeAI = null, messageId = null, googleEnabled = false, captureClassifierContext = false, omitMessageId = false, db: existingDb = null, browserBinding = null, useCoreInterpreter = false, classifierResult = null }) {
   const usersKv = existingUsersKv || makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = existingSessionsKv || makeKv({ [`session:${sender}`]: JSON.stringify({ waId: sender, step: 'STATE_IDLE', cart: [], ...initialSession }) });
   const outbound = [];
   let aiCalls = 0;
   const aiInputs = [];
+  const aiModels = [];
   const classifierContexts = [];
   const classifierResults = [];
   const originalFetch = globalThis.fetch;
@@ -231,8 +245,9 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       EXECUTION_DATA_ENCRYPTION_KEY: 'test-execution-data-encryption-key'
     } : {}),
     AI: {
-      run: async (_model, input) => {
+      run: async (model, input) => {
         if (beforeAI) await beforeAI();
+        aiModels.push(model);
         aiInputs.push(input);
         const result = aiResults[Math.min(aiCalls, aiResults.length - 1)];
         aiCalls += 1;
@@ -280,6 +295,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       outbound,
       aiCalls,
       aiInputs,
+      aiModels,
       classifierContexts,
       classifierResults,
       usersKv,
@@ -499,7 +515,7 @@ test('food requests are not routed by a restaurant phrase recogniser', async () 
   assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /could not reliably understand|clarify/i);
+  assert.match(replies[0].body.message, /not fully sure I understood that yet|could you rephrase it or share a little more detail|nothing has been started or changed/i);
 });
 
 test('a valid OTHER classification cannot fall through to the legacy KFC route', async () => {
@@ -519,7 +535,7 @@ test('a valid OTHER classification cannot fall through to the legacy KFC route',
   assert.deepEqual(result.savedState, original);
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
+  assert.match(replies[0].body.message, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.doesNotMatch(replies[0].body.message, /which suburb and city|nearest KFC branch/i);
 });
 
@@ -540,8 +556,80 @@ test('a valid OTHER classification cannot fall through to the legacy trades quot
   assert.deepEqual(result.savedState, original);
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
+  assert.match(replies[0].body.message, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.doesNotMatch(replies[0].body.message, /quote|quotation|invoice/i);
+});
+
+test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot execute without approval', async () => {
+  const userText = 'I need help';
+  const legalRequest = coreEnvelope(userText, 'LEGAL_HELP');
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    aiResults: [legalRequest, legalRequest],
+    useCoreInterpreter: true
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.aiCalls, 2, 'the real Worker must use the Core primary and secondary legal classifiers');
+  assert.equal(new Set(result.aiModels).size, 2, 'the real Worker must call two distinct model IDs');
+
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1, 'the Worker should send one user-facing referral/clarification response');
+  assert.equal(result.outbound.length, 2, 'only one typing indicator and one user-facing reply may be sent');
+  assert.ok(result.outbound[0].url.includes('/sendTyping/'), 'the first outbound request is the typing indicator');
+  assert.ok(result.outbound[1].url.includes('/sendMessage/'), 'the second outbound request is the user-facing reply');
+  const executionWrites = result.db.preparedSql.filter(sql =>
+    /\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) &&
+    /\b(?:agent_execution|execution_record|legal_referral|provider_referral|submission)\w*/i.test(sql)
+  );
+  assert.deepEqual(executionWrites, [], 'no legal execution, referral, or submission record may be written without action-specific approval');
+  const reply = String(replies[0].body.message || '');
+  assert.match(reply, /what kind of help you need/i);
+  assert.match(reply, /CCMA and labour disputes/i);
+  assert.doesNotMatch(reply, /you should sue|you have a claim|the law says|you are entitled to/i);
+
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.pendingOrchestration?.tasks?.[0]?.intent, 'LEGAL_HELP');
+  assert.ok(savedSession.pendingDestinationClarification, 'the request may be prepared for destination clarification');
+  assert.ok(savedSession.pendingAgentExecution == null, 'no legal action may be created without a separate action-specific approval');
+  assert.equal(savedSession.pendingExecution, undefined);
+  assert.equal(savedSession.pendingApproval, undefined);
+
+  assert.doesNotMatch(reply, /\b(?:completed|submitted|lodged|filed|approved|resolved)\b/i,
+    'the Worker must not claim a legal matter or application was completed or submitted');
+  assert.doesNotMatch(reply, /\b(?:we have filed|we submitted|your case is resolved|your claim is approved)\b/i);
+});
+
+test('non-labour LEGAL_HELP routes to rental housing without imposing CCMA wording', async () => {
+  const userText = 'My landlord refuses to repair the leaking roof';
+  const aiResults = [coreEnvelope(userText, 'LEGAL_HELP'), coreEnvelope(userText, 'LEGAL_HELP')];
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: completedState(),
+    additionalUserKv: {
+      [`users:${sender}`]: JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' })
+    },
+    aiResults,
+    useCoreInterpreter: true
+  });
+
+  assert.equal(result.response.status, 200);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  const reply = String(replies[0].body.message || '');
+  assert.match(reply, /rental housing|landlord|tenant/i);
+  assert.doesNotMatch(reply, /CCMA and labour disputes/i,
+    'a clear landlord/housing matter must not be forced into the labour-dispute wording');
+  assert.doesNotMatch(reply, /you should sue|you have a claim|the law says|you are entitled to/i,
+    'the route must not provide legal advice');
+  assert.doesNotMatch(
+    reply,
+    /\b(?:we|mrAI)\s+(?:(?:have|has)\s+)?(?:filed|submitted|lodged|approved|resolved)\b|\b(?:your|the)\s+(?:case|claim|application|matter|filing|submission)\s+(?:has\s+been\s+)?(?:completed|resolved|approved|filed|submitted|lodged)\b|\b(?:filed|submitted|lodged)\b(?:\s+\w+){0,8}\s+\bon\s+your\s+behalf\b|\bon\s+your\s+behalf\b(?:\s+\w+){0,8}\s+\b(?:filed|submitted|lodged)\b/i,
+    'the route must not claim that it completed a legal outcome or filed/submitted something on the user’s behalf'
+  );
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.pendingOrchestration?.tasks?.[0]?.intent, 'LEGAL_HELP');
 });
 
 test('a vague legal request enters durable destination clarification instead of the generic referral screen', async () => {
@@ -706,7 +794,7 @@ test('job requests are not routed by a job phrase recogniser', async () => {
   assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /could not reliably understand|clarify/i);
+  assert.match(replies[0].body.message, /not fully sure I understood that yet|could you rephrase it or share a little more detail|nothing has been started or changed/i);
 });
 
 test('an incomplete AI task is clarified before any service handler runs', async () => {
@@ -977,6 +1065,9 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   const expectedClassifierQuestion = getWorkHistoryInterviewQuestion(original);
   const capturedContext = result.classifierContexts[0];
   assert.ok(capturedContext, 'the Worker must call the injected classifier');
+  assert.equal(capturedContext.gateBudgetMs, 18000, 'the Worker supplies one bounded gate deadline');
+  assert.equal(capturedContext.attemptTimeoutMs, 5500, 'the Worker bounds each model attempt');
+  assert.equal(typeof capturedContext.signal?.aborted, 'boolean', 'the Worker forwards an abort signal');
   const capturedEmploymentJourney = capturedContext.activeJourneys?.find(journey => journey.type === 'employment');
   assert.equal(
     capturedEmploymentJourney?.currentQuestion,
@@ -1317,7 +1408,11 @@ test('low-confidence OTHER cannot start job seeking without an active journey', 
   });
   assert.deepEqual(result.savedState, original);
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
+  assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
+  assert.ok(result.aiCalls >= 1, 'ordinary free-form job requests must still pass through the universal AI gate');
+  assert.equal(result.outbound.length, 2, 'a failed classification sends one typing indicator and one safe clarification');
+  assert.ok(result.outbound[0].url.includes('/sendTyping/'), 'the first outbound request is the typing indicator');
+  assert.ok(result.outbound[1].url.includes('/sendMessage/'), 'the second outbound request is the safe clarification');
   assert.doesNotMatch(reply, /what kind of work are you looking for/i);
 });
 
@@ -1336,7 +1431,13 @@ test('low-confidence OTHER cannot hijack an active employment interview', async 
   });
   assert.deepEqual(result.savedState, original, 'the active interview question and all answers must remain unchanged');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
+  assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
+  assert.ok(result.aiCalls >= 1, 'a new free-form request during an active journey must still pass through the universal AI gate');
+  assert.equal(result.outbound.length, 2, 'a failed classification may send one typing indicator and one safe clarification only');
+  assert.match(result.outbound[0].url, /\/sendTyping\/[^/]+$/, 'typing indicator is sent before the safe clarification');
+  assert.match(result.outbound[1].url, /\/sendMessage\/[^/]+$/, 'the only user-facing outbound message is the safe clarification');
+  assert.ok(result.outbound.every(item => /\/(?:sendMessage|sendTyping)\/[^/]+$/.test(item.url)),
+    'a failed classification must not trigger any other fetch-based external request');
   assert.doesNotMatch(reply, /drone specialist pilot|job seeker profile/i);
 });
 
@@ -1413,7 +1514,7 @@ test('an unfamiliar short reply does not get saved as CV work history', async ()
     'an unfamiliar reply must not be written into candidate work-history data'
   );
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /could not reliably understand|cannot identify the request reliably|clarify/i);
+  assert.match(reply, /safely understand that request|saved progress has not been changed|rephrase/i);
 });
 
 
@@ -1595,6 +1696,7 @@ test('business clarification answer "a quote" is owned and dispatches the valida
   const result = await sendWhatsAppMessage({
     text: message,
     initialState: completedState(),
+    additionalUserKv: { [`users:${sender}`]: JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' }) },
     initialSession: { pendingBusinessOperationClarification: pending },
     aiResults: [{
       language: 'en',
@@ -1608,9 +1710,11 @@ test('business clarification answer "a quote" is owned and dispatches the valida
   });
   assert.equal(result.response.status, 200);
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, undefined);
-  assert.equal(session.orchestrationDispatch, undefined, 'one-shot dispatch must be consumed by the quote flow');
+  assert.ok(session.pendingBusinessOperationClarification == null, 'the answered business question must be cleared');
+  assert.ok(session.orchestrationDispatch == null, 'one-shot dispatch must be consumed by the quote flow');
+  assert.equal(session.flow?.rb, 'QUOTE', 'the trusted recursive dispatch must start the quote journey');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /business name/i, 'the webhook must send the first quote-flow business-name question');
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
 });
 
@@ -1780,7 +1884,7 @@ test('D1 round-trip restores business clarification and food recommendation budg
   assert.equal(restored.foodRecommendationBudgetCents, 25000);
 });
 
-test('real WhatsApp webhook parks and restores commerce and Google Workspace journeys without losing state', async () => {
+test('real WhatsApp webhook parks commerce and non-selection Google work while invalidating saved selections', async () => {
   const original = completedState();
   const message = 'Find me a job as a drone specialist pilot';
   const jobTask = {
@@ -1815,11 +1919,15 @@ test('real WhatsApp webhook parks and restores commerce and Google Workspace jou
   assert.equal(first.response.status, 200);
   const parkedSession = JSON.parse(first.sessionKvValues[`session:${sender}`]);
   const checkpoint = (parkedSession.parkedSessionJourneys || []).find(item =>
-    item.fields?.restaurantMenuStep === 'ITEMS' && item.fields?.gmailInboxResults
+    item.fields?.restaurantMenuStep === 'ITEMS' && item.fields?.googleDocDraft
   );
-  assert.ok(checkpoint, 'the webhook must checkpoint all active journeys before routing the new job task');
+  assert.ok(checkpoint, 'the webhook must checkpoint unrelated active journeys before routing the new job task');
   for (const key of Object.keys(active)) {
-    assert.deepEqual(checkpoint.fields[key], active[key], key + ' must be preserved in the parked checkpoint');
+    if (['driveManagementDraft', 'driveFileResults', 'gmailInboxResults'].includes(key)) {
+      assert.equal(checkpoint.fields[key], undefined, key + ' must be invalidated rather than parked');
+    } else {
+      assert.deepEqual(checkpoint.fields[key], active[key], key + ' must be preserved in the parked checkpoint');
+    }
   }
 
   const resumed = await sendWhatsAppMessage({
@@ -1839,7 +1947,11 @@ test('real WhatsApp webhook parks and restores commerce and Google Workspace jou
   assert.equal(resumed.response.status, 200);
   const restored = JSON.parse(resumed.sessionKvValues[`session:${sender}`]);
   for (const key of Object.keys(active)) {
-    assert.deepEqual(restored[key], active[key], key + ' must be restored exactly');
+    if (['driveManagementDraft', 'driveFileResults', 'gmailInboxResults'].includes(key)) {
+      assert.equal(restored[key], undefined, key + ' must not be restored from the parked journey');
+    } else {
+      assert.deepEqual(restored[key], active[key], key + ' must be restored exactly');
+    }
   }
   assert.equal(restored.parkedSessionJourneys?.length || 0, 0, 'the restored checkpoint must be removed only after restoration');
 });
@@ -1857,7 +1969,7 @@ test('Google account status cannot bypass the universal intent gate', async () =
   });
   assert.ok(result.aiCalls >= 1, 'Google status must pass through universal classification');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
+  assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.doesNotMatch(reply, /Google account linking is not configured yet|connected Google account/i);
 });
 
@@ -1890,7 +2002,7 @@ test('Google account connection cannot bypass the universal intent gate', async 
   });
   assert.ok(result.aiCalls >= 1, 'Google connection must pass through universal classification');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|could not reliably understand that request/i);
+  assert.match(reply, /could you rephrase it or share a little more detail|nothing has been started or changed/i);
   assert.doesNotMatch(reply, /Connect your Google account|Google connection is not configured/i);
 });
 
@@ -1990,7 +2102,7 @@ test('numbered Drive selection uses stored results and never starts a new search
       initialState: completedState(),
       googleEnabled: true,
       initialSession: {
-        driveFileResults: { email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] }
+        driveFileResults: freshGoogleRecord({ email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] })
       },
       aiResults: [{
         language: 'en',
@@ -2007,6 +2119,252 @@ test('numbered Drive selection uses stored results and never starts a new search
     GoogleWorkspaceOAuth.prototype.getDriveFile = originalGet;
     GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
   }
+});
+
+test('out-of-range Google Drive selection stays gated and never retrieves a file', async () => {
+  const originalGet = GoogleWorkspaceOAuth.prototype.getDriveFile;
+  const originalList = GoogleWorkspaceOAuth.prototype.listDriveFiles;
+  let getCalls = 0;
+  let listCalls = 0;
+  GoogleWorkspaceOAuth.prototype.getDriveFile = async () => { getCalls += 1; return { name: 'Unexpected file' }; };
+  GoogleWorkspaceOAuth.prototype.listDriveFiles = async () => { listCalls += 1; return { files: [] }; };
+  try {
+    const result = await sendWhatsAppMessage({
+      text: '2',
+      initialState: completedState(),
+      googleEnabled: true,
+      initialSession: {
+        driveFileResults: freshGoogleRecord({ email: 'connected@example.com', files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }] })
+      },
+      aiResults: [{
+        language: 'en',
+        tasks: [{ intent: 'OTHER', summary: 'Unresolved selection', evidence: '2', entities: {}, missing: [], confidence: 0.2 }],
+        active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+        clarifying_question: null
+      }]
+    });
+    const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+    assert.ok(result.aiCalls >= 1, 'an index not present in the saved results must not receive the selection exemption');
+    assert.match(reply, /file number is not in the latest Drive results|rephrase|understood|cannot identify the request reliably/i);
+    assert.equal(getCalls, 0, 'an invalid index must never retrieve a Drive file');
+    assert.equal(listCalls, 0, 'an invalid index must not start a new Drive search');
+    const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+    assert.equal(savedSession.driveFileResults, undefined, 'an out-of-range index invalidates the old list');
+    assert.equal(savedSession.driveManagementDraft, undefined, 'an out-of-range index invalidates its dependent edit/delete draft');
+  } finally {
+    GoogleWorkspaceOAuth.prototype.getDriveFile = originalGet;
+    GoogleWorkspaceOAuth.prototype.listDriveFiles = originalList;
+  }
+});
+
+test('expired Google selections cannot replay into Drive edit/delete or Gmail send/delete actions', async () => {
+  const originals = {
+    getDriveFile: GoogleWorkspaceOAuth.prototype.getDriveFile,
+    getGmailMessage: GoogleWorkspaceOAuth.prototype.getGmailMessage,
+    prepare: ExecutionService.prototype.prepare,
+    approveAndExecute: ExecutionService.prototype.approveAndExecute
+  };
+  let driveReads = 0;
+  let gmailReads = 0;
+  let prepareCalls = 0;
+  let approvalCalls = 0;
+  GoogleWorkspaceOAuth.prototype.getDriveFile = async () => { driveReads += 1; return { name: 'Unexpected file' }; };
+  GoogleWorkspaceOAuth.prototype.getGmailMessage = async () => { gmailReads += 1; return { id: 'unexpected-mail' }; };
+  ExecutionService.prototype.prepare = async () => { prepareCalls += 1; return { id: 'unexpected-execution', previewVersion: 1 }; };
+  ExecutionService.prototype.approveAndExecute = async () => { approvalCalls += 1; return { state: 'SUCCEEDED' }; };
+  const scenarios = [
+    { service: 'Google Drive', action: 'rename file', kind: 'drive' },
+    { service: 'Google Drive', action: 'replace file contents', kind: 'drive' },
+    { service: 'Google Drive', action: 'delete file', kind: 'drive' },
+    { service: 'Gmail', action: 'send reply', kind: 'gmail' },
+    { service: 'Gmail', action: 'move email to Trash', kind: 'gmail' }
+  ];
+  try {
+    for (const [index, scenario] of scenarios.entries()) {
+      const expired = Date.now() - 10 * 60 * 1000;
+      const initialSession = {
+        pendingUniversalExecution: {
+          id: `stale-google-action-${index}`,
+          previewVersion: 1,
+          service: scenario.service,
+          action: scenario.action,
+          selectionExpiresAt: expired
+        }
+      };
+      if (scenario.kind === 'drive') {
+        initialSession.driveFileResults = expiredGoogleRecord({
+          email: 'connected@example.com',
+          files: [{ id: 'old-file', name: 'Old contract', mimeType: 'text/plain' }]
+        });
+        initialSession.driveManagementDraft = expiredGoogleRecord({
+          mode: scenario.action === 'delete file' ? 'delete' : 'edit',
+          step: 'select',
+          accountEmail: 'connected@example.com',
+          file: { id: 'old-file', name: 'Old contract', mimeType: 'text/plain' }
+        });
+      } else {
+        initialSession.gmailInboxResults = expiredGoogleRecord({
+          email: 'connected@example.com',
+          messages: [{ id: 'old-mail', subject: 'Old invoice' }]
+        });
+        initialSession.selectedGmailMessage = expiredGoogleRecord({
+          id: 'old-mail', email: 'connected@example.com', subject: 'Old invoice',
+          senderAddress: 'supplier@example.com', threadId: 'old-thread',
+          rfc822MessageId: '<old-message@example.com>'
+        });
+        initialSession.universalEmailDraft = expiredGoogleRecord({
+          mode: 'reply', step: 'body', messageId: 'old-mail', threadId: 'old-thread'
+        });
+      }
+      const result = await sendWhatsAppMessage({
+        text: 'YES',
+        initialState: completedState(),
+        initialSession,
+        googleEnabled: true,
+        aiResults: [noTask]
+      });
+      const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+      assert.equal(savedSession.pendingUniversalExecution, undefined, `${scenario.action} approval derived from an expired selection is invalidated`);
+      assert.equal(savedSession.driveFileResults, undefined, 'expired Drive result lists are cleared');
+      assert.equal(savedSession.driveManagementDraft, undefined, 'expired Drive edit/delete drafts are cleared');
+      assert.equal(savedSession.gmailInboxResults, undefined, 'expired Gmail result lists are cleared');
+      assert.equal(savedSession.selectedGmailMessage, undefined, 'expired Gmail message selections are cleared');
+      assert.equal(savedSession.universalEmailDraft, undefined, 'expired Gmail reply drafts are cleared');
+    }
+    assert.equal(driveReads, 0, 'expired Drive selections never open a file');
+    assert.equal(gmailReads, 0, 'expired Gmail selections never open a message');
+    assert.equal(prepareCalls, 0, 'expired selections never prepare a new write, edit, delete or send action');
+    assert.equal(approvalCalls, 0, 'expired selections cannot execute an old approval');
+  } finally {
+    GoogleWorkspaceOAuth.prototype.getDriveFile = originals.getDriveFile;
+    GoogleWorkspaceOAuth.prototype.getGmailMessage = originals.getGmailMessage;
+    ExecutionService.prototype.prepare = originals.prepare;
+    ExecutionService.prototype.approveAndExecute = originals.approveAndExecute;
+  }
+});
+
+test('switching journeys invalidates active Google selections instead of parking them', async () => {
+  const now = Date.now();
+  const result = await sendWhatsAppMessage({
+    text: 'Check my Google account',
+    initialState: completedState(),
+    googleEnabled: true,
+    initialSession: {
+      driveFileResults: freshGoogleRecord({
+        email: 'connected@example.com',
+        files: [{ id: 'file-1', name: 'Client contract', mimeType: 'text/plain' }]
+      }),
+      driveManagementDraft: freshGoogleRecord({
+        mode: 'delete', step: 'select', accountEmail: 'connected@example.com'
+      }),
+      selectedGmailMessage: freshGoogleRecord({
+        id: 'mail-1', email: 'connected@example.com', subject: 'Invoice',
+        senderAddress: 'supplier@example.com', threadId: 'thread-1'
+      }),
+      universalEmailDraft: freshGoogleRecord({
+        mode: 'reply', step: 'body', messageId: 'mail-1', threadId: 'thread-1'
+      }),
+      pendingUniversalExecution: {
+        id: 'pending-old-drive-delete', previewVersion: 1,
+        service: 'Google Drive', action: 'delete file',
+        selectionExpiresAt: now + 10 * 60 * 1000
+      }
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [task('GOOGLE_ACCOUNT_STATUS', 'Check my Google account', 'check Google account')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  for (const field of [
+    'driveFileResults', 'driveManagementDraft', 'gmailInboxResults',
+    'selectedGmailMessage', 'universalEmailDraft', 'pendingUniversalExecution'
+  ]) {
+    assert.equal(savedSession[field], undefined, `${field} is invalidated when switching journeys`);
+  }
+  assert.equal(
+    (savedSession.parkedSessionJourneys || []).some(parked =>
+      ['driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'gmailInboxResults', 'selectedGmailMessage']
+        .some(field => Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) ||
+      (parked.fields?.universalEmailDraft?.messageId || parked.fields?.universalEmailDraft?.threadId) ||
+      (parked.fields?.pendingUniversalExecution?.service &&
+        /google|gmail/i.test(parked.fields.pendingUniversalExecution.service))
+    ),
+    false,
+    'Google selections and selection-bound approvals must never be stored in a parked journey'
+  );
+});
+
+test('resuming a previously parked journey cannot restore old Google selections', async () => {
+  const now = Date.now();
+  const parkedFields = {
+    driveFileResults: freshGoogleRecord({ email: 'connected@example.com', files: [{ id: 'old-file', name: 'Old contract' }] }),
+    driveManagementDraft: freshGoogleRecord({ mode: 'delete', step: 'select', accountEmail: 'connected@example.com' }),
+    gmailInboxResults: freshGoogleRecord({ email: 'connected@example.com', messages: [{ id: 'old-mail', subject: 'Old invoice' }] }),
+    selectedGmailMessage: freshGoogleRecord({ id: 'old-mail', email: 'connected@example.com', subject: 'Old invoice' }),
+    universalEmailDraft: freshGoogleRecord({ mode: 'reply', step: 'body', messageId: 'old-mail', threadId: 'old-thread' }),
+    pendingUniversalExecution: {
+      id: 'parked-old-drive-delete', previewVersion: 1,
+      service: 'Google Drive', action: 'delete file', selectionExpiresAt: now + 10 * 60 * 1000
+    }
+  };
+  const result = await sendWhatsAppMessage({
+    text: 'Resume task 1',
+    initialState: completedState(),
+    initialSession: {
+      parkedSessionJourneys: [{
+        fields: parkedFields,
+        pausedAt: now,
+        taskSummary: 'Old Google selection journey'
+      }]
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [task('RESUME_SAVED_TASK', 'Resume task 1', 'resume saved task')],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.driveFileResults, undefined);
+  assert.equal(savedSession.driveManagementDraft, undefined);
+  assert.equal(savedSession.gmailInboxResults, undefined);
+  assert.equal(savedSession.selectedGmailMessage, undefined);
+  assert.equal(savedSession.universalEmailDraft, undefined);
+  assert.equal(savedSession.pendingUniversalExecution, undefined);
+});
+
+test('a generic YES cannot approve a Google write when no exact pending approval exists', async () => {
+  const result = await sendWhatsAppMessage({
+    text: 'YES',
+    initialState: completedState(),
+    initialSession: {
+      workspaceDraft: { kind: 'google-doc', step: 'REVIEW', documentTitle: 'Client contract' }
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [{ intent: 'OTHER', summary: 'Unresolved approval', evidence: 'YES', entities: {}, missing: [], confidence: 0.2 }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.ok(result.aiCalls >= 1, 'a free-form YES must pass through the universal AI gate');
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(savedSession.pendingUniversalExecution, undefined, 'no exact action-specific approval may be inferred from YES');
+  assert.equal(
+    result.outbound.filter(item => item.url.includes('/sendMessage/')).length,
+    1,
+    'the user receives exactly one safe WhatsApp reply'
+  );
+  assert.equal(result.outbound.length, 2, 'only one typing indicator and one safe reply may be sent');
+  assert.match(result.outbound[0].url, /\/sendTyping\/[^/]+$/, 'the first outbound fetch must be the typing indicator');
+  assert.match(result.outbound[1].url, /\/sendMessage\/[^/]+$/, 'the second outbound fetch must be the safe reply');
+  assert.ok(
+    result.outbound.every(item => /\/(?:sendMessage|sendTyping)\/[^/]+$/.test(item.url)),
+    'a generic YES must not trigger any other fetch-based external request'
+  );
 });
 
 test('Google intent normalization rejects unsupported operation enums and requires SEARCH query', () => {
@@ -2335,6 +2693,9 @@ test('grounded structured Google Drive LIST intent calls the Drive client throug
     });
     assert.equal(result.response.status, 200);
     assert.equal(listCalls, 1, 'a grounded structured task must invoke the Drive list handler once');
+    const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+    assert.ok(savedSession.driveFileResults.createdAt > 0, 'new Drive results receive a creation timestamp');
+    assert.ok(savedSession.driveFileResults.expiresAt > Date.now(), 'new Drive results receive a bounded future expiry');
     const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
     assert.match(reply, /Client contract/);
   } finally {
@@ -2368,6 +2729,9 @@ test('grounded Google Gmail LIST intent calls the Gmail client through the webho
     });
     assert.equal(result.response.status, 200);
     assert.equal(listCalls, 1);
+    const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+    assert.ok(savedSession.gmailInboxResults.createdAt > 0, 'new Gmail results receive a creation timestamp');
+    assert.ok(savedSession.gmailInboxResults.expiresAt > Date.now(), 'new Gmail results receive a bounded future expiry');
     const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
     assert.match(reply, /Invoice/);
   } finally {
@@ -2656,4 +3020,58 @@ test('real WhatsApp webhook retries a restored KFC request through branch select
   assert.equal(saved.blockedOperations?.[0]?.status, 'DONE');
   assert.equal(saved.blockedOperations?.[0]?.channelUrl, 'https://order.kfc.co.za/sandton');
   assert.equal(saved.pendingPublicBranchSelection ?? undefined, undefined);
+});
+
+test('session gate exceptions cannot be invoked by ordinary text or a caller-supplied boolean', async () => {
+  const sessions = makeKv({
+    [`session:${sender}`]: JSON.stringify({
+      waId: sender,
+      step: 'STATE_IDLE',
+      cart: [],
+      driveFileResults: freshGoogleRecord({
+        files: [{ id: 'drive-file-1', name: 'Client contract' }]
+      })
+    })
+  });
+  const engine = new WhatsAppSessionEngine(sessions, makeKv(), makeKv(), makeDb(), {});
+
+  const ordinaryGoogleText = await engine.handleIncomingMessage(
+    sender, 'Please open the first file', null, null
+  );
+  assert.match(ordinaryGoogleText.text, /could(?: not|n['’]t)\s+safely understand that request/i,
+    'non-numeric free text must not use the saved Google selection exception');
+
+  const ordinaryQuoteText = await engine.handleIncomingMessage(
+    sender, 'Make me a quote', null, null, true
+  );
+  assert.match(ordinaryQuoteText.text, /could(?: not|n['’]t)\s+safely understand that request/i,
+    'a caller-supplied boolean must not use the private quote continuation exception');
+});
+
+test('failed Core gate performs zero employment destination writes', async () => {
+  const original = completedState();
+  const db = makeDb();
+  const result = await sendWhatsAppMessage({
+    text: 'Find me a job as a drone specialist pilot',
+    initialState: original,
+    aiResults: ['not-a-valid-interpretation-envelope'],
+    db,
+    useCoreInterpreter: true
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.result.handled, 'intent-gate-unavailable');
+  assert.deepEqual(result.savedState, original, 'a failed gate must leave the candidate profile unchanged');
+  assert.equal(
+    result.outbound.filter(item => item.url.includes('/sendMessage/')).length,
+    1,
+    'the only outbound message should be the safe clarification hold'
+  );
+  const outboundText = JSON.stringify(result.outbound);
+  assert.match(outboundText, /Nothing has been started or changed/i);
+  const employmentWrites = db.preparedSql.filter(sql =>
+    /^\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) &&
+    /\bemployment_(?:candidates|vacancies|applications|application_events|outreach|recruitment_audit|candidate_notifications)\b/i.test(sql)
+  );
+  assert.deepEqual(employmentWrites, [], 'no employment destination write may occur after a failed gate');
 });

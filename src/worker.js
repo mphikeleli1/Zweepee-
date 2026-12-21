@@ -1,4 +1,5 @@
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
+import { externalSideEffectsDisabled, recordPreviewDryRun } from './lib/sideEffectPolicy.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
@@ -57,6 +58,220 @@ import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDra
 import { logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
+
+
+// Google result lists and selection-bound drafts are short-lived references, not
+// durable permissions. A ten-minute TTL prevents old numeric choices from
+// being replayed after a restart, journey switch, or delayed reply.
+const GOOGLE_SELECTION_TTL_MS = 10 * 60 * 1000;
+const GOOGLE_SELECTION_CONTEXT_FIELDS = Object.freeze([
+  'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+  'gmailInboxResults', 'selectedGmailMessage'
+]);
+const GOOGLE_SELECTION_BOUND_ACTIONS = new Set([
+  'rename file', 'replace file contents', 'delete file', 'share file', 'move file',
+  'archive email', 'move email to trash', 'send reply', 'reply to email'
+]);
+
+function isSelectionBoundGoogleApproval(pending) {
+  const service = String(pending?.service || '').toLowerCase();
+  const action = String(pending?.action || '').toLowerCase();
+  return (service.includes('google') || service.includes('gmail')) &&
+    GOOGLE_SELECTION_BOUND_ACTIONS.has(action);
+}
+
+function isFreshGoogleSelectionRecord(record, now = Date.now()) {
+  if (!record || typeof record !== 'object') return false;
+  const createdAt = Number(record.createdAt);
+  const expiresAt = Number(record.expiresAt);
+  return Number.isFinite(createdAt) && createdAt > 0 && createdAt <= now &&
+    Number.isFinite(expiresAt) && expiresAt > now &&
+    expiresAt <= createdAt + GOOGLE_SELECTION_TTL_MS;
+}
+
+function clearGoogleDriveSelectionContext(session) {
+  let changed = false;
+  for (const field of ['driveBrowseDraft', 'driveManagementDraft', 'driveFileResults']) {
+    if (Object.prototype.hasOwnProperty.call(session || {}, field)) {
+      delete session[field];
+      changed = true;
+    }
+  }
+  if (isSelectionBoundGoogleApproval(session?.pendingUniversalExecution) &&
+      String(session.pendingUniversalExecution.service || '').toLowerCase().includes('google')) {
+    delete session.pendingUniversalExecution;
+    changed = true;
+  }
+  return changed;
+}
+
+function clearGoogleGmailSelectionContext(session) {
+  let changed = false;
+  for (const field of ['gmailInboxResults', 'selectedGmailMessage']) {
+    if (Object.prototype.hasOwnProperty.call(session || {}, field)) {
+      delete session[field];
+      changed = true;
+    }
+  }
+  if (session?.universalEmailDraft &&
+      (session.universalEmailDraft.messageId || session.universalEmailDraft.threadId)) {
+    delete session.universalEmailDraft;
+    changed = true;
+  }
+  if (isSelectionBoundGoogleApproval(session?.pendingUniversalExecution) &&
+      /gmail/i.test(String(session.pendingUniversalExecution.service || ''))) {
+    delete session.pendingUniversalExecution;
+    changed = true;
+  }
+  return changed;
+}
+
+function invalidateParkedGoogleSelections(session) {
+  let changed = false;
+  for (const parked of Array.isArray(session?.parkedSessionJourneys) ? session.parkedSessionJourneys : []) {
+    const fields = parked?.fields;
+    if (!fields || typeof fields !== 'object') continue;
+    for (const field of GOOGLE_SELECTION_CONTEXT_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(fields, field)) {
+        delete fields[field];
+        changed = true;
+      }
+    }
+    if (fields.universalEmailDraft &&
+        (fields.universalEmailDraft.messageId || fields.universalEmailDraft.threadId)) {
+      delete fields.universalEmailDraft;
+      changed = true;
+    }
+    if (isSelectionBoundGoogleApproval(fields.pendingUniversalExecution)) {
+      delete fields.pendingUniversalExecution;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function sanitizeGoogleSelectionSession(session, now = Date.now()) {
+  let changed = invalidateParkedGoogleSelections(session);
+  const driveResultsFresh = isFreshGoogleSelectionRecord(session?.driveFileResults, now);
+  const gmailResultsFresh = isFreshGoogleSelectionRecord(session?.gmailInboxResults, now);
+
+  // Two simultaneous result lists are ambiguous: the same number could name
+  // a Drive file or a Gmail message. A reply draft also owns numeric body text,
+  // and a Drive management step owns its own numeric file selection.
+  if (driveResultsFresh && gmailResultsFresh) {
+    changed = clearGoogleDriveSelectionContext(session) || changed;
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  } else if (session?.driveManagementDraft && session?.gmailInboxResults) {
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  } else if (session?.universalEmailDraft?.messageId && session?.gmailInboxResults) {
+    delete session.gmailInboxResults;
+    changed = true;
+  }
+
+  if (session?.driveFileResults &&
+      (!driveResultsFresh || !Array.isArray(session.driveFileResults.files) || session.driveFileResults.files.length === 0)) {
+    changed = clearGoogleDriveSelectionContext(session) || changed;
+  }
+  if (session?.driveBrowseDraft && !isFreshGoogleSelectionRecord(session.driveBrowseDraft, now)) {
+    changed = clearGoogleDriveSelectionContext(session) || changed;
+  }
+  if (session?.driveManagementDraft) {
+    const draft = session.driveManagementDraft;
+    const draftFresh = isFreshGoogleSelectionRecord(draft, now);
+    const selectionStep = ['select', 'replacement', 'newName', 'folderSelect', 'recipient', 'role'].includes(draft.step);
+    const selectedFileFresh = !draft.file ||
+      (driveResultsFresh && Number(draft.selectionExpiresAt) > now &&
+        Number(draft.selectionExpiresAt) <= Number(draft.createdAt) + GOOGLE_SELECTION_TTL_MS);
+    const foldersFresh = draft.step !== 'folderSelect' ||
+      (Array.isArray(draft.folders) && Number(draft.foldersExpiresAt) > now);
+    if (!draftFresh || (selectionStep && (!selectedFileFresh || !driveResultsFresh)) || !foldersFresh) {
+      changed = clearGoogleDriveSelectionContext(session) || changed;
+    }
+  }
+
+  if (session?.gmailInboxResults &&
+      (!gmailResultsFresh || !Array.isArray(session.gmailInboxResults.messages) || session.gmailInboxResults.messages.length === 0)) {
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  }
+  if (session?.selectedGmailMessage && !isFreshGoogleSelectionRecord(session.selectedGmailMessage, now)) {
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  }
+  if (session?.universalEmailDraft &&
+      (session.universalEmailDraft.messageId || session.universalEmailDraft.threadId) &&
+      (!isFreshGoogleSelectionRecord(session.universalEmailDraft, now) || !session.selectedGmailMessage)) {
+    changed = clearGoogleGmailSelectionContext(session) || changed;
+  }
+
+  const pending = session?.pendingUniversalExecution;
+  if (isSelectionBoundGoogleApproval(pending) &&
+      (!Number(pending.selectionExpiresAt) || Number(pending.selectionExpiresAt) <= now)) {
+    if (/gmail/i.test(String(pending.service || ''))) {
+      changed = clearGoogleGmailSelectionContext(session) || changed;
+    } else {
+      changed = clearGoogleDriveSelectionContext(session) || changed;
+    }
+  }
+  return changed;
+}
+
+function stampNewGoogleSelectionState(session, now = Date.now()) {
+  let changed = false;
+  const stamp = record => {
+    if (!record || typeof record !== 'object') return;
+    if (!Number.isFinite(Number(record.createdAt)) || !Number.isFinite(Number(record.expiresAt))) {
+      record.createdAt = now;
+      record.expiresAt = now + GOOGLE_SELECTION_TTL_MS;
+      changed = true;
+    }
+  };
+  stamp(session?.driveFileResults);
+  stamp(session?.gmailInboxResults);
+  stamp(session?.selectedGmailMessage);
+  stamp(session?.driveBrowseDraft);
+  stamp(session?.driveManagementDraft);
+  if (session?.driveManagementDraft?.file && !Number(session.driveManagementDraft.selectionExpiresAt)) {
+    const expiresAt = Number(session.driveFileResults?.expiresAt);
+    if (expiresAt > now) {
+      session.driveManagementDraft.selectionExpiresAt = expiresAt;
+      changed = true;
+    }
+  }
+  if (session?.driveManagementDraft?.step === 'folderSelect' &&
+      Array.isArray(session.driveManagementDraft.folders) &&
+      !Number(session.driveManagementDraft.foldersExpiresAt)) {
+    session.driveManagementDraft.foldersCreatedAt = now;
+    session.driveManagementDraft.foldersExpiresAt = now + GOOGLE_SELECTION_TTL_MS;
+    changed = true;
+  }
+  if (session?.universalEmailDraft &&
+      (session.universalEmailDraft.messageId || session.universalEmailDraft.threadId)) {
+    stamp(session.universalEmailDraft);
+  }
+  if (isSelectionBoundGoogleApproval(session?.pendingUniversalExecution) &&
+      !Number(session.pendingUniversalExecution.selectionExpiresAt)) {
+    const expiresAt = /gmail/i.test(String(session.pendingUniversalExecution.service || ''))
+      ? Number(session.gmailInboxResults?.expiresAt)
+      : Number(session.driveFileResults?.expiresAt);
+    if (expiresAt > now) {
+      session.pendingUniversalExecution.selectionExpiresAt = expiresAt;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+async function persistSessionSnapshot(sessionEngine, sender, session) {
+  if (sessionEngine?.employmentJourney?.saveUniversalJourneyState) {
+    if (typeof sessionEngine.assertWriteOwnership === 'function') {
+      await sessionEngine.assertWriteOwnership();
+    }
+    const persisted = await sessionEngine.employmentJourney.saveUniversalJourneyState(sender, session);
+    if (!persisted?.success && persisted?.status !== 'DECLARED_GAP') {
+      throw new Error('Could not persist the invalidated Google selection state.');
+    }
+  }
+  await sessionEngine.saveSession(sender, session);
+}
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -518,6 +733,17 @@ const worker = {
     const path = url.pathname;
     const method = request.method;
 
+    // Preview Workers may process inbound WhatsApp messages for safe journey testing,
+    // but every other externally-triggered route is held in dry-run mode.
+    if (externalSideEffectsDisabled(env) &&
+        !((path === '/api/v25/webhook/greenapi' || path === '/api/v25/webhook/whatsapp') && method === 'POST') &&
+        path !== '/' && path !== '/health') {
+      const blocked = recordPreviewDryRun('worker.route', { method, path });
+      return new Response(JSON.stringify(blocked), {
+        status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
@@ -886,7 +1112,7 @@ const worker = {
           headers: { 'Content-Type': 'application/json' }
         });
         const body = parsed.value;
-        const engine = new AgentExecutionEngine(env?.DB);
+        const engine = new AgentExecutionEngine(env?.DB, { env });
         const result = await engine.confirmProviderEvidence(body, env.PROVIDER_CALLBACK_SECRET);
         const status = result.success ? 200 : result.status === 'INVALID_CALLBACK_SIGNATURE' ? 401 : 409;
         return new Response(JSON.stringify(result), {
@@ -1229,6 +1455,18 @@ const worker = {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
         }
+        // Preview inbound text is safe to classify, but media retrieval would call
+        // the external WhatsApp provider. Hold media events before any download/transcription.
+        if (externalSideEffectsDisabled(env) && (greenMessage?.media || greenMessage?.audio)) {
+          recordPreviewDryRun('whatsapp.inbound_media_retrieval', {
+            mediaPresent: Boolean(greenMessage?.media),
+            audioPresent: Boolean(greenMessage?.audio)
+          });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'preview-media-held', dryRun: true
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // Acknowledge receipt immediately with WhatsApp's native typing indicator.
         // Keep it off the critical path: a slow presence API must never delay the actual reply.
         if (sender && (String(messageText || '').trim() || buttonPayload || locationObj || greenMessage?.media)) {
@@ -1394,7 +1632,10 @@ const worker = {
           : null;
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
-        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        let savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        if (sender && sanitizeGoogleSelectionSession(savedWhatsAppSession)) {
+          await persistSessionSnapshot(sessionEngine, sender, savedWhatsAppSession);
+        }
 
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
@@ -1627,51 +1868,124 @@ const worker = {
                   : 'TARGET_ROLE';
                 savedEmploymentState.isPaused = false;
               }
-              await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
-              console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
+              console.log('[employment-profile] durable candidate fields hydrated in memory');
             }
           } catch (error) {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        // A numeric choice that resolves to an item in the sender's saved Google
-        // results is a state-bound continuation, not a new natural-language task.
-        // Let the session engine validate the index against those stored results;
-        // do not ask the classifier to reinterpret "1" or "01" as a fresh request.
+        // Only a fresh, unambiguous list in the current sender's active session
+        // can authorise a numeric selection. Invalid indices clear the stale list
+        // and any selection-dependent draft/approval before the session engine runs.
         const storedSelectionIndex = /^\d{1,2}$/.test(incomingForIntent)
           ? Number(incomingForIntent) - 1
           : -1;
-        const isStoredDriveSelection = storedSelectionIndex >= 0 &&
+        const driveSelectionExpected = (!savedWhatsAppSession?.driveManagementDraft ||
+          savedWhatsAppSession.driveManagementDraft.step === 'select') &&
+          !savedWhatsAppSession?.driveBrowseDraft &&
+          !savedWhatsAppSession?.selectedGmailMessage &&
+          !savedWhatsAppSession?.universalEmailDraft;
+        const gmailSelectionExpected = !savedWhatsAppSession?.driveManagementDraft &&
+          !savedWhatsAppSession?.driveBrowseDraft &&
+          !savedWhatsAppSession?.selectedGmailMessage &&
+          !savedWhatsAppSession?.universalEmailDraft;
+        const hasDriveSelectionList = driveSelectionExpected &&
           Array.isArray(savedWhatsAppSession?.driveFileResults?.files) &&
-          storedSelectionIndex < savedWhatsAppSession.driveFileResults.files.length;
-        const isStoredGmailSelection = storedSelectionIndex >= 0 &&
+          savedWhatsAppSession.driveFileResults.files.length > 0;
+        const hasGmailSelectionList = gmailSelectionExpected &&
           Array.isArray(savedWhatsAppSession?.gmailInboxResults?.messages) &&
-          storedSelectionIndex < savedWhatsAppSession.gmailInboxResults.messages.length;
-        const isStoredGoogleSelection = !buttonPayload && !locationObj &&
-          (isStoredDriveSelection || isStoredGmailSelection);
+          savedWhatsAppSession.gmailInboxResults.messages.length > 0;
+        const storedDriveFile = storedSelectionIndex >= 0 && driveSelectionExpected
+          ? savedWhatsAppSession?.driveFileResults?.files?.[storedSelectionIndex]
+          : null;
+        const storedGmailMessage = storedSelectionIndex >= 0 && gmailSelectionExpected
+          ? savedWhatsAppSession?.gmailInboxResults?.messages?.[storedSelectionIndex]
+          : null;
+        const validDriveSelection = !!storedDriveFile &&
+          typeof storedDriveFile.id === 'string' && storedDriveFile.id.trim().length > 0;
+        const validGmailSelection = !!storedGmailMessage &&
+          typeof storedGmailMessage.id === 'string' && storedGmailMessage.id.trim().length > 0;
+        const selectionSourceCount = Number(hasDriveSelectionList) + Number(hasGmailSelectionList);
+        let isStoredGoogleSelection = !buttonPayload && !locationObj && selectionSourceCount === 1 &&
+          (validDriveSelection || validGmailSelection);
+        if (!buttonPayload && !locationObj && storedSelectionIndex >= 0 && selectionSourceCount > 0 &&
+            !isStoredGoogleSelection) {
+          if (selectionSourceCount > 1) {
+            clearGoogleDriveSelectionContext(savedWhatsAppSession);
+            clearGoogleGmailSelectionContext(savedWhatsAppSession);
+          } else if (hasDriveSelectionList) {
+            clearGoogleDriveSelectionContext(savedWhatsAppSession);
+          } else {
+            clearGoogleGmailSelectionContext(savedWhatsAppSession);
+          }
+          await persistSessionSnapshot(sessionEngine, sender, savedWhatsAppSession);
+          isStoredGoogleSelection = false;
+        }
 
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
+        const pendingAgentExecution = savedWhatsAppSession?.pendingAgentExecution;
+        const normalizedSubmissionControl = incomingForIntent.toLowerCase().replace(/[.! ]+$/g, '');
+        const isStateBoundSubmissionControl = !!pendingAgentExecution?.executionId && (
+          (normalizedSubmissionControl === 'submit' &&
+            typeof pendingAgentExecution.payloadHash === 'string' && pendingAgentExecution.payloadHash.length > 0) ||
+          normalizedSubmissionControl === 'cancel' ||
+          normalizedSubmissionControl === 'status' ||
+          (pendingAgentExecution.status === 'AWAITING_USER_PORTAL' &&
+            /^(?:i\s+)?submitted\s*:\s*[^\r\n]{1,200}$/i.test(incomingForIntent))
+        );
+
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 &&
+            !isStoredGoogleSelection && !isStateBoundSubmissionControl) {
           const intentStartedAt = Date.now();
+          const gateController = new AbortController();
+          const abortGateOnRequest = () => gateController.abort();
+          if (request.signal?.aborted) gateController.abort();
+          else request.signal?.addEventListener?.('abort', abortGateOnRequest, { once: true });
           if (env?.AI) {
             try {
               frontDoorInterpretation = await classifyMessage(env, incomingForIntent, {
                 activeJourney: activeJourneyContext,
-                activeJourneys: activeJourneyContexts
+                activeJourneys: activeJourneyContexts,
+                gateBudgetMs: 18000,
+                attemptTimeoutMs: 5500,
+                signal: gateController.signal
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
-              if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
+              if (!frontDoorInterpretation?.ok || frontDoorInterpretation?.expired === true) {
+                frontDoorAiFailure = frontDoorInterpretation?.reason ||
+                  frontDoorInterpretation?.code ||
+                  (frontDoorInterpretation?.expired ? 'GATE_DEADLINE_EXCEEDED' : 'AI intent classification unavailable');
+              }
             } catch (error) {
               frontDoorAiFailure = error?.message || 'AI intent classification failed';
+            } finally {
+              request.signal?.removeEventListener?.('abort', abortGateOnRequest);
             }
           } else {
+            request.signal?.removeEventListener?.('abort', abortGateOnRequest);
             frontDoorAiFailure = 'AI binding not configured';
           }
-          console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
+          const modelTimings = Array.isArray(frontDoorInterpretation?.timings)
+            ? frontDoorInterpretation.timings : [];
+          for (const timing of modelTimings) {
+            console.log(`[whatsapp-timing] stage=intent-model provider=${providerType} model=${String(timing.model || 'unknown').slice(0, 100)} duration_ms=${Number.isFinite(timing.durationMs) ? timing.durationMs : 0} outcome=${timing.outcome || 'unknown'} reason=${timing.reason || 'none'}`);
+          }
+          const modelMs = modelTimings.reduce((total, timing) =>
+            total + (Number.isFinite(timing.durationMs) ? timing.durationMs : 0), 0);
+          console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${modelTimings.length ? modelMs : (Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na')} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok && !frontDoorInterpretation?.expired ? 'ok' : 'failed'} expired=${frontDoorInterpretation?.expired === true}`);
         }
-        const frontDoorRawTasks = frontDoorInterpretation?.ok
+        const frontDoorRawTasks = frontDoorInterpretation?.ok && frontDoorInterpretation?.expired !== true
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        // Fail closed immediately after Core classification. No clarification, resume,
+        // employment, Google, or legacy destination handler may consume a failed gate.
+        if ((frontDoorAiFailure || frontDoorInterpretation?.expired === true) &&
+            !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+          const gateFailure = frontDoorAiFailure || 'GATE_DEADLINE_EXCEEDED';
+          console.error('[intent-gate] classification failed; no destination was executed:', gateFailure);
+          await transportAdapter.sendMessage(sender, { text: 'I’m not fully sure I understood that yet. Could you rephrase it or share a little more detail? I’ll pick it up from there. Nothing has been started or changed.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
         // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
@@ -1701,7 +2015,7 @@ const worker = {
           await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
           savedWhatsAppSession.parkedJobOnboarding = false;
           savedWhatsAppSession.jobOnboardingActive = true;
-          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          await persistSessionSnapshot(sessionEngine, sender, savedWhatsAppSession);
           await transportAdapter.sendMessage(sender, { text: getWorkHistoryInterviewQuestion(savedEmploymentState) });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'work-history-interview-resume', status: 'RESTORED'
@@ -1769,6 +2083,27 @@ const worker = {
           }), { headers: { 'Content-Type': 'application/json' } });
         }
 
+        const authorisedJobSeekingTask = frontDoorTasks.some(task =>
+          task.intent === 'JOB_SEEKING' &&
+          Array.isArray(task.evidence) &&
+          task.evidence.length > 0 &&
+          task.evidence.every(span =>
+            span && typeof span.text === 'string' && span.text.trim().length > 0
+          )
+        );
+        if (savedEmploymentState && hasDurableEmploymentCandidate &&
+            authorisedJobSeekingTask && !frontDoorAiFailure &&
+            frontDoorInterpretation?.ok === true &&
+            frontDoorInterpretation?.expired !== true) {
+          try {
+            await new JobSeekerOnboardingEngine(env.USERS_KV)
+              .saveOnboardingState(sender, savedEmploymentState);
+            console.log('[employment-profile] authorised candidate state persisted after Core classification');
+          } catch (error) {
+            console.warn('[employment-profile] candidate state persistence unavailable:', error?.message || 'unknown error');
+          }
+        }
+
         // Park any active WhatsApp session journey before the worker routes a
         // newly classified task (including employment, which can return before
         // the session engine runs). The original state is preserved verbatim.
@@ -1794,15 +2129,29 @@ const worker = {
           const fields = {};
           for (const field of interruptibleFields) {
             if (hasActiveSessionField(savedWhatsAppSession, field)) {
-              fields[field] = savedWhatsAppSession[field];
+              const value = savedWhatsAppSession[field];
+              const isSelectionBoundApproval = field === 'pendingUniversalExecution' &&
+                isSelectionBoundGoogleApproval(value);
+              // Google result lists and selection-dependent drafts are invalidated,
+              // never parked for a later replay. A pending action derived from one
+              // of those selections is invalidated with it; unrelated approvals
+              // retain their existing action-specific checkpoint behaviour.
+              const isSelectionBoundEmailDraft = field === 'universalEmailDraft' &&
+                (value?.messageId || value?.threadId);
+              if (!GOOGLE_SELECTION_CONTEXT_FIELDS.includes(field) &&
+                  !isSelectionBoundEmailDraft && !isSelectionBoundApproval) {
+                fields[field] = value;
+              }
               delete savedWhatsAppSession[field];
             }
           }
-          savedWhatsAppSession.parkedSessionJourneys = appendParkedSessionJourney(savedWhatsAppSession, {
-            fields, pausedAt: Date.now(),
-            taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
-          });
-          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          if (Object.keys(fields).length) {
+            savedWhatsAppSession.parkedSessionJourneys = appendParkedSessionJourney(savedWhatsAppSession, {
+              fields, pausedAt: Date.now(),
+              taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
+            });
+          }
+          await persistSessionSnapshot(sessionEngine, sender, savedWhatsAppSession);
         }
 
 
@@ -1880,11 +2229,7 @@ const worker = {
         // Deterministic phrase shortcuts remain available only when no journey is active;
         // they must never override an ANSWER, UNCLEAR, or failed classification.
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
-          console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
-          await transportAdapter.sendMessage(sender, { text: 'I’m not fully sure I understood that yet. Could you rephrase it or share a little more detail? I’ll pick it up from there. Nothing has been started or changed.' });
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
-        }
+
         // Employment-mandate replies are handled only by the owning onboarding journey
         // after the universal gate has established answer ownership. Never intercept a
         // bare YES here: another active journey or approval may own that response.
@@ -2568,7 +2913,9 @@ const worker = {
               if (!saved.success) {
                 employmentReply = 'Your YES permission is saved, but I could not refresh your job profile yet. Your answers are safe. Send *find jobs* to retry.';
               } else if (saved.authorised === true) {
-                const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
+                const queued = externalSideEffectsDisabled(env)
+                  ? recordPreviewDryRun('employment.queue_matching_applications', { candidateIdPresent: Boolean(saved.candidateId) })
+                  : await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
                 for (const item of pending.applications || []) await deliverApplicationPack(item, onboardingState.data || {});
                 employmentReply = (pending.applications || []).length
@@ -2610,7 +2957,9 @@ const worker = {
               employmentReply = `I could not refresh your job profile yet (${saved.status}). Please check that your name, target role and town/suburb are saved, then try again.`;
             } else if (saved.authorised === true) {
               employmentStage = 'queue-matching-applications';
-              const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data);
+              const queued = externalSideEffectsDisabled(env)
+                ? recordPreviewDryRun('employment.queue_matching_applications', { candidateIdPresent: Boolean(saved.candidateId) })
+                : await employment.queueMatchingApplications(saved.candidateId, onboardingState.data);
               employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
@@ -2747,7 +3096,9 @@ const worker = {
                     ? ''
                     : 'Your job profile is registered. I could not securely deliver the PDF in this chat yet, so I will not claim it was sent. Your answers remain saved.';
                   if (saved.authorised === true) {
-                    const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
+                    const queued = externalSideEffectsDisabled(env)
+                      ? recordPreviewDryRun('employment.queue_matching_applications', { candidateIdPresent: Boolean(saved.candidateId) })
+                      : await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
                     const pending = await employment.getPendingApplications(sender, { limit: 5 });
                     employmentReply += queued.status === 'NO_MATCHING_VACANCIES'
                       ? `${employmentReply ? ' ' : ''}I could not find a verified, current vacancy matching your role and area yet.`
@@ -3230,14 +3581,14 @@ const worker = {
           }
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
-        sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
+        sessionEngine.handleIncomingMessage = async (id, text, btn, loc, internalDispatchToken = null) => {
           let incoming = text;
           if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
             const s1 = await sessionEngine.getSession(id);
             const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
             if (mapped) { btn = mapped; incoming = ''; }
           }
-          const res = await innerHandle(id, incoming, btn, loc);
+          const res = await innerHandle(id, incoming, btn, loc, internalDispatchToken);
           const s2 = await sessionEngine.getSession(id);
           s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
           await sessionEngine.saveSession(id, s2);
@@ -3255,13 +3606,38 @@ const worker = {
         }
         sessionEngine.lastInputWasVoice = !!voiceHeard;
         // Carry the already-computed front-door classification into the session engine.
-        // Active onboarding must not hide a new, independently classified request.
-        if (frontDoorInterpretation?.ok) {
+        // A numeric choice is exempt only when it selects an item in this sender's
+        // saved Google results, loaded from this sender's own WhatsApp session above.
+        // The empty envelope marks a state-bound continuation, not a new AI task.
+        if (isStoredGoogleSelection) {
+          sessionEngine._lastAiInterpretation = {
+            text: incomingForIntent,
+            result: {
+              ok: true,
+              interpretation: {
+                tasks: [],
+                active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+                clarifying_question: null
+              }
+            }
+          };
+        } else if (frontDoorInterpretation?.ok) {
           sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
         }
         const sessionStartedAt = Date.now();
         let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
         console.log(`[whatsapp-timing] stage=session provider=${providerType} duration_ms=${Date.now() - sessionStartedAt}`);
+        // Lists created by the session engine receive their short-lived expiry
+        // metadata here, after the existing handler has persisted the result.
+        try {
+          const sessionAfterMessage = await sessionEngine.getSession(sender);
+          if (stampNewGoogleSelectionState(sessionAfterMessage)) {
+            await sessionEngine.saveSession(sender, sessionAfterMessage);
+          }
+        } catch (error) {
+          console.error('[google-selection] could not persist selection expiry metadata:', error?.message || 'unknown error');
+          screenResponse = { text: 'I could not safely save those Google results. Please ask me to search again; no Google change was made.' };
+        }
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
           console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
@@ -3385,6 +3761,13 @@ const worker = {
             }
           }
           if (messageResult?.status === 503) return messageResult;
+          // The per-message processor returns explicit safe-hold responses for terminal
+          // inbound outcomes. Preserve the Core gate failure contract at the webhook
+          // boundary instead of silently replacing it with the generic batch ACK.
+          if (messageResult instanceof Response) {
+            const messageOutcome = await messageResult.clone().json().catch(() => null);
+            if (messageOutcome?.handled === 'intent-gate-unavailable') return messageResult;
+          }
           if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
           else processed++;
         }
@@ -3403,7 +3786,7 @@ const worker = {
           status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
         });
       }
-      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
+      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY, env);
       const rawPaymentBody = await readTextBodyLimited(request, 256 * 1024);
       if (!rawPaymentBody.ok) return new Response(rawPaymentBody.code, { status: rawPaymentBody.code === 'BODY_TOO_LARGE' ? 413 : 400 });
       const rawBody = rawPaymentBody.value;
@@ -3678,7 +4061,7 @@ const worker = {
           } : undefined
         }), { status: claim.duplicate ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
-      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
+      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY, env);
       try {
         const provider = await paystack.processRefund({
           transactionReference: claim.transactionReference,
@@ -3723,7 +4106,7 @@ const worker = {
         });
       }
       try {
-        const provider = await new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY)
+        const provider = await new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY, env)
           .getRefundByReference(saved.refund_reference);
         if (!provider.found) {
           return new Response(JSON.stringify({
@@ -3788,7 +4171,7 @@ const worker = {
         }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
       try {
-        const gateway = new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY);
+        const gateway = new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY, env);
         const verification = await gateway.verifyFoodPayment({
           reference: order.payment_reference,
           expectedAmountCents: Number(order.customer_total_cents)
@@ -3871,7 +4254,7 @@ const worker = {
         });
       }
       try {
-        const verification = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).verifyFoodPayment({
+        const verification = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY, env).verifyFoodPayment({
           reference: order.payment_reference, expectedAmountCents: Number(order.customer_total_cents)
         });
         const transactionId = String(verification.transactionId || '');
@@ -4320,6 +4703,10 @@ const worker = {
   },
 
   async scheduled(event, env, ctx) {
+    if (externalSideEffectsDisabled(env)) {
+      recordPreviewDryRun('worker.scheduled_event', { cron: String(event?.cron || 'unknown') });
+      return;
+    }
     const scheduledAt = Number(event?.scheduledTime) || Date.now();
     const runId = String(scheduledAt);
     const tasks = [];

@@ -220,3 +220,43 @@ test('universal destinations feed verified, definite-failure and uncertain outco
   assert.equal(events[2].providerReference, null);
   assert.deepEqual(events.map((event) => event.destination), ['DHA', 'NSFAS', 'CCMA']);
 });
+
+
+test('preview mode blocks approved provider execution and records a dry-run event', async () => {
+  const payload = { request: 'submit application' };
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const hash = await hashExecutionPayload(payload);
+  const db = fakeDb({
+    execution_id: 'exec_preview_1', actor_id: 'preview_user', destination: 'EMPLOYER',
+    action: 'SUBMIT_APPLICATION', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify(payload), payload_hash: hash,
+    expires_at: '2027-01-01T00:00:00.000Z'
+  });
+  let providerCalls = 0;
+  const originalInfo = console.info;
+  const logs = [];
+  console.info = (...args) => logs.push(args.join(' '));
+  try {
+    const engine = new AgentExecutionEngine(db, {
+      clock: () => '2026-12-20T12:00:00.000Z',
+      env: { DISABLE_EXTERNAL_SIDE_EFFECTS: 'true' },
+      adapters: { EMPLOYER: { execute: async () => { providerCalls++; return { success: true }; } } }
+    });
+    const result = await engine.executeApproved('exec_preview_1', {
+      approved: true, actorId: 'preview_user', payloadHash: hash,
+      approvedAt: '2026-12-20T12:00:00.000Z'
+    });
+    assert.equal(providerCalls, 0);
+    assert.equal(result.status, 'PREVIEW_SIDE_EFFECT_BLOCKED');
+    assert.equal(result.dryRun, true);
+    assert.equal(result.action, 'agent_execution.execute_approved');
+    assert.equal(db.calls.length, 0);
+    assert.equal(logs.some((line) =>
+      line.includes('[mrai-preview-dry-run]') &&
+      line.includes('"action":"agent_execution.execute_approved"') &&
+      line.includes('"outcome":"DRY_RUN"')
+    ), true);
+  } finally {
+    console.info = originalInfo;
+  }
+});

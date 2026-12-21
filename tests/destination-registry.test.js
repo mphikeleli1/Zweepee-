@@ -203,7 +203,7 @@ test('WhatsApp task clarification stores the user choice before starting a desti
   engine.antiAbuse = { screenInboundMessage: () => ({ isBlocked: false }) };
   engine.getSession = async () => session;
   engine.saveSession = async () => {};
-  const result = await engine.handleIncomingMessage('27820000000', '2');
+  const result = await engine.handleIncomingMessage('27820000000', '2', 'destination_choice_2');
   assert.match(result.text, /Hotels and short-stay accommodation/);
   assert.equal(task.destinationId, 'ACCOMMODATION_BOOKING');
   assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');

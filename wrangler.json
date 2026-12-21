@@ -91,5 +91,83 @@
       "binding": "MRAI_VAULT_BUCKET",
       "bucket_name": "mrai-user-vault-prod"
     }
-  ]
+  ],
+  "env": {
+    "preview": {
+      "name": "mr-everything-preview",
+      "workers_dev": true,
+      "vars": {
+        "DISABLE_EXTERNAL_SIDE_EFFECTS": "true"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "mrai-preview-db",
+          "database_id": "3f27a16f-9582-4e93-89f3-c0c2ab3f5acc"
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "USERS_KV",
+          "id": "74b605dc36034e57a7e61a899a4e19a4"
+        },
+        {
+          "binding": "SESSIONS_KV",
+          "id": "202e355d1a52424d94181339ab59bef9"
+        },
+        {
+          "binding": "CATALOG_CACHE_KV",
+          "id": "1cbf8ffef952460f94f8f0a3aa1774e8"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "USER_PASSPORT_DO",
+            "class_name": "UserPassportDO"
+          }
+        ]
+      },
+      "queues": {
+        "producers": [
+          {
+            "binding": "ORDERS_QUEUE",
+            "queue": "mrai-preview-orders"
+          },
+          {
+            "binding": "TRANSPORT_QUEUE",
+            "queue": "mrai-preview-transport"
+          },
+          {
+            "binding": "SETTLEMENTS_QUEUE",
+            "queue": "mrai-preview-settlements"
+          },
+          {
+            "binding": "DLQ_QUEUE",
+            "queue": "mrai-preview-dlq"
+          }
+        ]
+      },
+      "ai": {
+        "binding": "AI"
+      },
+      "browser": {
+        "binding": "BROWSER"
+      },
+      "assets": {
+        "directory": "./public",
+        "binding": "ASSETS",
+        "run_worker_first": true
+      },
+      "triggers": {
+        "crons": []
+      },
+      "r2_buckets": [
+        {
+          "binding": "MRAI_VAULT_BUCKET",
+          "bucket_name": "mrai-user-vault-preview"
+        }
+      ]
+    }
+  }
 }

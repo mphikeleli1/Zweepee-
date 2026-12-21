@@ -85,7 +85,17 @@ test('DHA birth-record correction stays on the validated Home Affairs flow', () 
 });
 
 test('DHA deceased-estate flow does not claim official forms were generated or lodged', () => {
-  const result = processRound2RuleBookRequest('27820000000', "Register my mother's death with Home Affairs and start the estate", {}, {}, null);
+  const request = "Register my mother's death with Home Affairs and start the estate";
+  const authorisedGateFixture = {
+    aiGateEnabled: true,
+    envelope: {
+      ok: true,
+      interpretation: {
+        tasks: [{ intent: 'GOV_APPLICATION', evidence: request }]
+      }
+    }
+  };
+  const result = processRound2RuleBookRequest('27820000000', request, {}, {}, null, authorisedGateFixture);
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
   assert.match(result.finalRenderText, /No death certificate, estate form, executor appointment or submission has been created or confirmed/i);

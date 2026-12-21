@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 async function readCourierJsonLimited(response, maxBytes = 64 * 1024) {
   const declared = Number(response?.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
@@ -76,6 +77,7 @@ export class TransportAggregator {
    * identified quotes from this authenticated endpoint are considered live.
    */
   async getLiveQuotes({ pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass }) {
+    if (externalSideEffectsDisabled(this.env)) { recordPreviewDryRun('courier.get_live_quotes', { pickupPresent: Boolean(pickupLocation), dropoffPresent: Boolean(dropoffLocation) }); return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'PREVIEW_SIDE_EFFECT_BLOCKED' }; }
     const endpoint = String(this.env?.COURIER_QUOTES_URL || '').trim();
     const token = String(this.env?.COURIER_QUOTES_TOKEN || '').trim();
     if (!endpoint || !token) return null;
@@ -138,6 +140,7 @@ export class TransportAggregator {
    * a quote is not a reservation. Call only after payment is verified.
    */
   async bookLiveDelivery({ orderId, providerId, providerQuoteId, pickupLocation, dropoffLocation, items }) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('courier.book_live_delivery', { orderPresent: Boolean(orderId), providerPresent: Boolean(providerId) });
     const endpoint = String(this.env?.COURIER_BOOKINGS_URL || '').trim();
     const token = String(this.env?.COURIER_BOOKINGS_TOKEN || '').trim();
     if (!endpoint || !token) {

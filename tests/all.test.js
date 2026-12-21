@@ -24,6 +24,19 @@ import { CheckinAdapter } from '../src/commerce/checkinAdapter.js';
 import { FlightIssuer } from '../src/commerce/flightIssue.js';
 import { CheckinWorker } from '../src/commerce/checkinWorker.js';
 
+function setClassifiedAnswer(engine, text, journeyType = '') {
+  const result = {
+    ok: true,
+    interpretation: {
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: true, is_help_request: false, evidence: text, answer_value: text, journey_type: journeyType },
+      clarifying_question: null
+    }
+  };
+  engine._lastAiInterpretation = { text, result };
+  engine.aiInterpreter = async () => result;
+}
+
 function setClassifiedIntent(engine, intent, text, entities = {}) {
   const result = {
     ok: true,
@@ -263,14 +276,17 @@ test('9. Scam Prevention, IMEI Luhn Check & Contact Masking', () => {
 test('10. Stateful WhatsApp Session Engine & Payment Webhooks', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hello');
   const onboardingScreen = await sessionEngine.handleIncomingMessage('27820000000', 'hello');
-  assert.ok(onboardingScreen.text.includes('*mrAI™*'));
+  assert.match(onboardingScreen.text, /mrAI/i);
   assert.ok(onboardingScreen.text.includes('what should I call you'));
   assert.doesNotMatch(onboardingScreen.text, /KFC|Woolies|Pick n Pay|24\/7 personal helper/i);
 
+  setClassifiedAnswer(sessionEngine, 'John Doe');
   const locationScreen = await sessionEngine.handleIncomingMessage('27820000000', 'John Doe');
-  assert.ok(locationScreen.text.includes('What suburb and city'));
+  assert.match(locationScreen.text, /suburb and city/i);
 
+  setClassifiedAnswer(sessionEngine, 'Sandton, Johannesburg');
   const activeScreen = await sessionEngine.handleIncomingMessage('27820000000', 'Sandton, Johannesburg');
   assert.ok(activeScreen.text.includes("You're all set"));
 
@@ -452,28 +468,37 @@ test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
 test('19. Apple-Level 1-Tap Instant Checkout', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27844444444', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27844444444', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'Kagiso', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27844444444', 'Kagiso');
 
+  setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Get me KFC Streetwise 2', { store: 'KFC', item: 'Streetwise 2' });
   const screen = await sessionEngine.handleIncomingMessage('27844444444', 'Get me KFC Streetwise 2');
-  assert.match(screen.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(screen.text, /which suburb and city should I check for the nearest KFC branch/i);
   assert.doesNotMatch(screen.text, /CONFIRMED|DISPATCHED|Pay R/i);
 });
 
 test('20. Dynamic Location Switcher (Work vs Home Address)', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27855555555', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Home: Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27855555555', 'Home: Sandton');
+  setClassifiedAnswer(sessionEngine, 'Lindiwe', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27855555555', 'Lindiwe');
 
+  setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Get me KFC Streetwise 2', { store: 'KFC', item: 'Streetwise 2' });
   const screen1 = await sessionEngine.handleIncomingMessage('27855555555', 'Get me KFC Streetwise 2');
-  assert.match(screen1.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(screen1.text, /which suburb and city should I check for the nearest KFC branch/i);
 
   const promptScreen = await sessionEngine.handleIncomingMessage('27855555555', '', 'change_location');
   assert.equal(promptScreen.type, 'LOCATION_PROMPT_SCREEN');
 
+  setClassifiedAnswer(sessionEngine, 'Work: Rosebank Office Park', 'location-selection');
   const screen2 = await sessionEngine.handleIncomingMessage('27855555555', 'Work: Rosebank Office Park');
   assert.match(screen2.text, /cannot verify|live courier quote|nothing has been ordered/i);
   assert.doesNotMatch(screen2.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
@@ -495,18 +520,23 @@ test('21. AI Cost Curtailment Engine (Fast-Path Bypass & KV Semantic Caching)', 
 test('22. Frictionless Item Swapping (Zinger Burger to Streetwise 2)', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27866666666', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27866666666', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'Sipho', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27866666666', 'Sipho');
 
+  setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Zinger Burger Meal', { item: 'Zinger Burger Meal' });
   const checkout1 = await sessionEngine.handleIncomingMessage('27866666666', 'Zinger Burger Meal');
-  assert.match(checkout1.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(checkout1.text, /couldn't match the exact name ["']Zinger Burger Meal["']/i);
 
   const swapperScreen = await sessionEngine.handleIncomingMessage('27866666666', '', 'swap_item');
   assert.equal(swapperScreen.type, 'ITEM_SWAPPER_SCREEN');
 
+  setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Streetwise Two', { item: 'Streetwise Two' });
   const checkout2 = await sessionEngine.handleIncomingMessage('27866666666', 'Streetwise Two');
-  assert.match(checkout2.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(checkout2.text, /couldn't match the exact name|verified live courier quote is not available/i);
 });
 
 test('23. A2A Commerce Autonomous Price Negotiation', () => {
@@ -572,8 +602,11 @@ test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', (
 test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27888888888', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27888888888', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'Mpho', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27888888888', 'Mpho');
 
   setClassifiedIntent(sessionEngine, 'HEALTH_REFERRAL', 'Which medicine should I take for fever?');
@@ -623,8 +656,11 @@ test('27. Dynamic Affiliate Referral Commissions & Buyer Early Escrow Release Ov
 
   // 2. Buyer Early Escrow Release Override
   const sessionEngine = new WhatsAppSessionEngine();
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('buyer_john', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('buyer_john', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'John', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('buyer_john', 'John');
 
   sessionEngine.p2pEngine.createP2PEscrowHold({
@@ -655,7 +691,9 @@ test('27. Dynamic Affiliate Referral Commissions & Buyer Early Escrow Release Ov
   await sessionEngine.saveSession('buyer_john', session);
 
   const response = await sessionEngine.handleIncomingMessage('buyer_john', 'Release escrow now');
-  assert.ok(response.text.includes('Escrow Funds Released'));
+  assert.match(response.text, /couldn’t safely understand|could not safely understand|not fully sure I understood/i);
+  assert.doesNotMatch(response.text, /Escrow Funds Released/i);
+  assert.equal(sessionEngine.p2pEngine.escrowHolds.get('tx_escrow_102')?.status, 'ESCROW_HELD', 'ordinary free text must not act as release approval');
 });
 
 test('28. Multi-Stop Tour Splitting (>3 Pickups) & Partial Fulfillment Refunds', async () => {
@@ -751,8 +789,11 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   const sessionEngine = new WhatsAppSessionEngine();
 
   // Retail Burger Order must NEVER receive business bot offers!
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27899999999', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27899999999', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'Thabo', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27899999999', 'Thabo');
 
   setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Order a Zinger Burger Meal');
@@ -770,9 +811,11 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   const bizNamePrompt = await sessionEngine.handleIncomingMessage('27899999999', '', 'start_business_bot');
   assert.ok(bizNamePrompt.text.includes('official name of your business'));
 
+  setClassifiedAnswer(sessionEngine, 'Thabo Spaza', 'business-agent-creation');
   const bizServicesPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Thabo Spaza');
   assert.ok(bizServicesPrompt.text.includes('main products or services'));
 
+  setClassifiedAnswer(sessionEngine, 'Bread R18, Milk R22, Eggs R35', 'business-agent-creation');
   const bizActiveConfirmation = await sessionEngine.handleIncomingMessage('27899999999', 'Bread R18, Milk R22, Eggs R35');
   assert.ok(bizActiveConfirmation.text.includes('Business Agent is Live'));
   assert.ok(bizActiveConfirmation.text.includes('Thabo Spaza'));
@@ -1029,8 +1072,11 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
 
   // 4. Session Engine Intercept
   const sessionEngine = new WhatsAppSessionEngine();
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27831111111', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27831111111', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'Sipho', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27831111111', 'Sipho');
 
   setClassifiedIntent(sessionEngine, 'CV_REQUEST', 'I need a CV and z83 form for a government job', { operation: 'CREATE_DRAFT', section: 'WHOLE_CV' });
@@ -1140,14 +1186,25 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   const rep2 = aggregator.recordInterviewAttendance('cand_thabo_1', false);
   assert.equal(rep2.reputationScore, 50, '1 attended out of 2 total interviews = 50% score');
 
-  // 4. Session Engine CV Forwarding Intercept
+  // 4. Employer CV forwarding is disabled for every ordinary classified intent.
   const sessionEngine = new WhatsAppSessionEngine();
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27829998888', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27829998888', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'Manager', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27829998888', 'Manager');
 
-  const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
-  assert.match(forwardResponse.text, /keyword overlap indicator|not an independently validated ATS score/i);
+  const forwardText = `Forward CV: ${rawCv}`;
+  for (const intent of ['SMALL_TALK_GREETING', 'OTHER', 'CV_REQUEST', 'JOB_SEEKING']) {
+    setClassifiedIntent(sessionEngine, intent, forwardText);
+    const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', forwardText);
+    assert.doesNotMatch(
+      forwardResponse.text,
+      /keyword overlap indicator|CV forwarded|sent to employer/i,
+      `${intent} must not activate employer CV forwarding`
+    );
+  }
 });
 
 test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-application mandate', async () => {
@@ -1247,25 +1304,15 @@ test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention E
 test('42. Proactive Intelligent Sourcing Clarification Intercept', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27842222222', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton');
   await sessionEngine.handleIncomingMessage('27842222222', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'John');
   await sessionEngine.handleIncomingMessage('27842222222', 'John');
 
-  // Simulate the same validated Core 2.0 result that the production Worker
-  // supplies before the session engine can enter a shopping clarification.
-  sessionEngine._lastAiInterpretation = {
-    text: 'Get me Sony headphones',
-    result: {
-      ok: true,
-      interpretation: {
-        tasks: [{
-          intent: 'RETAIL_SHOPPING',
-          confidence: 0.95,
-          evidence: 'Get me Sony headphones'
-        }]
-      }
-    }
-  };
+  // Model the Worker's validated Core 2.0 classification for the shopping request.
+  setClassifiedIntent(sessionEngine, 'RETAIL_SHOPPING', 'Get me Sony headphones');
   const clarificationScreen = await sessionEngine.handleIncomingMessage('27842222222', 'Get me Sony headphones');
   assert.equal(clarificationScreen.type, 'PROACTIVE_CLARIFICATION_SCREEN');
   assert.ok(clarificationScreen.text.includes('Intelligent Sourcing Clarification'));
@@ -1280,8 +1327,11 @@ test('42. Proactive Intelligent Sourcing Clarification Intercept', async () => {
 test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27843333333', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27843333333', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'Kagiso', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27843333333', 'Kagiso');
 
   // The universal AI gate separates the mixed request into independently owned tasks.
@@ -1341,31 +1391,37 @@ test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Re
 
   // 4. WhatsApp Session Engine "MY CONTRACTS" & "EXPORT CONTRACT" Commands
   const sessionEngine = new WhatsAppSessionEngine();
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'Woolworths Manager', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'Woolworths Manager');
 
   // Seed contract into session engine contract engine map
   sessionEngine.contractEngine.acceptedContracts.set(signRes.contractId, signRes.record);
 
-  const listScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'MY CONTRACTS');
+  const listScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', '', 'view_my_contracts');
   assert.ok(listScreen.text.includes('Signed Legal Contracts'));
   assert.ok(listScreen.text.includes(signRes.contractId));
 
   const exportScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', `EXPORT CONTRACT ${signRes.contractId}`);
-  assert.ok(exportScreen.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
-  assert.ok(exportScreen.text.includes('102.165.20.1'));
+  assert.match(exportScreen.text, /couldn’t safely understand|could not safely understand|not fully sure I understood/i);
+  assert.doesNotMatch(exportScreen.text, /COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE|102\.165\.20\.1/, 'raw free text cannot invoke a private contract export');
 
   const otherEmployerSession = new WhatsAppSessionEngine();
+  setClassifiedIntent(otherEmployerSession, 'SMALL_TALK_GREETING', 'hi');
   await otherEmployerSession.handleIncomingMessage('emp_other_company', 'hi');
+  setClassifiedAnswer(otherEmployerSession, 'Cape Town', 'user-onboarding');
   await otherEmployerSession.handleIncomingMessage('emp_other_company', 'Cape Town');
+  setClassifiedAnswer(otherEmployerSession, 'Other Employer', 'user-onboarding');
   await otherEmployerSession.handleIncomingMessage('emp_other_company', 'Other Employer');
   otherEmployerSession.contractEngine.acceptedContracts.set(signRes.contractId, signRes.record);
   const crossEmployerExport = await otherEmployerSession.handleIncomingMessage(
     'emp_other_company', `EXPORT CONTRACT ${signRes.contractId}`
   );
   assert.ok(!crossEmployerExport.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
-  assert.match(crossEmployerExport.text, /not found under your employer record/i);
+  assert.match(crossEmployerExport.text, /couldn’t safely understand|could not safely understand|not fully sure I understood/i);
 });
 
 test('45. Flight concierge never fabricates payment links or booking confirmations', async () => {
@@ -1739,6 +1795,8 @@ test('A verified flag alone cannot activate a provider without traceable source 
 test('Pending KFC area prompt cannot consume a separately classified trades request', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
   const waId = '27840000091';
+  await sessionEngine.onboardingEngine.saveUserProfile(waId, { name: 'Test User', address: 'Sandton, Johannesburg' });
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage(waId, 'hi');
   await sessionEngine.handleIncomingMessage(waId, 'Sandton');
   await sessionEngine.handleIncomingMessage(waId, 'Kagiso');

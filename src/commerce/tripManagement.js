@@ -1,17 +1,23 @@
 import { AeronologyAdapter } from './aeronologyAdapter.js';
 import { CheckinAdapter } from './checkinAdapter.js';
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 
 /** Provider-backed flight orchestration. No fabricated travel outcomes. */
 export class TripManagementEngine {
   constructor(flightEngine, saStack, options = {}) {
-    this.aeronology = flightEngine || new AeronologyAdapter(options.aeronology || {});
-    this.checkin = options.checkinAdapter || new CheckinAdapter(options.checkin || {});
+    this.env = options.env || {};
+    this.aeronology = flightEngine || new AeronologyAdapter({ ...(options.aeronology || {}), env: this.env });
+    this.checkin = options.checkinAdapter || new CheckinAdapter({ ...(options.checkin || {}), env: this.env });
     this.saStack = saStack;
   }
 
-  async searchMultiAirlineFlights(params = {}) { return this.aeronology.searchFlights(params); }
+  async searchMultiAirlineFlights(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('flight.search', { provider: 'AERONOLOGY_SA' });
+    return this.aeronology.searchFlights(params);
+  }
 
   async executeAutoCheckIn(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('checkin.execute_auto_checkin', { pnrPresent: Boolean(params.pnr) });
     if (!params.pnr || !params.passengerLastName) return { success: false, executed: false, code: 'REQUIRED_DETAILS_MISSING', error: 'A valid booking reference and passenger surname are required.' };
     const registration = await this.checkin.registerPassengerForAutoCheckin(params);
     if (!registration?.success || registration.verified !== true) return registration;
@@ -23,6 +29,7 @@ export class TripManagementEngine {
   async executeHotelReconfirmation() { return { success: false, executed: false, code: 'NOT_CONFIGURED', error: 'Hotel reconfirmation is not part of the current live flight service. No hotel was contacted.' }; }
 
   async checkDisruptionAndAutoRebook(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('flight.check_disruption', { provider: 'AERONOLOGY_SA' });
     const result = await this.aeronology.getFlightStatus(params);
     if (!result?.success || result.verified !== true) return { success: false, executed: Boolean(result?.executed), autoRebooked: false, code: result?.code || 'STATUS_UNVERIFIED', error: result?.error || 'Flight status could not be verified.' };
     return { success: true, verified: true, autoRebooked: false, isDisrupted: Boolean(result.disruption), statusReport: result, noticeMessage: result.disruption ? 'Your flight may be disrupted. mrAI has not changed your booking. Please contact the airline or booking provider for rebooking or refund assistance.' : 'Your flight status was checked with the provider.' };

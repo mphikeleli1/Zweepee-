@@ -1,12 +1,17 @@
 import { ConnectorRegistry, ExecutionService } from './index.js';
 import { D1ExecutionStore } from './d1Store.js';
 import { GoogleWorkspaceOAuth, GoogleWorkspaceAdapter } from '../integrations/googleWorkspace.js';
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 
 /**
  * Build the per-request universal execution runtime from Cloudflare bindings.
  * OAuth is registered only when all required secrets are present.
  */
 export function createUniversalExecutionRuntime(env) {
+  if (externalSideEffectsDisabled(env)) {
+    recordPreviewDryRun('execution_runtime.initialize', { connectorsEnabled: false });
+    return { registry: new ConnectorRegistry(), service: null, googleOAuth: null };
+  }
   if (!env?.DB?.prepare) return { registry: new ConnectorRegistry(), service: null, googleOAuth: null };
   const registry = new ConnectorRegistry();
   let googleOAuth = null;

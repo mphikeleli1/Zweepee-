@@ -1,4 +1,5 @@
 import { INTENT_MODES, CompilerEngine } from '../lib/router.js';
+
 import { RuleBookDataLoader } from '../agents/factory.js';
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
@@ -50,6 +51,11 @@ import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, custome
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
+// Module-private capability: only internal code may resume a previously validated,
+// evidence-bound orchestration dispatch. Ordinary text and caller-supplied booleans
+// cannot manufacture this capability.
+const TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH = Symbol('trusted-internal-orchestration-dispatch');
+
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
@@ -74,6 +80,23 @@ export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'cart', 'deliveryQuote', 'pricing', 'transactionId',
   'restaurantOrderId', 'activeAddress', 'step'
 ]);
+
+function summarizeActiveSessionJourney(session) {
+  if (session?.pendingPublicRestaurantBrand) {
+    return `Order from ${String(session.pendingPublicRestaurantBrand).toUpperCase()}`;
+  }
+  if (session?.pendingPublicBranchSelection?.brandId) {
+    return `Choose a branch for ${String(session.pendingPublicBranchSelection.brandId).toUpperCase()}`;
+  }
+  if (session?.pendingBusinessOperationClarification?.evidence) {
+    return String(session.pendingBusinessOperationClarification.evidence).slice(0, 300);
+  }
+  if (session?.flow?.rb) return `Continue ${String(session.flow.rb).toLowerCase()} journey`;
+  if (session?.jobOnboardingActive) return 'Job-seeker onboarding';
+  if (session?.pendingUniversalExecution?.summary) return String(session.pendingUniversalExecution.summary).slice(0, 300);
+  if (session?.pendingAgentExecution?.summary) return String(session.pendingAgentExecution.summary).slice(0, 300);
+  return null;
+}
 
 function hasInterruptibleSessionJourney(session) {
   return INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.some((field) => {
@@ -204,7 +227,6 @@ export class WhatsAppSessionEngine {
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedFlow',
       'flow',
-      'parkedSessionJourneys',
       'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress', 'step'
       ]) {
@@ -244,7 +266,6 @@ export class WhatsAppSessionEngine {
       'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
       'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection',
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
-      'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress'
     ];
     const hasDurableCheckpoint = durableFields.some((field) => {
@@ -469,15 +490,39 @@ export class WhatsAppSessionEngine {
           task.route?.destinationId === validatedDispatch.destinationId
         )
       : null;
-    const classifiedTask = validatedDispatch && cached?.ok
+    const classifiedTask = cached?.ok && hasMatchingClassification
       ? buildOrchestrationTasks(cached.interpretation).find(task =>
-          task.intent === validatedDispatch.intent &&
-          task.evidence === validatedDispatch.evidence &&
           task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
-          task.route?.destinationId === validatedDispatch.destinationId
+          task.route?.destinationId &&
+          typeof task.evidence === 'string' && task.evidence.trim() &&
+          (!validatedDispatch || (
+            task.intent === validatedDispatch.intent &&
+            task.evidence === validatedDispatch.evidence &&
+            task.route?.destinationId === validatedDispatch.destinationId
+          ))
         )
       : null;
     const validatedTask = plannedTask || classifiedTask;
+    // A direct, AI-validated heavyweight guide starts immediately rather than
+    // through the task-selection screen. Persist its task checkpoint first so
+    // the guide's answers remain attached to a durable orchestration task.
+    if (classifiedTask && !plannedTask && !session?.pendingOrchestration?.tasks?.length) {
+      const now = Date.now();
+      const task = {
+        ...classifiedTask,
+        status: 'ACTIVE',
+        startedAt: now,
+        updatedAt: now
+      };
+      session.pendingOrchestration = {
+        version: 1,
+        tasks: [task],
+        activeTaskId: task.id,
+        status: 'IN_PROGRESS',
+        createdAt: now
+      };
+      session.activeOrchestrationTaskId = task.id;
+    }
     const explicitJourneyControl = /^(?:cancel|stop|continue|resume)(?: my (?:task|journey))?[.! ]*$/i.test(String(rawText || '').trim());
     // Natural-language heavyweight scenarios are never available without the
     // exact cached front-door classification for this same message. Only explicit
@@ -498,11 +543,10 @@ export class WhatsAppSessionEngine {
       if (!authorisedTask) return null;
       authorisedDestinationId = authorisedTask.route.destinationId;
     }
-    if (authorisedDestinationId) {
-      const authorisedDestination = getDestination(authorisedDestinationId);
-      if (!authorisedDestination) return null;
-      rawText = authorisedDestination.label;
-    }
+    if (authorisedDestinationId && !getDestination(authorisedDestinationId)) return null;
+    // Preserve the exact user message through active-journey classification and
+    // interruption checks. The authorised legacy routing path applies the
+    // destination label only after those checks have completed.
     const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, authorisedDestinationId);
     if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
     // These legacy scenario objects are demo render-shapes, not provider
@@ -2583,8 +2627,49 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, internalDispatchToken = null) {
     const rawInboundText = String(incomingText || '').trim();
+    // A numeric choice is a deterministic continuation only when it points to
+    // exactly one item in this sender's saved, current Google result list.
+    // A one-shot quote dispatch is trusted only for the internal recursion that
+    // immediately follows an AI-validated answer to the saved business question.
+    const needsSelectionState = /^[0-9]{1,2}$/.test(rawInboundText);
+    const isPortalContinuationCommand = /^(?:submit|cancel|status)[.! ]*$/i.test(rawInboundText) ||
+      /^(?:i\s+)?submitted\s*:\s*[^\r\n]{1,200}$/i.test(rawInboundText);
+    const dispatchState = (needsSelectionState ||
+      internalDispatchToken === TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH ||
+      isPortalContinuationCommand)
+      ? await this.getSession(waId) : null;
+    const selectionIndex = needsSelectionState ? Number(rawInboundText) - 1 : -1;
+    const driveSelectionExpected = (!dispatchState?.driveManagementDraft || dispatchState.driveManagementDraft.step === 'select') &&
+      !dispatchState?.driveBrowseDraft && !dispatchState?.selectedGmailMessage && !dispatchState?.universalEmailDraft;
+    const gmailSelectionExpected = !dispatchState?.driveManagementDraft && !dispatchState?.driveBrowseDraft &&
+      !dispatchState?.selectedGmailMessage && !dispatchState?.universalEmailDraft;
+    const hasDriveSelectionList = driveSelectionExpected && Array.isArray(dispatchState?.driveFileResults?.files) &&
+      dispatchState.driveFileResults.files.length > 0;
+    const hasGmailSelectionList = gmailSelectionExpected && Array.isArray(dispatchState?.gmailInboxResults?.messages) &&
+      dispatchState.gmailInboxResults.messages.length > 0;
+    const selectedDriveFile = selectionIndex >= 0 ? dispatchState?.driveFileResults?.files?.[selectionIndex] : null;
+    const selectedGmailMessage = selectionIndex >= 0 ? dispatchState?.gmailInboxResults?.messages?.[selectionIndex] : null;
+    const googleSelectionSourceCount = Number(hasDriveSelectionList) + Number(hasGmailSelectionList);
+    const isStoredGoogleSelection = !buttonPayload && !locationObj && googleSelectionSourceCount === 1 &&
+      ((hasDriveSelectionList && typeof selectedDriveFile?.id === 'string' && selectedDriveFile.id.trim()) ||
+       (hasGmailSelectionList && typeof selectedGmailMessage?.id === 'string' && selectedGmailMessage.id.trim()));
+    const trustedInternalOrchestrationDispatch =
+      internalDispatchToken === TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH &&
+      typeof dispatchState?.orchestrationDispatch?.dispatch === 'string' &&
+      /^[A-Z][A-Z0-9_]{1,79}$/.test(dispatchState.orchestrationDispatch.dispatch) &&
+      typeof dispatchState.orchestrationDispatch.evidence === 'string' &&
+      dispatchState.orchestrationDispatch.evidence === rawInboundText;
+    const pendingPortalExecution = dispatchState?.pendingAgentExecution;
+    const portalControl = rawInboundText.toLowerCase().replace(/[.! ]+$/g, '');
+    const isStateBoundPortalContinuation = !!pendingPortalExecution?.executionId && (
+      (portalControl === 'submit' && typeof pendingPortalExecution.payloadHash === 'string' && pendingPortalExecution.payloadHash.length > 0) ||
+      portalControl === 'cancel' ||
+      portalControl === 'status' ||
+      (pendingPortalExecution.status === 'AWAITING_USER_PORTAL' &&
+        /^(?:i\s+)?submitted\s*:\s*[^\r\n]{1,200}$/i.test(rawInboundText))
+    );
     // Mandatory AI gate: free-form text cannot enter the legacy Rule Book below
     // unless the Worker supplied a validated Core envelope for this exact text.
     const aiEnvelope = this._lastAiInterpretation?.text === rawInboundText
@@ -2593,7 +2678,9 @@ export class WhatsAppSessionEngine {
     const validAiEnvelope = aiEnvelope?.ok === true &&
       aiEnvelope.interpretation && typeof aiEnvelope.interpretation === 'object' &&
       Array.isArray(aiEnvelope.interpretation.tasks);
-    if (this.aiGateEnabled && rawInboundText && !buttonPayload && !locationObj && !validAiEnvelope) {
+    if (this.aiGateEnabled && rawInboundText && !buttonPayload && !locationObj && !validAiEnvelope &&
+        !isStoredGoogleSelection && !trustedInternalOrchestrationDispatch &&
+        !isStateBoundPortalContinuation) {
       return {
         text: "I’m sorry, I couldn’t safely understand that request just now. Please rephrase it or try again shortly. Your saved progress has not been changed."
       };
@@ -2669,7 +2756,11 @@ export class WhatsAppSessionEngine {
       gateInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
     if (!buttonPayload && isCoreAuthorizedSavedTaskResume &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
-      const parked = gateSession.parkedSessionJourneys.pop();
+      const parked = gateSession.parkedSessionJourneys[gateSession.parkedSessionJourneys.length - 1];
+      if (!parked || !parked.fields || typeof parked.fields !== 'object' || Array.isArray(parked.fields)) {
+        return { text: 'I found a saved task checkpoint, but its saved fields are incomplete. I have left it untouched. Please try again or ask me to review your saved tasks.' };
+      }
+      gateSession.parkedSessionJourneys.pop();
       // If another journey is currently active, checkpoint it before restoring
       // the older one. Resume is a switch, never a destructive overwrite.
       if (hasInterruptibleSessionJourney(gateSession)) {
@@ -2680,14 +2771,17 @@ export class WhatsAppSessionEngine {
             delete gateSession[field];
           }
         }
-        gateSession.parkedSessionJourneys = appendParkedSessionJourney(gateSession, {
-          fields: currentFields, pausedAt: Date.now(), taskSummary: 'Current journey paused for resume switch'
-        });
+        gateSession.parkedSessionJourneys = [...gateSession.parkedSessionJourneys, {
+          fields: currentFields,
+          pausedAt: Date.now(),
+          taskSummary: gateSession.restoredJourneySummary || summarizeActiveSessionJourney(currentFields) || 'Current journey paused for resume switch'
+        }];
       }
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
         if (Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) gateSession[field] = parked.fields[field];
         else delete gateSession[field];
       }
+      gateSession.restoredJourneySummary = parked.taskSummary || null;
       await this.saveSession(waId, gateSession);
       return { text: gateSession.cvAwaiting === true
         ? 'Your CV work-history question is restored: tell me your work history and practical skills in your own words, or say *skip*. Your saved information is unchanged.'
@@ -2706,8 +2800,12 @@ export class WhatsAppSessionEngine {
         }
       }
       gateSession.parkedSessionJourneys = appendParkedSessionJourney(gateSession, {
-        fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300)
+        fields,
+        pausedAt: Date.now(),
+        taskSummary: gateSession.restoredJourneySummary || summarizeActiveSessionJourney(fields) ||
+          'Current journey paused for a new request'
       });
+      delete gateSession.restoredJourneySummary;
       // Preserve every checkpoint; silently dropping an older journey is data loss.
       await this.saveSession(waId, gateSession);
     }
@@ -2716,7 +2814,7 @@ export class WhatsAppSessionEngine {
     const hasHelpRequest = activeJourneyResponse.is_help_request === true;
     const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
       (gateInterpretation?.interpretation?.tasks || []).length === 0;
-    if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
+    if (!buttonPayload && !isStoredGoogleSelection && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
         !isGroundedNewTask && !isAnswerToCurrentStep) {
       const clarification = String(gateInterpretation.interpretation.clarifying_question || '').trim();
       return { text: hasHelpRequest
@@ -4008,6 +4106,25 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
     }
+    // A pending restaurant-area question may only consume a reply when the
+    // current message has not independently classified as another service request.
+    // Reuse the worker's single front-door interpretation; do not run a second model.
+    if (!buttonPayload && session.pendingPublicRestaurantBrand) {
+      const currentAi = this._lastAiInterpretation?.text === String(text)
+        ? this._lastAiInterpretation.result
+        : null;
+      const currentTasks = currentAi?.ok
+        ? buildOrchestrationTasks(currentAi.interpretation)
+        : [];
+      const unrelatedTask = currentTasks.some(task =>
+        task.intent !== 'FOOD_GROCERY_ORDER'
+      );
+      if (unrelatedTask) {
+        delete session.pendingPublicRestaurantBrand;
+        await this.saveSession(waId, session);
+      }
+    }
+
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
     const orchestrationDispatch = session.orchestrationDispatch || null;
@@ -4047,25 +4164,6 @@ export class WhatsAppSessionEngine {
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
-
-    // A pending restaurant-area question may only consume a reply when the
-    // current message has not independently classified as another service request.
-    // Reuse the worker's single front-door interpretation; do not run a second model.
-    if (!buttonPayload && session.pendingPublicRestaurantBrand) {
-      const currentAi = this._lastAiInterpretation?.text === String(text)
-        ? this._lastAiInterpretation.result
-        : null;
-      const currentTasks = currentAi?.ok
-        ? buildOrchestrationTasks(currentAi.interpretation)
-        : [];
-      const unrelatedTask = currentTasks.some(task =>
-        task.intent !== 'FOOD_GROCERY_ORDER'
-      );
-      if (unrelatedTask) {
-        delete session.pendingPublicRestaurantBrand;
-        await this.saveSession(waId, session);
-      }
-    }
 
     // Public restaurant click-and-collect is executable only after a grounded
     // FOOD_GROCERY_ORDER classification from the universal intent gate.
@@ -4172,7 +4270,7 @@ export class WhatsAppSessionEngine {
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
+        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH);
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
@@ -4218,7 +4316,18 @@ export class WhatsAppSessionEngine {
         dispatch: singleFrontDoorTask.route.dispatch, destinationId: singleFrontDoorTask.route.destinationId || null
       };
       await this.saveSession(waId, session);
-      return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj);
+      try {
+        return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH);
+      } finally {
+        // If recursion exits before the one-shot consumer runs (or throws), clear
+        // only this dispatch instance so it cannot be replayed on a later message.
+        const latestSession = await this.getSession(waId);
+        if (latestSession.orchestrationDispatch?.taskId === singleFrontDoorTask.id &&
+            latestSession.orchestrationDispatch?.dispatch === singleFrontDoorTask.route.dispatch) {
+          delete latestSession.orchestrationDispatch;
+          await this.saveSession(waId, latestSession);
+        }
+      }
     }
     if (!buttonPayload && session.pendingPublicBranchSelection) {
       const pending = session.pendingPublicBranchSelection;
@@ -5879,16 +5988,8 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // 5b. Employer Forward-a-CV Ingestion Intercept
-    if (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae')) {
-      const cvReport = this.jobAggregator.ingestEmployerForwardedCV({
-        employerPhone: waId,
-        rawCvText: text,
-        targetRole: 'Cashier / Admin Staff'
-      });
-
-      return { text: cvReport.summary };
-    }
+    // Employer CV forwarding is intentionally disabled. There is no validated
+    // Core intent or approved structured event for this operation.
 
     // Flight-specific handling is allowed only after Core 2.0 classifies a travel request.
     const coreTravelRequest = this._lastAiInterpretation?.text === String(text) &&
@@ -6111,7 +6212,9 @@ export class WhatsAppSessionEngine {
         }
         session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, entities: item.entities || {} };
         await this.saveSession(waId, session);
-        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
+        const result = await this.handleIncomingMessage(
+          waId, item.evidence, null, null, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH
+        );
         return result && typeof result.text === 'string'
           ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
           : result;
@@ -6153,7 +6256,11 @@ export class WhatsAppSessionEngine {
                 destinationId: incomingTask.route.destinationId || null
               };
               await this.saveSession(waId, session);
-              return await this.handleIncomingMessage(waId, text, null, null);
+              const result = await this.handleIncomingMessage(
+                waId, text, null, null, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH
+              );
+              this._lastAiInterpretation = null;
+              return result;
             }
           }
           const plan = buildOrchestrationPlan(ai.interpretation);
@@ -6550,7 +6657,6 @@ export class WhatsAppSessionEngine {
       try {
         const cached = this._lastAiInterpretation?.text === text ? this._lastAiInterpretation.result : null;
         const ai = cached || await this.aiInterpreter(text);
-        this._lastAiInterpretation = null;
         if (ai && ai.ok) {
           // A single grounded request must reach its real deterministic handler too.
           // Previously only multi-request messages entered orchestration; single job/CV,
@@ -6579,9 +6685,14 @@ export class WhatsAppSessionEngine {
                 destinationId: task.route.destinationId || task.destinationId || null
               };
               await this.saveSession(waId, session);
-              return await this.handleIncomingMessage(waId, text, null, null);
+              const result = await this.handleIncomingMessage(
+                waId, task.evidence, null, null, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH
+              );
+              this._lastAiInterpretation = null;
+              return result;
             }
           }
+          this._lastAiInterpretation = null;
 
           const foodPreferenceUpdate = commerceTaskAuthorized ? extractFoodPreferences(text, userProfile.foodPreferences || {}) : null;
           if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });

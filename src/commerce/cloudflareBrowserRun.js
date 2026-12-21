@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled } from '../lib/sideEffectPolicy.js';
 const BLOCKED_HOSTS = new Set([
   'localhost', 'localhost.localdomain', 'metadata.google.internal',
   'metadata', 'metadata.azure.internal'
@@ -98,6 +99,7 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
 
 export class CloudflareBrowserRunBridge {
   constructor(env = {}) {
+    this.env = env;
     this.browser = env.BROWSER || null;
     this.cache = env.CATALOG_CACHE_KV || null;
     this.inFlight = new Map();
@@ -138,7 +140,7 @@ export class CloudflareBrowserRunBridge {
     }
   }
 
-  isConfigured() { return Boolean(this.browser && typeof this.browser.acquire === 'function' && typeof this.browser.script === 'function'); }
+  isConfigured() { return !externalSideEffectsDisabled(this.env) && Boolean(this.browser && typeof this.browser.acquire === 'function' && typeof this.browser.script === 'function'); }
 
   async run(script, values = {}, allowedDomains = []) {
     if (!this.isConfigured() || typeof this.browser.acquire !== 'function') {

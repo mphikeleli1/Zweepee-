@@ -1,5 +1,6 @@
 import { AeronologyAdapter } from './aeronologyAdapter.js';
 import { CheckinAdapter } from './checkinAdapter.js';
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 
 /**
  * Booking coordinator. A booking is stored only after a verified provider
@@ -7,13 +8,15 @@ import { CheckinAdapter } from './checkinAdapter.js';
  */
 export class FlightIssuer {
   constructor(aeronologyAdapter, checkinAdapter, options = {}) {
-    this.aeronology = aeronologyAdapter || new AeronologyAdapter();
-    this.checkin = checkinAdapter || new CheckinAdapter();
+    this.env = options.env || {};
+    this.aeronology = aeronologyAdapter || new AeronologyAdapter({ env: this.env });
+    this.checkin = checkinAdapter || new CheckinAdapter({ env: this.env });
     this.storedPnrs = new Map();
     this.persistBooking = options.persistBooking || null;
   }
 
   async processAndIssueTicket({ offerId, passengerDetails, paymentReference = '', approved = false } = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('flight.issue_ticket', { offerPresent: Boolean(offerId), passengerPresent: Boolean(passengerDetails) });
     if (!offerId || !passengerDetails?.firstName || !passengerDetails?.lastName) {
       return { success: false, executed: false, code: 'REQUIRED_DETAILS_MISSING', error: 'A selected offer and complete passenger details are required.' };
     }

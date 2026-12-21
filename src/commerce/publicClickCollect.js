@@ -1,3 +1,4 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
 import { CommerceAdapterInterface } from './adapters/interface.js';
 import { CloudflareBrowserRunBridge, isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
 
@@ -151,6 +152,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   }
 
   async call(operation, payload = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('click_collect.provider_call', { operation: String(operation || '').slice(0, 80) });
     if (!this.isConfigured()) {
       return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' };
     }
@@ -345,6 +347,7 @@ export class AnyPublicBusinessAdapter {
   }
 
   async call(operation, payload = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('click_collect.provider_call', { operation: String(operation || '').slice(0, 80) });
     // Catalogue retrieval is delegated only to the explicitly configured,
     // server-controlled automation endpoint. Browser Run retailer navigation
     // remains fail-closed until DNS/IP egress controls are independently proven.

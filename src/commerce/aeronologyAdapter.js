@@ -1,3 +1,5 @@
+import { externalSideEffectsDisabled, recordPreviewDryRun } from '../lib/sideEffectPolicy.js';
+
 /**
  * Aeronology flight adapter.
  *
@@ -8,6 +10,7 @@
 export class AeronologyAdapter {
   constructor(options = {}) {
     this.apiKey = options.apiKey || null;
+    this.env = options.env || {};
     this.client = options.client || null;
     this.provider = 'AERONOLOGY_SA';
   }
@@ -28,6 +31,7 @@ export class AeronologyAdapter {
   }
 
   async searchFlights(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('flight.search', { provider: this.provider });
     if (!this.isConfigured() || typeof this.client.searchFlights !== 'function') return this.unavailable('SEARCH');
     try {
       const result = await this.client.searchFlights(params);
@@ -45,6 +49,7 @@ export class AeronologyAdapter {
   }
 
   async issueTicket(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('flight.issue_ticket', { provider: this.provider, offerPresent: Boolean(params.offerId) });
     if (!this.isConfigured() || typeof this.client.issueTicket !== 'function') return this.unavailable('BOOK');
     if (!params.offerId || !params.passengerDetails || !params.passengerDetails.firstName || !params.passengerDetails.lastName) {
       return { success: false, executed: false, code: 'REQUIRED_DETAILS_MISSING', error: 'A selected live offer and complete passenger details are required.' };
@@ -64,6 +69,7 @@ export class AeronologyAdapter {
   }
 
   async getBookingStatus(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('flight.booking_status', { provider: this.provider });
     if (!this.isConfigured() || typeof this.client.getBookingStatus !== 'function') return this.unavailable('BOOKING_STATUS');
     try {
       const result = await this.client.getBookingStatus(params);
@@ -76,6 +82,7 @@ export class AeronologyAdapter {
   }
 
   async getFlightStatus(params = {}) {
+    if (externalSideEffectsDisabled(this.env)) return recordPreviewDryRun('flight.flight_status', { provider: this.provider });
     if (!this.isConfigured() || typeof this.client.getFlightStatus !== 'function') return this.unavailable('FLIGHT_STATUS');
     try {
       const result = await this.client.getFlightStatus(params);

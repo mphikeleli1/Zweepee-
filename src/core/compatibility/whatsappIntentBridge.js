@@ -126,8 +126,12 @@ function legacyEntities(entities = [], intent = '') {
  */
 export async function interpretWhatsAppWithCore(env, message, context = {}) {
   const activeJourney = makeCoreJourney(context);
-  const result = await interpretInboundMessage(env, message, { activeJourney });
-  if (!result.ok) {
+  const result = await interpretInboundMessage(env, message, { activeJourney }, {
+    gateBudgetMs: context.gateBudgetMs,
+    attemptTimeoutMs: context.attemptTimeoutMs,
+    signal: context.signal
+  });
+  if (!result.ok || result.expired === true) {
     const safeDiagnosticDetails = (details) => {
       if (!details || typeof details !== 'object' || Array.isArray(details)) return undefined;
       const safe = {};
@@ -177,7 +181,10 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
     return {
       ok: false,
       reason: [result.code || 'CORE_INTERPRETATION_FAILED', ...diagnosticText].join(': ').slice(0, 3000),
-      attempts: result.attempts || []
+      attempts: result.attempts || [],
+      timings: result.timings || [],
+      durationMs: result.durationMs ?? null,
+      expired: result.expired === true
     };
   }
 
@@ -212,7 +219,10 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
         : null
     },
     model: result.model,
-    ms: null,
+    ms: result.durationMs ?? null,
+    timings: result.timings || [],
+    attempts: result.attempts || [],
+    expired: false,
     coreSchemaVersion: envelope.schemaVersion
   };
 }
