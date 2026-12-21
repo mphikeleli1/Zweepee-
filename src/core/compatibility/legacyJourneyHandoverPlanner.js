@@ -5,7 +5,8 @@
  * Manual-review fields keep the legacy journey authoritative. The planner
  * never guesses how domain-owned state should be reconstructed.
  */
-const ALLOWED = new Set(['preserve_reference', 'revalidate', 'discard_pending']);
+const ALLOWED = new Set(['preserve_reference', 'revalidate', 'discard_pending', 'manual_review']);
+const AUTOMATIC = new Set(['preserve_reference', 'revalidate', 'discard_pending']);
 const REQUIRED = new Set([
   'ok', 'actorId', 'source', 'sourceVersion', 'sourceHash',
   'continuityPolicyVersion', 'groups', 'unknownFields', 'migrationReady'
@@ -49,7 +50,7 @@ export function planLegacyJourneyHandover(inventory) {
     }
   }
 
-  const review = actions.filter((item) => !ALLOWED.has(item.action));
+  const review = actions.filter((item) => !AUTOMATIC.has(item.action));
   if (review.length) {
     return {
       ok: false,
