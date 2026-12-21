@@ -4160,11 +4160,6 @@ export class WhatsAppSessionEngine {
       activeResponse?.journey_type === 'business-operation-clarification' &&
       activeResponse?.evidence &&
       String(activeResponse.evidence).trim() === String(text || '').trim();
-    if (!buttonPayload && pendingBusinessChoice && /^(?:cancel|stop)[.! ]*$/i.test(String(text || '').trim())) {
-      delete session.pendingBusinessOperationClarification;
-      await this.saveSession(waId, session);
-      return { text: 'Business document preparation cancelled. Nothing was created or sent.' };
-    }
     if (!buttonPayload && ownsBusinessChoice) {
       const choice = String(activeResponse.answer_value || '').toLowerCase();
       delete session.pendingBusinessOperationClarification;
@@ -4962,30 +4957,6 @@ export class WhatsAppSessionEngine {
       return { text: bundle.evidenceText };
     }
 
-    // Camera Evidence & Document Pipeline Handler
-    if (session.step === 'AWAITING_CAMERA_CAPTURE' || text.toLowerCase().includes('read photo') || text.toLowerCase().includes('process camera') || text.toLowerCase().includes('photo proof')) {
-      const cameraRecord = {
-        type: 'CAMERA_EVIDENCE_RECORD',
-        geoTagged: true,
-        hashStamped: `sha256_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-        timestamp: Date.now(),
-        wormVaultKey: `vault/${waId}/cam_${Date.now()}.pdf`,
-        status: 'HASH_STAMPED_WORM_PERSISTED'
-      };
-
-      session.step = 'STATE_IDLE';
-      await this.saveSession(waId, session);
-
-      return {
-        text: `📷 *Camera Evidence Captured & Hash-Stamped*\n` +
-          `───────────────\n\n` +
-          `• *Geo-Tag:* -26.2041, 28.0473 (Johannesburg)\n` +
-          `• *SHA-256 Hash:* \`${cameraRecord.hashStamped}\`\n` +
-          `• *Storage:* WORM Encrypted Vault Key: \`${cameraRecord.wormVaultKey}\`\n\n` +
-          `✅ Photo proof secured and court-ready for your complaint or order!`
-      };
-    }
-
     // 1. GPS Location Pin Handler
     if (locationObj && locationObj.latitude && locationObj.longitude) {
       session.gpsLocation = {
@@ -5072,12 +5043,6 @@ export class WhatsAppSessionEngine {
 
     // Self-collection and face-to-face escrow PIN release are retired.
     // mrAI supports courier-fulfilled Pay & Collect only; six-digit messages are ordinary user text.
-
-    if (text.toLowerCase().includes('release escrow') || text.toLowerCase().includes('release funds') || text.toLowerCase().includes('approve goods')) {
-      const txId = session.transactionId || 'tx_p2p_recent';
-      const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
-      return { text: releaseResult.message };
-    }
 
     // 3b. Multilingual Preference Detection
     const detectedLang = detectLanguage(text);
@@ -5401,12 +5366,6 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin.` };
     }
-    if (/^(cancel|stop|never ?mind)[\s!.?]*$/i.test(text) && !buttonPayload) {
-      session.step = 'STATE_IDLE'; session.cart = [];
-      await this.saveSession(waId, session);
-      return { text: `Okay, nothing is running now. 👍 What can I help you with, ${userProfile.name}?` };
-    }
-    if (/^(cancel)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
       const deliveryAddress = String(text || '').trim();
@@ -5772,7 +5731,7 @@ export class WhatsAppSessionEngine {
         });
       }
 
-      if (buttonPayload === 'proceed_delivery' || /^checkout basket$/i.test(String(text || '').trim())) {
+      if (buttonPayload === 'proceed_delivery' || (/^checkout basket$/i.test(String(text || '').trim()) && verifiedSelectionOwner === 'food-order-checkout')) {
         const cart = Array.isArray(session.cart) ? session.cart : [];
         const storeId = cart[0]?.storeId;
         if (!cart.length || cart.length > 20 || cart.some(item =>
