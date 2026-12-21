@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1WhatsAppActorLinkStore } from '../src/core/identity/d1WhatsAppActorLinkStore.js';
 
-function fakeDb(event, linkedActor = null) {
+function fakeDb(event, linkedActor = null, metaProof = null) {
   const calls = [];
   return {
     calls,
@@ -14,6 +14,7 @@ function fakeDb(event, linkedActor = null) {
               calls.push({ sql, args });
               if (sql.includes('SELECT actor_id, identity_verified')) return event;
               if (sql.includes('FROM core_v2_whatsapp_actor_links')) return linkedActor ? { actor_id: linkedActor } : null;
+              if (sql.includes("provider='META_WEBHOOK'")) return metaProof;
               return null;
             }
           };
@@ -73,6 +74,31 @@ test('a verified Green-API sender inherits only its matching explicit actor link
   assert.equal(result.actorId, 'actor:linked-7');
   assert.equal(result.linked, true);
   assert.equal(result.canonicalPhoneActor, false);
+});
+
+test('a verified Meta canonical actor resolves only from its own completed fenced event', async () => {
+  const db = fakeDb(null, null, {
+    verified_sender: '27820000000',
+    proof_updated_at: 1700000000000
+  });
+  const store = createD1WhatsAppActorLinkStore(db);
+  const result = await store.resolveRecipient({
+    actorId: '27820000000',
+    now: 1700000000100
+  });
+
+  assert.deepEqual(result, {
+    ok: true,
+    actorId: '27820000000',
+    provider: 'META_WEBHOOK',
+    channel: 'WHATSAPP',
+    verified: true,
+    active: true,
+    identityVersion: '1700000000000',
+    address: '27820000000@c.us'
+  });
+  assert.equal(db.calls.length, 2);
+  assert.match(db.calls[1].sql, /core_actor_id=\? AND actor_id=\?/);
 });
 
 test('unverified or mismatched inbound sender proof is rejected for both providers', async () => {
