@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveGroundedJourneyOwner } from '../src/intentLayer.js';
+import { getJobSeekerAnswerContract } from '../src/employment/jobOnboarding.js';
 
 const journeys = [
   { type: 'application-pack-screening-questions', applicationRef: 'APP-4821' },
@@ -86,11 +87,12 @@ test('free-text clarification cannot steal an answer when more than one free-tex
 
 
 test('Store Manager interview and restaurant location require the exact pending-question owner', () => {
+  const savedEmploymentState = { step: 'WORK_HISTORY_INTERVIEW' };
   const interview = {
     type: 'employment',
     journeyLabel: 'Store Manager interview',
     currentQuestion: 'Tell me about your work history and practical skills.',
-    answerContract: { type: 'free_text' }
+    answerContract: getJobSeekerAnswerContract(savedEmploymentState.step)
   };
   const restaurant = {
     type: 'restaurant-area-selection',
