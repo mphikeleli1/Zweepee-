@@ -5135,6 +5135,9 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
       } else {
+        if (verifiedSelectionOwner !== 'rulebook-flow') {
+          return { text: 'I could not verify that this message answers the current Rule Book question. Your saved answers are unchanged. Please answer the question shown, or tell me if you want to start a different request.' };
+        }
         const flowCtx = session.flow.ctx || {};
         const fres = stepFlow(frb, session.flow, text);
         session.flow = fres.state;
@@ -5807,17 +5810,6 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // 5b. Employer Forward-a-CV Ingestion Intercept
-    if (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae')) {
-      const cvReport = this.jobAggregator.ingestEmployerForwardedCV({
-        employerPhone: waId,
-        rawCvText: text,
-        targetRole: 'Cashier / Admin Staff'
-      });
-
-      return { text: cvReport.summary };
-    }
-
     // Flight-specific handling is allowed only after Core 2.0 classifies a travel request.
     const coreTravelRequest = this._lastAiInterpretation?.text === String(text) &&
       this._lastAiInterpretation.result?.ok === true &&
@@ -5844,7 +5836,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Pending Composite Text Continuation after Age Verification (e.g. User submitted 13-digit RSA ID)
-    if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
+    if (session.pendingCompositeText && verifiedSelectionOwner === 'age-verification' && /^\d{13}$/.test(text.trim())) {
       const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
       if (!ageCheck.isAdult) {
         return { text: `❌ Age verification failed. ${ageCheck.reason}` };
