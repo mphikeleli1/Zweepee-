@@ -3827,8 +3827,8 @@ export class WhatsAppSessionEngine {
             foundStoredResume = true;
           }
         }
-        if (!foundStoredResume && !this.env?.RESUMES_KV) {
-          return { text: 'I cannot verify the private CV storage namespace right now. Your CV record has not been changed; please try again later.' };
+        if (!foundStoredResume) {
+          return { text: 'I could not find the exact saved CV file in private storage. Your profile record has not been changed; please contact support before retrying.' };
         }
         const nextJobProfile = { ...jobProfile };
         delete nextJobProfile.resumeObjectKey;
