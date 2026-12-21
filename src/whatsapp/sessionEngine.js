@@ -4417,7 +4417,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Restaurant payout routing is configured by the registered owner; no bank details are collected in chat.
-    if (!buttonPayload) {
+    if (!buttonPayload && hasExactGateIntent('FOOD_GROCERY_ORDER')) {
       const payoutMatch = menuText.match(/^set paystack subaccount\s+(ACCT_[A-Za-z0-9]{6,})[.! ]*$/i);
       if (payoutMatch) {
         const saved = await menuService.setPaystackSubaccount(waId, payoutMatch[1]);
@@ -4531,7 +4531,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Restaurant acceptance is controlled only by the WhatsApp number registered as the owner.
-    if (!buttonPayload) {
+    if (!buttonPayload && hasExactGateIntent('FOOD_GROCERY_ORDER')) {
       const orderDecision = menuText.match(/^(accept|reject) order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
       if (orderDecision) {
         const decision = /^accept$/i.test(orderDecision[1]) ? 'ACCEPTED_BY_RESTAURANT' : 'REJECTED_BY_RESTAURANT';
@@ -4571,7 +4571,7 @@ export class WhatsAppSessionEngine {
         };
       }
     }
-    if (!buttonPayload) {
+    if (!buttonPayload && hasExactGateIntent('FOOD_GROCERY_ORDER')) {
       const customerCancel = menuText.match(/^cancel order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
       if (customerCancel) {
         const result = await menuService.cancelPendingOrder(waId, customerCancel[1]);
@@ -4595,7 +4595,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload) {
+    if (!buttonPayload && hasExactGateIntent('FOOD_GROCERY_ORDER')) {
       const pauseMatch = menuText.match(/^(?:pause my restaurant|stop taking orders(?: for today)?)[.! ]*$/i);
       const resumeMatch = menuText.match(/^(?:resume my restaurant|start taking orders)[.! ]*$/i);
       const outMatch = menuText.match(/^(?:we(?:'re| are) out of|out of)\s+(.+?)[.! ]*$/i);
@@ -4610,7 +4610,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload) {
+    if (!buttonPayload && hasExactGateIntent('FOOD_GROCERY_ORDER')) {
       const priceMatch = menuText.match(/^(?:change|update) (?:the )?price of (.+?) to \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i)
         || menuText.match(/^(.+?) price is now \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i);
       if (priceMatch) {
