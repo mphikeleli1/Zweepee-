@@ -63,7 +63,7 @@ export function isPendingBusinessOperationClarificationFresh(pending, now = Date
 export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'gmailInboxResults', 'selectedGmailMessage',
   'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
-  'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
+  'pendingUniversalExecution', 'pendingAgentExecution', 'pendingCvDeletion', 'employerRegistrationDraft',
   'pendingOrchestration', 'pendingDestinationClarification', 'pendingBusinessOperationClarification', 'cvAwaiting',
   'restaurantMenuStep', 'restaurantMenuDraft',
   'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection', 'pendingLeverQuestions', 'pendingApplicationPack',
@@ -3797,12 +3797,25 @@ export class WhatsAppSessionEngine {
       return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
     }
 
-    if (!buttonPayload && hasExactGateIntent('CV_REQUEST') &&
-        /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+    if (!buttonPayload && session.pendingCvDeletion &&
+        verifiedSelectionOwner === 'cv-deletion-approval') {
+      const decision = String(gateActiveJourneyResponse.answer_value || '').trim().toUpperCase();
+      if (decision === 'CANCEL') {
+        delete session.pendingCvDeletion;
+        await this.saveSession(waId, session);
+        return { text: 'CV deletion cancelled. Your saved CV remains unchanged.' };
+      }
+      if (decision !== 'DELETE CV') {
+        return { text: 'Please reply DELETE CV to remove the exact saved file shown, or CANCEL to keep it. Nothing has been deleted.' };
+      }
       const saved = await this.onboardingEngine.getUserProfile(waId);
       const jobProfile = saved?.jobProfile || {};
+      if (!saved || jobProfile.resumeObjectKey !== session.pendingCvDeletion.objectKey) {
+        delete session.pendingCvDeletion;
+        await this.saveSession(waId, session);
+        return { text: 'Your saved CV changed after the preview, so I cancelled this deletion. No file was deleted. Please request a fresh review if you still want to remove it.' };
+      }
       const key = jobProfile.resumeObjectKey;
-      if (!key) return { text: 'There is no saved CV on your job profile.' };
       const resumeStores = [this.env?.RESUMES_KV, this.env?.USERS_KV].filter((store) => store?.get && store?.delete);
       if (!resumeStores.length) return { text: 'Private CV storage is temporarily unavailable. Your saved CV has not been changed.' };
       try {
@@ -3814,8 +3827,6 @@ export class WhatsAppSessionEngine {
             foundStoredResume = true;
           }
         }
-        // If the dedicated namespace is not bound, a missing legacy copy cannot
-        // prove that a current RESUMES_KV object is absent. Do not claim deletion.
         if (!foundStoredResume && !this.env?.RESUMES_KV) {
           return { text: 'I cannot verify the private CV storage namespace right now. Your CV record has not been changed; please try again later.' };
         }
@@ -3826,10 +3837,29 @@ export class WhatsAppSessionEngine {
         delete nextJobProfile.resumeUploadedAt;
         await this.employmentJourney.upsertCandidate({ phone: waId, name: saved.name, profile: nextJobProfile });
         await this.onboardingEngine.saveUserProfile(waId, { jobProfile: nextJobProfile });
+        delete session.pendingCvDeletion;
+        await this.saveSession(waId, session);
         return { text: '🗑️ Your saved CV has been deleted from private storage. No employer was contacted.' };
       } catch {
         return { text: 'I could not delete your CV right now. It remains saved privately; please try again.' };
       }
+    }
+
+    if (!buttonPayload && hasExactGateIntent('CV_REQUEST') &&
+        /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+      const saved = await this.onboardingEngine.getUserProfile(waId);
+      const key = saved?.jobProfile?.resumeObjectKey;
+      if (!key) return { text: 'There is no saved CV on your job profile.' };
+      session.pendingCvDeletion = {
+        objectKey: key,
+        fileName: String(saved.jobProfile.resumeFileName || 'saved CV'),
+        requestedAt: Date.now()
+      };
+      await this.saveSession(waId, session);
+      return {
+        text: '⚠️ *Review CV deletion*\n\nI found your saved CV: *' + session.pendingCvDeletion.fileName +
+          '*. It will be permanently removed from private storage. No employer will be contacted.\n\nReply *DELETE CV* to delete this exact file, or *CANCEL* to keep it. Nothing has been deleted yet.'
+      };
     }
 
     // Submission approval, official portal hand-off and reference capture.
