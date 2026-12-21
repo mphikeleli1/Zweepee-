@@ -165,6 +165,8 @@ export class WhatsAppSessionEngine {
   }
 
   async getSession(waId) {
+    const requestSnapshot = this._requestSessionSnapshot;
+    if (requestSnapshot?.waId === waId && requestSnapshot.session) return requestSnapshot.session;
     const key = `session:${waId}`;
     let session = null;
     if (this.kvSessions) {
