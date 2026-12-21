@@ -114,7 +114,10 @@ test('parking a KFC area prompt for a new trades request keeps the KFC journey l
     async get(key) { return sessions.get(key) ?? null; },
     async put(key, value) { sessions.set(key, value); }
   };
-  const kvUsers = { async get() { return null; }, async put() {} };
+  const kvUsers = {
+    async get(key) { return key === `users:${phone}` ? JSON.stringify({ name: 'Test User', address: 'Sandton, Johannesburg' }) : null; },
+    async put() {}
+  };
   const engine = new WhatsAppSessionEngine(kvSessions, kvUsers, null, null, {});
   const message = 'I need someone to fix a leaking tap';
   engine._lastAiInterpretation = {
@@ -123,6 +126,7 @@ test('parking a KFC area prompt for a new trades request keeps the KFC journey l
       intent: 'TRADES_HIRE', summary: 'Hire a plumber', evidence: message, confidence: 0.96, entities: {}
     }] } }
   };
+  engine.aiInterpreter = async () => engine._lastAiInterpretation.result;
   const reply = await engine.handleIncomingMessage(phone, message);
   assert.equal(reply.type, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
   const parked = await engine.getSession(phone);
