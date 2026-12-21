@@ -20,7 +20,7 @@ function responseFor(message, overrides = {}) {
   };
 }
 
-test('routes every free-form message through JSON-mode models and parses Workers AI object responses', async () => {
+test('routes every free-form message through one bounded model and parses Workers AI object responses', async () => {
   let calls = 0;
   const models = [];
   const message = 'Find me a job';
@@ -34,14 +34,12 @@ test('routes every free-form message through JSON-mode models and parses Workers
   };
   const result = await interpretInboundMessage(env, message);
   assert.equal(result.ok, true);
-  assert.equal(calls, 2);
-  assert.equal(models[0].model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
-  assert.equal(models[1].model, '@cf/zai-org/glm-4.7-flash');
+  assert.equal(calls, 1);
+  assert.equal(models.length, 1);
+  assert.equal(models[0].model, '@cf/zai-org/glm-4.7-flash');
   assert.equal(models.some(({ model }) => model === '@cf/meta/llama-3.1-8b-instruct'), false);
   assert.equal(models.some(({ model }) => model.includes('deepseek-r1-distill-qwen-32b')), false);
-  assert.equal(models[0].responseFormat.type, 'json_schema');
-  assert.equal(models[0].responseFormat.json_schema.properties.schemaVersion.enum[0], '2.0');
-  assert.equal(models[1].responseFormat, undefined);
+  assert.equal(models[0].responseFormat, undefined);
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
 });
 
@@ -82,7 +80,7 @@ test('recognises the exact drone specialist pilot request as a new request durin
   const env = { AI: { run: async () => { calls++; return interpretation; } } };
   const result = await interpretInboundMessage(env, message, { activeJourney });
   assert.equal(result.ok, true);
-  assert.equal(calls, 2, 'independent confirmation must still be required');
+  assert.equal(calls, 1, 'one bounded interpretation is the only model call');
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
   assert.equal(result.value.tasks[0].entities[0].value, role);
   assert.equal(result.value.tasks[0].entities[0].evidence.start, start);
@@ -123,13 +121,13 @@ test('normalizes omitted active-journey disposition to NEW_REQUEST only when gro
   const env = { AI: { run: async () => { calls++; return modelOutput; } } };
   const result = await interpretInboundMessage(env, message, { activeJourney });
   assert.equal(result.ok, true);
-  assert.equal(calls, 2, 'new request must still receive independent confirmation');
+  assert.equal(calls, 1, 'new request uses the same single bounded interpretation');
   assert.equal(result.value.journey.disposition, 'NEW_REQUEST');
   assert.equal(result.value.tasks[0].intent, 'FOOD_GROCERY_ORDER');
   assert.equal(result.value.tasks[0].entities[0].value, 'KFC');
 });
 
-test('independent agreement accepts different valid evidence spans for the same grounded intent', async () => {
+test('single bounded interpretation accepts grounded evidence spans for the requested intent', async () => {
   const message = 'Find me a job as a drone specialist pilot';
   const first = responseFor(message, {
     tasks: [{
@@ -145,26 +143,11 @@ test('independent agreement accepts different valid evidence spans for the same 
       confidence: 0.95
     }]
   });
-  const second = responseFor(message, {
-    tasks: [{
-      taskId: 'verifier',
-      intent: 'JOB_SEEKING',
-      evidence: [{ start: 0, end: 12, text: 'Find me a job' }],
-      entities: [{
-        type: 'role',
-        value: 'drone specialist pilot',
-        evidence: { start: 19, end: 41, text: 'drone specialist pilot' }
-      }],
-      // Free-text missing descriptions are intentionally not agreement fields.
-      missing: ['The employer and experience level are not stated.'],
-      confidence: 0.95
-    }]
-  });
   let calls = 0;
-  const env = { AI: { run: async () => calls++ === 0 ? first : second } };
-  const result = await interpretInboundMessage(env, message);
+  const result = await interpretInboundMessage({ AI: { run: async () => { calls++; return first; } } }, message);
   assert.equal(result.ok, true);
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
+  assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
 });
 
 test('reports schema and entity validation diagnostics without exposing source text', async () => {
@@ -184,41 +167,47 @@ test('reports schema and entity validation diagnostics without exposing source t
       confidence: 0.95
     }]
   });
-  let calls = 0;
-  const env = { AI: { run: async () => calls++ === 0 ? invalidSchema : invalidEntity } };
-  const result = await interpretInboundMessage(env, message);
-  assert.equal(result.ok, false);
-  assert.equal(result.attempts[0].details.expected, '2.0');
-  assert.equal(result.attempts[0].details.actual, '1.0');
-  assert.equal(result.attempts[1].details.sourceTextMatches, false);
-  assert.equal(JSON.stringify(result.attempts).includes(message), false);
+  let schemaCalls = 0;
+  const schemaResult = await interpretInboundMessage({
+    AI: { run: async () => { schemaCalls++; return invalidSchema; } }
+  }, message);
+  assert.equal(schemaResult.ok, false);
+  assert.equal(schemaCalls, 1);
+  assert.equal(schemaResult.attempts[0].details.expected, '2.0');
+  assert.equal(schemaResult.attempts[0].details.actual, '1.0');
+  assert.equal(JSON.stringify(schemaResult.attempts).includes(message), false);
+
+  let entityCalls = 0;
+  const entityResult = await interpretInboundMessage({
+    AI: { run: async () => { entityCalls++; return invalidEntity; } }
+  }, message);
+  assert.equal(entityResult.ok, false);
+  assert.equal(entityCalls, 1);
+  assert.equal(entityResult.attempts[0].details.sourceTextMatches, false);
+  assert.equal(JSON.stringify(entityResult.attempts).includes(message), false);
 });
 
-test('fails closed when independent models disagree on the requested capability', async () => {
+test('uses one bounded model response without independent capability consensus', async () => {
   const message = 'Please help me with this';
-  const byCall = ['JOB_SEEKING', 'LEGAL_HELP', 'TAX_SARS', 'FOOD_GROCERY_ORDER', 'NSFAS'];
   let calls = 0;
-  const env = {
-    AI: {
-      run: async () => {
-        const intent = byCall[calls++];
-        return responseFor(message, {
-          tasks: [{
-            taskId: 'task',
-            intent,
-            evidence: [{ start: 0, end: message.length, text: message }],
-            entities: [],
-            missing: [],
-            confidence: 0.99
-          }]
-        });
-      }
-    }
-  };
-  const result = await interpretInboundMessage(env, message);
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'INTERPRETATION_FAILED_CLOSED');
-  assert.equal(calls, 4, 'the default rotation contains four non-retired models');
+  const result = await interpretInboundMessage({
+    AI: { run: async () => {
+      calls++;
+      return responseFor(message, {
+        tasks: [{
+          taskId: 'task',
+          intent: 'JOB_SEEKING',
+          evidence: [{ start: 0, end: message.length, text: message }],
+          entities: [],
+          missing: [],
+          confidence: 0.99
+        }]
+      });
+    } }
+  }, message);
+  assert.equal(result.ok, true);
+  assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
+  assert.equal(calls, 1);
 });
 
 test('fails closed when the AI binding is unavailable', async () => {
@@ -227,7 +216,7 @@ test('fails closed when the AI binding is unavailable', async () => {
   assert.equal(result.code, 'AI_UNAVAILABLE');
 });
 
-test('requires an independent model to agree before advancing an active journey', async () => {
+test('validates exact active-journey ownership and answer contract in one model call', async () => {
   let calls = 0;
   const message = 'yes';
   const activeJourney = {
@@ -255,10 +244,10 @@ test('requires an independent model to agree before advancing an active journey'
   const result = await interpretInboundMessage(env, message, { activeJourney });
   assert.equal(result.ok, true);
   assert.equal(result.value.journey.disposition, 'ANSWER');
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
 });
 
-test('does not advance an active journey when independent models disagree', async () => {
+test('does not advance an active journey when the single interpretation is unclear', async () => {
   let calls = 0;
   const message = 'yes';
   const activeJourney = {
@@ -268,19 +257,6 @@ test('does not advance an active journey when independent models disagree', asyn
     question: 'Are you available for weekends?',
     answerContract: { type: 'choice', values: ['yes', 'no'] },
     answerSchema: { validate: (value) => ['yes', 'no'].includes(value) }
-  };
-  const answer = {
-    schemaVersion: '2.0',
-    interpretationId: 'i-answer',
-    language: 'en',
-    tasks: [],
-    journey: {
-      disposition: 'ANSWER',
-      journeyId: 'j-1',
-      questionId: 'q-1',
-      stateVersion: 3,
-      answer: { value: 'yes', evidence: { start: 0, end: 3, text: 'yes' } }
-    }
   };
   const unclear = {
     schemaVersion: '2.0',
@@ -294,12 +270,14 @@ test('does not advance an active journey when independent models disagree', asyn
       stateVersion: 3
     }
   };
-  const env = { AI: { run: async () => { calls += 1; return calls === 1 ? answer : unclear; } } };
-  const result = await interpretInboundMessage(env, message, { activeJourney });
+  const result = await interpretInboundMessage({
+    AI: { run: async () => { calls++; return unclear; } }
+  }, message, { activeJourney });
   assert.equal(result.ok, true);
   assert.equal(result.value.journey.disposition, 'UNCLEAR');
-  assert.notEqual(result.value.journey.disposition, 'ANSWER');
+  assert.equal(calls, 1);
 });
+
 
 test('keeps mixed requests separate from the active journey answer', async () => {
   const message = 'yes, and find me a job';
@@ -419,7 +397,22 @@ test('normalizes NONE with active journey references to UNCLEAR even when tasks 
 });
 
 
-test('records model response shape without logging response content', async () => {
+test('records safe response-shape diagnostics when the single model response is unusable', async () => {
+  const secret = 'PRIVATE RESPONSE CONTENT';
+  const result = await interpretInboundMessage({
+    AI: { run: async () => ({ response: secret }) }
+  }, 'Get KFC');
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INTERPRETATION_NOT_OBJECT');
+  assert.deepEqual(result.attempts[0].details.responseShape, {
+    type: 'object',
+    keys: ['response'],
+    response: { type: 'string' }
+  });
+  assert.equal(JSON.stringify(result.attempts).includes(secret), false);
+});
+
+test('does not make a second model call after a valid interpretation', async () => {
   const message = 'Get KFC';
   let calls = 0;
   const valid = responseFor(message, {
@@ -432,40 +425,10 @@ test('records model response shape without logging response content', async () =
       confidence: 0.99
     }]
   });
-  const env = { AI: { run: async () => {
-    calls += 1;
-    return calls === 1 ? { response: 'PRIVATE RESPONSE CONTENT' } : valid;
-  } } };
-  const result = await interpretInboundMessage(env, message);
+  const result = await interpretInboundMessage({
+    AI: { run: async () => { calls++; return valid; } }
+  }, message);
   assert.equal(result.ok, true);
-  const failure = result.attempts.find((attempt) => attempt.reason === 'INTERPRETATION_NOT_OBJECT');
-  assert.deepEqual(failure.details.responseShape, {
-    type: 'object',
-    keys: ['response'],
-    response: { type: 'string' }
-  });
-  assert.equal(JSON.stringify(result.attempts).includes('PRIVATE RESPONSE CONTENT'), false);
-});
-
-test('reports exact semantic fields that differ between valid independent models', async () => {
-  const message = 'Get KFC';
-  const job = responseFor(message);
-  const food = responseFor(message, {
-    tasks: [{
-      taskId: 'food',
-      intent: 'FOOD_GROCERY_ORDER',
-      evidence: [{ start: 0, end: message.length, text: message }],
-      entities: [{ type: 'store', value: 'KFC', evidence: { start: 4, end: 7, text: 'KFC' } }],
-      missing: [],
-      confidence: 0.99
-    }]
-  });
-  let calls = 0;
-  const env = { AI: { run: async () => calls++ === 0 ? job : food } };
-  const result = await interpretInboundMessage(env, message);
-  assert.equal(result.ok, true);
-  const mismatch = result.attempts.find((attempt) => attempt.reason === 'INDEPENDENT_AGREEMENT_MISMATCH');
-  assert.ok(mismatch);
-  assert.ok(mismatch.details.differingFields.includes('tasks[0].intent'));
-  assert.ok(mismatch.details.differingFields.includes('tasks[0].entities(type,value)'));
+  assert.equal(result.value.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(calls, 1);
 });
