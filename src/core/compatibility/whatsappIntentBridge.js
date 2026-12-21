@@ -215,6 +215,9 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
     },
     model: result.model,
     ms: null,
-    coreSchemaVersion: envelope.schemaVersion
+    coreSchemaVersion: envelope.schemaVersion,
+    // Preserve the validator-branded envelope so Core can consume this exact
+    // interpretation without invoking a second model call during cutover.
+    coreEnvelope: envelope
   };
 }
