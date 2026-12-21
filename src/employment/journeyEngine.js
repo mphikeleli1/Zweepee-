@@ -189,7 +189,7 @@ export class EmploymentJourneyEngine {
     operations[index] = claimed;
     state.blockedOperations = operations;
     const result = await this.db.prepare(
-      'UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ? AND journey_owner = 'LEGACY''
+      "UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ? AND journey_owner = 'LEGACY'"
     ).bind(JSON.stringify(state), timestamp, phoneNumber, row.updated_at, row.state_json).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CLAIM_CONFLICT' };
     return { success: true, status: 'CLAIMED', operation: claimed };
@@ -216,7 +216,7 @@ export class EmploymentJourneyEngine {
     operations[index] = renewed;
     state.blockedOperations = operations;
     const result = await this.db.prepare(
-      'UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ?'
+      "UPDATE mrai_journey_state SET state_json = ?, updated_at = ? WHERE phone_number = ? AND updated_at = ? AND state_json = ? AND journey_owner = 'LEGACY'"
     ).bind(JSON.stringify(state), timestamp, phoneNumber, row.updated_at, row.state_json).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CLAIM_CONFLICT' };
     return { success: true, status: 'RENEWED', operation: renewed };
