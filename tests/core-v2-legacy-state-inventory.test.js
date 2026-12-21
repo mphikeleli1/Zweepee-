@@ -24,15 +24,17 @@ test('mixed blocked operations are isolated for exact domain ownership review', 
     {
       owner: 'orchestration',
       fields: ['pendingBusinessOperationClarification'],
-      fieldCount: 1
+      fieldCount: 1,
+      continuity: [{ field: 'pendingBusinessOperationClarification', action: 'discard_pending' }]
     },
     {
       owner: 'operations.recovery.review',
       fields: ['blockedOperations'],
-      fieldCount: 1
+      fieldCount: 1,
+      continuity: [{ field: 'blockedOperations', action: 'manual_review' }]
     }
   ]);
-  assert.equal(result.migrationReady, false);
+  assert.equal(result.continuityPolicyVersion, 1);\n  assert.equal(result.migrationReady, false);
   assert.equal(Object.hasOwn(result, 'state'), false);
 });
 
