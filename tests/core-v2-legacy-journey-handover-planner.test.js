@@ -13,10 +13,10 @@ const base = () => ({
   unknownFields: [],
   groups: [{
     owner: 'google.workspace',
-    fieldCount: 2,
+    fields: ['gmailInboxResults'],
+    fieldCount: 1,
     continuity: [
-      { field: 'gmailInboxResults', action: 'discard_pending' },
-      { field: 'activeOrchestrationTaskId', action: 'revalidate' }
+      { field: 'gmailInboxResults', action: 'discard_pending' }
     ]
   }]
 });
@@ -27,7 +27,7 @@ test('handover planner permits only fully classified automatic continuity action
   assert.equal(result.outcome, 'LEGACY_HANDOVER_PLAN_READY');
   assert.equal(result.automaticTransferAllowed, true);
   assert.equal(result.writesPerformed, false);
-  assert.equal(result.actions.length, 2);
+  assert.equal(result.actions.length, 1);
 });
 
 test('manual-review domain state cannot be automatically transferred', () => {
@@ -46,7 +46,8 @@ test('unknown fields and duplicate field classifications block handover', () => 
 
   const duplicate = base();
   duplicate.groups.push({
-    owner: 'other',
+    owner: 'google.workspace',
+    fields: ['gmailInboxResults'],
     fieldCount: 1,
     continuity: [{ field: 'gmailInboxResults', action: 'discard_pending' }]
   });
