@@ -200,7 +200,8 @@ export async function interpretWhatsAppWithCore(env, message, context = {}) {
     is_help_request: help,
     evidence: answer || help ? message : '',
     answer_value: answer ? String(envelope.journey.answer.value) : '',
-    journey_type: answer || help ? (journeyOwner?.legacyType || '') : ''
+    journey_type: answer || help ? (journeyOwner?.legacyType || '') : '',
+    current_question: answer || help ? (journeyOwner?.question || '') : ''
   };
   return {
     ok: true,
