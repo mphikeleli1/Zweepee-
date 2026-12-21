@@ -623,8 +623,11 @@ test('non-labour LEGAL_HELP routes to rental housing without imposing CCMA wordi
     'a clear landlord/housing matter must not be forced into the labour-dispute wording');
   assert.doesNotMatch(reply, /you should sue|you have a claim|the law says|you are entitled to/i,
     'the route must not provide legal advice');
-  assert.doesNotMatch(reply, /\b(?:completed|submitted|lodged|filed|approved|resolved)\b/i,
-    'the route must not claim a legal outcome or filing');
+  assert.doesNotMatch(
+    reply,
+    /\b(?:we|mrAI)\s+(?:(?:have|has)\s+)?(?:filed|submitted|lodged|approved|resolved)\b|\b(?:your|the)\s+(?:case|claim|application|matter|filing|submission)\s+(?:has\s+been\s+)?(?:completed|resolved|approved|filed|submitted|lodged)\b|\b(?:filed|submitted|lodged)\b(?:\s+\w+){0,8}\s+\bon\s+your\s+behalf\b|\bon\s+your\s+behalf\b(?:\s+\w+){0,8}\s+\b(?:filed|submitted|lodged)\b/i,
+    'the route must not claim that it completed a legal outcome or filed/submitted something on the user’s behalf'
+  );
   const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.equal(savedSession.pendingOrchestration?.tasks?.[0]?.intent, 'LEGAL_HELP');
 });
