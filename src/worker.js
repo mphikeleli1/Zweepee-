@@ -2045,6 +2045,18 @@ const worker = {
         // Deterministic phrase shortcuts remain available only when no journey is active;
         // they must never override an ANSWER, UNCLEAR, or failed classification.
         const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
+        const employmentJourneyResponse = frontDoorInterpretation?.interpretation?.active_journey_response || {};
+        const employmentJourneyOwner = String(employmentJourneyResponse.journey_type || '');
+        const employmentJourneyOwned = (employmentJourneyResponse.is_answer === true ||
+          employmentJourneyResponse.is_help_request === true) &&
+          (employmentJourneyOwner === 'employment' ||
+            employmentJourneyOwner === 'employer-screening-questions' ||
+            employmentJourneyOwner.startsWith('cv-') ||
+            employmentJourneyOwner.startsWith('application-pack-'));
+        const employmentCoreTask = frontDoorTasks.some(task =>
+          ['JOB_SEEKING', 'CV_REQUEST', 'APPLICATION_PACK_ANSWER', 'APPLICATION_ANSWER_CORRECTION'].includes(task.intent)
+        );
+        const employmentGateAuthorized = employmentCoreTask || employmentJourneyOwned;
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I’m not fully sure I understood that yet. Could you rephrase it or share a little more detail? I’ll pick it up from there. Nothing has been started or changed.' });
@@ -2058,7 +2070,8 @@ const worker = {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+        if (employmentGateAuthorized && env?.DB?.prepare && sender &&
+            !buttonPayload && !locationObj && String(messageText || '').trim()) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
