@@ -3321,7 +3321,8 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage) &&
+        verifiedSelectionOwner === 'google-drive-file-selection') {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
