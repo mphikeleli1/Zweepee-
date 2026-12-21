@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleWebhookRequest } from '../src/worker.js';
+import { handleWebhookRequest, claimWhatsAppInboundEvent } from '../src/worker.js';
 import { UserPassportDO } from '../src/agents/personalAgent.js';
 import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
 import { ExecutionService } from '../src/execution/index.js';
@@ -8,6 +8,58 @@ import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { buildOrchestrationTasks, normalizeInterpretation, interpretMessage } from '../src/intentLayer.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
+
+
+test('authenticated inbound claims persist a normalized sender identity proof', async () => {
+  let insertedSql = '';
+  let insertedArgs = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        return { async run() {
+          if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+            insertedSql = sql;
+            insertedArgs = args;
+            return { meta: { changes: 1 } };
+          }
+          throw new Error('Unexpected query');
+        }};
+      }};
+    }
+  };
+  const result = await claimWhatsAppInboundEvent(db, 'META_WEBHOOK', 'meta-message-1', {
+    sender: '27820000000', messageText: 'Hello'
+  });
+  assert.equal(result.claimed, true);
+  assert.match(insertedSql, /actor_id, identity_verified/);
+  assert.equal(insertedArgs[0], 'META_WEBHOOK');
+  assert.equal(insertedArgs[1], 'meta-message-1');
+  assert.equal(insertedArgs[2], '27820000000');
+  assert.equal(insertedArgs[3], 1);
+});
+
+test('malformed sender IDs are never marked as verified inbound identities', async () => {
+  let insertedArgs = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        return { async run() {
+          if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+            insertedArgs = args;
+            return { meta: { changes: 1 } };
+          }
+          throw new Error('Unexpected query');
+        }};
+      }};
+    }
+  };
+  const result = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'green-message-1', {
+    sender: 'not-a-phone', messageText: 'Hello'
+  });
+  assert.equal(result.claimed, true);
+  assert.equal(insertedArgs[2], null);
+  assert.equal(insertedArgs[3], 0);
+});
 
 function makeKv(initial = {}) {
   const values = new Map(Object.entries(initial));
