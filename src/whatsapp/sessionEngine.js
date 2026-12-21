@@ -4768,8 +4768,10 @@ export class WhatsAppSessionEngine {
     }
 
     // Each application requires its own explicit WhatsApp approval.
-    const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
-    const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
+    const approveMatch = !buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
+      String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
+    const declineMatch = !buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
+      String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
       const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
       if (result.status === 'APPROVED') {
@@ -5123,7 +5125,7 @@ export class WhatsAppSessionEngine {
     const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
     // Resume a paused flow ("continue")
-    if (session.parkedFlow && !buttonPayload && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
+    if (session.parkedFlow && !buttonPayload && hasExactGateIntent('RESUME_SAVED_TASK')) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
       session.flow = null;
       const prb = RULEBOOK_FLOWS[pf.rb];
@@ -5974,13 +5976,8 @@ export class WhatsAppSessionEngine {
     }
 
     // Pending Composite Text Continuation after Age Verification
-    if (session.pendingCompositeText) {
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
+    // Never replay saved free text on an unrelated inbound message.
+    // Age-gate continuation is handled only by the explicit 13-digit verification branch above.
 
     // Add independently grounded work to an existing task list without disturbing its active task.
     const addRequest = !buttonPayload && text.match(/^add request\s*:\s*(.+)$/i);
