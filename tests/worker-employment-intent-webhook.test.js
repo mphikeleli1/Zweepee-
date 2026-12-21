@@ -28,7 +28,7 @@ test('authenticated inbound claims persist a normalized sender identity proof', 
     }
   };
   const result = await claimWhatsAppInboundEvent(db, 'META_WEBHOOK', 'meta-message-1', {
-    sender: '27820000000', messageText: 'Hello'
+    sender: '27820000000', messageText: 'Hello', identityProofVerified: true
   });
   assert.equal(result.claimed, true);
   assert.match(insertedSql, /actor_id, identity_verified/);
@@ -36,6 +36,30 @@ test('authenticated inbound claims persist a normalized sender identity proof', 
   assert.equal(insertedArgs[1], 'meta-message-1');
   assert.equal(insertedArgs[2], '27820000000');
   assert.equal(insertedArgs[3], 1);
+});
+
+
+test('a valid phone without an authenticated provider proof is not marked verified', async () => {
+  let insertedArgs = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        return { async run() {
+          if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
+            insertedArgs = args;
+            return { meta: { changes: 1 } };
+          }
+          throw new Error('Unexpected query');
+        }};
+      }};
+    }
+  };
+  const result = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'green-untrusted-1', {
+    sender: '27820000000', messageText: 'Hello', identityProofVerified: false
+  });
+  assert.equal(result.claimed, true);
+  assert.equal(insertedArgs[2], null);
+  assert.equal(insertedArgs[3], 0);
 });
 
 test('malformed sender IDs are never marked as verified inbound identities', async () => {
