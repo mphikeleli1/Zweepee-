@@ -141,11 +141,12 @@ export function createD1LegacyJourneyHandoverStore(db) {
                 AND e.processing_token=? AND e.identity_verified=1
                 AND e.actor_id IN (?, ?, ?)
                 AND (e.core_actor_id IS NULL OR e.core_actor_id=?)
+                AND (e.core_message_hash IS NULL OR e.core_message_hash=?)
             )`)
             .bind(coreJourney.journeyId, coreJourney.actorId, coreJourney.taskId,
               recordJson, now, now, legacyPhoneNumber, sourceVersion, sourcePayload,
               identity.provider, messageId, inboundClaim.fencingToken,
-              ...senders, identity.actorId),
+              ...senders, identity.actorId, messageHash),
           guardStatement(db),
           db.prepare(`UPDATE mrai_journey_state
             SET journey_owner='CORE', updated_at=updated_at
@@ -173,6 +174,7 @@ export function createD1LegacyJourneyHandoverStore(db) {
               AND processing_token=? AND identity_verified=1
               AND actor_id IN (?, ?, ?)
               AND (core_actor_id IS NULL OR core_actor_id=?)
+              AND (core_message_hash IS NULL OR core_message_hash=?)
               AND EXISTS (
                 SELECT 1 FROM mrai_journey_state s
                 WHERE s.phone_number=? AND s.journey_owner='CORE'
@@ -184,7 +186,7 @@ export function createD1LegacyJourneyHandoverStore(db) {
               )`)
             .bind(identity.actorId, messageHash, now,
               identity.provider, messageId, inboundClaim.fencingToken,
-              ...senders, identity.actorId, legacyPhoneNumber, sourceVersion,
+              ...senders, identity.actorId, messageHash, legacyPhoneNumber, sourceVersion,
               sourcePayload, coreJourney.actorId, coreJourney.journeyId, recordJson),
           guardStatement(db)
         ]);
