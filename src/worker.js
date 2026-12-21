@@ -2413,6 +2413,7 @@ const worker = {
               : 'No problem. Your progress is saved. Please tell me which part of the current question you would like explained.';
           } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' &&
               onboardingState.data?.cvReplacementPending !== true &&
+              isEmploymentJourneyAnswer &&
               (isCvDocumentConfirmation || isNotCvDocument)) {
             if (isNotCvDocument) {
               const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'OTHER');
