@@ -1,6 +1,7 @@
 import { brandWhatsAppText } from './branding.js';
 
 const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
+const GREEN_API_SEND_TIMEOUT_MS = 7000;
 
 async function readProviderJsonLimited(response, maxBytes = MAX_PROVIDER_RESPONSE_BYTES) {
   const declared = response?.headers?.get?.('content-length');
@@ -158,6 +159,30 @@ export class WhatsAppTransportAdapter {
     return brandWhatsAppText(choices.length ? `${text}\n\n━━━━━━━━━━━━━━━━\n*👇 YOUR OPTIONS*\n\n${choices.map((choice, i) => `${['1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣'][i] || `${i + 1}.`} ${choice}`).join('\n\n')}\n\n_Reply with the option you want._` : text);
   }
 
+  async fetchWithDeadline(url, options, timeoutMs = GREEN_API_SEND_TIMEOUT_MS) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const startedAt = Date.now();
+    let timeoutId;
+    try {
+      const request = this.fetchImpl(url, {
+        ...options,
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      const timeout = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          try { controller?.abort(); } catch {}
+          const error = new Error('Green-API request timed out.');
+          error.code = 'GREEN_API_TIMEOUT';
+          reject(error);
+        }, timeoutMs);
+      });
+      return await Promise.race([request, timeout]);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      console.log('[whatsapp-timing] stage=greenapi_http duration_ms=' + (Date.now() - startedAt));
+    }
+  }
+
   async sendGreenApiText(toPhoneNumber, text) {
     const instanceId = this.env?.GREEN_API_INSTANCE_ID;
     const token = this.env?.GREEN_API_TOKEN;
@@ -171,7 +196,7 @@ export class WhatsAppTransportAdapter {
 
     const baseUrl = String(apiUrl).replace(/\/+$/, '');
     const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendMessage/${encodeURIComponent(token)}`;
-    const response = await this.fetchImpl(url, {
+    const response = await this.fetchWithDeadline(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chatId: toChatId(toPhoneNumber), message: text })
