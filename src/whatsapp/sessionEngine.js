@@ -3174,58 +3174,21 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // 2. Multi-Vertical Dispute Handler
-    const lowerText = text.toLowerCase();
-    const classifiedDispute = this._lastAiInterpretation?.text === String(text) &&
-      this._lastAiInterpretation.result?.ok === true &&
-      (this._lastAiInterpretation.result.interpretation?.tasks || []).some(task =>
-        task.intent === 'COMPLAINT_DISPUTE' && Number(task.confidence) >= 0.6 &&
-        typeof task.evidence === 'string' && task.evidence.trim()
-      );
-    if (classifiedDispute && (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered'))) {
-      let vertical = 'FLEET_FAULT_DELIVERY';
-      let issueCode = 'DELIVERY_FAILURE';
-
-      if (lowerText.includes('meter') || lowerText.includes('electricity') || lowerText.includes('token')) {
-        vertical = 'AIRTIME_DATA_ELECTRICITY';
-        issueCode = 'TOKEN_NOT_RECEIVED';
-      } else if (lowerText.includes('hotel') || lowerText.includes('checkin') || lowerText.includes('flight')) {
-        vertical = 'TRAVEL_HOTEL_FLIGHT';
-        issueCode = 'CHECKIN_REFUSED';
-      } else if (lowerText.includes('deposit') || lowerText.includes('rental')) {
-        vertical = 'CAR_RENTAL';
-        issueCode = 'DEPOSIT_HOLD_DISPUTE';
-      } else if (lowerText.includes('ticket') || lowerText.includes('barcode') || lowerText.includes('quicket')) {
-        vertical = 'EVENT_TICKETS';
-        issueCode = 'INVALID_BARCODE';
-      } else if (lowerText.includes('esim') || lowerText.includes('airalo')) {
-        vertical = 'ESIM_DATA';
-        issueCode = 'PROFILE_ACTIVATION_FAILED';
-      } else if (lowerText.includes('locker') || lowerText.includes('pudo') || lowerText.includes('pin expired')) {
-        vertical = 'COURIER_LOCKER';
-        issueCode = 'LOCKER_PIN_EXPIRED';
-      } else if (lowerText.includes('double debited') || lowerText.includes('duplicate payment') || lowerText.includes('stitch')) {
-        vertical = 'INSTANT_EFT_BANK';
-        issueCode = 'DUPLICATE_DEBIT';
-      } else if (lowerText.includes('rates') || lowerText.includes('tshwane') || lowerText.includes('joburg')) {
-        vertical = 'MUNICIPAL_RATES';
-        issueCode = 'PAYMENT_CLEARANCE_QUERY';
-      }
-
-      const dispute = await this.disputeEngine.fileMultiVerticalDispute({
-        orderId: session.transactionId || 'tx_recent_order',
-        customerPhone: waId,
-        vertical,
-        issueCode,
-        details: text
-      });
-
-      const autoRes = await this.disputeEngine.autoResolveVerticalDispute(dispute.disputeId);
-
-      return this.uiBuilder.renderDisputeResolutionScreen({
-        disputeId: dispute.disputeId,
-        resolutionMessage: autoRes.customerMessage
-      });
+    // Complaint intake is preparation-only until a provider, case reference and
+    // validated submission pathway are available. Never invent a recent order ID
+    // or auto-file a dispute from phrase-matched vertical guesses.
+    const disputeTask = (validAiEnvelope?.interpretation?.tasks || []).find(task =>
+      task.intent === 'COMPLAINT_DISPUTE' && Number(task.confidence) >= 0.6 &&
+      typeof task.evidence === 'string' && task.evidence.trim()
+    );
+    if (disputeTask) {
+      const missing = Array.isArray(disputeTask.missing) ? disputeTask.missing.filter(Boolean) : [];
+      return {
+        text: 'I understand you want help with a complaint or dispute. Nothing has been filed, sent or escalated. ' +
+          (missing.length
+            ? 'To prepare the correct next step, I still need: ' + missing.join('; ') + '.'
+            : 'Please identify the provider or business, any case/order reference you have, what happened and the outcome you want.')
+      };
     }
 
     // Self-collection and face-to-face escrow PIN release are retired.
