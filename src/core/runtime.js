@@ -24,7 +24,7 @@ import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null } = {}) {
   const rawDb = env?.DB;
   if (!rawDb || typeof rawDb.prepare !== 'function' || typeof rawDb.batch !== 'function') {
     throw new TypeError('Core 2.0 requires the isolated D1 database binding');
@@ -46,7 +46,13 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
 
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
-  const eventStore = createD1InboundEventStore(db);
+  if (inboundEventStore !== null && (!inboundEventStore ||
+      typeof inboundEventStore.claim !== 'function' ||
+      typeof inboundEventStore.complete !== 'function' ||
+      typeof inboundEventStore.markRecoveryRequired !== 'function')) {
+    throw new TypeError('Core 2.0 inboundEventStore must implement claim(), complete() and markRecoveryRequired()');
+  }
+  const eventStore = inboundEventStore || createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
