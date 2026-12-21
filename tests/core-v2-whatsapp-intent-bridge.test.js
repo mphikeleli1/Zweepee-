@@ -333,3 +333,29 @@ test('WhatsApp Core bridge preserves read-only unfinished-task meta requests', a
   assert.equal(result.interpretation.meta_request, 'UNFINISHED_TASKS');
   assert.deepEqual(result.interpretation.tasks, []);
 });
+
+
+test('WhatsApp Core bridge treats a general request for help as a capability request', async () => {
+  const message = 'Hi please help me';
+  const envelope = {
+    schemaVersion: '2.0',
+    interpretationId: 'general-help-test',
+    language: 'en',
+    meta_request: 'CAPABILITIES',
+    tasks: [],
+    journey: { disposition: 'NONE' }
+  };
+  const result = await interpretWhatsAppWithCore({ AI: aiFor(envelope) }, message);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.meta_request, 'CAPABILITIES');
+});
+
+test('WhatsApp Core bridge maps professional CV creation to a review draft', async () => {
+  const message = 'Create a professional CV for me';
+  const result = await interpretWhatsAppWithCore(
+    { AI: aiFor(modelEnvelope(message, 'CV_REQUEST', [['operation', 'Create']])) },
+    message
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].entities.operation, 'CREATE_DRAFT');
+});
