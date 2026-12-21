@@ -5379,9 +5379,7 @@ export class WhatsAppSessionEngine {
       }
     }
     if (isGreeting) {
-      session.step = 'STATE_IDLE'; session.cart = []; session.activeAddress = null;
-      await this.saveSession(waId, session);
-      return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin.` };
+      return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin. Your saved basket and unfinished work are unchanged.` };
     }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS' && verifiedSelectionOwner !== 'food-order-checkout') {
