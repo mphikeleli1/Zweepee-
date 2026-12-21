@@ -283,7 +283,7 @@ test('10. Stateful WhatsApp Session Engine & Payment Webhooks', async () => {
   assert.doesNotMatch(onboardingScreen.text, /KFC|Woolies|Pick n Pay|24\/7 personal helper/i);
 
   const locationScreen = await sessionEngine.handleIncomingMessage('27820000000', 'John Doe');
-  assert.ok(locationScreen.text.includes('What suburb and city'));
+  assert.match(locationScreen.text, /suburb and city/i);
 
   const activeScreen = await sessionEngine.handleIncomingMessage('27820000000', 'Sandton, Johannesburg');
   assert.ok(activeScreen.text.includes("You're all set"));
@@ -475,7 +475,7 @@ test('19. Apple-Level 1-Tap Instant Checkout', async () => {
 
   setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Get me KFC Streetwise 2', { store: 'KFC', item: 'Streetwise 2' });
   const screen = await sessionEngine.handleIncomingMessage('27844444444', 'Get me KFC Streetwise 2');
-  assert.match(screen.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(screen.text, /which suburb and city should I check for the nearest KFC branch/i);
   assert.doesNotMatch(screen.text, /CONFIRMED|DISPATCHED|Pay R/i);
 });
 
@@ -491,7 +491,7 @@ test('20. Dynamic Location Switcher (Work vs Home Address)', async () => {
 
   setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Get me KFC Streetwise 2', { store: 'KFC', item: 'Streetwise 2' });
   const screen1 = await sessionEngine.handleIncomingMessage('27855555555', 'Get me KFC Streetwise 2');
-  assert.match(screen1.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(screen1.text, /which suburb and city should I check for the nearest KFC branch/i);
 
   const promptScreen = await sessionEngine.handleIncomingMessage('27855555555', '', 'change_location');
   assert.equal(promptScreen.type, 'LOCATION_PROMPT_SCREEN');
@@ -527,14 +527,14 @@ test('22. Frictionless Item Swapping (Zinger Burger to Streetwise 2)', async () 
 
   setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Zinger Burger Meal', { item: 'Zinger Burger Meal' });
   const checkout1 = await sessionEngine.handleIncomingMessage('27866666666', 'Zinger Burger Meal');
-  assert.match(checkout1.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(checkout1.text, /couldn't match the exact name ["']Zinger Burger Meal["']/i);
 
   const swapperScreen = await sessionEngine.handleIncomingMessage('27866666666', '', 'swap_item');
   assert.equal(swapperScreen.type, 'ITEM_SWAPPER_SCREEN');
 
   setClassifiedIntent(sessionEngine, 'FOOD_GROCERY_ORDER', 'Streetwise Two', { item: 'Streetwise Two' });
   const checkout2 = await sessionEngine.handleIncomingMessage('27866666666', 'Streetwise Two');
-  assert.match(checkout2.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(checkout2.text, /couldn't match the exact name|verified live courier quote is not available/i);
 });
 
 test('23. A2A Commerce Autonomous Price Negotiation', () => {
