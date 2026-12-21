@@ -369,9 +369,15 @@ export async function interpretInboundMessage(env, message, context = {}, option
 
     const parsed = parseObject(raw);
     if (!parsed) {
+      const details = { responseShape: responseShape(raw) };
       console.warn('[whatsapp-timing] stage=ai_interpretation result=invalid_json model=' + configured +
         ' duration_ms=' + (Date.now() - startedAt));
-      return { ok: false, code: 'INTERPRETATION_NOT_OBJECT' };
+      return {
+        ok: false,
+        code: 'INTERPRETATION_NOT_OBJECT',
+        details,
+        attempts: [{ model: configured, reason: 'INTERPRETATION_NOT_OBJECT', details }]
+      };
     }
 
     const grounded = alignExactEvidenceSpans(parsed, message);
@@ -382,14 +388,43 @@ export async function interpretInboundMessage(env, message, context = {}, option
     console.log('[whatsapp-timing] stage=ai_interpretation model=' + configured +
       ' duration_ms=' + durationMs + ' result=' + (overallExpired ? 'overall_timeout' : checked.ok ? 'accepted' : checked.code));
 
-    if (overallExpired) return { ok: false, code: 'INTERPRETATION_OVERALL_TIMEOUT' };
-    if (!checked.ok) return { ok: false, code: checked.code, details: checked.details };
+    if (overallExpired) {
+      const details = { durationMs, deadlineMs: INTERPRETER_OVERALL_TIMEOUT_MS };
+      return {
+        ok: false,
+        code: 'INTERPRETATION_OVERALL_TIMEOUT',
+        details,
+        attempts: [{ model: configured, reason: 'INTERPRETATION_OVERALL_TIMEOUT', details }]
+      };
+    }
+    if (!checked.ok) {
+      const details = checked.details;
+      return {
+        ok: false,
+        code: checked.code,
+        ...(details === undefined ? {} : { details }),
+        attempts: [{
+          model: configured,
+          reason: checked.code,
+          ...(details === undefined ? {} : { details })
+        }]
+      };
+    }
     return { ok: true, model: configured, value: checked.value, attempts: [] };
   } catch (error) {
     const durationMs = Date.now() - startedAt;
     const timedOut = error?.code === 'INTERPRETATION_DEADLINE_EXCEEDED';
+    const code = timedOut ? 'INTERPRETATION_TIMEOUT' : 'MODEL_UNAVAILABLE';
+    const details = {
+      errorType: typeof error?.name === 'string' ? error.name.slice(0, 60) : 'Error'
+    };
     console.warn('[whatsapp-timing] stage=ai_interpretation model=' + configured +
       ' duration_ms=' + durationMs + ' result=' + (timedOut ? 'timeout' : 'model_error'));
-    return { ok: false, code: timedOut ? 'INTERPRETATION_TIMEOUT' : 'MODEL_UNAVAILABLE' };
+    return {
+      ok: false,
+      code,
+      details,
+      attempts: [{ model: configured, reason: code, details }]
+    };
   }
 }
