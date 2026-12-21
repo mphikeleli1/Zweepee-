@@ -2893,7 +2893,7 @@ export class WhatsAppSessionEngine {
 
     // Google Docs creation: deterministic title collection, immutable preview,
     // and the shared explicit-approval execution path.
-    if (intakeSession.googleDocDraft) {
+    if (intakeSession.googleDocDraft && verifiedSelectionOwner === 'google-doc-draft') {
       const draft = intakeSession.googleDocDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.googleDocDraft;
@@ -3476,7 +3476,7 @@ export class WhatsAppSessionEngine {
       return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
     }
 
-    if (intakeSession.universalEmailDraft) {
+    if (intakeSession.universalEmailDraft && verifiedSelectionOwner === 'google-email-draft') {
       const draft = intakeSession.universalEmailDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.universalEmailDraft;
@@ -3554,7 +3554,7 @@ export class WhatsAppSessionEngine {
 
     // Shared Google Workspace action flow: Calendar and Docs use the same
     // prepare -> preview -> explicit approval -> provider verification lifecycle.
-    if (intakeSession.workspaceDraft) {
+    if (intakeSession.workspaceDraft && verifiedSelectionOwner === 'google-workspace-draft') {
       const draft = intakeSession.workspaceDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.workspaceDraft;
