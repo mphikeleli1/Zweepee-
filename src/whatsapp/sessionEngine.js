@@ -4195,7 +4195,7 @@ export class WhatsAppSessionEngine {
           destinationId: tradesQuote ? 'TRADES' : 'QUOTE'
         };
         await this.saveSession(waId, session);
-        return await this.handleIncomingMessage(waId, pendingBusinessChoice.evidence, null, null);
+        return await this.handleIncomingMessage(waId, text, null, null);
       }
       await this.saveSession(waId, session);
       if (choice === 'invoice') {
@@ -5194,14 +5194,14 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive &&
         requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
       const ruleBook = RULEBOOK_FLOWS[requestedRuleBookId];
-      const fstart = startFlow(ruleBook, text, userProfile.name);
+      const fstart = startFlow(ruleBook, orchestrationDispatch.evidence || text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text, type: 'RULEBOOK_FLOW', ruleBookId: requestedRuleBookId };
     }
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive &&
         orchestrationDispatch?.dispatch === 'NSFAS_FLOW') {
-      const fstart = startFlow(NSFAS, text, userProfile.name);
+      const fstart = startFlow(NSFAS, orchestrationDispatch.evidence || text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text };
@@ -5260,10 +5260,10 @@ export class WhatsAppSessionEngine {
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') {
-      return await startBackOffice(TRADES, text, orchestrationDispatch.entities || {});
+      return await startBackOffice(TRADES, orchestrationDispatch.evidence || text, orchestrationDispatch.entities || {});
     }
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && orchestrationDispatch?.dispatch === 'QUOTE_FLOW') {
-      return await startBackOffice(QUOTE, text, orchestrationDispatch.entities || {});
+      return await startBackOffice(QUOTE, orchestrationDispatch.evidence || text, orchestrationDispatch.entities || {});
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
@@ -6042,7 +6042,7 @@ export class WhatsAppSessionEngine {
         }
         session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, entities: item.entities || {} };
         await this.saveSession(waId, session);
-        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
+        const result = await this.handleIncomingMessage(waId, text, null, null);
         return result && typeof result.text === 'string'
           ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
           : result;
