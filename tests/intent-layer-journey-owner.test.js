@@ -83,6 +83,51 @@ test('free-text clarification cannot steal an answer when more than one free-tex
   );
 });
 
+
+test('Store Manager interview and restaurant location require the exact pending-question owner', () => {
+  const interview = {
+    type: 'employment',
+    journeyLabel: 'Store Manager interview',
+    currentQuestion: 'Tell me about your work history and practical skills.',
+    answerContract: { type: 'free_text' }
+  };
+  const restaurant = {
+    type: 'restaurant-area-selection',
+    journeyLabel: 'restaurant branch location',
+    currentQuestion: 'Which suburb and city should I use for the pending restaurant request?',
+    answerContract: { type: 'free_text' }
+  };
+  const active = [interview, restaurant];
+
+  assert.equal(
+    resolveGroundedJourneyOwner('Sandton', 'restaurant-area-selection', active, restaurant.currentQuestion),
+    'restaurant-area-selection'
+  );
+  assert.equal(
+    resolveGroundedJourneyOwner('Sandton', 'employment', active, restaurant.currentQuestion),
+    ''
+  );
+  assert.equal(
+    resolveGroundedJourneyOwner('Sandton', 'restaurant-area-selection', active, 'Tell me about your work history and practical skills.'),
+    ''
+  );
+});
+
+test('a free-text owner is rejected when its pending question is missing or stale', () => {
+  const active = [{
+    type: 'restaurant-area-selection',
+    currentQuestion: 'Which suburb and city should I use?',
+    answerContract: { type: 'free_text' }
+  }, {
+    type: 'employment',
+    currentQuestion: 'Tell me about your work history.',
+    answerContract: { type: 'free_text' }
+  }];
+
+  assert.equal(resolveGroundedJourneyOwner('Sandton', 'restaurant-area-selection', active), '');
+  assert.equal(resolveGroundedJourneyOwner('Sandton', 'restaurant-area-selection', active, 'Which suburb?'), '');
+});
+
 test('a model cannot assign a free-text answer to a journey that did not declare that contract', () => {
   assert.equal(
     resolveGroundedJourneyOwner('Sandton', 'employment', journeys),
