@@ -64,3 +64,18 @@ test('malformed inventory cannot produce a transfer plan', () => {
   input.sourceHash = 'not-a-hash';
   assert.equal(planLegacyJourneyHandover(input).code, 'LEGACY_HANDOVER_INVENTORY_INVALID');
 });
+
+
+test('opaque references are not carried until an explicit Core reference mapping exists', () => {
+  const input = base();
+  input.groups[0] = {
+    owner: 'orchestration',
+    fields: ['lastCompletedHeavyweightJourney'],
+    fieldCount: 1,
+    continuity: [{ field: 'lastCompletedHeavyweightJourney', action: 'preserve_reference' }]
+  };
+  const result = planLegacyJourneyHandover(input);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LEGACY_HANDOVER_REQUIRES_DOMAIN_REVIEW');
+  assert.deepEqual(result.fields, ['lastCompletedHeavyweightJourney']);
+});
