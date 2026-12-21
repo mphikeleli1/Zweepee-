@@ -1441,6 +1441,7 @@ const worker = {
         // A completed employment profile can still have an open CV review queue,
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
+        const activeJourneyContexts = [];
         if (Array.isArray(s.lastOptions) && s.lastOptions.length) {
           const count = Math.min(s.lastOptions.length, 9);
           activeJourneyContexts.push({
@@ -1459,7 +1460,6 @@ const worker = {
             await sessionEngine.saveSession(sender, s);
           }
         }
-        const activeJourneyContexts = [];
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
             type: 'employment', step: savedEmploymentState.step,
@@ -1734,6 +1734,28 @@ const worker = {
             : 'Tell me your budget in rand for this food recommendation.',
           answerContract: { type: 'free_text' },
           step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget'
+        });
+        if (s.businessStep && ['AWAITING_BIZ_NAME', 'AWAITING_BIZ_SERVICES', 'AWAITING_BIZ_REVIEW'].includes(s.businessStep)) {
+          activeJourneyContexts.push({
+            type: 'business-agent-setup',
+            journeyLabel: 'Business profile setup',
+            currentQuestion: s.businessStep === 'AWAITING_BIZ_NAME'
+              ? 'Provide the official business name for the business profile.'
+              : s.businessStep === 'AWAITING_BIZ_SERVICES'
+                ? 'Describe the business products or services and prices.'
+                : 'Review the business name and services. Explicitly reply PUBLISH to publish this profile, or CANCEL to discard it.',
+            answerContract: s.businessStep === 'AWAITING_BIZ_REVIEW'
+              ? { type: 'choice', values: ['PUBLISH', 'CANCEL'] }
+              : { type: 'free_text' },
+            step: s.businessStep
+          });
+        }
+        if (s.step === 'AWAITING_PROACTIVE_CLARIFICATION') activeJourneyContexts.push({
+          type: 'proactive-product-clarification',
+          journeyLabel: 'Product clarification',
+          currentQuestion: 'Clarify the exact product requested. Treat the message as an answer only when it clarifies the saved product request.',
+          answerContract: { type: 'free_text' },
+          step: 'CLARIFY_PRODUCT'
         });
         const activeJourneyContext = activeJourneyContexts.length === 1
           ? activeJourneyContexts[0]
