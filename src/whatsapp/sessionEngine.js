@@ -543,11 +543,10 @@ export class WhatsAppSessionEngine {
       if (!authorisedTask) return null;
       authorisedDestinationId = authorisedTask.route.destinationId;
     }
-    if (authorisedDestinationId) {
-      const authorisedDestination = getDestination(authorisedDestinationId);
-      if (!authorisedDestination) return null;
-      rawText = authorisedDestination.label;
-    }
+    if (authorisedDestinationId && !getDestination(authorisedDestinationId)) return null;
+    // Preserve the exact user message through active-journey classification and
+    // interruption checks. The authorised legacy routing path applies the
+    // destination label only after those checks have completed.
     const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, authorisedDestinationId);
     if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
     // These legacy scenario objects are demo render-shapes, not provider
