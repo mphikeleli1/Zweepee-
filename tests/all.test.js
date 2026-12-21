@@ -1186,7 +1186,7 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   const rep2 = aggregator.recordInterviewAttendance('cand_thabo_1', false);
   assert.equal(rep2.reputationScore, 50, '1 attended out of 2 total interviews = 50% score');
 
-  // 4. Session Engine CV Forwarding Intercept
+  // 4. Employer CV forwarding is disabled for every ordinary classified intent.
   const sessionEngine = new WhatsAppSessionEngine();
   setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27829998888', 'hi');
@@ -1195,9 +1195,16 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   setClassifiedAnswer(sessionEngine, 'Manager', 'user-onboarding');
   await sessionEngine.handleIncomingMessage('27829998888', 'Manager');
 
-  const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
-  assert.match(forwardResponse.text, /couldn’t safely understand|could not safely understand|not fully sure I understood/i);
-  assert.doesNotMatch(forwardResponse.text, /CV forwarded|sent to employer|keyword overlap indicator/i);
+  const forwardText = `Forward CV: ${rawCv}`;
+  for (const intent of ['SMALL_TALK_GREETING', 'OTHER', 'CV_REQUEST', 'JOB_SEEKING']) {
+    setClassifiedIntent(sessionEngine, intent, forwardText);
+    const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', forwardText);
+    assert.doesNotMatch(
+      forwardResponse.text,
+      /keyword overlap indicator|CV forwarded|sent to employer/i,
+      `${intent} must not activate employer CV forwarding`
+    );
+  }
 });
 
 test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-application mandate', async () => {
