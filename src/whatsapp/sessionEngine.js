@@ -5153,10 +5153,7 @@ export class WhatsAppSessionEngine {
       if (fexit && verifiedSelectionOwner !== 'rulebook-flow') {
         return { text: 'I could not verify that this cancellation belongs to the active Rule Book task. Your saved progress is unchanged.' };
       }
-      if (fexit && verifiedSelectionOwner !== 'rulebook-flow') {
-        return { text: 'I could not verify that this cancellation belongs to the active Rule Book task. Your saved progress is unchanged.' };
-      }
-      if (fexit || isGreeting || !frb) {
+      if (fexit || !frb) {
         session.flow = null;
         await this.saveSession(waId, session);
         if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
