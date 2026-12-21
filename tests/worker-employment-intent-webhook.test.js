@@ -1707,8 +1707,8 @@ test('business clarification answer "a quote" is owned and dispatches the valida
   });
   assert.equal(result.response.status, 200);
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
-  assert.equal(session.pendingBusinessOperationClarification, null);
-  assert.equal(session.orchestrationDispatch, null, 'one-shot dispatch must be consumed by the quote flow');
+  assert.ok(session.pendingBusinessOperationClarification == null, 'the answered business question must be cleared');
+  assert.ok(session.orchestrationDispatch == null, 'one-shot dispatch must be consumed by the quote flow');
   assert.equal(session.flow?.rb, 'QUOTE', 'the trusted recursive dispatch must start the quote journey');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
   assert.match(reply, /business name/i, 'the webhook must send the first quote-flow business-name question');
