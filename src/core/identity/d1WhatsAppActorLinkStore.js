@@ -144,35 +144,45 @@ export function createD1WhatsAppActorLinkStore(db) {
     },
 
     async resolveActorForInbound({ provider, messageId, processingToken, senderAddress, now } = {}) {
-      if (provider !== 'GREEN_API' || typeof messageId !== 'string' || !messageId.trim() ||
+      const supportedProvider = provider === 'GREEN_API' || provider === 'META_WEBHOOK';
+      const senderMatch = typeof senderAddress === 'string'
+        ? senderAddress.match(/^(\\d{7,15})(?:@c\\.us|@s\\.whatsapp\\.net)?$/)
+        : null;
+      if (!supportedProvider || typeof messageId !== 'string' || !messageId.trim() ||
           typeof processingToken !== 'string' || !processingToken.trim() ||
-          typeof senderAddress !== 'string' || !/^\d{7,15}(?:@c\.us)?$/.test(senderAddress) ||
-          !validTime(now)) return { ok: false, code: 'WHATSAPP_INBOUND_ACTOR_LOOKUP_INVALID' };
-      const digits = senderAddress.replace(/@c\.us$/, '');
+          !senderMatch || !validTime(now)) {
+        return { ok: false, code: 'WHATSAPP_INBOUND_ACTOR_LOOKUP_INVALID' };
+      }
+      const digits = senderMatch[1];
+      const acceptedSenderIds = [digits, digits + '@c.us', digits + '@s.whatsapp.net'];
       try {
         const event = await db.prepare(`SELECT actor_id, identity_verified
           FROM whatsapp_inbound_events
           WHERE provider=? AND message_id=? AND processing_token=?
             AND status='PROCESSING' LIMIT 1`)
           .bind(provider, messageId, processingToken).first();
-        if (!event || event.identity_verified !== 1 ||
-            ![digits, digits + '@c.us'].includes(event.actor_id)) {
+        if (!event || event.identity_verified !== 1 || !acceptedSenderIds.includes(event.actor_id)) {
           return { ok: false, code: 'WHATSAPP_INBOUND_IDENTITY_NOT_VERIFIED' };
         }
-        const linked = await db.prepare(`SELECT l.actor_id
-          FROM core_v2_whatsapp_actor_links l
-          JOIN whatsapp_inbound_events e
-            ON e.provider=l.provider AND e.message_id=l.inbound_message_id
-          WHERE l.provider=? AND l.status='ACTIVE'
-            AND e.status='COMPLETED' AND e.identity_verified=1
-            AND e.updated_at>=? AND e.actor_id IN (?, ?)
-          LIMIT 1`)
-          .bind(provider, Math.max(0, now - MAX_PROOF_AGE_MS), digits, digits + '@c.us').first();
+        // Explicit actor links are Green-API-only by schema. A signed Meta
+        // webhook can use the canonical phone actor but never inherits that link.
+        const linked = provider === 'GREEN_API'
+          ? await db.prepare(`SELECT l.actor_id
+              FROM core_v2_whatsapp_actor_links l
+              JOIN whatsapp_inbound_events e
+                ON e.provider=l.provider AND e.message_id=l.inbound_message_id
+              WHERE l.provider='GREEN_API' AND l.status='ACTIVE'
+                AND e.status='COMPLETED' AND e.identity_verified=1
+                AND e.updated_at>=? AND e.actor_id IN (?, ?, ?)
+              LIMIT 1`)
+            .bind(Math.max(0, now - MAX_PROOF_AGE_MS), ...acceptedSenderIds).first()
+          : null;
         return {
           ok: true,
           actorId: linked?.actor_id || digits,
           linked: !!linked?.actor_id,
-          canonicalPhoneActor: !linked?.actor_id
+          canonicalPhoneActor: !linked?.actor_id,
+          provider
         };
       } catch (_) {
         return { ok: false, code: 'WHATSAPP_INBOUND_ACTOR_LOOKUP_UNAVAILABLE', retrySafe: true };
