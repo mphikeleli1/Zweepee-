@@ -1733,6 +1733,41 @@ const worker = {
         }
 
 
+        const metaRequest = frontDoorInterpretation?.interpretation?.meta_request;
+        if (!buttonPayload && !locationObj && metaRequest === 'CAPABILITIES') {
+          await transportAdapter.sendMessage(sender, { text:
+            'I can help you get started with food and shopping, jobs and CVs, accommodation and travel, trades and home services, government-service guidance, legal and health referrals, and Google Workspace tasks. What would you like to do? Availability depends on the service and its connected provider.'
+          });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'read-only-capability-overview', status: 'UNCHANGED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (!buttonPayload && !locationObj && metaRequest === 'UNFINISHED_TASKS') {
+          const taskLabels = [...new Set(activeJourneyContexts.map(journey =>
+            String(journey?.journeyLabel || journey?.title || journey?.selector ||
+              journey?.vacancy || journey?.destination ||
+              ({ employment: 'Job-seeker interview/profile',
+                'restaurant-area-selection': 'Restaurant branch location',
+                'food-order-checkout': 'Food order checkout',
+                'google-workspace-draft': 'Google Workspace draft',
+                'google-email-draft': 'Google email draft',
+                'google-drive-management': 'Google Drive task',
+                'google-drive-browse': 'Google Drive browsing',
+                'google-drive-file-selection': 'Google Drive file selection',
+                'google-workspace-approval': 'Google Workspace approval',
+                'submission-approval': 'Pending submission approval' }[journey?.type] ||
+                String(journey?.type || 'Saved task').replace(/[-_]+/g, ' ')))
+              .trim()
+          ).filter(Boolean))];
+          const taskText = taskLabels.length
+            ? 'Your unfinished tasks I can currently identify are:\n' + taskLabels.map((label, index) => `${index + 1}. ${label}`).join('\n') + '\nNothing has been resumed or changed.'
+            : 'I cannot currently identify an unfinished task in your active session. Nothing has been changed.';
+          await transportAdapter.sendMessage(sender, { text: taskText });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'read-only-unfinished-task-summary', status: 'UNCHANGED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // A classifier clarification is a real response, not an empty route.
         // Return it before any journey handler can consume the message as an answer.
         // This preserves every active journey exactly as it was.
