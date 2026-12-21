@@ -62,6 +62,14 @@ The contract:
 
 Regression coverage includes KFC branch recovery, owner-confirmed checkout evidence, mixed-service blocked operations, branch conflicts, shared non-food address prompts and claim-token redaction. This is a typed read-only import contract, not a state migration or a live Core food adapter.
 
+## Transactional ownership-transfer primitive (not wired to Worker)
+
+`src/core/compatibility/legacyJourneyHandoverPlanner.js` recomputes each field's action against the canonical continuity policy. Unknown fields, duplicate classifications, empty checkpoints, manual-review fields and references without an explicit Core mapping are rejected. Only discard-and-revalidate actions can currently proceed automatically.
+
+`src/core/compatibility/d1LegacyJourneyHandoverStore.js` is an isolated D1 transfer primitive. It recomputes inventory from the exact source payload, requires a provider-verified sender and the current Worker inbound processing token, refuses to copy legacy checkpoint fields into the Core record, and batches Core journey insertion, legacy ownership fencing and Worker-event Core binding. Conditional-write guards deliberately throw inside the D1 batch so a missed condition rolls back the batch rather than leaving a partial transfer. The legacy food CAS writer and employment checkpoint/claim writers now refuse writes when `journey_owner` is `CORE`.
+
+This primitive is not called by `src/worker.js`; it does not yet convert active employment, commerce, Google, government or recovery journeys into their domain-specific Core adapters. The Worker still has legacy session/KV reads and orchestration paths. Therefore this work does not authorize or perform a live ownership transfer, and must not be treated as production-ready until tests run against D1 and the Worker has a single-owner route for Core-owned journeys.
+
 ## Separate durable records that must remain authoritative
 - Candidate identity/profile, CV documents, vacancies, application attempts, approved snapshots, application packs, application events, recruitment audit and candidate notifications remain in their existing employment tables.
 - Restaurant menus, restaurant orders, order items, payment/settlement evidence, refunds and courier booking state remain in their existing commerce tables.
