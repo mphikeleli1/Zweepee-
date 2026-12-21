@@ -1,3 +1,5 @@
+import { classifyLegacyContinuityField, LEGACY_CONTINUITY_POLICY_VERSION } from './legacyStateContinuityPolicy.js';
+
 /**
  * Read-only inventory of legacy conversational checkpoints.
  *
@@ -34,17 +36,28 @@ export async function inventoryLegacySnapshot(snapshot) {
     return { ok: false, code: 'LEGACY_SNAPSHOT_REQUIRED' };
   }
   const keys = Object.keys(snapshot.state).sort();
-  const groups = Object.entries(FIELD_OWNERS).map(([owner, fields]) => {
+  const groups = [];
+  for (const [owner, fields] of Object.entries(FIELD_OWNERS)) {
     const present = fields.filter((field) => Object.prototype.hasOwnProperty.call(snapshot.state, field));
-    return { owner, fields: present, fieldCount: present.length };
-  }).filter((group) => group.fieldCount > 0);
+    if (!present.length) continue;
+    const continuity = present.map((field) => classifyLegacyContinuityField(owner, field));
+    if (continuity.some((item) => !item.ok)) {
+      return { ok: false, code: 'LEGACY_CONTINUITY_POLICY_INCOMPLETE', owner };
+    }
+    groups.push({
+      owner,
+      fields: present,
+      fieldCount: present.length,
+      continuity: continuity.map((item) => ({ field: item.field, action: item.action }))
+    });
+  }
   const unknownFields = keys.filter((field) => !OWNER_BY_FIELD.has(field));
   return {
     ok: true,
     source: snapshot.source,
     actorId: snapshot.actorId,
     sourceVersion: snapshot.sourceVersion,
-    sourceHash: typeof snapshot.sourcePayload === 'string' ? await sha256(snapshot.sourcePayload) : null,
+    sourceHash: typeof snapshot.sourcePayload === 'string' ? await sha256(snapshot.sourcePayload) : null,\n    continuityPolicyVersion: LEGACY_CONTINUITY_POLICY_VERSION,
     totalFields: keys.length,
     groups,
     unknownFields,
