@@ -52,6 +52,10 @@ export function planLegacyJourneyHandover(inventory) {
     }
   }
 
+  if (actions.length === 0) {
+    return { ok: false, code: 'LEGACY_HANDOVER_NO_TRANSFERABLE_STATE' };
+  }
+
   const review = actions.filter((item) => !AUTOMATIC.has(item.action));
   if (review.length) {
     return {
