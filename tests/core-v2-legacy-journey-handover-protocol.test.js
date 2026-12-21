@@ -36,6 +36,16 @@ test('handover readiness requires matching identity, snapshot, Core journey and 
   assert.equal(result.commitRequired, true);
 });
 
+
+test('a provider-authenticated Meta WhatsApp identity can satisfy the identity proof gate', () => {
+  const input = base();
+  input.identity.provider = 'META_WEBHOOK';
+  const result = assessLegacyJourneyHandoverReadiness(input);
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'HANDOVER_READY_FOR_ATOMIC_COMMIT');
+  assert.equal(result.sideEffectsPerformed, false);
+});
+
 test('changed legacy snapshot blocks handover', () => {
   const input = base();
   input.sourceSnapshot.sourceHash = 'b'.repeat(64);
