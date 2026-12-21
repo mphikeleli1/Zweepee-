@@ -76,6 +76,13 @@ function validateJourney(journey, activeJourney, tasks, message) {
         typeof journey.answer.value !== 'boolean') {
       return failure('INVALID_ACTIVE_ANSWER_VALUE');
     }
+    // Choice/control answers must be the user's exact whole-message selection.
+    // A model may identify ownership, but it cannot silently change "2" into "1"
+    // or convert an unrelated message into an approval/selection.
+    if (['choice', 'control'].includes(owner.answerContract?.type) &&
+        String(journey.answer.value).trim().toLowerCase() !== message.trim().toLowerCase()) {
+      return failure('ACTIVE_ANSWER_NOT_EXACT_USER_SELECTION');
+    }
     if (owner.answerSchema && typeof owner.answerSchema.validate === 'function') {
       let valid = false;
       try { valid = owner.answerSchema.validate(journey.answer.value) === true; } catch (_) {}
