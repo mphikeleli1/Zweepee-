@@ -115,6 +115,14 @@ export function shouldUseGreetingCapabilityReply(interpretation, sessionSnapshot
   return hasGreeting && !hasOtherActionableTask;
 }
 
+export function buildGreetingCapabilityReply(interpretation, sessionSnapshot, currentSession, journeyContexts = []) {
+  if (!shouldUseGreetingCapabilityReply(interpretation, sessionSnapshot, currentSession)) return null;
+  const hasOpenJourney = hasInterruptibleSessionJourney(sessionSnapshot) ||
+    (Array.isArray(journeyContexts) && journeyContexts.length > 0);
+  return 'Hi! I’m mrAI. I can help you explore food and shopping, find work and prepare CVs, navigate government and education services, find local providers and tradespeople, get travel and accommodation guidance, and use connected Google services. Some services provide guidance or preparation only; I’ll tell you when a live provider is unavailable.' +
+    (hasOpenJourney ? '\n\nYour current task remains open. I have not advanced, paused, cleared or changed your saved information.' : '');
+}
+
 function hasActiveJourneyField(session, field) {
   if (!Object.prototype.hasOwnProperty.call(session || {}, field)) return false;
   const value = session[field];
@@ -2750,12 +2758,11 @@ export class WhatsAppSessionEngine {
     const hasHelpRequest = activeJourneyResponse.is_help_request === true;
     const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
       (gateInterpretation?.interpretation?.tasks || []).length === 0;
-    if (!buttonPayload && !isApprovalControl && gateInterpretation?.ok &&
-        shouldUseGreetingCapabilityReply(gateInterpretation.interpretation, classifierSessionSnapshot, gateSession)) {
-      const hasOpenJourney = hasAnyActiveJourney ||
-        (Array.isArray(classifierJourneyContexts) && classifierJourneyContexts.length > 0);
-      return { text: 'Hi! I’m mrAI. I can help you explore food and shopping, find work and prepare CVs, navigate government and education services, find local providers and tradespeople, get travel and accommodation guidance, and use connected Google services. Some services provide guidance or preparation only; I’ll tell you when a live provider is unavailable.' +
-        (hasOpenJourney ? '\\n\\nYour current task remains open. I have not advanced, paused, cleared or changed your saved information.' : '') };
+    const greetingCapabilityReply = gateInterpretation?.ok
+      ? buildGreetingCapabilityReply(gateInterpretation.interpretation, classifierSessionSnapshot, gateSession, classifierJourneyContexts)
+      : null;
+    if (!buttonPayload && !isApprovalControl && greetingCapabilityReply) {
+      return { text: greetingCapabilityReply };
     }
     if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
         !isGroundedNewTask && !isAnswerToCurrentStep) {
