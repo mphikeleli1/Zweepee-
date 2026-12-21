@@ -1442,6 +1442,21 @@ const worker = {
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
         const activeJourneyContexts = [];
+        if (s.onboardingStep && s.onboardingStep !== 'ONBOARDING_COMPLETED') {
+          const onboardingQuestions = {
+            ONBOARDING_AWAITING_NAME: 'What name should mrAI use for the user profile?',
+            ONBOARDING_AWAITING_LOCATION: 'What suburb and city should be saved as the user profile location? A WhatsApp location pin is also accepted.',
+            ONBOARDING_OPTIONAL_PREFS: 'Share optional profile preferences, or explicitly skip.',
+            ONBOARDING_AWAITING_PREF_TEXT: 'Share optional profile preferences, or explicitly skip.'
+          };
+          activeJourneyContexts.push({
+            type: 'user-onboarding',
+            journeyLabel: 'mrAI profile setup',
+            currentQuestion: onboardingQuestions[s.onboardingStep] || 'Complete the current mrAI profile-setup question.',
+            answerContract: { type: 'free_text' },
+            step: s.onboardingStep
+          });
+        }
         if (Array.isArray(s.lastOptions) && s.lastOptions.length) {
           const count = Math.min(s.lastOptions.length, 9);
           activeJourneyContexts.push({
