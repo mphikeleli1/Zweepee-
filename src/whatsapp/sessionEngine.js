@@ -6580,10 +6580,10 @@ export class WhatsAppSessionEngine {
     }
 
     // AI-assisted fallback: only when nothing deterministic matched. Never replaces a normal answer.
-    if (typeof this.aiInterpreter === 'function' && !buttonPayload && String(text).trim().length > 2) {
+    if (!buttonPayload && String(text).trim().length > 2) {
       try {
         const cached = this._lastAiInterpretation?.text === text ? this._lastAiInterpretation.result : null;
-        const ai = cached || await this.aiInterpreter(text);
+        const ai = gateInterpretation?.ok ? gateInterpretation : cached;
         this._lastAiInterpretation = null;
         if (ai && ai.ok) {
           // A single grounded request must reach its real deterministic handler too.
