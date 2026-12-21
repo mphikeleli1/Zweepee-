@@ -33,6 +33,40 @@ export function createWorkerInboundEventBinding(db) {
   }
 
   return Object.freeze({
+    async claim({
+      provider, eventId, actorId, messageHash, workerClaimToken,
+      message, payload = null, eventTimestamp, now = Date.now()
+    } = {}) {
+      if (typeof eventId !== 'string' || eventId.length > 256 ||
+          typeof message !== 'string' || message.length > 20000 ||
+          !Number.isSafeInteger(eventTimestamp) || eventTimestamp < 0) {
+        return fail('INVALID_WORKER_CORE_EVENT_CLAIM');
+      }
+      const bound = await this.bindCoreIdentity({
+        provider, messageId: eventId, actorId, messageHash, workerClaimToken, now
+      });
+      return bound.ok
+        ? { ok: true, claimed: true, token: workerClaimToken }
+        : fail(bound.code || 'WORKER_CORE_EVENT_BINDING_REJECTED');
+    },
+
+    async complete({
+      provider, eventId, actorId, messageHash, token, result, now = Date.now()
+    } = {}) {
+      return this.recordCoreResult({
+        provider, messageId: eventId, actorId, messageHash,
+        workerClaimToken: token, result, now
+      });
+    },
+
+    async markRecoveryRequired({
+      provider, eventId, actorId, messageHash, token, result, now = Date.now()
+    } = {}) {
+      return this.recordCoreResult({
+        provider, messageId: eventId, actorId, messageHash,
+        workerClaimToken: token, result: { recoveryRequired: true, result }, now
+      });
+    },
     async bindCoreIdentity({
       provider, messageId, actorId, messageHash, workerClaimToken, now = Date.now()
     } = {}) {
