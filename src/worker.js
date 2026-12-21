@@ -1743,8 +1743,21 @@ const worker = {
               ? 'I can help with that. Could you clarify: ' + incompleteFrontDoorTask.missing.slice(0, 3).join(', ') + '?'
               : ''))
           : '';
-        if (!buttonPayload && !locationObj && frontDoorClarification &&
-            frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
+        const activeJourneyAnswer = frontDoorInterpretation?.interpretation?.active_journey_response || {};
+        const answerOwnerMatches = activeJourneyContexts.filter(journey =>
+          journey?.type && journey.type === activeJourneyAnswer.journey_type
+        );
+        const answerOwner = answerOwnerMatches.length === 1 ? answerOwnerMatches[0] : null;
+        const compactQuestion = value => String(value || '').toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
+        const pendingQuestionMatches = !!answerOwner?.currentQuestion &&
+          compactQuestion(activeJourneyAnswer.current_question) === compactQuestion(answerOwner.currentQuestion);
+        const verifiedJourneyAnswer = activeJourneyAnswer.is_answer === true &&
+          !!answerOwner &&
+          (answerOwner.answerContract?.type === 'free_text'
+            ? pendingQuestionMatches
+            : activeJourneyContexts.length === 1 ||
+              (['choice', 'control'].includes(answerOwner.answerContract?.type) && !!activeJourneyAnswer.journey_type));
+        if (!buttonPayload && !locationObj && frontDoorClarification && !verifiedJourneyAnswer) {
           await transportAdapter.sendMessage(sender, { text: frontDoorClarification });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'intent-clarification', status: 'CLARIFICATION_REQUIRED'
