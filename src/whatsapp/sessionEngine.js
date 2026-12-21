@@ -550,6 +550,12 @@ export class WhatsAppSessionEngine {
       typeof task.evidence === 'string' && task.evidence.trim()
     );
     const hasMatchingClassification = this._lastAiInterpretation?.text === incoming;
+    const journeyResponse = cachedJourneyIntent?.active_journey_response || {};
+    const ownsJourneyAnswer = journeyResponse.is_answer === true &&
+      journeyResponse.journey_type === 'rulebook-preparation' &&
+      String(journeyResponse.answer_value || '').trim().toLowerCase() === incoming.toLowerCase();
+    const ownsJourneyHelp = journeyResponse.is_help_request === true &&
+      journeyResponse.journey_type === 'rulebook-preparation';
     const ambiguousJourneyMessage = !!cachedJourneyIntent &&
       !cachedJourneyIntent.active_journey_response?.is_answer &&
       !cachedJourneyIntent.active_journey_response?.is_help_request &&
