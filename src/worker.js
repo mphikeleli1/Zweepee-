@@ -1748,7 +1748,7 @@ const worker = {
           journey?.type && journey.type === activeJourneyAnswer.journey_type
         );
         const answerOwner = answerOwnerMatches.length === 1 ? answerOwnerMatches[0] : null;
-        const compactQuestion = value => String(value || '').toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
+        const compactQuestion = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
         const pendingQuestionMatches = !!answerOwner?.currentQuestion &&
           compactQuestion(activeJourneyAnswer.current_question) === compactQuestion(answerOwner.currentQuestion);
         const verifiedJourneyAnswer = activeJourneyAnswer.is_answer === true &&
