@@ -1531,6 +1531,7 @@ const worker = {
           activeJourneyContexts.push({
             type: 'food-order-checkout',
             currentQuestion: `The food order is currently at checkout step ${String(s.step || 'unknown')}. Determine whether the latest message answers that step or starts a separate request; do not alter the saved basket or payment state for a separate request.`,
+            answerContract: { type: 'free_text' },
             step: s.step || null,
             itemCount: Array.isArray(s.cart) ? s.cart.length : 0,
             transactionPending: !!s.transactionId
