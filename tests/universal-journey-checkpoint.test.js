@@ -4,6 +4,7 @@ import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 
 function journeyDb() {
   let stateJson = null;
+  let owner = 'LEGACY';
   return {
     prepare(sql) {
       return {
@@ -11,8 +12,9 @@ function journeyDb() {
           return {
             async run() {
               if (sql.includes('INSERT INTO mrai_journey_state')) {
+                if (owner !== 'LEGACY') return { success: true, meta: { changes: 0 } };
                 stateJson = args[1];
-                return { success: true };
+                return { success: true, meta: { changes: 1 } };
               }
               throw new Error('Unexpected SQL: ' + sql);
             },
@@ -26,6 +28,8 @@ function journeyDb() {
         }
       };
     }
+  ,
+    setOwner(value) { owner = value; }
   };
 }
 
@@ -90,4 +94,16 @@ test('universal journey checkpoint clears stale checkout data after a basket is 
   assert.equal(restored.state.transactionId, null);
   assert.equal(restored.state.step, null);
   assert.equal(restored.state.parkedSessionJourneys[0].fields.transactionId, 'old-transaction');
+});
+
+
+test('legacy checkpoint writes stop after Core owns the journey', async () => {
+  const db = journeyDb();
+  const engine = new EmploymentJourneyEngine(db);
+  db.setOwner('CORE');
+  const saved = await engine.saveUniversalJourneyState('27820000002', {
+    cart: [{ id: 'must-not-overwrite' }]
+  });
+  assert.equal(saved.success, false);
+  assert.equal(saved.status, 'OWNERSHIP_TRANSFERRED');
 });
