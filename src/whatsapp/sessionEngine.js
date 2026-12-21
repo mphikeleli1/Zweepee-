@@ -4059,6 +4059,25 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
     }
+    // A pending restaurant-area question may only consume a reply when the
+    // current message has not independently classified as another service request.
+    // Reuse the worker's single front-door interpretation; do not run a second model.
+    if (!buttonPayload && session.pendingPublicRestaurantBrand) {
+      const currentAi = this._lastAiInterpretation?.text === String(text)
+        ? this._lastAiInterpretation.result
+        : null;
+      const currentTasks = currentAi?.ok
+        ? buildOrchestrationTasks(currentAi.interpretation)
+        : [];
+      const unrelatedTask = currentTasks.some(task =>
+        task.intent !== 'FOOD_GROCERY_ORDER'
+      );
+      if (unrelatedTask) {
+        delete session.pendingPublicRestaurantBrand;
+        await this.saveSession(waId, session);
+      }
+    }
+
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
     const orchestrationDispatch = session.orchestrationDispatch || null;
@@ -4098,25 +4117,6 @@ export class WhatsAppSessionEngine {
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
-
-    // A pending restaurant-area question may only consume a reply when the
-    // current message has not independently classified as another service request.
-    // Reuse the worker's single front-door interpretation; do not run a second model.
-    if (!buttonPayload && session.pendingPublicRestaurantBrand) {
-      const currentAi = this._lastAiInterpretation?.text === String(text)
-        ? this._lastAiInterpretation.result
-        : null;
-      const currentTasks = currentAi?.ok
-        ? buildOrchestrationTasks(currentAi.interpretation)
-        : [];
-      const unrelatedTask = currentTasks.some(task =>
-        task.intent !== 'FOOD_GROCERY_ORDER'
-      );
-      if (unrelatedTask) {
-        delete session.pendingPublicRestaurantBrand;
-        await this.saveSession(waId, session);
-      }
-    }
 
     // Public restaurant click-and-collect is executable only after a grounded
     // FOOD_GROCERY_ORDER classification from the universal intent gate.
@@ -4269,7 +4269,18 @@ export class WhatsAppSessionEngine {
         dispatch: singleFrontDoorTask.route.dispatch, destinationId: singleFrontDoorTask.route.destinationId || null
       };
       await this.saveSession(waId, session);
-      return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH);
+      try {
+        return await this.handleIncomingMessage(waId, text, buttonPayload, locationObj, TRUSTED_INTERNAL_ORCHESTRATION_DISPATCH);
+      } finally {
+        // If recursion exits before the one-shot consumer runs (or throws), clear
+        // only this dispatch instance so it cannot be replayed on a later message.
+        const latestSession = await this.getSession(waId);
+        if (latestSession.orchestrationDispatch?.taskId === singleFrontDoorTask.id &&
+            latestSession.orchestrationDispatch?.dispatch === singleFrontDoorTask.route.dispatch) {
+          delete latestSession.orchestrationDispatch;
+          await this.saveSession(waId, latestSession);
+        }
+      }
     }
     if (!buttonPayload && session.pendingPublicBranchSelection) {
       const pending = session.pendingPublicBranchSelection;
