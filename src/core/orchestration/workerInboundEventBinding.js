@@ -135,7 +135,7 @@ export function createWorkerInboundEventBinding(db) {
         UPDATE whatsapp_inbound_events
         SET core_result_json = ?, core_updated_at = ?
         WHERE provider = ? AND message_id = ? AND status = 'PROCESSING'
-          AND processing_token = ? AND actor_id = ? AND core_message_hash = ?
+          AND processing_token = ? AND core_actor_id = ? AND core_message_hash = ?
       `).bind(
         encoded, now, provider, messageId, workerClaimToken, actorId, messageHash
       ).run();
