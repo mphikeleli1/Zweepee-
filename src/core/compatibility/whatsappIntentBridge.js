@@ -86,6 +86,7 @@ function canonicalOperation(intent, field, rawValue) {
   }
   if (intent === 'JOB_SEEKING' && exact(['continue', 'resume', 'carry on', 'continue interview', 'resume interview', 'continue work history', 'resume work history'])) return 'RESUME_WORK_HISTORY';
   if (intent === 'CV_REQUEST') {
+    if (exact(['have', 'still have', 'check', 'check saved', 'is it saved', 'still have my cv', 'do you still have my cv'])) return 'CHECK_SAVED';
     if (exact(['create', 'make', 'draft', 'create draft', 'make a draft'])) return 'CREATE_DRAFT';
     if (exact(['regenerate', 'rebuild', 'new draft', 'regenerate draft'])) return 'REGENERATE_DRAFT';
     if (exact(['send', 'resend', 'deliver', 'send approved'])) return 'SEND_APPROVED';
