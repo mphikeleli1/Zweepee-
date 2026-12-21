@@ -703,21 +703,9 @@ export class WhatsAppSessionEngine {
             defaultCartFallback: 'N'
         };
       }
-      const destinationPrompt = guide?.prompt || (destination.id === 'HOME_AFFAIRS'
-        ? (/visa|immigration|permit/i.test(complaint)
-          ? 'Which visa or permit do you need, what is your current country of residence, and when does your current status expire (if applicable)? Please do not send passport numbers or copies yet.'
-          : /birth|paternity|amendment/i.test(complaint)
-            ? 'Is this a correction to a birth record, late registration, or a parent-detail change? Which province are you in, and what documents do you already have? Do not send ID or certificate numbers here.'
-            : /death|deceased|estate/i.test(complaint)
-              ? 'Has the death already been registered, and do you have a death-notification document? Which province will handle the matter? Do not send identity or account numbers.'
-              : 'Is this for a passport, smart ID, birth certificate, death registration, or another DHA service? Which town or province are you in?')
-        : destination.id === 'ACCOMMODATION'
-          ? (/landlord|tenant|deposit|geyser|eviction|rental housing|repair/i.test(complaint)
-            ? 'For a housing dispute: which province and municipality is the property in, what happened, when did it happen, and what outcome do you want? Keep copies of the lease, messages, payment proof and dated photos. Please do not send bank or ID numbers.'
-            : 'Are you looking for a place to stay, or do you need help with a rental/landlord dispute? If you need a place, tell me the area, dates, number of guests and your budget. I cannot check live availability yet.')
-          : destination.id === 'ACCOMMODATION_BOOKING'
-            ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. Live property availability and booking are not connected yet, so I will not invent prices or confirm a room.'
-            : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official provider.');
+      const destinationPrompt = guide?.prompt ||
+        'Tell me which service or outcome you need and the town or province involved. I will identify the preparation steps and clearly flag anything that needs an official provider.';
+
       return {
         ruleBooksLoaded: [destination.id],
         destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
