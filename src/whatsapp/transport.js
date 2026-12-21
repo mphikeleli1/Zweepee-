@@ -115,7 +115,7 @@ export class WhatsAppTransportAdapter {
     const duration = Math.max(1000, Math.min(20000, Math.round(Number(typingTime) || 20000)));
     const baseUrl = String(apiUrl).replace(/\/+$/, '');
     const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendTyping/${encodeURIComponent(token)}`;
-    const response = await this.fetchImpl(url, {
+    const response = await this.fetchWithDeadline(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chatId: toChatId(toPhoneNumber), typingTime: duration })
