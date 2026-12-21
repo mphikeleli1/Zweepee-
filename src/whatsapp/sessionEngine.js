@@ -5577,9 +5577,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'action_sell') {
-        session.step = 'AWAITING_P2P_LISTING_DETAILS';
-        await this.saveSession(waId, session);
-        return { text: `🏷️ *Sell an Item*\n\nReply with what you are selling, your price, and category (e.g. *iPhone 15, R12000, Electronics*).` };
+        return { text: '🏷️ *Sell an Item*\n\nDescribe the item you want to sell, including its condition and your asking price. I will first check which verified selling steps are available. Nothing will be listed or published from this button.' };
       }
 
       if (buttonPayload.startsWith('tap_approve_')) {
