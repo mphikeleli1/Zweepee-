@@ -15,7 +15,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   TRADES_HIRE: ['service', 'trade', 'location', 'budget'],
   LEGAL_HELP: ['destination', 'matter', 'location'],
   HEALTH_REFERRAL: ['destination', 'specialty', 'location', 'urgency'],
-  TRAVEL_BOOKING: ['origin', 'destination', 'date', 'time', 'traveller_count'],
+  TRAVEL_BOOKING: ['origin', 'destination', 'date', 'time', 'traveller_count', 'accommodation_type', 'location', 'budget', 'check_in', 'check_out'],
   MOVING_TRANSPORT: ['origin', 'destination', 'date', 'time', 'load_description'],
   SELL_ITEM: ['item', 'condition', 'price', 'location'],
   BUY_USED_ITEM: ['item', 'condition', 'budget', 'location'],
