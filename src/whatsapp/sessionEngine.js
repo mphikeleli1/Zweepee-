@@ -5106,8 +5106,6 @@ export class WhatsAppSessionEngine {
       session.flow = pf; await this.saveSession(waId, session);
       return { text: reask(prb, pf) };
     }
-    // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
-    if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const flowIntent = this._lastAiInterpretation?.text === String(text) && this._lastAiInterpretation.result?.ok
@@ -6370,18 +6368,8 @@ export class WhatsAppSessionEngine {
     }
 
     if (intentMode === INTENT_MODES.A2A_SELL) {
-      session.step = 'AWAITING_P2P_LISTING_DETAILS';
-      await this.saveSession(waId, session);
-
-      const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
-      if (!velocityCheck.allowed) {
-        return { text: velocityCheck.message };
-      }
-
       return {
-        text: `🏷️ *Create Listing*\n\n` +
-          `What item are you selling? Please reply with:\n` +
-          `Item Name, Price in Rand, and Category (e.g. *iPhone 15, R12000, Electronics*).`
+        text: 'I understand that you want to sell an item. The verified seller-listing workflow is not available yet, so I cannot publish or create a listing. Nothing has been created or shared.'
       };
     }
 
