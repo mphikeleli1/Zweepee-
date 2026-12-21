@@ -468,6 +468,7 @@ export async function coordinateInboundMessage(input = {}) {
     payload = null,
     eventTimestamp,
     validatedInterpretation = null,
+    workerClaimToken = null,
     now = () => Date.now()
   } = input;
   if (typeof actorId !== 'string' || !actorId.trim() ||
@@ -487,6 +488,7 @@ export async function coordinateInboundMessage(input = {}) {
   const claimed = await eventStore.claim({
     provider, eventId, actorId, messageHash, message, payload,
     eventTimestamp,
+    workerClaimToken,
     now: now()
   });
   if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
