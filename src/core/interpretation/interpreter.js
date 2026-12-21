@@ -295,6 +295,32 @@ async function runWithDeadline(promise, timeoutMs) {
   }
 }
 
+function normalizeActiveJourneyDisposition(parsed, context = {}) {
+  if (!context.activeJourney || !parsed || typeof parsed !== 'object' ||
+      !parsed.journey || typeof parsed.journey !== 'object') return parsed;
+
+  // NONE is only valid when there is no active journey. Never infer a task or
+  // an answer here: grounded tasks become NEW_REQUEST; an empty interpretation
+  // becomes UNCLEAR so the coordinator asks for clarification without acting.
+  const journey = parsed.journey;
+  if (journey.disposition !== 'NONE' || !Array.isArray(parsed.tasks)) return parsed;
+
+  // NONE cannot describe a message received during an active journey.
+  // If the model also emitted answer/ownership fields, discard the entire
+  // interpretation as UNCLEAR. Otherwise preserve independently grounded
+  // tasks as NEW_REQUEST (still subject to normal validation and consensus).
+  const hasJourneyPayload = journey.answer != null ||
+    journey.journeyId != null || journey.questionId != null ||
+    journey.stateVersion != null;
+  if (hasJourneyPayload) {
+    return { ...parsed, tasks: [], journey: { disposition: 'UNCLEAR' } };
+  }
+  return {
+    ...parsed,
+    journey: { disposition: parsed.tasks.length > 0 ? 'NEW_REQUEST' : 'UNCLEAR' }
+  };
+}
+
 function validationOptions(context, overrides = {}) {
   return {
     activeJourney: context.activeJourney ? {
