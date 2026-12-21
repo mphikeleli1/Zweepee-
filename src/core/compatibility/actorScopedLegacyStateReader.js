@@ -37,7 +37,7 @@ export function createActorScopedLegacyStateReader({
       }
 
       if (!identity?.ok || identity.actorId !== actorId ||
-          identity.provider !== 'GREEN_API' ||
+          !['GREEN_API', 'META_WEBHOOK'].includes(identity.provider) ||
           identity.channel !== 'WHATSAPP' ||
           identity.verified !== true || identity.active !== true ||
           typeof identity.identityVersion !== 'string' ||
