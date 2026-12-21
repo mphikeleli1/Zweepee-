@@ -2,17 +2,6 @@ import { CORE_INTENTS, INTERPRETATION_SCHEMA_VERSION } from './schema.js';
 import { validateInterpretationEnvelope } from './validator.js';
 import { ENTITY_SCHEMAS, CONFIDENCE_THRESHOLDS } from './entitySchemas.js';
 
-const STRUCTURED_OUTPUT_MODELS = Object.freeze([
-  '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
-]);
-
-// These Workers AI model IDs are retired. Ignore them even when AI_MODEL
-// still points at an older deployment setting.
-const RETIRED_MODELS = new Set([
-  '@cf/meta/llama-3.1-8b-instruct',
-  '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'
-]);
-
 // Native Workers AI expects a bare JSON Schema in response_format.json_schema.
 const CORE_INTERPRETATION_JSON_SCHEMA = Object.freeze({
   type: 'object',
@@ -358,9 +347,7 @@ export async function interpretInboundMessage(env, message, context = {}, option
         messages,
         max_tokens: 900,
         temperature: 0,
-        ...(STRUCTURED_OUTPUT_MODELS.includes(configured)
-          ? { response_format: { type: 'json_schema', json_schema: CORE_INTERPRETATION_JSON_SCHEMA } }
-          : {})
+
       }),
       modelBudgetMs
     );
