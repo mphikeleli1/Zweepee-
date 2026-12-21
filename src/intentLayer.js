@@ -36,9 +36,18 @@ export function parseTaskSelectionCommand(value) {
   return match ? Number(match[1]) : null;
 }
 
-export function resolveGroundedJourneyOwner(userText, requestedType, activeJourneys = []) {
-  if (!Array.isArray(activeJourneys) || activeJourneys.length !== 1) {
-    if (!Array.isArray(activeJourneys) || activeJourneys.length < 2) return '';
+export function resolveGroundedJourneyOwner(userText, requestedType, activeJourneys = [], matchedQuestion = '') {
+  if (!Array.isArray(activeJourneys) || activeJourneys.length === 0) return '';
+  if (activeJourneys.length === 1) {
+    const journey = activeJourneys[0];
+    if (journey?.type !== requestedType && requestedType) return '';
+    if (journey?.answerContract?.type === 'free_text') {
+      const pendingQuestion = compact(journey.currentQuestion);
+      return pendingQuestion && pendingQuestion === compact(matchedQuestion) ? journey.type : '';
+    }
+    return journey?.type || '';
+  }
+  {
     const message = compact(userText);
     // An exact control/choice value is grounded to the one journey whose
     // explicit answer contract accepts it. This lets “Retry” resume one saved
@@ -59,17 +68,18 @@ export function resolveGroundedJourneyOwner(userText, requestedType, activeJourn
       return contractMatches[0]?.type === requestedType ? contractMatches[0].type : '';
     }
     if (contractMatches.length > 1) return '';
-    // A single explicitly declared free-text clarification (for example,
-    // "Which suburb and city should I check?") can own a plain-language answer
-    // even while unrelated journeys are parked. The model must still identify
-    // that exact journey type and mark the whole message as its answer.
+    // Free-text answers may only be assigned when the model echoes the
+    // exact pending question supplied for that owning journey. This prevents
+    // a parked interview from being mistaken for a location answer (or vice versa).
     const freeTextMatches = activeJourneys.filter(journey =>
-      journey?.answerContract?.type === 'free_text'
+      journey?.answerContract?.type === 'free_text' &&
+      compact(journey.currentQuestion) &&
+      compact(journey.currentQuestion) === compact(matchedQuestion)
     );
-    if (freeTextMatches.length === 1 &&
-        freeTextMatches[0]?.type === requestedType) {
+    if (freeTextMatches.length === 1 && freeTextMatches[0]?.type === requestedType) {
       return freeTextMatches[0].type;
     }
+    if (activeJourneys.some(journey => journey?.answerContract?.type === 'free_text')) return '';
     const match = activeJourneys.find(journey => {
       const identifiers = [
         journey?.type, journey?.applicationRef, journey?.reference, journey?.taskId,
@@ -79,8 +89,6 @@ export function resolveGroundedJourneyOwner(userText, requestedType, activeJourn
     });
     return match && match.type === requestedType ? match.type : '';
   }
-  return activeJourneys[0]?.type === requestedType || !requestedType
-    ? activeJourneys[0]?.type || '' : '';
 }
 
 export function buildMessages(userText, context = null) {
@@ -98,9 +106,9 @@ export function buildMessages(userText, context = null) {
 
     'Words ending like "-ni", "esi-", "e-" in Zulu often mean "at/in" a place (esibhedlela = at the hospital): that is a place, not a person.',
     'Reply with JSON only, no other text, in exactly this shape:',
-    '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"is_help_request":false,"evidence":"","answer_value":"","journey_type":null},"clarifying_question":null}',
+    '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"is_help_request":false,"evidence":"","answer_value":"","journey_type":null,"current_question":null},"clarifying_question":null}',
     'When an active journey is supplied in context, recognise natural-language requests for help, explanation, examples, simpler wording, or answer guidance even when the user does not use a fixed phrase. For a help request, set active_journey_response.is_help_request=true, copy the entire message into evidence, set is_answer=false, and return tasks=[] unless the message also contains a separate request. Do not treat the help request as an answer and do not advance the journey. The application will repeat or explain the current question using its deterministic question guidance.\nWhen an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
-    'When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
+    'When the active journey response is_answer=true, copy the exact current_question string from the selected journey context into active_journey_response.current_question. Do not paraphrase it. If you cannot identify the exact pending question and its owning journey, is_answer MUST be false. When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
     'Do not force typos, phonetic spellings, slang, abbreviations or short commands into an active interview answer. Infer intent from the whole conversational context, not a fixed vocabulary. If a likely meaning is not sufficiently certain, do not guess or execute: set clarifying_question to one short question that presents the most plausible interpretation and lets the user correct it. If the message may be a separate request during an active journey, it is not an answer; preserve the journey and ask for clarification rather than advancing it. Never treat an unfamiliar term as proof of a particular brand, product or service. A short imperative request remains a request even when its object is unfamiliar, misspelled, phonetic or absent from your vocabulary. Do not label it an interview answer merely because it is short or because the active question expects a free-text response. Use the verb, sentence structure and surrounding context to infer the requested outcome; preserve the unfamiliar object exactly as written. For example, a message shaped like get me [unfamiliar place or brand] is a likely request to obtain something from that named place, not a work-history answer. If the category or intended entity cannot be identified confidently, set is_answer=false and ask one concise clarification question; do not silently map the unfamiliar spelling to a known brand, execute a catalogue lookup as if confirmed, or discard the request. Apply this rule both with and without active journey context.',
     `Active journey context (complete; do not omit later entries): ${context?.activeJourneys?.length ? JSON.stringify(context.activeJourneys) : context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'If more than one unfinished journey is listed, an answer may advance one only when the user clearly identifies which listed journey they are answering. In that case set active_journey_response.journey_type to the exact matching type value from the supplied context. Never invent or paraphrase the type. If the user does not clearly identify one journey, set is_answer=false, leave journey_type empty, and ask which saved task they mean. Never silently choose the first journey.',
@@ -259,19 +267,22 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     ? context.activeJourneys.map(journey => str(journey?.type, 80)).filter(Boolean)
     : (context?.activeJourney?.type ? [str(context.activeJourney.type, 80)] : []);
   const requestedJourneyType = str(parsed?.active_journey_response?.journey_type, 80);
-  // A model-selected enum is not evidence that the user selected that journey.
-  // With concurrent journeys, require an identifier present in the user's own text.
+  const matchedQuestion = str(parsed?.active_journey_response?.current_question, 500);
+  // A free-text answer must identify both its owner and the exact pending
+  // question from that owner's current journey context.
   const journeyType = resolveGroundedJourneyOwner(
     userText, requestedJourneyType, Array.isArray(context?.activeJourneys)
       ? context.activeJourneys
-      : context?.activeJourney ? [context.activeJourney] : []
+      : context?.activeJourney ? [context.activeJourney] : [],
+    matchedQuestion
   );
   const hasJourneyOwnerContext = activeJourneyTypes.length === 0 || !!journeyType;
   const journeyResponse = parsed.active_journey_response && typeof parsed.active_journey_response === 'object'
     ? { is_answer: parsed.active_journey_response.is_answer === true && hasJourneyOwnerContext,
         is_help_request: parsed.active_journey_response.is_help_request === true && hasJourneyOwnerContext,
         evidence: str(parsed.active_journey_response.evidence, 200),
-        journey_type: journeyType }
+        journey_type: journeyType,
+        current_question: matchedQuestion }
     : { is_answer: false, is_help_request: false, evidence: '', journey_type: '' };
   if (userText !== undefined && (!journeyResponse.evidence || compact(userText) !== compact(journeyResponse.evidence))) {
     journeyResponse.is_answer = false;
