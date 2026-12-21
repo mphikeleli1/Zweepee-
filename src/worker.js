@@ -1796,13 +1796,6 @@ const worker = {
             step: s.businessStep
           });
         }
-        if (s.step === 'AWAITING_PROACTIVE_CLARIFICATION') activeJourneyContexts.push({
-          type: 'proactive-product-clarification',
-          journeyLabel: 'Product clarification',
-          currentQuestion: 'Clarify the exact product requested. Treat the message as an answer only when it clarifies the saved product request.',
-          answerContract: { type: 'free_text' },
-          step: 'CLARIFY_PRODUCT'
-        });
         const activeJourneyContext = activeJourneyContexts.length === 1
           ? activeJourneyContexts[0]
           : activeJourneyContexts.length > 1
