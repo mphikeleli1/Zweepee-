@@ -1,3 +1,5 @@
+import { classifyLegacyContinuityField } from './legacyStateContinuityPolicy.js';
+
 /**
  * Produces a fail-closed, value-preserving handover plan from a legacy
  * checkpoint inventory. This is a planner only: it never writes either store.
@@ -28,13 +30,17 @@ export function planLegacyJourneyHandover(inventory) {
   const actions = [];
   for (const group of inventory.groups) {
     if (!group || typeof group.owner !== 'string' ||
-        !Array.isArray(group.continuity) ||
-        group.continuity.length !== group.fieldCount) {
+        !Array.isArray(group.fields) || !Array.isArray(group.continuity) ||
+        group.continuity.length !== group.fieldCount ||
+        group.fields.length !== group.fieldCount) {
       return { ok: false, code: 'LEGACY_HANDOVER_POLICY_INCOMPLETE' };
     }
     for (const item of group.continuity) {
+      const expected = item && classifyLegacyContinuityField(group.owner, item.field);
       if (!item || typeof item.field !== 'string' || !item.field ||
-          !ALLOWED.has(item.action) || seen.has(item.field)) {
+          !ALLOWED.has(item.action) || !expected?.ok ||
+          expected.action !== item.action || !group.fields.includes(item.field) ||
+          seen.has(item.field)) {
         return { ok: false, code: 'LEGACY_HANDOVER_POLICY_INCOMPLETE' };
       }
       seen.add(item.field);
