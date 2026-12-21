@@ -338,12 +338,12 @@ export async function interpretInboundMessage(env, message, context = {}, option
   const requestedModel = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim()
     ? env.AI_MODEL.trim()
     : DEFAULT_INTERPRETER_MODEL;
-  // Old Worker variables can outlive a model retirement. Ignore a retired
-  // override and use the bounded supported default rather than failing every
-  // free-form WhatsApp message at the front door.
-  const configured = RETIRED_MODELS.has(requestedModel)
-    ? DEFAULT_INTERPRETER_MODEL
-    : requestedModel;
+  // This production gate is deliberately single-call and latency-bounded.
+  // Do not let an old Worker variable silently switch it back to a slower
+  // large model (or a retired model); only the approved fast model is allowed.
+  const configured = requestedModel === DEFAULT_INTERPRETER_MODEL
+    ? requestedModel
+    : DEFAULT_INTERPRETER_MODEL;
 
   const messages = buildCoreInterpretationMessages(message, context);
   const validation = validationOptions(context, options);
