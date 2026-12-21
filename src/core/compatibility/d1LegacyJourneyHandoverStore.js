@@ -4,9 +4,9 @@ import { planLegacyJourneyHandover } from './legacyJourneyHandoverPlanner.js';
 /**
  * Atomic D1 ownership transfer from the legacy WhatsApp checkpoint to Core.
  *
- * The caller must supply a fully validated Core journey record and a planner
- * result. This adapter rechecks the exact serialized legacy snapshot and the
- * current provider-authenticated Worker claim inside one D1 batch.
+ * The caller supplies the Core journey record and verified identity/claim.
+ * This adapter recomputes the continuity policy from the exact source payload,
+ * then rechecks the snapshot and provider-authenticated Worker claim in one batch.
  */
 const PHONE = /^\d{7,15}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -19,13 +19,6 @@ function validTime(value) {
 
 function senderVariants(phone) {
   return [phone, phone + '@c.us', phone + '@s.whatsapp.net'];
-}
-
-async function sha256Hex(value) {
-  const digest = new Uint8Array(await crypto.subtle.digest(
-    'SHA-256', new TextEncoder().encode(value)
-  ));
-  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export function createD1LegacyJourneyHandoverStore(db) {
