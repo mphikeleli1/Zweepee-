@@ -1,0 +1,105 @@
+/**
+ * Binds Core interpretation/recovery data to the Worker's existing inbound
+ * event claim. This is deliberately not a second event-claim implementation.
+ *
+ * Migration 0065 supplies the core_* columns. The Worker remains responsible
+ * for claiming and completing whatsapp_inbound_events with processing_token.
+ */
+const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
+const HASH = /^[a-f0-9]{64}$/;
+const fail = (code) => ({ ok: false, code });
+
+function validIdentity({ provider, messageId, actorId, messageHash, workerClaimToken }) {
+  return PROVIDERS.has(provider) &&
+    typeof messageId === 'string' && messageId.trim().length > 0 && messageId.length <= 256 &&
+    typeof actorId === 'string' && actorId.trim().length > 0 && actorId.length <= 256 &&
+    HASH.test(messageHash || '') &&
+    typeof workerClaimToken === 'string' && workerClaimToken.length >= 16 &&
+    workerClaimToken.length <= 256;
+}
+
+function encode(value, maxLength = 120000) {
+  try {
+    const result = JSON.stringify(value);
+    return result && result.length <= maxLength ? result : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export function createWorkerInboundEventBinding(db) {
+  if (!db || typeof db.prepare !== 'function') {
+    throw new TypeError('Worker D1 binding is required');
+  }
+
+  return Object.freeze({
+    async bindCoreIdentity({
+      provider, messageId, actorId, messageHash, workerClaimToken, now = Date.now()
+    } = {}) {
+      if (!validIdentity({ provider, messageId, actorId, messageHash, workerClaimToken }) ||
+          !Number.isSafeInteger(now) || now < 0) return fail('INVALID_WORKER_CORE_EVENT_BINDING');
+
+      const updated = await db.prepare(`
+        UPDATE whatsapp_inbound_events
+        SET actor_id = ?, core_message_hash = ?, core_updated_at = ?
+        WHERE provider = ? AND message_id = ? AND status = 'PROCESSING'
+          AND processing_token = ?
+          AND (actor_id IS NULL OR actor_id = ?)
+          AND (core_message_hash IS NULL OR core_message_hash = ?)
+      `).bind(
+        actorId, messageHash, now, provider, messageId, workerClaimToken,
+        actorId, messageHash
+      ).run();
+
+      return Number(updated?.meta?.changes || 0) === 1
+        ? { ok: true, bound: true }
+        : fail('WORKER_CORE_EVENT_BINDING_REJECTED');
+    },
+
+    async recordPreparedResult({
+      provider, messageId, actorId, messageHash, workerClaimToken, result, now = Date.now()
+    } = {}) {
+      if (!validIdentity({ provider, messageId, actorId, messageHash, workerClaimToken }) ||
+          !result || typeof result !== 'object' || Array.isArray(result) ||
+          !Number.isSafeInteger(now) || now < 0) return fail('INVALID_WORKER_CORE_PREPARED_RESULT');
+      const encoded = encode(result);
+      if (!encoded) return fail('WORKER_CORE_PREPARED_RESULT_INVALID_OR_TOO_LARGE');
+
+      const updated = await db.prepare(`
+        UPDATE whatsapp_inbound_events
+        SET core_prepared_result_json = ?, core_updated_at = ?
+        WHERE provider = ? AND message_id = ? AND status = 'PROCESSING'
+          AND processing_token = ? AND actor_id = ? AND core_message_hash = ?
+      `).bind(
+        encoded, now, provider, messageId, workerClaimToken, actorId, messageHash
+      ).run();
+
+      return Number(updated?.meta?.changes || 0) === 1
+        ? { ok: true }
+        : fail('WORKER_CORE_PREPARED_RESULT_NOT_RECORDED');
+    },
+
+    async recordCoreResult({
+      provider, messageId, actorId, messageHash, workerClaimToken, result, now = Date.now()
+    } = {}) {
+      if (!validIdentity({ provider, messageId, actorId, messageHash, workerClaimToken }) ||
+          !result || typeof result !== 'object' || Array.isArray(result) ||
+          !Number.isSafeInteger(now) || now < 0) return fail('INVALID_WORKER_CORE_RESULT');
+      const encoded = encode(result);
+      if (!encoded) return fail('WORKER_CORE_RESULT_INVALID_OR_TOO_LARGE');
+
+      const updated = await db.prepare(`
+        UPDATE whatsapp_inbound_events
+        SET core_result_json = ?, core_updated_at = ?
+        WHERE provider = ? AND message_id = ? AND status = 'PROCESSING'
+          AND processing_token = ? AND actor_id = ? AND core_message_hash = ?
+      `).bind(
+        encoded, now, provider, messageId, workerClaimToken, actorId, messageHash
+      ).run();
+
+      return Number(updated?.meta?.changes || 0) === 1
+        ? { ok: true }
+        : fail('WORKER_CORE_RESULT_NOT_RECORDED');
+    }
+  });
+}
