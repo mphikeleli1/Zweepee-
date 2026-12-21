@@ -84,10 +84,10 @@ export function createWorkerInboundEventBinding(db) {
 
       const updated = await db.prepare(`
         UPDATE whatsapp_inbound_events
-        SET actor_id = ?, core_message_hash = ?, core_updated_at = ?
+        SET core_actor_id = ?, core_message_hash = ?, core_updated_at = ?
         WHERE provider = ? AND message_id = ? AND status = 'PROCESSING'
           AND processing_token = ?
-          AND (actor_id IS NULL OR actor_id = ?)
+          AND (core_actor_id IS NULL OR core_actor_id = ?)
           AND (core_message_hash IS NULL OR core_message_hash = ?)
       `).bind(
         actorId, messageHash, now, provider, messageId, workerClaimToken,
@@ -112,7 +112,7 @@ export function createWorkerInboundEventBinding(db) {
         UPDATE whatsapp_inbound_events
         SET core_prepared_result_json = ?, core_updated_at = ?
         WHERE provider = ? AND message_id = ? AND status = 'PROCESSING'
-          AND processing_token = ? AND actor_id = ? AND core_message_hash = ?
+          AND processing_token = ? AND core_actor_id = ? AND core_message_hash = ?
       `).bind(
         encoded, now, provider, messageId, workerClaimToken, actorId, messageHash
       ).run();
