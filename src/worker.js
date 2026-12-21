@@ -1679,7 +1679,28 @@ const worker = {
           step: 'BUSINESS_OPERATION',
           answerContract: { type: 'choice', values: ['quote', 'trades_quote', 'invoice', 'other', 'cancel'] }
         });
-        if (s.restaurantMenuStep) activeJourneyContexts.push({ type: 'restaurant-menu-setup', step: s.restaurantMenuStep });
+        if (s.restaurantMenuStep) {
+          const menuStep = String(s.restaurantMenuStep);
+          const menuChoices = menuStep === 'AUTH' ? ['YES', 'NO', 'CANCEL']
+            : menuStep === 'REVIEW' ? ['YES', 'UPDATE', 'CANCEL'] : ['CANCEL'];
+          activeJourneyContexts.push({
+            type: 'restaurant-menu-setup',
+            journeyLabel: 'Restaurant menu owner setup',
+            currentQuestion: menuStep === 'AUTH'
+              ? 'Confirm whether the user is the owner or authorised manager of the named restaurant.'
+              : menuStep === 'REVIEW'
+                ? 'A restaurant menu preview is awaiting explicit publication confirmation or a correction request.'
+                : menuStep === 'ADDRESS' || menuStep === 'ADDRESS_ONLY'
+                  ? 'Provide the full restaurant pickup address requested in the current setup step.'
+                  : menuStep === 'ITEMS'
+                    ? 'Provide the menu items and their prices, one per line, for review.'
+                    : 'Provide the restaurant name requested for setup.',
+            answerContract: ['AUTH', 'REVIEW'].includes(menuStep)
+              ? { type: 'choice', values: menuChoices }
+              : { type: 'free_text' },
+            step: menuStep
+          });
+        }
         if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({
           type: 'restaurant-area-selection',
           brand: s.pendingPublicRestaurantBrand,
@@ -1687,7 +1708,15 @@ const worker = {
           currentQuestion: 'The assistant has just asked which suburb and city to use for the pending restaurant request. Treat a plain location as the answer only when the message contains no separate request.',
           answerContract: { type: 'free_text' }
         });
-        if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) activeJourneyContexts.push({ type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' });
+        if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) activeJourneyContexts.push({
+          type: 'food-recommendation',
+          journeyLabel: 'Food recommendation',
+          currentQuestion: s.foodRecommendationAwaitingFoodType
+            ? 'Tell me the type of food you want within the saved budget.'
+            : 'Tell me your budget in rand for this food recommendation.',
+          answerContract: { type: 'free_text' },
+          step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget'
+        });
         const activeJourneyContext = activeJourneyContexts.length === 1
           ? activeJourneyContexts[0]
           : activeJourneyContexts.length > 1
