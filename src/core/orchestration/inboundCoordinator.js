@@ -236,7 +236,9 @@ async function coordinateClaimedInboundMessage({
       ok: true,
       outcome: 'CLARIFICATION_REQUIRED',
       interpretationId: envelope.interpretationId,
-      attempts: interpretation.attempts
+      // A prevalidated Worker handoff intentionally skips a second model call;
+      // in that path there is no local `interpretation` result to inspect.
+      attempts: Array.isArray(interpretation?.attempts) ? interpretation.attempts : []
     };
   }
   if (disposition === 'HELP') {
