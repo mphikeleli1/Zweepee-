@@ -33,7 +33,7 @@ function input() {
   };
 }
 
-function fakeDb(changes = [1, 1, 1]) {
+function fakeDb({ changes = [1, 1, 1], failBatch = false } = {}) {
   const statements = [];
   return {
     statements,
@@ -46,8 +46,13 @@ function fakeDb(changes = [1, 1, 1]) {
       };
     },
     async batch(items) {
-      assert.equal(items.length, 3);
-      return changes.map((count) => ({ meta: { changes: count } }));
+      assert.equal(items.length, 6);
+      if (failBatch) throw new Error('D1 batch rolled back after a failed guard');
+      return [
+        { meta: { changes: changes[0] } }, { meta: { changes: 0 } },
+        { meta: { changes: changes[1] } }, { meta: { changes: 0 } },
+        { meta: { changes: changes[2] } }, { meta: { changes: 0 } }
+      ];
     }
   };
 }
@@ -60,17 +65,21 @@ test('atomic handover batches Core insert, legacy owner fence and Worker event b
   assert.equal(result.writesPerformed, true);
   assert.match(db.statements[0].sql, /^INSERT INTO core_v2_journeys/);
   assert.match(db.statements[1].sql, /^UPDATE mrai_journey_state/);
-  assert.match(db.statements[2].sql, /^UPDATE whatsapp_inbound_events/);
+  assert.match(db.statements[2].sql, /^SELECT CASE WHEN changes\(\)=1/);
+  assert.match(db.statements[3].sql, /^UPDATE mrai_journey_state/);
+  assert.match(db.statements[4].sql, /^SELECT CASE WHEN changes\(\)=1/);
+  assert.match(db.statements[5].sql, /^UPDATE whatsapp_inbound_events/);
+  assert.match(db.statements[6].sql, /^SELECT CASE WHEN changes\(\)=1/);
   assert.match(db.statements[0].sql, /e\.processing_token=\?/);
   assert.match(db.statements[1].sql, /s\.state_json=\?/);
   assert.match(db.statements[2].sql, /e\.identity_verified=1/);
 });
 
-test('a failed conditional statement is reported as a conflict, never success', async () => {
-  const db = fakeDb([1, 0, 0]);
+test('a failed conditional guard aborts the D1 batch instead of leaving partial ownership', async () => {
+  const db = fakeDb({ failBatch: true });
   const result = await createD1LegacyJourneyHandoverStore(db).transfer(input());
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'LEGACY_HANDOVER_CONFLICT');
+  assert.equal(result.code, 'LEGACY_HANDOVER_TRANSACTION_FAILED');
   assert.equal(result.writesPerformed, false);
 });
 
