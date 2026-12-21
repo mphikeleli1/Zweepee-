@@ -3044,7 +3044,7 @@ test('session gate exceptions cannot be invoked by ordinary text or a caller-sup
   const ordinaryQuoteText = await engine.handleIncomingMessage(
     sender, 'Make me a quote', null, null, true
   );
-  assert.match(ordinaryQuoteText.text, /could(?: not|['’]t) safely understand that request/i,
+  assert.match(ordinaryQuoteText.text, /could(?: not|n['’]t)\s+safely understand that request/i,
     'a caller-supplied boolean must not use the private quote continuation exception');
 });
 
