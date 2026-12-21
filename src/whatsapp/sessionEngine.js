@@ -3082,7 +3082,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Flight search retry command
-    if (text === 'search_flights_retry' || buttonPayload === 'search_flights_retry') {
+    if (buttonPayload === 'search_flights_retry') {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
       const flight = await this.tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: 'CPT' });
       session.pendingFlight = flight;
