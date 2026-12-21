@@ -1441,6 +1441,16 @@ const worker = {
         // A completed employment profile can still have an open CV review queue,
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
+        if (Array.isArray(s.lastOptions) && s.lastOptions.length) {
+          const count = Math.min(s.lastOptions.length, 9);
+          activeJourneyContexts.push({
+            type: 'whatsapp-last-options-selection',
+            journeyLabel: 'Previously displayed WhatsApp options',
+            currentQuestion: 'The previous mrAI message displayed a numbered list of selectable options. A reply containing exactly one displayed number selects that option; any other message may be a new request.',
+            answerContract: { type: 'choice', values: Array.from({ length: count }, (_, index) => String(index + 1)) },
+            step: 'SELECT_DISPLAYED_OPTION'
+          });
+        }
         // Business-operation clarification is short-lived. Expire it before it
         // can compete with a later checkout or approval response.
         if (s.pendingBusinessOperationClarification) {
@@ -3360,7 +3370,9 @@ const worker = {
           };
           try {
             let incoming = text;
-            if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
+            if (!btn && verifiedJourneyAnswer &&
+                frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type === 'whatsapp-last-options-selection' &&
+                /^[1-9]$/.test(String(text || '').trim())) {
               const s1 = await sessionEngine.getSession(id);
               const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
               if (mapped) { btn = mapped; incoming = ''; }
