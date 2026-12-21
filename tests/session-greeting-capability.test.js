@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   INTERRUPTIBLE_SESSION_JOURNEY_FIELDS,
-  shouldUseGreetingCapabilityReply
+  buildGreetingCapabilityReply
 } from '../src/whatsapp/sessionEngine.js';
 
 function interpretation({ intent = 'SMALL_TALK_GREETING', isAnswer = false, isHelpRequest = false } = {}) {
@@ -37,17 +37,20 @@ for (const [label, snapshot] of [
 ]) {
   test(`greeting/capability request welcomes with ${label} and leaves the snapshot unchanged`, () => {
     const before = structuredClone(snapshot);
-    assert.equal(shouldUseGreetingCapabilityReply(interpretation(), snapshot, structuredClone(snapshot)), true);
+    const reply = buildGreetingCapabilityReply(interpretation(), snapshot, structuredClone(snapshot));
+    assert.match(reply, /^Hi! I’m mrAI/);
+    if (label !== 'zero active journeys') assert.match(reply, /current task remains open/);
+    else assert.doesNotMatch(reply, /current task remains open/);
     assert.deepEqual(snapshot, before);
   });
 }
 
 test('ambiguous non-greeting remains on the existing clarification path', () => {
   const snapshot = sessionWithJourneys({ flow: { step: 'DETAILS' } });
-  const result = shouldUseGreetingCapabilityReply(
+  const result = buildGreetingCapabilityReply(
     interpretation({ intent: 'OTHER' }), snapshot, structuredClone(snapshot)
   );
-  assert.equal(result, false);
+  assert.equal(result, null);
 });
 
 test('a greeting mixed with a real task does not intercept that task', () => {
@@ -57,18 +60,18 @@ test('a greeting mixed with a real task does not intercept that task', () => {
     intent: 'JOB_SEEKING', confidence: 0.95, evidence: 'find me a job',
     summary: 'find work', entities: {}
   });
-  assert.equal(shouldUseGreetingCapabilityReply(mixed, snapshot, structuredClone(snapshot)), false);
+  assert.equal(buildGreetingCapabilityReply(mixed, snapshot, structuredClone(snapshot)), null);
 });
 
 test('a greeting that the classifier marks as an answer or help request follows that route', () => {
   const snapshot = sessionWithJourneys({ flow: { step: 'DETAILS' } });
-  assert.equal(shouldUseGreetingCapabilityReply(interpretation({ isAnswer: true }), snapshot, structuredClone(snapshot)), false);
-  assert.equal(shouldUseGreetingCapabilityReply(interpretation({ isHelpRequest: true }), snapshot, structuredClone(snapshot)), false);
+  assert.equal(buildGreetingCapabilityReply(interpretation({ isAnswer: true }), snapshot, structuredClone(snapshot)), null);
+  assert.equal(buildGreetingCapabilityReply(interpretation({ isHelpRequest: true }), snapshot, structuredClone(snapshot)), null);
 });
 
 test('a changed session snapshot disables the greeting shortcut', () => {
   const snapshot = sessionWithJourneys({ flow: { step: 'DETAILS' } });
   const current = sessionWithJourneys({ flow: { step: 'NEXT' } });
-  assert.equal(shouldUseGreetingCapabilityReply(interpretation(), snapshot, current), false);
+  assert.equal(buildGreetingCapabilityReply(interpretation(), snapshot, current), null);
   assert.ok(INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.includes('flow'));
 });
