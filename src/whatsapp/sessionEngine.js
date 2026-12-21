@@ -499,6 +499,26 @@ export class WhatsAppSessionEngine {
         )
       : null;
     const validatedTask = plannedTask || classifiedTask;
+    // A direct, AI-validated heavyweight guide starts immediately rather than
+    // through the task-selection screen. Persist its task checkpoint first so
+    // the guide's answers remain attached to a durable orchestration task.
+    if (classifiedTask && !plannedTask && !session?.pendingOrchestration?.tasks?.length) {
+      const now = Date.now();
+      const task = {
+        ...classifiedTask,
+        status: 'ACTIVE',
+        startedAt: now,
+        updatedAt: now
+      };
+      session.pendingOrchestration = {
+        version: 1,
+        tasks: [task],
+        activeTaskId: task.id,
+        status: 'IN_PROGRESS',
+        createdAt: now
+      };
+      session.activeOrchestrationTaskId = task.id;
+    }
     const explicitJourneyControl = /^(?:cancel|stop|continue|resume)(?: my (?:task|journey))?[.! ]*$/i.test(String(rawText || '').trim());
     // Natural-language heavyweight scenarios are never available without the
     // exact cached front-door classification for this same message. Only explicit
