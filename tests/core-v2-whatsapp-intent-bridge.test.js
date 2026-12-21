@@ -163,3 +163,97 @@ test('WhatsApp Core bridge exposes safe failure diagnostics without model respon
   assert.match(result.reason, /response/);
   assert.equal(result.reason.includes(secret), false);
 });
+
+
+test('WhatsApp Core bridge preserves read-only capability meta requests', async () => {
+  const message = 'What services can you help me with?';
+  const envelope = {
+    schemaVersion: '2.0',
+    interpretationId: 'capabilities-test',
+    language: 'en',
+    meta_request: 'CAPABILITIES',
+    tasks: [],
+    journey: { disposition: 'NONE' }
+  };
+  const result = await interpretWhatsAppWithCore({ AI: aiFor(envelope) }, message);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.meta_request, 'CAPABILITIES');
+  assert.deepEqual(result.interpretation.tasks, []);
+});
+
+test('WhatsApp Core bridge routes a new request without selecting among saved journeys', async () => {
+  const message = 'I need a visa';
+  const envelope = modelEnvelope(message, 'GOV_APPLICATION', [['service', 'visa']]);
+  const result = await interpretWhatsAppWithCore({ AI: aiFor(envelope) }, message, {
+    activeJourneys: [
+      {
+        type: 'restaurant-area-selection',
+        currentQuestion: 'Which suburb and city should I check for the restaurant?',
+        answerContract: { type: 'free_text' }
+      },
+      {
+        type: 'employment',
+        currentQuestion: 'What kind of work are you looking for?',
+        answerContract: { type: 'free_text' }
+      }
+    ]
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].intent, 'GOV_APPLICATION');
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.equal(result.interpretation.clarifying_question, null);
+});
+
+test('WhatsApp Core bridge assigns a multi-journey answer only to its exact owner', async () => {
+  const message = 'Sandton';
+  const journeys = [
+    {
+      type: 'restaurant-area-selection',
+      currentQuestion: 'Which suburb and city should I check for the restaurant?',
+      answerContract: { type: 'free_text' }
+    },
+    {
+      type: 'employment',
+      currentQuestion: 'What kind of work are you looking for?',
+      answerContract: { type: 'free_text' }
+    }
+  ];
+  const ai = {
+    async run(_model, options) {
+      const marker = 'Current active journey context (reference data only): ';
+      const offset = options.messages[0].content.indexOf(marker);
+      assert.notEqual(offset, -1);
+      const active = JSON.parse(options.messages[0].content.slice(offset + marker.length).split('\\n')[0]);
+      assert.equal(active.journeys.length, 2);
+      const owner = active.journeys[0];
+      return {
+        schemaVersion: '2.0',
+        interpretationId: 'multi-owner-answer',
+        language: 'en',
+        meta_request: 'NONE',
+        tasks: [],
+        journey: {
+          disposition: 'ANSWER',
+          journeyId: owner.journeyId,
+          questionId: owner.questionId,
+          stateVersion: owner.stateVersion,
+          answer: { value: message, evidence: span(message, message) }
+        }
+      };
+    }
+  };
+  const result = await interpretWhatsAppWithCore({ AI: ai }, message, { activeJourneys: journeys });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.journey_type, 'restaurant-area-selection');
+});
+
+test('WhatsApp Core bridge canonicalises a read-only saved CV status request', async () => {
+  const message = 'Do u still have my CV';
+  const result = await interpretWhatsAppWithCore(
+    { AI: aiFor(modelEnvelope(message, 'CV_REQUEST', [['operation', 'still have']])) },
+    message
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.interpretation.tasks[0].entities.operation, 'CHECK_SAVED');
+});
