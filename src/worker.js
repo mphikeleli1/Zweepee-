@@ -1449,6 +1449,7 @@ const worker = {
             await sessionEngine.saveSession(sender, s);
           }
         }
+        const classifierSessionSnapshot = JSON.parse(JSON.stringify(s || {}));
         const activeJourneyContexts = [];
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
@@ -1869,7 +1870,7 @@ const worker = {
         if (!buttonPayload && !locationObj && isCoreAuthorizedSavedTaskResume &&
             Array.isArray(savedWhatsAppSession?.parkedSessionJourneys) && savedWhatsAppSession.parkedSessionJourneys.length) {
           if (frontDoorInterpretation?.ok) {
-            sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
+            sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation, sessionSnapshot: classifierSessionSnapshot, activeJourneyContexts };
           }
           const resumed = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
           await transportAdapter.sendMessage(sender, { text: resumed?.text || 'Your saved task has been restored.' });
@@ -3257,7 +3258,7 @@ const worker = {
         // Carry the already-computed front-door classification into the session engine.
         // Active onboarding must not hide a new, independently classified request.
         if (frontDoorInterpretation?.ok) {
-          sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
+          sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation, sessionSnapshot: classifierSessionSnapshot, activeJourneyContexts };
         }
         const sessionStartedAt = Date.now();
         let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
