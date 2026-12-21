@@ -170,7 +170,9 @@ export class WhatsAppSessionEngine {
     const key = `session:${waId}`;
     let session = null;
     if (this.kvSessions) {
+      const kvStartedAt = Date.now();
       const data = await this.kvSessions.get(key);
+      console.log('[whatsapp-timing] stage=session_kv_read duration_ms=' + (Date.now() - kvStartedAt));
       if (data) session = JSON.parse(data);
     }
     if (!session && this.inMemorySessions.has(key)) session = this.inMemorySessions.get(key);
@@ -185,7 +187,10 @@ export class WhatsAppSessionEngine {
 
     // D1 is authoritative for resumable destination work; KV remains a fast,
     // short-lived cache for ordinary conversational/UI state.
+    const d1StartedAt = Date.now();
     const durable = await this.employmentJourney.getUniversalJourneyState(waId);
+    console.log('[whatsapp-timing] stage=session_d1_read duration_ms=' + (Date.now() - d1StartedAt) +
+      ' result=' + (durable.success ? 'ok' : 'unavailable'));
     if (durable.success && durable.state) {
       for (const field of [
         'heavyweightJourney',
