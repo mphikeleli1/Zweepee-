@@ -271,73 +271,28 @@ export function buildCoreInterpretationMessages(message, context = {}) {
   ];
 }
 
-function taskAgreementSignature(envelope) {
-  // Each model has already passed exact source-span validation independently.
-  // Agreement compares meaning-bearing classification, not offsets: two
-  // valid models may cite different exact portions of the same user message.
-  return envelope.tasks.map((task) => ({
-    intent: task.intent,
-    entities: task.entities.map(({ type, value }) => ({ type, value }))
-      .sort((a, b) => a.type.localeCompare(b.type) || a.value.localeCompare(b.value))
-    // task.missing is model-authored free text, not a deterministic routing
-    // or clarification contract. Do not let wording differences veto agreement.
-  }));
-}
+// One bounded model call per inbound message. A timeout bounds the Worker response
+// path; Workers AI does not currently expose a cancellation signal for an in-flight run.
+const DEFAULT_INTERPRETER_MODEL = '@cf/zai-org/glm-4.7-flash';
+const INTERPRETER_MODEL_TIMEOUT_MS = 3500;
+const INTERPRETER_OVERALL_TIMEOUT_MS = 4200;
 
-function independentAgreementDifferences(primary, verifier) {
-  const differences = [];
-  if (primary.journey.disposition !== verifier.journey.disposition) differences.push('journey.disposition');
-  if (primary.tasks.length !== verifier.tasks.length) differences.push('tasks.length');
-
-  const count = Math.min(primary.tasks.length, verifier.tasks.length);
-  for (let index = 0; index < count; index += 1) {
-    if (primary.tasks[index].intent !== verifier.tasks[index].intent) differences.push(`tasks[${index}].intent`);
-    const primaryEntities = taskAgreementSignature({ tasks: [primary.tasks[index]] })[0].entities;
-    const verifierEntities = taskAgreementSignature({ tasks: [verifier.tasks[index]] })[0].entities;
-    if (JSON.stringify(primaryEntities) !== JSON.stringify(verifierEntities)) {
-      differences.push(`tasks[${index}].entities(type,value)`);
-    }
+async function runWithDeadline(promise, timeoutMs) {
+  let timeoutId;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          const error = new Error('INTERPRETATION_DEADLINE_EXCEEDED');
+          error.code = 'INTERPRETATION_DEADLINE_EXCEEDED';
+          reject(error);
+        }, timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
-
-  const disposition = primary.journey.disposition;
-  if (['ANSWER', 'HELP', 'MIXED'].includes(disposition)) {
-    for (const field of ['journeyId', 'questionId', 'stateVersion']) {
-      if (primary.journey[field] !== verifier.journey[field]) differences.push(`journey.${field}`);
-    }
-  }
-  if (disposition === 'ANSWER') {
-    if (primary.journey.answer?.value !== verifier.journey.answer?.value) differences.push('journey.answer.value');
-    if (JSON.stringify(primary.journey.answer?.evidence) !== JSON.stringify(verifier.journey.answer?.evidence)) {
-      differences.push('journey.answer.evidence');
-    }
-  }
-  return differences;
-}
-
-function normalizeActiveJourneyDisposition(parsed, context = {}) {
-  if (!context.activeJourney || !parsed || typeof parsed !== 'object' ||
-      !parsed.journey || typeof parsed.journey !== 'object') return parsed;
-
-  // NONE is only valid when there is no active journey. Never infer a task or
-  // an answer here: grounded tasks become NEW_REQUEST; an empty interpretation
-  // becomes UNCLEAR so the coordinator asks for clarification without acting.
-  const journey = parsed.journey;
-  if (journey.disposition !== 'NONE' || !Array.isArray(parsed.tasks)) return parsed;
-
-  // NONE cannot describe a message received during an active journey.
-  // If the model also emitted answer/ownership fields, discard the entire
-  // interpretation as UNCLEAR. Otherwise preserve independently grounded
-  // tasks as NEW_REQUEST (still subject to normal validation and consensus).
-  const hasJourneyPayload = journey.answer != null ||
-    journey.journeyId != null || journey.questionId != null ||
-    journey.stateVersion != null;
-  if (hasJourneyPayload) {
-    return { ...parsed, tasks: [], journey: { disposition: 'UNCLEAR' } };
-  }
-  return {
-    ...parsed,
-    journey: { disposition: parsed.tasks.length > 0 ? 'NEW_REQUEST' : 'UNCLEAR' }
-  };
 }
 
 function validationOptions(context, overrides = {}) {
@@ -360,99 +315,53 @@ export async function interpretInboundMessage(env, message, context = {}, option
   if (typeof message !== 'string' || !message.trim()) return { ok: false, code: 'EMPTY_MESSAGE' };
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, code: 'AI_UNAVAILABLE' };
 
-  const configured = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : DEFAULT_MODELS[0];
-  // Keep custom model configuration as a fallback, but never call a known retired ID.
-  const models = [...new Set([...DEFAULT_MODELS, configured])]
-    .filter((model) => !RETIRED_MODELS.has(model));
+  const startedAt = Date.now();
+  const configured = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim()
+    ? env.AI_MODEL.trim()
+    : DEFAULT_INTERPRETER_MODEL;
+  if (RETIRED_MODELS.has(configured)) return { ok: false, code: 'AI_MODEL_RETIRED' };
+
   const messages = buildCoreInterpretationMessages(message, context);
   const validation = validationOptions(context, options);
-  const errors = [];
-  const checkedByModel = new Map();
+  const modelBudgetMs = Math.min(
+    INTERPRETER_MODEL_TIMEOUT_MS,
+    INTERPRETER_OVERALL_TIMEOUT_MS
+  );
 
-  async function getCheckedModel(model) {
-    if (checkedByModel.has(model)) return checkedByModel.get(model);
-    let raw;
-    try {
-      raw = await env.AI.run(model, {
+  try {
+    const raw = await runWithDeadline(
+      env.AI.run(configured, {
         messages,
-        max_tokens: 1400,
+        max_tokens: 900,
         temperature: 0,
-        ...(STRUCTURED_OUTPUT_MODELS.includes(model)
+        ...(STRUCTURED_OUTPUT_MODELS.includes(configured)
           ? { response_format: { type: 'json_schema', json_schema: CORE_INTERPRETATION_JSON_SCHEMA } }
           : {})
-      });
-    } catch (error) {
-      const result = { ok: false, code: 'MODEL_UNAVAILABLE' };
-      errors.push({ model, reason: String(error?.message || error).slice(0, 120) });
-      checkedByModel.set(model, result);
-      return result;
-    }
+      }),
+      modelBudgetMs
+    );
 
     const parsed = parseObject(raw);
     if (!parsed) {
-      errors.push({ model, reason: 'INTERPRETATION_NOT_OBJECT', details: { responseShape: responseShape(raw) } });
-      const result = { ok: false, code: 'INTERPRETATION_NOT_OBJECT', details: { responseShape: responseShape(raw) } };
-      checkedByModel.set(model, result);
-      return result;
+      console.warn('[whatsapp-timing] stage=ai_interpretation result=invalid_json model=' + configured +
+        ' duration_ms=' + (Date.now() - startedAt));
+      return { ok: false, code: 'INTERPRETATION_NOT_OBJECT' };
     }
+
     const grounded = alignExactEvidenceSpans(parsed, message);
     const normalized = normalizeActiveJourneyDisposition(grounded, context);
     const checked = validateInterpretationEnvelope(normalized, message, validation);
-    if (!checked.ok) errors.push({
-      model,
-      reason: checked.code,
-      ...(checked.details ? { details: checked.details } : {})
-    });
-    const result = checked.ok
-      ? { ok: true, value: checked.value }
-      : { ok: false, code: checked.code, ...(checked.details ? { details: checked.details } : {}) };
-    checkedByModel.set(model, result);
-    return result;
+    const durationMs = Date.now() - startedAt;
+    console.log('[whatsapp-timing] stage=ai_interpretation model=' + configured +
+      ' duration_ms=' + durationMs + ' result=' + (checked.ok ? 'accepted' : checked.code));
+
+    if (!checked.ok) return { ok: false, code: checked.code, details: checked.details };
+    return { ok: true, model: configured, value: checked.value, attempts: [] };
+  } catch (error) {
+    const durationMs = Date.now() - startedAt;
+    const timedOut = error?.code === 'INTERPRETATION_DEADLINE_EXCEEDED';
+    console.warn('[whatsapp-timing] stage=ai_interpretation model=' + configured +
+      ' duration_ms=' + durationMs + ' result=' + (timedOut ? 'timeout' : 'model_error'));
+    return { ok: false, code: timedOut ? 'INTERPRETATION_TIMEOUT' : 'MODEL_UNAVAILABLE' };
   }
-
-  for (const model of models) {
-    const checked = await getCheckedModel(model);
-    if (!checked.ok) continue;
-
-    const disposition = checked.value.journey.disposition;
-    const requiresIndependentAgreement =
-      checked.value.tasks.length > 0 ||
-      (context.activeJourney && (disposition === 'ANSWER' || disposition === 'HELP'));
-
-    if (requiresIndependentAgreement) {
-      let agreed = false;
-      for (const verifierModel of models.filter((candidate) => candidate !== model)) {
-        const verify = await getCheckedModel(verifierModel);
-        if (verify.ok) {
-          const differences = independentAgreementDifferences(checked.value, verify.value);
-          if (differences.length === 0) {
-            agreed = true;
-            break;
-          }
-          errors.push({
-            model: verifierModel,
-            reason: 'INDEPENDENT_AGREEMENT_MISMATCH',
-            details: { comparedWith: model, differingFields: differences }
-          });
-        }
-      }
-      if (!agreed) {
-        errors.push({ model, reason: 'INTERPRETATION_NOT_INDEPENDENTLY_CONFIRMED', details: { verifierModelsChecked: models.filter((candidate) => candidate !== model && checkedByModel.has(candidate)) } });
-        continue;
-      }
-    }
-
-    return {
-      ok: true,
-      model,
-      value: checked.value,
-      attempts: errors
-    };
-  }
-
-  return {
-    ok: false,
-    code: 'INTERPRETATION_FAILED_CLOSED',
-    attempts: errors
-  };
 }
