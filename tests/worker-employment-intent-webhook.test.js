@@ -3038,7 +3038,7 @@ test('session gate exceptions cannot be invoked by ordinary text or a caller-sup
   const ordinaryGoogleText = await engine.handleIncomingMessage(
     sender, 'Please open the first file', null, null
   );
-  assert.match(ordinaryGoogleText.text, /could(?: not|['’]t)\s+safely understand that request/i,
+  assert.match(ordinaryGoogleText.text, /could(?: not|n['’]t)\s+safely understand that request/i,
     'non-numeric free text must not use the saved Google selection exception');
 
   const ordinaryQuoteText = await engine.handleIncomingMessage(
