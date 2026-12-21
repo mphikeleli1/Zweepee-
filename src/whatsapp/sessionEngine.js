@@ -210,7 +210,6 @@ export class WhatsAppSessionEngine {
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
       'parkedFlow',
       'flow',
-      'parkedSessionJourneys',
       'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress', 'step'
       ]) {
@@ -250,7 +249,6 @@ export class WhatsAppSessionEngine {
       'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
       'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand', 'pendingPublicBranchSelection',
       'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents',
-      'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress'
     ];
     const hasDurableCheckpoint = durableFields.some((field) => {
@@ -2718,7 +2716,11 @@ export class WhatsAppSessionEngine {
       gateInterpretation?.interpretation?.active_journey_response?.is_help_request !== true;
     if (!buttonPayload && isCoreAuthorizedSavedTaskResume &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
-      const parked = gateSession.parkedSessionJourneys.pop();
+      const parked = gateSession.parkedSessionJourneys[gateSession.parkedSessionJourneys.length - 1];
+      if (!parked || !parked.fields || typeof parked.fields !== 'object' || Array.isArray(parked.fields)) {
+        return { text: 'I found a saved task checkpoint, but its saved fields are incomplete. I have left it untouched. Please try again or ask me to review your saved tasks.' };
+      }
+      gateSession.parkedSessionJourneys.pop();
       // If another journey is currently active, checkpoint it before restoring
       // the older one. Resume is a switch, never a destructive overwrite.
       if (hasInterruptibleSessionJourney(gateSession)) {
