@@ -5133,6 +5133,9 @@ export class WhatsAppSessionEngine {
       if (fexit && verifiedSelectionOwner !== 'rulebook-flow') {
         return { text: 'I could not verify that this cancellation belongs to the active Rule Book task. Your saved progress is unchanged.' };
       }
+      if (fexit && verifiedSelectionOwner !== 'rulebook-flow') {
+        return { text: 'I could not verify that this cancellation belongs to the active Rule Book task. Your saved progress is unchanged.' };
+      }
       if (fexit || isGreeting || !frb) {
         session.flow = null;
         await this.saveSession(waId, session);
@@ -5281,6 +5284,9 @@ export class WhatsAppSessionEngine {
           ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
           : otherTask;
       }
+      if (verifiedSelectionOwner !== 'employment') {
+        return { text: 'I could not verify that this message answers your active job-profile question. Your saved progress is unchanged. Please answer the current question or tell me what new task you want to start.' };
+      }
       if (exitWords || (isGreeting && !jstate.isPaused)) {
         session.jobOnboardingActive = false;
         await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
@@ -5425,31 +5431,6 @@ export class WhatsAppSessionEngine {
         totalCustomerPaysCents: pricing.customerTotalCents,
         deliveryAddress, transactionId: txId
       });
-    }
-
-    // P2P Listing Details Step Handler
-    if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
-      session.step = 'STATE_IDLE';
-      await this.saveSession(waId, session);
-
-      const parts = text.split(',');
-      const itemName = parts[0]?.trim() || 'Pre-owned Item';
-      const priceRandStr = parts[1]?.replace(/[^0-9.]/g, '') || '1000';
-      const priceCents = Math.round(parseFloat(priceRandStr) * 100) || 100000;
-
-      const protection = this.scamEngine.validateListingProtection({
-        sellerId: waId,
-        item: { name: itemName, priceCents, category: 'General' }
-      });
-
-      return {
-        text: `🏷️ *Listing Draft Prepared*\n` +
-          `───────────────\n\n` +
-          `🛍️ *Item:* ${itemName}\n` +
-          `💵 *Asking Price:* R${(priceCents / 100).toFixed(2)}\n` +
-          `🛡️ *Safety check:* ${protection.escrowHoldNotice}\n\n` +
-          `This is a draft only. It has not been published to a live marketplace and no buyer agents have been matched or contacted.`
-      };
     }
 
     // 5. Interactive Button Tap Handlers
@@ -5778,35 +5759,54 @@ export class WhatsAppSessionEngine {
       }
     }
     // Business Agent Conversational Interview Steps
-    if (session.businessStep === 'AWAITING_BIZ_NAME') {
-      const bizName = text;
+    if (session.businessStep === 'AWAITING_BIZ_NAME' && verifiedSelectionOwner === 'business-agent-setup') {
+      const bizName = String(text || '').trim();
+      if (bizName.length < 2 || bizName.length > 120) return { text: 'Please provide a business name between 2 and 120 characters.' };
       session.businessName = bizName;
       session.businessStep = 'AWAITING_BIZ_SERVICES';
       await this.saveSession(waId, session);
-
       return {
-        text: `💼 *${bizName}*\n\nWhat main products or services do you offer? (e.g. *Haircuts R150, Braids R350* or *Plumbing Repairs R450/hr*)`
+        text: `💼 *${bizName}*\n\nWhat main products or services do you offer? Include prices only where you know them. Nothing will be published until you review it.`
       };
     }
 
-    if (session.businessStep === 'AWAITING_BIZ_SERVICES') {
-      const servicesText = text;
-      const draftId = session.businessAgentDraftId;
-
-      this.agentFactory.collectData(draftId, {
-        catalog: [{ name: servicesText, priceCents: 18000 }]
-      });
-
-      const activeAgent = this.agentFactory.activate(draftId);
-      session.businessStep = null;
+    if (session.businessStep === 'AWAITING_BIZ_SERVICES' && verifiedSelectionOwner === 'business-agent-setup') {
+      const servicesText = String(text || '').trim();
+      if (servicesText.length < 3 || servicesText.length > 2000) return { text: 'Please describe the products or services in 3–2,000 characters.' };
+      session.businessServices = servicesText;
+      session.businessStep = 'AWAITING_BIZ_REVIEW';
       await this.saveSession(waId, session);
-
       return {
-        text: `🎉 *Your Business Agent is Live on myAI Network!*\n\n` +
-          `• *Business Name:* ${session.businessName}\n` +
-          `• *Agent ID:* ${activeAgent.id}\n` +
-          `• *Monetization:* R180.00/month Subscription (Invoicing, Bookkeeping & Customer Booking Included)\n\n` +
-          `Your Business Agent is now discoverable by thousands of Personal Agents looking for services across South Africa! 🚀`
+        text: `Please review your business profile:\n\n*Business:* ${session.businessName}\n*Products/services:* ${servicesText}\n\nReply *PUBLISH* to make this profile discoverable, or *CANCEL* to discard it. Nothing is published yet.`
+      };
+    }
+
+    if (session.businessStep === 'AWAITING_BIZ_REVIEW' && verifiedSelectionOwner === 'business-agent-setup') {
+      const decision = String(text || '').trim().toUpperCase();
+      if (decision === 'CANCEL') {
+        session.businessStep = null;
+        session.businessAgentDraftId = null;
+        session.businessName = null;
+        session.businessServices = null;
+        await this.saveSession(waId, session);
+        return { text: 'Business profile setup cancelled. Nothing was published.' };
+      }
+      if (decision !== 'PUBLISH') return { text: 'Please reply PUBLISH to publish this exact preview, or CANCEL to discard it. Nothing has been published.' };
+      const draftId = session.businessAgentDraftId;
+      if (!draftId || !session.businessName || !session.businessServices) {
+        return { text: 'The business profile preview is incomplete. Nothing has been published; please restart the setup.' };
+      }
+      this.agentFactory.collectData(draftId, {
+        catalog: [{ name: session.businessServices, priceCents: 0 }]
+      });
+      const activeAgent = this.agentFactory.activate(draftId);
+      const businessName = session.businessName;
+      session.businessStep = null;
+      session.businessAgentDraftId = null;
+      session.businessServices = null;
+      await this.saveSession(waId, session);
+      return {
+        text: `🎉 *Your Business Agent is published.*\n\n*Business:* ${businessName}\n*Agent ID:* ${activeAgent.id}\n\nThe profile is now discoverable. Any prices or services should be kept accurate and up to date.`
       };
     }
 
@@ -5884,6 +5884,9 @@ export class WhatsAppSessionEngine {
       });
     }
 
+    if (session.step === 'AWAITING_PROACTIVE_CLARIFICATION' && verifiedSelectionOwner !== 'proactive-product-clarification') {
+      return { text: 'I could not verify that this message answers the saved product question. Your previous request is unchanged.' };
+    }
     if (session.step === 'AWAITING_PROACTIVE_CLARIFICATION') {
       session.step = 'STATE_IDLE';
       const originalQuery = session.vagueQuery || 'Item';
