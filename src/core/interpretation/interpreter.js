@@ -13,13 +13,6 @@ const RETIRED_MODELS = new Set([
   '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'
 ]);
 
-const DEFAULT_MODELS = Object.freeze([
-  ...STRUCTURED_OUTPUT_MODELS,
-  '@cf/zai-org/glm-4.7-flash',
-  '@cf/openai/gpt-oss-120b',
-  '@cf/google/gemma-4-26b-a4b-it'
-]);
-
 // Native Workers AI expects a bare JSON Schema in response_format.json_schema.
 const CORE_INTERPRETATION_JSON_SCHEMA = Object.freeze({
   type: 'object',
@@ -335,7 +328,7 @@ function validationOptions(context, overrides = {}) {
 /**
  * Interpret every free-form inbound message through one AI gate.
  * The result is untrusted until the strict envelope validator accepts it.
- * Active-journey answers additionally require an independent model agreement.
+ * Active-journey answers require exact journey ownership, whole-message evidence, and answer-contract validation.
  */
 export async function interpretInboundMessage(env, message, context = {}, options = {}) {
   if (typeof message !== 'string' || !message.trim()) return { ok: false, code: 'EMPTY_MESSAGE' };
