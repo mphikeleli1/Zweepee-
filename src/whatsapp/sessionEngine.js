@@ -2654,6 +2654,14 @@ export class WhatsAppSessionEngine {
     const gateTasks = gateInterpretation?.ok
       ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6 && typeof task.evidence === 'string' && task.evidence.trim())
       : [];
+    const gateActiveJourneyResponse = gateInterpretation?.interpretation?.active_journey_response || {};
+    const verifiedStateBoundAnswer = gateInterpretation?.ok === true &&
+      gateActiveJourneyResponse.is_answer === true &&
+      gateTasks.length === 0 &&
+      String(gateActiveJourneyResponse.answer_value || '').trim().toLowerCase() === gateText.toLowerCase();
+    const verifiedSelectionOwner = verifiedStateBoundAnswer
+      ? gateActiveJourneyResponse.journey_type
+      : null;
     const gateAllowsNewGoogleTask = gateInterpretation?.ok &&
       gateInterpretation.interpretation.active_journey_response?.is_answer !== true &&
       gateInterpretation.interpretation.active_journey_response?.is_help_request !== true;
@@ -2741,7 +2749,9 @@ export class WhatsAppSessionEngine {
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
-    if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' &&
+        /^\d{1,2}$/.test(String(incomingText || '').trim()) &&
+        verifiedSelectionOwner === 'google-drive-browse-folder-selection') {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
       if (!folder) return { text: 'That folder number is not in the latest folder results. Search Drive folders again.' };
@@ -2760,30 +2770,34 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not list that folder. No Drive files were changed.' };
       }
     }
-    if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect' &&
+        /^\d{1,2}$/.test(String(incomingText || '').trim()) &&
+        verifiedSelectionOwner === 'google-drive-management-folder-selection') {
+      const draft = earlyDriveSession.driveManagementDraft;
+      const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
+      if (!folder) return { text: 'That folder number is not in the latest folder results. Search for the destination folder again.' };
+      try {
+        const prepared = await this.universalExecution.service.prepare({
+          userId: waId, provider: 'google-workspace', domain: 'documents',
+          action: 'drive.move', accountId: draft.accountEmail,
+          input: { email: draft.accountEmail, fileId: draft.file.id, folderId: folder.id }
+        });
+        earlyDriveSession.pendingUniversalExecution = {
+          id: prepared.id, previewVersion: prepared.previewVersion,
+          service: 'Google Drive', action: 'move file'
+        };
+        delete earlyDriveSession.driveManagementDraft;
+        await this.saveSession(waId, earlyDriveSession);
+        return { text: `📁 *Google Drive move preview — not moved*\\n\\nFile: ${draft.file.name}\\nDestination folder: ${folder.name}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to move this file, or NO to cancel.` };
+      } catch (_) {
+        return { text: 'I could not prepare the move. The file has not been moved.' };
+      }
+    }
+    if (earlyDriveSession.driveFileResults &&
+        /^\d{1,2}$/.test(String(incomingText || '').trim()) &&
+        verifiedSelectionOwner === 'google-drive-file-selection') {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
-      if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
-        const draft = earlyDriveSession.driveManagementDraft;
-        const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
-        if (!folder) return { text: 'That folder number is not in the latest folder results. Search for the destination folder again.' };
-        try {
-          const prepared = await this.universalExecution.service.prepare({
-            userId: waId, provider: 'google-workspace', domain: 'documents',
-            action: 'drive.move', accountId: draft.accountEmail,
-            input: { email: draft.accountEmail, fileId: draft.file.id, folderId: folder.id }
-          });
-          earlyDriveSession.pendingUniversalExecution = {
-            id: prepared.id, previewVersion: prepared.previewVersion,
-            service: 'Google Drive', action: 'move file'
-          };
-          delete earlyDriveSession.driveManagementDraft;
-          await this.saveSession(waId, earlyDriveSession);
-          return { text: `📁 *Google Drive move preview — not moved*\\n\\nFile: ${draft.file.name}\\nDestination folder: ${folder.name}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to move this file, or NO to cancel.` };
-        } catch (_) {
-          return { text: 'I could not prepare the move. The file has not been moved.' };
-        }
-      }
       if (earlyDriveSession.driveManagementDraft?.step === 'select') {
         const draft = earlyDriveSession.driveManagementDraft;
         draft.file = selected;
@@ -3220,7 +3234,8 @@ export class WhatsAppSessionEngine {
     // Gmail inbox reading is read-only; selecting/opening a message never changes
     // mailbox state and never enters the send/approval execution queue.
     const gmailInboxSelection = intakeSession.gmailInboxResults;
-    if (gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage) &&
+        verifiedSelectionOwner === 'google-gmail-message-selection') {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = gmailInboxSelection.messages?.[selectedIndex];
       if (!selected) return { text: 'That message number is not in the latest inbox list. Ask me to check your inbox again.' };
