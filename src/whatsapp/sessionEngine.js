@@ -4648,7 +4648,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
     }
-    if (!buttonPayload && session.restaurantMenuStep) {
+    if (!buttonPayload && session.restaurantMenuStep && verifiedSelectionOwner === 'restaurant-menu-setup') {
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         session.restaurantMenuStep = null;
@@ -4736,7 +4736,7 @@ export class WhatsAppSessionEngine {
 
     // A direct answer to mrAI's food-budget question belongs to that food conversation,
     // not to the money/payment intent classifier.
-    if (!buttonPayload && session.foodRecommendationPending) {
+    if (!buttonPayload && session.foodRecommendationPending && verifiedSelectionOwner === 'food-recommendation') {
       const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
       if (budgetMatch) {
         const budget = Number(budgetMatch[1].replace(',', '.'));
@@ -4752,6 +4752,7 @@ export class WhatsAppSessionEngine {
 
     // The next reply after a food budget is the requested food type, not a new unrelated intent.
     if (!buttonPayload && session.foodRecommendationAwaitingFoodType && text.trim() &&
+        verifiedSelectionOwner === 'food-recommendation' &&
         groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER')) {
       const budgetCents = Number(session.foodRecommendationBudgetCents || 0);
       const matches = await this.commerce.searchCatalog(text.trim());
@@ -5424,9 +5425,6 @@ export class WhatsAppSessionEngine {
         }
         return { text: jres.text };
       }
-    }
-    if (session.cvAwaiting && !buttonPayload && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
-      return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
     }
     if (session.cvAwaiting && !buttonPayload && verifiedSelectionOwner === 'cv-work-history-follow-up') {
       const explicitCvSkip = /^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text);
