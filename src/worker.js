@@ -1531,7 +1531,26 @@ const worker = {
         if (s.universalEmailDraft) activeJourneyContexts.push({ type: 'google-email-draft', step: s.universalEmailDraft.step || null });
         if (s.driveManagementDraft) activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
         if (s.driveBrowseDraft) activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
-        if (s.driveFileResults) activeJourneyContexts.push({ type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 });
+        if (Array.isArray(s.driveFileResults?.files) && s.driveFileResults.files.length) {
+          const count = Math.min(s.driveFileResults.files.length, 10);
+          activeJourneyContexts.push({
+            type: 'google-drive-file-selection',
+            journeyLabel: 'Google Drive file selection',
+            currentQuestion: 'You were shown a numbered list of Google Drive files. A reply containing exactly one displayed number selects that file; any other message may be a new request.',
+            answerContract: { type: 'choice', values: Array.from({ length: count }, (_, index) => String(index + 1)) },
+            step: 'SELECT_FILE'
+          });
+        }
+        if (Array.isArray(s.gmailInboxResults?.messages) && s.gmailInboxResults.messages.length) {
+          const count = Math.min(s.gmailInboxResults.messages.length, 10);
+          activeJourneyContexts.push({
+            type: 'google-gmail-message-selection',
+            journeyLabel: 'Gmail message selection',
+            currentQuestion: 'You were shown a numbered list of Gmail messages. A reply containing exactly one displayed number selects that message; any other message may be a new request.',
+            answerContract: { type: 'choice', values: Array.from({ length: count }, (_, index) => String(index + 1)) },
+            step: 'SELECT_MESSAGE'
+          });
+        }
         if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', step: s.googleDocDraft.step || null });
         if (s.pendingUniversalExecution) activeJourneyContexts.push({ type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null });
         if (s.pendingAgentExecution) activeJourneyContexts.push({ type: 'submission-approval', destination: s.pendingAgentExecution.destinationId || null, status: s.pendingAgentExecution.status || null });
@@ -1637,23 +1656,11 @@ const worker = {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        // A numeric choice that resolves to an item in the sender's saved Google
-        // results is a state-bound continuation, not a new natural-language task.
-        // Let the session engine validate the index against those stored results;
-        // do not ask the classifier to reinterpret "1" or "01" as a fresh request.
-        const storedSelectionIndex = /^\d{1,2}$/.test(incomingForIntent)
-          ? Number(incomingForIntent) - 1
-          : -1;
-        const isStoredDriveSelection = storedSelectionIndex >= 0 &&
-          Array.isArray(savedWhatsAppSession?.driveFileResults?.files) &&
-          storedSelectionIndex < savedWhatsAppSession.driveFileResults.files.length;
-        const isStoredGmailSelection = storedSelectionIndex >= 0 &&
-          Array.isArray(savedWhatsAppSession?.gmailInboxResults?.messages) &&
-          storedSelectionIndex < savedWhatsAppSession.gmailInboxResults.messages.length;
-        const isStoredGoogleSelection = !buttonPayload && !locationObj &&
-          (isStoredDriveSelection || isStoredGmailSelection);
-
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !isStoredGoogleSelection) {
+        // Every typed message, including a numeric reply to a saved result list,
+        // passes through the same AI interpretation gate. The saved list is supplied
+        // as a state-bound journey so the interpreter can identify the exact owner.
+        // Only structured button/list callbacks and provider webhooks bypass this gate.
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
