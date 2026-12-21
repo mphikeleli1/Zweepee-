@@ -3978,83 +3978,8 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // 5c. Proactive Clarification Intercept for Vague Product Queries
-    const isVagueProductQuery = (txt) => {
-      const lower = txt.toLowerCase().trim();
-      const vaguePatterns = [
-        'headphones', 'sony headphones', 'shoes', 'tv', 'television', 'laptop', 'fridge',
-        'blender', 'couch', 'phone', 'smartphone', 'watch', 'sneakers', 'microwave'
-      ];
-      const hasVagueMatch = vaguePatterns.some(p => lower.includes(p));
-      const hasSpecificDetails = lower.includes('from') || lower.includes('model') || lower.includes('under r') || lower.includes('new') || lower.includes('used') || lower.includes('refurbished');
-      return hasVagueMatch && !hasSpecificDetails;
-    };
-
-    const coreShoppingRequest = this._lastAiInterpretation?.text === String(text) &&
-      this._lastAiInterpretation.result?.ok === true &&
-      (this._lastAiInterpretation.result.interpretation?.tasks || []).some(task =>
-        ['RETAIL_SHOPPING', 'FOOD_GROCERY_ORDER'].includes(task.intent) &&
-        Number(task.confidence) >= 0.6 &&
-        typeof task.evidence === 'string' && task.evidence.trim()
-      );
-    if (coreShoppingRequest && isVagueProductQuery(text)) {
-      session.step = 'AWAITING_PROACTIVE_CLARIFICATION';
-      session.vagueQuery = text;
-      await this.saveSession(waId, session);
-
-      return this.uiBuilder.renderProactiveClarificationScreen({
-        query: text,
-        productCategory: 'Electronics / Retail'
-      });
-    }
-
-    if (session.step === 'AWAITING_PROACTIVE_CLARIFICATION' && verifiedSelectionOwner !== 'proactive-product-clarification') {
-      return { text: 'I could not verify that this message answers the saved product question. Your previous request is unchanged.' };
-    }
-    if (session.step === 'AWAITING_PROACTIVE_CLARIFICATION') {
-      session.step = 'STATE_IDLE';
-      const originalQuery = session.vagueQuery || 'Item';
-      await this.saveSession(waId, session);
-
-      const items = await this.commerce.searchCatalog(originalQuery);
-      const matchedItem = items[0];
-      if (!matchedItem) {
-        return { text: 'I could not find a verified listing for that item. I will not invent a product or price. Tell me the exact item or choose something from a connected menu.' };
-      }
-
-      const quotes = await this.transport.getQuotes({ pickupLocation: matchedItem.pickupAddress, dropoffLocation: session.activeAddress || userProfile.address, distanceKm: 5, items: [matchedItem] });
-      if (!quotes.cheapestQuote?.isLive) {
-        return { text: 'I found the item, but a verified live courier quote is not available yet. I will not invent a delivery fee or show a payable total. No order has been placed.' };
-      }
-      const config = await getPricingConfig(this.db);
-      const pricing = calculatePricing({
-        intentMode: 'BUY_PLUS_DELIVER',
-        goodsSubtotalCents: matchedItem.priceCents,
-        rawTransportQuoteCents: quotes.cheapestQuote.rawQuoteCents,
-        config
-      });
-
-      const txId = `food-${crypto.randomUUID()}`;
-      session.cart = [matchedItem];
-      session.deliveryQuote = quotes.cheapestQuote;
-      session.pricing = pricing;
-      session.transactionId = txId;
-      session.activeAddress = session.activeAddress || userProfile.address || 'Saved Location';
-      session.step = 'STATE_AWAITING_APPROVAL';
-      await this.saveSession(waId, session);
-
-      return this.uiBuilder.renderOneTapCheckoutScreen({
-        storeName: matchedItem.storeName || 'Partner Store',
-        itemName: matchedItem.name,
-        itemPriceCents: matchedItem.priceCents,
-        vehicleClass: quotes.requiredVehicleClass,
-        providerName: quotes.cheapestQuote.providerName,
-        transportCostCents: quotes.cheapestQuote.rawQuoteCents,
-        totalCustomerPaysCents: pricing.totalCustomerPaysCents,
-        deliveryAddress: session.activeAddress,
-        transactionId: txId
-      });
-    }
+    // Product detail clarification is owned by the universal intent gate.
+    // The retired first-catalogue-result shortcut cannot create a cart or checkout.
 
     // Pending Composite Text Continuation after Age Verification
     // Never replay saved free text on an unrelated inbound message.
