@@ -2,25 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1LegacyJourneyHandoverStore } from '../src/core/compatibility/d1LegacyJourneyHandoverStore.js';
 
-const payload = '{"step":"x"}';
+const payload = '{"pendingDestinationClarification":{"city":"x"}}';
 const actorId = 'actor:123';
 const now = 1700000000000;
 
 function input() {
   return {
-    plan: {
-      ok: true,
-      automaticTransferAllowed: true,
-      source: 'mrai_journey_state',
-      actorId,
-      sourceVersion: 1234,
-      sourceHash: '034138f4542eadf491e7fb6c8cbbecdb6b5c9b48b1faf8461f1e58f298350f30'
-    },
     legacyPhoneNumber: '27821234567',
+    sourceVersion: 1234,
     sourcePayload: payload,
     identity: {
       actorId, verified: true, provider: 'GREEN_API',
-      channel: 'WHATSAPP', identityVersion: '1699999999999'
+      channel: 'WHATSAPP', identityVersion: '1699999999999', address: '27821234567@c.us'
     },
     inboundClaim: {
       ok: true, authority: 'SHARED_INBOUND_EVENT_STORE',
@@ -33,7 +26,7 @@ function input() {
     coreJourney: {
       schemaVersion: 1, journeyId: 'journey-1', actorId, taskId: 'task-1',
       status: 'ACTIVE', version: 1, createdAt: now, updatedAt: now,
-      state: { step: 'x' }
+      state: { pendingDestinationClarification: { city: 'x' } }
     },
     messageHash: 'b'.repeat(64),
     now
@@ -89,13 +82,8 @@ test('unverified identity, mismatched actor, or manual-review plan cannot write'
     'LEGACY_HANDOVER_TRANSFER_INPUT_INVALID');
 
   const mismatched = input();
-  mismatched.plan.actorId = 'another-actor';
+  mismatched.identity.address = '27829999999@c.us';
   assert.equal((await createD1LegacyJourneyHandoverStore(db).transfer(mismatched)).code,
-    'LEGACY_HANDOVER_TRANSFER_INPUT_INVALID');
-
-  const manual = input();
-  manual.plan.automaticTransferAllowed = false;
-  assert.equal((await createD1LegacyJourneyHandoverStore(db).transfer(manual)).code,
     'LEGACY_HANDOVER_TRANSFER_INPUT_INVALID');
   assert.equal(db.statements.length, 0);
 });
@@ -103,8 +91,8 @@ test('unverified identity, mismatched actor, or manual-review plan cannot write'
 test('a changed source payload cannot transfer the legacy checkpoint', async () => {
   const db = fakeDb();
   const changed = input();
-  changed.sourcePayload = '{"step":"changed"}';
+  changed.sourcePayload = '{"unknownFutureField":true}';
   const result = await createD1LegacyJourneyHandoverStore(db).transfer(changed);
-  assert.equal(result.code, 'LEGACY_HANDOVER_SOURCE_HASH_MISMATCH');
+  assert.equal(result.code, 'LEGACY_HANDOVER_UNKNOWN_FIELDS');
   assert.equal(db.statements.length, 0);
 });
