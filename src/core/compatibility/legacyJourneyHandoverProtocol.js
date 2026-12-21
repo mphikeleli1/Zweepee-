@@ -28,7 +28,7 @@ export function assessLegacyJourneyHandoverReadiness({
     return fail('HANDOVER_INVENTORY_INVALID');
   }
   if (!identity?.verified || identity.actorId !== actorId ||
-      identity.provider !== 'GREEN_API' || identity.channel !== 'WHATSAPP' ||
+      !['GREEN_API', 'META_WEBHOOK'].includes(identity.provider) || identity.channel !== 'WHATSAPP' ||
       typeof identity.identityVersion !== 'string' ||
       !/^\d{1,16}$/.test(identity.identityVersion)) {
     return fail('HANDOVER_IDENTITY_NOT_VERIFIED');
