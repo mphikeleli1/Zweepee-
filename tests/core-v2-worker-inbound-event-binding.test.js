@@ -44,7 +44,7 @@ function fakeDb() {
 }
 
 const identity = {
-  provider: 'GREEN_API', messageId: 'message-1', actorId: 'actor:1',
+  provider: 'GREEN_API', messageId: 'message-1', eventId: 'message-1', actorId: 'actor:1',
   messageHash: 'a'.repeat(64), workerClaimToken: 'worker_claim_token_123456'
 };
 
