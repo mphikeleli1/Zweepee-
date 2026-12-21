@@ -4866,6 +4866,7 @@ export class WhatsAppSessionEngine {
       return { text: `🔎 *Your latest verified matches*\n\n${opportunities.length ? opportunities.join('\n\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\n\nYou approve each application separately. Nothing is sent automatically.` };
     }
     const isJobOnboardingContinue = !buttonPayload &&
+      hasExactGateIntent('JOB_SEEKING', 'RESUME_SAVED_TASK') &&
       /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim());
     if (isJobOnboardingContinue && !session.flow && !session.parkedFlow) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
@@ -4909,7 +4910,8 @@ export class WhatsAppSessionEngine {
 
     // 0b. Employer Legal Contracts Retrieval & Export Commands
     const upperText = text.toUpperCase().trim();
-    if (upperText === 'MY CONTRACTS' || upperText === 'MY_CONTRACTS' || buttonPayload === 'view_my_contracts') {
+    if ((buttonPayload === 'view_my_contracts' ||
+        (hasExactGateIntent('BUSINESS_HELP') && (upperText === 'MY CONTRACTS' || upperText === 'MY_CONTRACTS')))) {
       const contracts = await this.contractEngine.getEmployerContracts(waId);
       if (contracts.length === 0) {
         return {
@@ -4947,7 +4949,8 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    if (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')) {
+    if (hasExactGateIntent('BUSINESS_HELP') &&
+        (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT'))) {
       const match = text.match(/(msa_[a-zA-Z0-9_]+)/i);
       const contractId = match ? match[1] : text.split(/\s+/).pop();
       const bundle = await this.contractEngine.getContractEvidenceBundle(contractId, waId);
@@ -6002,7 +6005,8 @@ export class WhatsAppSessionEngine {
 
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
-    if (!buttonPayload && taskPlan?.tasks?.length) {
+    if (!buttonPayload && taskPlan?.tasks?.length &&
+        verifiedSelectionOwner === 'multi-task-orchestration') {
       if (/^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
         return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
       }
