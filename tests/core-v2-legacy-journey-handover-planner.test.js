@@ -32,11 +32,16 @@ test('handover planner permits only fully classified automatic continuity action
 
 test('manual-review domain state cannot be automatically transferred', () => {
   const input = base();
-  input.groups[0].continuity[0].action = 'manual_review';
+  input.groups[0] = {
+    owner: 'employment.candidate',
+    fields: ['jobOnboardingActive'],
+    fieldCount: 1,
+    continuity: [{ field: 'jobOnboardingActive', action: 'manual_review' }]
+  };
   const result = planLegacyJourneyHandover(input);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'LEGACY_HANDOVER_REQUIRES_DOMAIN_REVIEW');
-  assert.deepEqual(result.fields, ['gmailInboxResults']);
+  assert.deepEqual(result.fields, ['jobOnboardingActive']);
 });
 
 test('unknown fields and duplicate field classifications block handover', () => {
