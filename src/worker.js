@@ -1529,9 +1529,33 @@ const worker = {
         }
         if (s.workspaceDraft) activeJourneyContexts.push({ type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null });
         if (s.universalEmailDraft) activeJourneyContexts.push({ type: 'google-email-draft', step: s.universalEmailDraft.step || null });
-        if (s.driveManagementDraft) activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
-        if (s.driveBrowseDraft) activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
-        if (Array.isArray(s.driveFileResults?.files) && s.driveFileResults.files.length) {
+        if (s.driveManagementDraft?.step === 'folderSelect' && Array.isArray(s.driveManagementDraft.folders)) {
+          const count = Math.min(s.driveManagementDraft.folders.length, 10);
+          activeJourneyContexts.push({
+            type: 'google-drive-management-folder-selection',
+            journeyLabel: 'Google Drive destination folder selection',
+            currentQuestion: 'You were shown a numbered list of destination folders for the selected Drive file. A reply containing exactly one displayed number selects that folder.',
+            answerContract: { type: 'choice', values: Array.from({ length: count }, (_, index) => String(index + 1)) },
+            step: 'SELECT_DESTINATION_FOLDER'
+          });
+        } else if (s.driveManagementDraft) {
+          activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
+        }
+        if (s.driveBrowseDraft?.step === 'folderSelect' && Array.isArray(s.driveBrowseDraft.folders)) {
+          const count = Math.min(s.driveBrowseDraft.folders.length, 10);
+          activeJourneyContexts.push({
+            type: 'google-drive-browse-folder-selection',
+            journeyLabel: 'Google Drive folder selection',
+            currentQuestion: 'You were shown a numbered list of Google Drive folders. A reply containing exactly one displayed number selects that folder.',
+            answerContract: { type: 'choice', values: Array.from({ length: count }, (_, index) => String(index + 1)) },
+            step: 'SELECT_FOLDER'
+          });
+        } else if (s.driveBrowseDraft) {
+          activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
+        }
+        if (s.driveManagementDraft?.step !== 'folderSelect' &&
+            s.driveBrowseDraft?.step !== 'folderSelect' &&
+            Array.isArray(s.driveFileResults?.files) && s.driveFileResults.files.length) {
           const count = Math.min(s.driveFileResults.files.length, 10);
           activeJourneyContexts.push({
             type: 'google-drive-file-selection',
