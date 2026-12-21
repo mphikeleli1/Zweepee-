@@ -1708,8 +1708,43 @@ test('business clarification answer "a quote" is owned and dispatches the valida
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
   assert.equal(session.pendingBusinessOperationClarification, undefined);
   assert.equal(session.orchestrationDispatch, undefined, 'one-shot dispatch must be consumed by the quote flow');
+  assert.equal(session.flow?.rb, 'QUOTE', 'the trusted recursive dispatch must start the quote journey');
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /business name/i, 'the webhook must send the first quote-flow business-name question');
   assert.doesNotMatch(reply, /What would you like to prepare: a quote/i);
+});
+
+test('Worker forwards the trusted dispatch token when a selected task recursively starts a quote', async () => {
+  const message = 'task 1';
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: completedState(),
+    initialSession: {
+      pendingOrchestration: {
+        version: 1,
+        tasks: [{
+          id: 1,
+          intent: 'BUSINESS_HELP',
+          summary: 'Prepare a quote',
+          evidence: 'Make me a quote',
+          entities: { business_operation: 'CREATE_QUOTE' },
+          route: { dispatch: 'QUOTE_FLOW', destinationId: 'QUOTE' },
+          status: 'PENDING'
+        }],
+        status: 'AWAITING_TASK_SELECTION',
+        createdAt: Date.now()
+      }
+    },
+    aiResults: [noTask]
+  });
+  assert.equal(result.response.status, 200);
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`] || '{}');
+  assert.equal(session.flow?.rb, 'QUOTE',
+    'task selection must preserve the private token through the Worker wrapper recursion');
+  assert.equal(session.orchestrationDispatch, undefined,
+    'the selected task dispatch must be consumed exactly once');
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /business name/i);
 });
 
 test('business clarification answer "an invoice" clears the question instead of repeating it', async () => {

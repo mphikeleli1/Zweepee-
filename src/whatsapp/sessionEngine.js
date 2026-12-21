@@ -81,6 +81,23 @@ export const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'restaurantOrderId', 'activeAddress', 'step'
 ]);
 
+function summarizeActiveSessionJourney(session) {
+  if (session?.pendingPublicRestaurantBrand) {
+    return `Order from ${String(session.pendingPublicRestaurantBrand).toUpperCase()}`;
+  }
+  if (session?.pendingPublicBranchSelection?.brandId) {
+    return `Choose a branch for ${String(session.pendingPublicBranchSelection.brandId).toUpperCase()}`;
+  }
+  if (session?.pendingBusinessOperationClarification?.evidence) {
+    return String(session.pendingBusinessOperationClarification.evidence).slice(0, 300);
+  }
+  if (session?.flow?.rb) return `Continue ${String(session.flow.rb).toLowerCase()} journey`;
+  if (session?.jobOnboardingActive) return 'Job-seeker onboarding';
+  if (session?.pendingUniversalExecution?.summary) return String(session.pendingUniversalExecution.summary).slice(0, 300);
+  if (session?.pendingAgentExecution?.summary) return String(session.pendingAgentExecution.summary).slice(0, 300);
+  return null;
+}
+
 function hasInterruptibleSessionJourney(session) {
   return INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.some((field) => {
     if (!Object.prototype.hasOwnProperty.call(session || {}, field)) return false;
@@ -2732,13 +2749,16 @@ export class WhatsAppSessionEngine {
           }
         }
         gateSession.parkedSessionJourneys = [...gateSession.parkedSessionJourneys, {
-          fields: currentFields, pausedAt: Date.now(), taskSummary: 'Current journey paused for resume switch'
+          fields: currentFields,
+          pausedAt: Date.now(),
+          taskSummary: gateSession.restoredJourneySummary || summarizeActiveSessionJourney(currentFields) || 'Current journey paused for resume switch'
         }];
       }
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
         if (Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) gateSession[field] = parked.fields[field];
         else delete gateSession[field];
       }
+      gateSession.restoredJourneySummary = parked.taskSummary || null;
       await this.saveSession(waId, gateSession);
       return { text: gateSession.cvAwaiting === true
         ? 'Your CV work-history question is restored: tell me your work history and practical skills in your own words, or say *skip*. Your saved information is unchanged.'
@@ -2757,8 +2777,12 @@ export class WhatsAppSessionEngine {
         }
       }
       gateSession.parkedSessionJourneys = appendParkedSessionJourney(gateSession, {
-        fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300)
+        fields,
+        pausedAt: Date.now(),
+        taskSummary: gateSession.restoredJourneySummary || summarizeActiveSessionJourney(fields) ||
+          'Current journey paused for a new request'
       });
+      delete gateSession.restoredJourneySummary;
       // Preserve every checkpoint; silently dropping an older journey is data loss.
       await this.saveSession(waId, gateSession);
     }

@@ -89,6 +89,8 @@ test('restoring and switching real session journeys preserves parked answers and
   assert.equal(restored.pendingUniversalExecution, undefined);
   assert.equal(restored.pendingAgentExecution, undefined);
   const parkedGoogle = restored.parkedSessionJourneys.find(item => item.taskSummary === googleJourney.taskSummary);
+  assert.equal(parkedGoogle.taskSummary, 'Google Drive document update',
+    'a restored journey must keep its original label when parked again');
   assert.equal(parkedGoogle.fields.pendingUniversalExecution.actionId, 'drive-write-77');
   assert.equal(parkedGoogle.fields.pendingAgentExecution.approvalId, 'agent-approval-22');
   assert.equal(parkedGoogle.fields.pendingUniversalExecution.status, 'AWAITING_APPROVAL');
@@ -98,4 +100,33 @@ test('restoring and switching real session journeys preserves parked answers and
     originalJob,
     'repeated resume switching must not alter the unrelated job interview'
   );
+});
+
+test('parking a KFC area prompt for a new trades request keeps the KFC journey label', async () => {
+  const phone = '27820000001';
+  const sessions = new Map([[ `session:${phone}`, JSON.stringify({
+    waId: phone,
+    step: 'STATE_IDLE',
+    cart: [],
+    pendingPublicRestaurantBrand: 'kfc'
+  }) ]]);
+  const kvSessions = {
+    async get(key) { return sessions.get(key) ?? null; },
+    async put(key, value) { sessions.set(key, value); }
+  };
+  const kvUsers = { async get() { return null; }, async put() {} };
+  const engine = new WhatsAppSessionEngine(kvSessions, kvUsers, null, null, {});
+  const message = 'I need someone to fix a leaking tap';
+  engine._lastAiInterpretation = {
+    text: message,
+    result: { ok: true, interpretation: { tasks: [{
+      intent: 'TRADES_HIRE', summary: 'Hire a plumber', evidence: message, confidence: 0.96, entities: {}
+    }] } }
+  };
+  const reply = await engine.handleIncomingMessage(phone, message);
+  assert.equal(reply.type, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
+  const parked = await engine.getSession(phone);
+  assert.equal(parked.pendingPublicRestaurantBrand, undefined);
+  assert.equal(parked.parkedSessionJourneys?.[0]?.taskSummary, 'Order from KFC',
+    'the interrupted KFC journey must not be labelled with the new plumber request');
 });
