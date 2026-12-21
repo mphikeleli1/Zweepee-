@@ -5130,6 +5130,9 @@ export class WhatsAppSessionEngine {
         const note = '\n\n_(Your unfinished request is paused. Say *continue* to carry on, or ignore this and it will expire.)_';
         return inner && typeof inner.text === 'string' ? { ...inner, text: inner.text + note } : inner;
       }
+      if (fexit && verifiedSelectionOwner !== 'rulebook-flow') {
+        return { text: 'I could not verify that this cancellation belongs to the active Rule Book task. Your saved progress is unchanged.' };
+      }
       if (fexit || isGreeting || !frb) {
         session.flow = null;
         await this.saveSession(waId, session);
@@ -5370,6 +5373,9 @@ export class WhatsAppSessionEngine {
       return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin.` };
     }
     // Dynamic Address Switcher Step
+    if (session.step === 'AWAITING_NEW_ADDRESS' && verifiedSelectionOwner !== 'food-order-checkout') {
+      return { text: 'I could not verify that this message answers the saved delivery-address question. Your basket and checkout are unchanged.' };
+    }
     if (session.step === 'AWAITING_NEW_ADDRESS') {
       const deliveryAddress = String(text || '').trim();
       if (deliveryAddress.length < 8 || deliveryAddress.length > 240 || /^saved location$/i.test(deliveryAddress)) {
@@ -5537,12 +5543,6 @@ export class WhatsAppSessionEngine {
           text: `🏢 *Create Your Business AI Agent*\n\n` +
             `What is the official name of your business/shop? (e.g. *Sipho's Spaza & Groceries*)`
         };
-      }
-
-      if (buttonPayload.startsWith('release_escrow_')) {
-        const txId = buttonPayload.replace('release_escrow_', '');
-        const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
-        return { text: releaseResult.message };
       }
 
       if (buttonPayload.startsWith('accept_counter_')) {
