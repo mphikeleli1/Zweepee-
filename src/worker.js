@@ -2678,7 +2678,9 @@ const worker = {
             // Keep the interview untouched and ask the user to clarify.
             employmentReply = frontDoorInterpretation?.interpretation?.clarifying_question ||
               'I could not confidently match that to your current work-history question or another request. Your interview answer has not been saved. Please clarify what you meant.';
-          } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' && onboardingState.data?.cvReplacementPending === true && /^cv$/i.test(incoming.trim())) {
+          } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' &&
+              onboardingState.data?.cvReplacementPending === true &&
+              isEmploymentJourneyAnswer && /^cv$/i.test(incoming.trim())) {
             const pending = onboardingState.data?.pendingCvDocument || {};
             const pendingKey = String(pending.objectKey || '');
             const resumeStore = getCvStorage(env);
