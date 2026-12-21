@@ -3956,30 +3956,8 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Flight-specific handling is allowed only after Core 2.0 classifies a travel request.
-    const coreTravelRequest = this._lastAiInterpretation?.text === String(text) &&
-      this._lastAiInterpretation.result?.ok === true &&
-      (this._lastAiInterpretation.result.interpretation?.tasks || []).some(task =>
-        task.intent === 'TRAVEL_BOOKING' && Number(task.confidence) >= 0.6 &&
-        typeof task.evidence === 'string' && task.evidence.trim()
-      );
-    if (coreTravelRequest && (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink'))) {
-      if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
-      let destinationCode = 'CPT';
-      if (lowerText.includes('durban') || lowerText.includes('dur')) destinationCode = 'DUR';
-      if (lowerText.includes('skukuza') || lowerText.includes('szk') || lowerText.includes('kruger')) destinationCode = 'SZK';
-      if (lowerText.includes('hoedspruit') || lowerText.includes('hds')) destinationCode = 'HDS';
-
-      const flight = await this.tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: destinationCode });
-      session.pendingFlight = flight;
-      await this.saveSession(waId, session);
-
-      const config = await getPricingConfig(this.db);
-      return this.uiBuilder.renderFlightOptionsScreen({
-        flight,
-        feeCents: config.CONCIERGE_FLIGHT_FEE_CENTS || 35000
-      });
-    }
+    // Travel requests are routed through the validated orchestration dispatch.
+    // The retired phrase matcher and default JNB/CPT assumptions are not used.
 
     // Pending Composite Text Continuation after Age Verification (e.g. User submitted 13-digit RSA ID)
     if (session.pendingCompositeText && verifiedSelectionOwner === 'age-verification' && /^\d{13}$/.test(text.trim())) {
