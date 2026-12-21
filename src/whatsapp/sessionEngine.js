@@ -6303,7 +6303,10 @@ export class WhatsAppSessionEngine {
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
     if (intentMode === INTENT_MODES.EMPLOYMENT_PACK || orchestrationDispatch?.dispatch === 'CV_BUILDER') {
-      if (/z83|government job|apply for/i.test(text)) {
+      const cvRequestText = orchestrationDispatch?.dispatch === 'CV_BUILDER'
+        ? String(orchestrationDispatch.evidence || text)
+        : text;
+      if (/z83|government job|apply for/i.test(cvRequestText)) {
         return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I won't pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
       }
       if (!hasJobProfile(userProfile)) {
