@@ -52,11 +52,14 @@ test('Core binds to the existing Worker processing claim without creating anothe
   const db = fakeDb();
   db.rows.set('GREEN_API:message-1', {
     status: 'PROCESSING', processing_token: identity.workerClaimToken,
+    actor_id: '27820000000', identity_verified: 1,
     core_actor_id: null, core_message_hash: null
   });
   const binding = createWorkerInboundEventBinding(db);
   assert.deepEqual(await binding.bindCoreIdentity({ ...identity, now: 10 }), { ok: true, bound: true });
   const row = db.rows.get('GREEN_API:message-1');
+  assert.equal(row.actor_id, '27820000000');
+  assert.equal(row.identity_verified, 1);
   assert.equal(row.core_actor_id, identity.actorId);
   assert.equal(row.core_message_hash, identity.messageHash);
   assert.equal(row.status, 'PROCESSING');
