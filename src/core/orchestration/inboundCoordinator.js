@@ -10,7 +10,7 @@
  * exact-batch persistence make a retry safe after a partial orchestration step.
  */
 import { interpretInboundMessage } from '../interpretation/interpreter.js';
-import { isValidatedInterpretation } from '../interpretation/validator.js';
+import { isValidatedInterpretationForMessage } from '../interpretation/validator.js';
 import { planValidatedTasks } from '../planning/planner.js';
 import { createTaskBatch } from '../tasks/taskManager.js';
 import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
@@ -185,8 +185,8 @@ async function coordinateClaimedInboundMessage({
   if (validatedInterpretation !== null) {
     // Only accept an object branded by the Core validator in this isolate.
     // A legacy-shaped object or caller-supplied JSON can never skip validation.
-    if (!isValidatedInterpretation(validatedInterpretation)) {
-      return fail('UNVALIDATED_INTERPRETATION_HANDOFF');
+    if (!isValidatedInterpretationForMessage(validatedInterpretation, message)) {
+      return fail('UNVALIDATED_OR_MESSAGE_MISMATCHED_INTERPRETATION_HANDOFF');
     }
     envelope = validatedInterpretation;
     const disposition = envelope.journey?.disposition;
