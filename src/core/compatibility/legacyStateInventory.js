@@ -9,7 +9,8 @@ const FIELD_OWNERS = Object.freeze({
   'orchestration': ['pendingOrchestration', 'activeOrchestrationTaskId', 'lastCompletedHeavyweightJourney', 'pendingBusinessOperationClarification'],
   'operations.recovery.review': ['blockedOperations'],
   'journey.continuity': ['flow', 'parkedFlow', 'parkedSessionJourneys'],
-  'employment.candidate': ['jobOnboardingActive', 'parkedJobOnboarding', 'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting', 'employerRegistrationDraft'],
+  'employment.candidate': ['jobOnboardingActive', 'parkedJobOnboarding', 'pendingLeverQuestions', 'pendingApplicationPack', 'cvAwaiting'],
+  'employment.employer.review': ['employerRegistrationDraft'],
   'google.workspace': ['universalEmailDraft', 'gmailInboxResults', 'selectedGmailMessage', 'workspaceDraft', 'pendingUniversalExecution', 'pendingAgentExecution', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft'],
   'commerce.restaurant': ['restaurantMenuStep', 'restaurantMenuDraft'],
   'commerce.food': ['pendingPublicRestaurantBrand', 'pendingPublicBranchSelection', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType', 'foodRecommendationBudgetCents', 'cart', 'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId', 'activeAddress', 'step']
