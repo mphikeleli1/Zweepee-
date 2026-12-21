@@ -143,6 +143,13 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
   }
 }
 
+function normalizeVerifiedWhatsAppSender(value) {
+  if (typeof value !== 'string') return null;
+  const sender = value.trim();
+  const match = sender.match(/^(\\d{7,15})(?:@c\\.us|@s\\.whatsapp\\.net)?$/);
+  return match ? match[1] : null;
+}
+
 export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null, recoveryToken = null, encryptionSecret = null) {
   const source = String(provider || '');
   const id = String(messageId || '').trim();
@@ -175,16 +182,22 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
   // Recovery is optional. If the encryption secret is unavailable, retain no
   // message text, phone number, button payload or location in D1.
   const safePayload = await encryptInboundPayload(normalizedPayload, encryptionSecret);
+  // This function is called only after the provider webhook's authentication
+  // has succeeded. Persist the sender proof beside the exact claimed event;
+  // malformed sender IDs remain unverified and cannot enter Core identity flow.
+  const verifiedSender = normalizeVerifiedWhatsAppSender(normalizedPayload?.sender);
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
-    (provider, message_id, received_at, status, processing_token, updated_at, payload_json)
-    VALUES (?, ?, ?, 'PROCESSING', ?, ?, ?)`)
-    .bind(source, id, now, token, now, safePayload).run();
+    (provider, message_id, actor_id, identity_verified, received_at, status, processing_token, updated_at, payload_json)
+    VALUES (?, ?, ?, ?, ?, 'PROCESSING', ?, ?, ?)`)
+    .bind(source, id, verifiedSender, verifiedSender ? 1 : 0, now, token, now, safePayload).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token };
   const reclaimed = await db.prepare(`UPDATE whatsapp_inbound_events
     SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL,
-        processing_phase='SAFE_PREPARATION'
+        processing_phase='SAFE_PREPARATION',
+        actor_id=CASE WHEN actor_id IS NULL THEN ? ELSE actor_id END,
+        identity_verified=CASE WHEN ? IS NOT NULL AND (actor_id IS NULL OR actor_id=?) THEN 1 ELSE identity_verified END
     WHERE provider=? AND message_id=? AND status='RETRYABLE'`)
-    .bind(token, now, source, id).run();
+    .bind(token, now, verifiedSender, verifiedSender, verifiedSender, source, id).run();
   if (Number(reclaimed?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token, reclaimed: true };
   await db.prepare(`UPDATE whatsapp_inbound_events
     SET status='UNCERTAIN', processing_token=NULL, updated_at=?,
