@@ -48,6 +48,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const taskStore = createD1TaskStore(db);
   if (inboundEventStore !== null && (!inboundEventStore ||
       typeof inboundEventStore.claim !== 'function' ||
+      typeof inboundEventStore.recordPreparedResult !== 'function' ||
       typeof inboundEventStore.complete !== 'function' ||
       typeof inboundEventStore.markRecoveryRequired !== 'function')) {
     throw new TypeError('Core 2.0 inboundEventStore must implement claim(), complete() and markRecoveryRequired()');
@@ -410,7 +411,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey)
       });
     },
-    coordinateInboundEnvelope({ envelope, validatedInterpretation = null, now } = {}) {
+    coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
       if (!envelope || envelope.schemaVersion !== '2.0' ||
           typeof envelope.provider !== 'string' || typeof envelope.eventId !== 'string' ||
           typeof envelope.actorId !== 'string' || !Number.isSafeInteger(envelope.receivedAt) ||
@@ -429,6 +430,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
           eventId: envelope.eventId,
           eventTimestamp: envelope.receivedAt,
           validatedInterpretation,
+          workerClaimToken,
           now
         });
       }
