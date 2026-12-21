@@ -33,6 +33,7 @@ export function createWhatsAppCoreBridge({ runtime, assertWriteOwnership } = {})
       durationSeconds = null,
       correlationId = null,
       validatedInterpretation = null,
+      workerClaimToken = null,
       now
     } = {}) {
       const built = createWhatsAppCoreInboundEnvelope({
@@ -56,6 +57,7 @@ export function createWhatsAppCoreBridge({ runtime, assertWriteOwnership } = {})
         return await runtime.coordinateInboundEnvelope({
           envelope: built.value,
           ...(validatedInterpretation !== null ? { validatedInterpretation } : {}),
+          ...(typeof workerClaimToken === 'string' ? { workerClaimToken } : {}),
           ...(typeof now === 'function' ? { now } : {})
         });
       } catch (_) {
