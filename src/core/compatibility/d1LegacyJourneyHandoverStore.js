@@ -162,11 +162,12 @@ export function createD1LegacyJourneyHandoverStore(db) {
                   AND e.processing_token=? AND e.identity_verified=1
                   AND e.actor_id IN (?, ?, ?)
                   AND (e.core_actor_id IS NULL OR e.core_actor_id=?)
+                  AND (e.core_message_hash IS NULL OR e.core_message_hash=?)
               )`)
             .bind(legacyPhoneNumber, sourceVersion, sourcePayload,
               coreJourney.actorId, coreJourney.journeyId, recordJson,
               identity.provider, messageId, inboundClaim.fencingToken,
-              ...senders, identity.actorId),
+              ...senders, identity.actorId, messageHash),
           guardStatement(db),
           db.prepare(`UPDATE whatsapp_inbound_events
             SET core_actor_id=?, core_message_hash=?, core_updated_at=?
