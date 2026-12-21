@@ -61,6 +61,25 @@ test('actor-scoped legacy reader resolves a verified Core actor before reading i
   assert.equal(result.actorId.includes('27821234567'), false);
 });
 
+test('actor-scoped legacy reader accepts a verified Meta canonical phone actor', async () => {
+  const identity = {
+    ok: true, actorId: '27821234567', provider: 'META_WEBHOOK',
+    channel: 'WHATSAPP', verified: true, active: true,
+    identityVersion: '1766000000', address: '27821234567@c.us'
+  };
+  const stores = makeStores({ identity });
+  const result = await createActorScopedLegacyStateReader(stores)
+    .readSnapshotForActor({ actorId: '27821234567', now: 1766000100 });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.actorId, '27821234567');
+  assert.deepEqual(result.sourceIdentity, {
+    provider: 'META_WEBHOOK', channel: 'WHATSAPP',
+    identityVersion: '1766000000', verified: true
+  });
+  assert.deepEqual(stores.calls.snapshot, ['27821234567@c.us']);
+});
+
 test('actor-scoped legacy reader fails closed when the sender has no verified active actor link', async () => {
   const stores = makeStores({ identity: { ok: false, code: 'WHATSAPP_ACTOR_LINK_UNVERIFIED' } });
   const result = await createActorScopedLegacyStateReader(stores)
