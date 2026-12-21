@@ -92,7 +92,8 @@ export function createLegacyFoodStateStore(db) {
     if (!sourceHash) return fail('LEGACY_FOOD_SOURCE_HASH_UNAVAILABLE');
     const result = await db.prepare(
       `UPDATE ${TABLE} SET state_json = ?, updated_at = ?
-       WHERE phone_number = ? AND updated_at = ? AND state_json = ?`
+       WHERE phone_number = ? AND journey_owner = 'LEGACY'
+         AND updated_at = ? AND state_json = ?`
     ).bind(payload, version, source.phoneNumber, source.sourceVersion, source.sourcePayload).run();
     if (Number(result?.meta?.changes || 0) !== 1) return fail('LEGACY_FOOD_SOURCE_VERSION_CONFLICT', { retrySafe: true });
     return { ok: true, actorId: source.phoneNumber, sourceVersion: version, sourceHash };
