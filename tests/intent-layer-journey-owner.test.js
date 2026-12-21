@@ -63,6 +63,7 @@ test('a unique free-text clarification can own a plain location reply while unre
     {
       type: 'restaurant-area-selection',
       journeyLabel: 'restaurant branch location',
+      currentQuestion: 'Which suburb and city should I check?',
       answerContract: { type: 'free_text' }
     }
   ];
