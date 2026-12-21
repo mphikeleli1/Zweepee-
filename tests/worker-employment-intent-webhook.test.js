@@ -401,6 +401,69 @@ test('unfinished-task summary is read-only and names the saved Store Manager int
   assert.equal(session.cvAwaiting, true);
 });
 
+
+test('KFC location answer reaches its owning journey while the Store Manager interview stays unchanged', async () => {
+  const original = originalState();
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const restaurantQuestion = 'The assistant has just asked which suburb and city to use for the pending restaurant request. Treat a plain location as the answer only when the message contains no separate request.';
+  const result = await sendWhatsAppMessage({
+    text: 'Sandton',
+    initialState: original,
+    initialSession: { pendingPublicRestaurantBrand: 'kfc' },
+    classifierResult: {
+      ok: true,
+      interpretation: {
+        language: 'en', tasks: [],
+        active_journey_response: {
+          is_answer: true, is_help_request: false, evidence: 'Sandton',
+          journey_type: 'restaurant-area-selection', current_question: restaurantQuestion
+        },
+        meta_request: 'NONE',
+        clarifying_question: 'The location answer is ready for the pending restaurant request.'
+      }
+    }
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`]);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.doesNotMatch(reply, /more than one unfinished task|which saved task/i);
+  assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
+  assert.equal(result.savedState.step, original.step);
+  assert.ok(
+    session.pendingPublicRestaurantBrand === undefined || /Sandton/i.test(reply),
+    'the location must be consumed by the restaurant journey, not the employment interview'
+  );
+});
+
+test('early clarification rejects a free-text answer with the wrong pending question', async () => {
+  const original = originalState();
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const restaurantQuestion = 'The assistant has just asked which suburb and city to use for the pending restaurant request. Treat a plain location as the answer only when the message contains no separate request.';
+  const result = await sendWhatsAppMessage({
+    text: 'Sandton',
+    initialState: original,
+    initialSession: { pendingPublicRestaurantBrand: 'kfc' },
+    classifierResult: {
+      ok: true,
+      interpretation: {
+        language: 'en', tasks: [],
+        active_journey_response: {
+          is_answer: true, is_help_request: false, evidence: 'Sandton',
+          journey_type: 'restaurant-area-selection',
+          current_question: 'Tell me about your work history and practical skills.'
+        },
+        meta_request: 'NONE',
+        clarifying_question: 'I could not verify which pending question this answer belongs to.'
+      }
+    }
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`]);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /could not verify|clarify/i);
+  assert.equal(session.pendingPublicRestaurantBrand, 'kfc');
+  assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
+  assert.equal(result.savedState.step, original.step);
+});
+
 test('inbound WhatsApp messages without provider IDs are quarantined once and acknowledged without blocking the queue', async () => {
   const original = completedState();
   const db = makeDb();
