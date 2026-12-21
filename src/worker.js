@@ -1492,7 +1492,19 @@ const worker = {
           type: 'cv-work-history-follow-up',
           journeyLabel: 'CV work-history follow-up',
           currentQuestion: 'Tell me your work history and practical skills in your own words, or say skip.',
+          answerContract: { type: 'free_text' },
           step: 'AWAITING_WORK_HISTORY_AND_SKILLS'
+        });
+        if (s.pendingDocumentIntake && s.onboardingStep === 'ONBOARDING_COMPLETED') activeJourneyContexts.push({
+          type: 'document-intake-classification',
+          journeyLabel: 'Private document classification',
+          currentQuestion: s.pendingCvProfileDraft
+            ? 'A CV was uploaded and extracted details are awaiting confirmation. The user must explicitly confirm adding details or choose to attach the CV only.'
+            : 'A private document was uploaded and needs classification as CV, qualification, reference, or other.',
+          answerContract: { type: 'choice', values: s.pendingCvProfileDraft
+            ? ['CONFIRM CV DETAILS', 'CV ONLY']
+            : ['CV', 'QUALIFICATION', 'REFERENCE', 'OTHER'] },
+          step: s.pendingCvProfileDraft ? 'CONFIRM_CV_DETAILS' : 'CLASSIFY_DOCUMENT'
         });
         if (s.pendingApplicationPack?.screeningAnswers?.some(item => !item.answer) &&
             !pendingApplicationPackQuestionContext) {
@@ -1533,8 +1545,12 @@ const worker = {
         if (s.pendingLeverQuestions?.applicationId && !pendingEmployerQuestionContext) {
           const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
           activeJourneyContexts.push({
-            type: 'employer-screening-questions', vacancy: s.pendingLeverQuestions.title || null,
-            currentQuestion: q?.label || q?.text || null, step: s.pendingLeverQuestions.index || 0
+            type: 'employer-screening-questions',
+            journeyLabel: 'Employer screening questions',
+            vacancy: s.pendingLeverQuestions.title || null,
+            currentQuestion: q?.label || q?.text || null,
+            answerContract: { type: 'free_text' },
+            step: s.pendingLeverQuestions.index || 0
           });
         }
         if (s.workspaceDraft) activeJourneyContexts.push({ type: 'google-workspace-draft', journeyLabel: 'Google Workspace draft', currentQuestion: `Your Google Workspace ${String(s.workspaceDraft.kind || 'task')} draft is at the ${String(s.workspaceDraft.step || 'current')} step. Treat this message as an answer only if it supplies that step's requested information; otherwise it may be a new request.`, answerContract: { type: 'free_text' }, service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null });
@@ -1605,7 +1621,18 @@ const worker = {
         });
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
-        if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
+        if (s.pendingDestinationClarification) activeJourneyContexts.push({
+          type: 'destination-clarification',
+          journeyLabel: 'Saved task destination selection',
+          currentQuestion: 'Choose one of the displayed verified destinations for this saved task, or cancel. A different request must be treated as a new request.',
+          answerContract: {
+            type: 'choice',
+            values: (s.pendingDestinationClarification.candidates || []).flatMap((candidate, index) =>
+              [String(index + 1), String(candidate.label || '')].filter(Boolean)
+            ).concat(['cancel', 'stop', 'never mind'])
+          },
+          step: 'SELECT_DESTINATION'
+        });
         const savedBlockedOperations = Array.isArray(s.blockedOperations)
           ? s.blockedOperations.filter(operation =>
               operation?.status === 'BLOCKED' ||
