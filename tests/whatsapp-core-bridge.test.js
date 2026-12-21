@@ -71,3 +71,22 @@ test('WhatsApp Core bridge rejects malformed provider events without invoking Co
   assert.equal(result.ok, false);
   assert.equal(coreCalls, 0);
 });
+
+
+test('WhatsApp Core bridge forwards the existing Worker claim token unchanged', async () => {
+  let received;
+  const bridge = createWhatsAppCoreBridge({
+    runtime: {
+      async coordinateInboundEnvelope(input) {
+        received = input;
+        return { ok: true };
+      }
+    }
+  });
+  await bridge.handle({
+    ...base,
+    messageText: 'I need help',
+    workerClaimToken: 'worker_claim_token_123456'
+  });
+  assert.equal(received.workerClaimToken, 'worker_claim_token_123456');
+});
