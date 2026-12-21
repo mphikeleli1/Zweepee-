@@ -2605,44 +2605,16 @@ export class WhatsAppSessionEngine {
         text: "I’m sorry, I couldn’t safely understand that request just now. Please rephrase it or try again shortly. Your saved progress has not been changed."
       };
     }
-    if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
-      const erasureSession = await this.getSession(waId);
-      erasureSession.pendingAccountErasure = true;
-      await this.saveSession(waId, erasureSession);
-      return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
-    }
-
-    if (!buttonPayload && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
-      const erasureSession = await this.getSession(waId);
-      if (!erasureSession.pendingAccountErasure) {
-        return { text: 'There is no pending account deletion request. Nothing was deleted.' };
-      }
-      try {
-        const result = await erasePersonalAccount({
-          env: this.env,
-          waId,
-          googleOAuth: this.universalExecution?.googleOAuth || null
-        });
-        if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
-        const googleNote = result.googleRevocationUnconfirmed
-          ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
-          : '';
-        return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and third-party employer/payment-provider records are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
-      } catch (error) {
-        console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
-        return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
-      }
-    }
-
-    if (!buttonPayload && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
-      const erasureSession = await this.getSession(waId);
-      if (erasureSession.pendingAccountErasure) {
-        delete erasureSession.pendingAccountErasure;
-        await this.saveSession(waId, erasureSession);
-        return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
-      }
-    }
-
+    const hasExactGateIntent = (...intents) => {
+      const normalized = rawInboundText.toLowerCase().replace(/\s+/g, ' ').trim();
+      return (validAiEnvelope?.interpretation?.tasks || []).some(task =>
+        intents.includes(task.intent) &&
+        typeof task.evidence === 'string' &&
+        normalized.includes(task.evidence.toLowerCase().replace(/\s+/g, ' ').trim())
+      );
+    };
+    // Account erasure is intentionally not exposed through legacy phrase commands.
+    // It must be reintroduced only as a Core-owned, state-bound privacy journey.
 
     // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
     // single front-door interpretation is authoritative; this layer only parks
@@ -3741,7 +3713,8 @@ export class WhatsAppSessionEngine {
 
 
     const employerRegistrationSession = await this.getSession(waId);
-    if (!buttonPayload && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
+    if (!buttonPayload && hasExactGateIntent('BUSINESS_REGISTRATION') &&
+        /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
       employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nI will collect your company details for review. Registration does not automatically verify your company or give access to jobseekers.\n\n*1/7 — What is your company’s registered name?*\n\nReply CANCEL at any time to stop.' };
@@ -3807,7 +3780,8 @@ export class WhatsAppSessionEngine {
       return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
     }
 
-    if (!buttonPayload && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+    if (!buttonPayload && hasExactGateIntent('CV_REQUEST') &&
+        /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
       const saved = await this.onboardingEngine.getUserProfile(waId);
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
@@ -4642,7 +4616,8 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasExactGateIntent('FOOD_GROCERY_ORDER') &&
+        /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
       session.restaurantMenuStep = 'NAME';
       session.restaurantMenuDraft = {};
       await this.saveSession(waId, session);
@@ -4718,14 +4693,16 @@ export class WhatsAppSessionEngine {
         return { text: 'Please reply *YES* to publish these prices, or send the corrected full menu.' };
       }
     }
-    if (!buttonPayload && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasExactGateIntent('FOOD_GROCERY_ORDER') &&
+        /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number.' };
       session.restaurantMenuStep = 'ADDRESS_ONLY';
       await this.saveSession(waId, session);
       return { text: `Send the new full pickup address for *${existing.restaurantName}*, including suburb and city.` };
     }
-    if (!buttonPayload && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasExactGateIntent('FOOD_GROCERY_ORDER') &&
+        /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number. Start with *add my restaurant* first.' };
       session.restaurantMenuStep = 'ITEMS';
@@ -4782,7 +4759,8 @@ export class WhatsAppSessionEngine {
 
     // Candidate-reported external applications are tracked without pretending
     // that mrAI or the employer independently verified submission.
-    const reportedAppliedMatch = !buttonPayload && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
+    const reportedAppliedMatch = !buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
+      String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
     if (reportedAppliedMatch) {
       const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
       if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I've recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I'll keep tracking it.` };
@@ -4841,7 +4819,8 @@ export class WhatsAppSessionEngine {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
-    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
+        /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
@@ -4852,7 +4831,8 @@ export class WhatsAppSessionEngine {
       });
       return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to refresh your matches.` };
     }
-    if (!buttonPayload && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasExactGateIntent('CV_REQUEST') &&
+        /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'First complete your job-seeker profile. Then say *make my CV* and I will build it from the facts you supplied.' };
@@ -5231,69 +5211,15 @@ export class WhatsAppSessionEngine {
       return { text: fstart.text };
     }
     // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
-    if (session.offer && !buttonPayload && !this._offering) {
-      const offer = session.offer; session.offer = null; await this.saveSession(waId, session);
-      const yesLike = /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
-      if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
-        this._offering = true;
-        try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
-      }
-    }
-    // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
-      if (dec) {
-        if (dec.approved) {
-          if (dec.payload.action === 'PLACE_PHONE_CALL') {
-            return {
-              text: 'Approval received. I am submitting your phone-call request now.',
-              phoneCall: {
-                toNumber: dec.payload.to,
-                purpose: dec.payload.text,
-                actionId: dec.payload.actionId,
-                authorized: true
-              }
-            };
-          }
-          try {
-            const l1 = await loadLedger(this.kvUsers, waId); const d1 = l1.docs.find((x) => x.no === dec.payload.ref);
-            if (d1) { d1.sentTo = dec.payload.to; d1.sentAt = new Date().toISOString(); await saveLedger(this.kvUsers, waId, l1); }
-          } catch { /* the send still goes ahead; the record is a convenience */ }
-          return { text: dec.text, outbound: [{ to: dec.payload.to, text: dec.payload.text, ref: dec.payload.ref }] };
-        }
-        return { text: dec.text };
-      }
-      // Explicit phone-call request. No call is placed until the owner types YES.
-      const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
-      if (callRequest) {
-        const localNumber = normaliseZaNumber(callRequest[1]);
-        const purpose = String(callRequest[2] || '').trim();
-        if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
-        if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
-          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
-        }
-        return {
-          text: await requestApproval(this.kvUsers, waId, {
-            action: 'PLACE_PHONE_CALL',
-            ref: `CALL-${Date.now()}`,
-            to: `+${localNumber}`,
-            text: purpose.slice(0, 240)
-          }, Date.now(), this.db)
-        };
-      }
-      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
-      if (sp) {
-        const ledger = await loadLedger(this.kvUsers, waId);
-        const doc = ledger.docs.find((x) => x.no === sp.no);
-        if (!doc) return { text: `I do not have ${sp.no}. Say *my ${sp.kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
-        if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
-        const to = normaliseZaNumber(sp.to);
-        if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
-        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
-      }
-    }
+    // Legacy offer-command replay removed: a bare YES must never launch a saved command.
+    // Any approval must be an exact answer to a current, version-bound Core journey.
+    // Legacy free-text approval, phone-call and document-send command parser removed.
+    // External actions must be dispatched only by a validated Core task and its
+    // exact pending approval record; generic YES and regex command routes are not authority.
+
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
-    if (!buttonPayload && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
+    if (!buttonPayload && hasExactGateIntent('BUSINESS_HELP', 'MONEY_PAYMENTS') &&
+        (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
       const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
       const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
@@ -5310,7 +5236,8 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && hasExactGateIntent('BUSINESS_HELP') &&
+        !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
@@ -5455,7 +5382,8 @@ export class WhatsAppSessionEngine {
       const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
       return { text: jres.text };
     }
-    const nameChange = !buttonPayload && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
+    const nameChange = !buttonPayload && hasExactGateIntent('WORK_ASSISTANT') &&
+      String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
     if (nameChange) {
       const newName = cleanName(nameChange[2]);
       if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
