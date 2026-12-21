@@ -485,7 +485,14 @@ export class WhatsAppSessionEngine {
         )
       : null;
     const validatedTask = plannedTask || classifiedTask;
-    const explicitJourneyControl = /^(?:cancel|stop|continue|resume)(?: my (?:task|journey))?[.! ]*$/i.test(String(rawText || '').trim());
+    const journeyResponse = cached?.interpretation?.active_journey_response || {};
+    const ownsJourneyAnswer = journeyResponse.is_answer === true &&
+      journeyResponse.journey_type === 'rulebook-preparation' &&
+      String(journeyResponse.answer_value || '').trim().toLowerCase() === String(rawText || '').trim().toLowerCase();
+    const ownsJourneyHelp = journeyResponse.is_help_request === true &&
+      journeyResponse.journey_type === 'rulebook-preparation';
+    const explicitJourneyControl = ownsJourneyAnswer &&
+      /^(?:cancel|stop|continue|resume)(?: my (?:task|journey))?[.! ]*$/i.test(String(rawText || '').trim());
     // Natural-language heavyweight scenarios are never available without the
     // exact cached front-door classification for this same message. Only explicit
     // controls may operate a previously saved guide without a new task.
@@ -547,9 +554,10 @@ export class WhatsAppSessionEngine {
       !cachedJourneyIntent.active_journey_response?.is_answer &&
       !cachedJourneyIntent.active_journey_response?.is_help_request &&
       classifiedNewTasks.length === 0;
-    // Resume a parked preparation journey only on an explicit control word.
-    // The saved answer map and question index remain untouched.
+    // Resume a parked preparation journey only when the AI gate assigns this
+    // exact reply to the parked journey's current control question.
     if (!activeJourney?.destinationId && session?.parkedHeavyweightJourney?.destinationId &&
+        ownsJourneyAnswer &&
         /^(?:continue|resume|continue my task|resume my task)[.! ]*$/i.test(incoming)) {
       session.heavyweightJourney = session.parkedHeavyweightJourney;
       delete session.parkedHeavyweightJourney;
@@ -567,7 +575,7 @@ export class WhatsAppSessionEngine {
       return { type: 'HEAVYWEIGHT_GUIDE', text: 'I could not reliably interpret that message. Your saved preparation is unchanged. Please try again shortly.' };
     }
     if (activeJourney?.destinationId) {
-      if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
+      if (ownsJourneyAnswer && /^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
         const taskId = activeJourney.orchestrationTaskId;
         const plan = session.pendingOrchestration;
         const task = plan?.tasks?.find((item) => item.id === taskId);
@@ -580,7 +588,7 @@ export class WhatsAppSessionEngine {
         session.heavyweightJourney = null;
         return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
       }
-      if (cachedJourneyIntent?.active_journey_response?.is_help_request === true) {
+      if (ownsJourneyHelp) {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
         const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
         return { type: 'HEAVYWEIGHT_GUIDE', text: currentStep
@@ -609,6 +617,9 @@ export class WhatsAppSessionEngine {
         session.heavyweightJourney = null;
         if (hasMatchingClassification) return null;
       } else {
+        if (!ownsJourneyAnswer) {
+          return { type: 'HEAVYWEIGHT_GUIDE', text: 'I could not verify that this message answers the current preparation question. Your saved answers are unchanged. Please answer the question shown or tell me if you want to start a different request.' };
+        }
         const guide = getHeavyweightGuide(activeJourney.destinationId);
         const steps = guide?.steps || [];
         if (guide && steps.length) {
