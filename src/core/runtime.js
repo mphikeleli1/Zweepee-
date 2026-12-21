@@ -402,7 +402,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey)
       });
     },
-    coordinateInboundEnvelope({ envelope, now } = {}) {
+    coordinateInboundEnvelope({ envelope, validatedInterpretation = null, now } = {}) {
       if (!envelope || envelope.schemaVersion !== '2.0' ||
           typeof envelope.provider !== 'string' || typeof envelope.eventId !== 'string' ||
           typeof envelope.actorId !== 'string' || !Number.isSafeInteger(envelope.receivedAt) ||
@@ -420,6 +420,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
           provider: envelope.provider,
           eventId: envelope.eventId,
           eventTimestamp: envelope.receivedAt,
+          validatedInterpretation,
           now
         });
       }
