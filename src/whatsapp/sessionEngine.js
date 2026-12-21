@@ -490,12 +490,16 @@ export class WhatsAppSessionEngine {
           task.route?.destinationId === validatedDispatch.destinationId
         )
       : null;
-    const classifiedTask = validatedDispatch && cached?.ok
+    const classifiedTask = cached?.ok && hasMatchingClassification
       ? buildOrchestrationTasks(cached.interpretation).find(task =>
-          task.intent === validatedDispatch.intent &&
-          task.evidence === validatedDispatch.evidence &&
           task.route?.dispatch === 'HEAVYWEIGHT_GUIDE' &&
-          task.route?.destinationId === validatedDispatch.destinationId
+          task.route?.destinationId &&
+          typeof task.evidence === 'string' && task.evidence.trim() &&
+          (!validatedDispatch || (
+            task.intent === validatedDispatch.intent &&
+            task.evidence === validatedDispatch.evidence &&
+            task.route?.destinationId === validatedDispatch.destinationId
+          ))
         )
       : null;
     const validatedTask = plannedTask || classifiedTask;
