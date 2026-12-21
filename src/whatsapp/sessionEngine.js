@@ -3437,13 +3437,17 @@ export class WhatsAppSessionEngine {
       if (verifiedSelectionOwner !== 'employment') {
         return { text: 'I could not verify that this message answers your active job-profile question. Your saved progress is unchanged. Please answer the current question or tell me what new task you want to start.' };
       }
-      if (exitWords || (isGreeting && !jstate.isPaused)) {
+      if (exitWords) {
         session.jobOnboardingActive = false;
         await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
         await this.saveSession(waId, session);
-        if (exitWords) return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
-      } else {
-        const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, isGreeting ? 'RESUME' : text);
+        return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
+      }
+      if (isGreeting) {
+        return { text: 'Hi! Your job-profile progress is still saved. Please answer the current question when you are ready, or tell me if you want to start a different request.' };
+      }
+      {
+        const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
         if (jres.completed) {
           session.jobOnboardingActive = false;
           await this.saveSession(waId, session);
