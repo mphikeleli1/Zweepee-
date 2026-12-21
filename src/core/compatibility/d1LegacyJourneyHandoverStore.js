@@ -62,7 +62,7 @@ export function createD1LegacyJourneyHandoverStore(db) {
           coreJourney.version !== 1 ||
           !validTime(coreJourney.createdAt) || !validTime(coreJourney.updatedAt) ||
           coreJourney.createdAt !== now || coreJourney.updatedAt !== now ||
-          !validTime(now) || plan.actorId === identity.actorId) {
+          !validTime(now) || plan.actorId !== identity.actorId) {
         return { ok: false, code: 'LEGACY_HANDOVER_TRANSFER_INPUT_INVALID', retrySafe: false };
       }
 
@@ -75,8 +75,10 @@ export function createD1LegacyJourneyHandoverStore(db) {
         return { ok: false, code: 'LEGACY_HANDOVER_SOURCE_HASH_MISMATCH', retrySafe: false };
       }
 
-      const [provider, messageId] = inboundClaim.eventId.split(':', 2);
-      if (provider !== identity.provider || !messageId || messageId !== inboundClaim.messageId) {
+      const eventPrefix = identity.provider + ':';
+      const messageId = inboundClaim.eventId.startsWith(eventPrefix)
+        ? inboundClaim.eventId.slice(eventPrefix.length) : '';
+      if (!messageId || messageId !== inboundClaim.messageId) {
         return { ok: false, code: 'LEGACY_HANDOVER_EVENT_ID_INVALID', retrySafe: false };
       }
       const senders = senderVariants(legacyPhoneNumber);
