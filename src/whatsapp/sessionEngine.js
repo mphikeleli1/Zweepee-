@@ -4449,13 +4449,24 @@ export class WhatsAppSessionEngine {
       }
     }
     if (items.length > 0) {
-      const namedItem = items.find((i) => maskedText.toLowerCase().includes(i.name.toLowerCase()));
-      if (!namedItem && items.length > 1) {
+      const normaliseItemName = value => String(value || '').toLowerCase()
+        .normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+      const requestedItemNames = groundedIntents
+        .map(task => task.entities?.item)
+        .filter(value => typeof value === 'string' && value.trim())
+        .map(normaliseItemName);
+      const namedItem = items.find(item =>
+        requestedItemNames.includes(normaliseItemName(item.name))
+      );
+      if (!namedItem) {
         session.cart = [];
         await this.saveSession(waId, session);
-        return this.uiBuilder.renderProductScreen({ storeName: items[0].storeName || 'Store', items });
+        return this.uiBuilder.renderProductScreen({
+          storeName: [...new Set(items.map(item => item.storeName).filter(Boolean))].join(' & ') || 'Store',
+          items
+        });
       }
-      const explicitItem = items.find(i => maskedText.toLowerCase().includes(i.name.toLowerCase().substring(0, 4))) || items[0];
+      const explicitItem = namedItem;
 
       if (!session.activeAddress && !userProfile.address) {
         session.cart = [explicitItem];
