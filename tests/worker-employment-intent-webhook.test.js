@@ -603,12 +603,38 @@ test('Core-gated LEGAL_HELP reaches the real Worker referral route and cannot ex
 
 test('non-labour LEGAL_HELP routes to rental housing without imposing CCMA wording', async () => {
   const userText = 'My landlord refuses to repair the leaking roof';
-  const result = await sendWhatsAppMessage({
-    text: userText,
-    initialState: completedState(),
-    aiResults: [coreEnvelope(userText, 'LEGAL_HELP'), coreEnvelope(userText, 'LEGAL_HELP')],
-    useCoreInterpreter: true
-  });
+  const aiResults = [coreEnvelope(userText, 'LEGAL_HELP'), coreEnvelope(userText, 'LEGAL_HELP')];
+  const sessionResponses = [];
+  const originalHandleIncomingMessage = WhatsAppSessionEngine.prototype.handleIncomingMessage;
+  WhatsAppSessionEngine.prototype.handleIncomingMessage = async function (...args) {
+    const response = await originalHandleIncomingMessage.apply(this, args);
+    sessionResponses.push(response);
+    return response;
+  };
+
+  let result;
+  try {
+    result = await sendWhatsAppMessage({
+      text: userText,
+      initialState: completedState(),
+      aiResults,
+      useCoreInterpreter: true
+    });
+  } finally {
+    WhatsAppSessionEngine.prototype.handleIncomingMessage = originalHandleIncomingMessage;
+  }
+
+  console.error('[LEGAL_HELP_DIAGNOSTIC]', JSON.stringify({
+    workerResult: result.result,
+    aiCalls: result.aiCalls,
+    aiModels: result.aiModels,
+    aiInputs: result.aiInputs,
+    primaryModelResponse: aiResults[0],
+    verifierModelResponse: aiResults[1],
+    sessionResponses,
+    savedSession: result.sessionKvValues[`session:${sender}`] || null,
+    outbound: result.outbound.map(item => ({ url: item.url, body: item.body }))
+  }));
 
   assert.equal(result.response.status, 200);
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
@@ -3031,7 +3057,7 @@ test('session gate exceptions cannot be invoked by ordinary text or a caller-sup
   const ordinaryGoogleText = await engine.handleIncomingMessage(
     sender, 'Please open the first file', null, null
   );
-  assert.match(ordinaryGoogleText.text, /could(?: not|n't) safely understand that request/i,
+  assert.match(ordinaryGoogleText.text, /could(?: not|['’]t) safely understand that request/i,
     'non-numeric free text must not use the saved Google selection exception');
 
   const ordinaryQuoteText = await engine.handleIncomingMessage(
