@@ -758,6 +758,12 @@ export class WhatsAppSessionEngine {
 
 
 
+    // The old phrase-triggered scenario catalogue below is retired. All
+    // destinations must be selected by the universal AI gate and receive either
+    // the generic verified preparation guide above or a dedicated owned flow.
+    // Unknown/unsupported destinations stop here with no scenario side effects.
+    return null;
+
     const lower = (rawText || '').toLowerCase();
 
     // Register Rule Books dynamically in AgentFactory
