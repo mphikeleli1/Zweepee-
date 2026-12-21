@@ -342,10 +342,15 @@ export async function interpretInboundMessage(env, message, context = {}, option
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, code: 'AI_UNAVAILABLE' };
 
   const startedAt = Date.now();
-  const configured = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim()
+  const requestedModel = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim()
     ? env.AI_MODEL.trim()
     : DEFAULT_INTERPRETER_MODEL;
-  if (RETIRED_MODELS.has(configured)) return { ok: false, code: 'AI_MODEL_RETIRED' };
+  // Old Worker variables can outlive a model retirement. Ignore a retired
+  // override and use the bounded supported default rather than failing every
+  // free-form WhatsApp message at the front door.
+  const configured = RETIRED_MODELS.has(requestedModel)
+    ? DEFAULT_INTERPRETER_MODEL
+    : requestedModel;
 
   const messages = buildCoreInterpretationMessages(message, context);
   const validation = validationOptions(context, options);
