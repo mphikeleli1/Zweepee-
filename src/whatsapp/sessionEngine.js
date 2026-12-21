@@ -2716,6 +2716,13 @@ export class WhatsAppSessionEngine {
     const hasHelpRequest = activeJourneyResponse.is_help_request === true;
     const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
       (gateInterpretation?.interpretation?.tasks || []).length === 0;
+    const isReadOnlyGreeting = gateTasks.some(task => task.intent === 'SMALL_TALK_GREETING');
+    if (!buttonPayload && !isApprovalControl && isReadOnlyGreeting && gateInterpretation?.ok && !isGroundedNewTask) {
+      return { text:
+        'Hi! I’m mrAI. I can help you get started with food and shopping, jobs and CVs, accommodation and travel, trades and home services, government-service guidance, legal and health referrals, and Google Workspace tasks. Tell me what you need.' +
+        (hasAnyActiveJourney ? ' Your saved task is still here; nothing has been changed.' : '')
+      };
+    }
     if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
         !isGroundedNewTask && !isAnswerToCurrentStep) {
       const clarification = String(gateInterpretation.interpretation.clarifying_question || '').trim();
