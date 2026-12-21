@@ -305,6 +305,102 @@ const completedState = () => ({
   data: { targetRole: 'Store Manager', experienceAndSkills: 'Retail management' }
 });
 
+
+const readOnlyInterpretation = (metaRequest = 'NONE', tasks = []) => ({
+  ok: true,
+  interpretation: {
+    language: 'en',
+    tasks,
+    active_journey_response: {
+      is_answer: false, is_help_request: false, evidence: '',
+      journey_type: '', current_question: ''
+    },
+    meta_request: metaRequest,
+    clarifying_question: null
+  }
+});
+
+test('greeting with zero journeys returns welcome without creating state', async () => {
+  const original = completedState();
+  const result = await sendWhatsAppMessage({
+    text: 'Hi',
+    initialState: original,
+    classifierResult: readOnlyInterpretation('NONE', [task('SMALL_TALK_GREETING', 'Hi', 'greeting')])
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Hi!.*mrAI/i);
+  assert.deepEqual(result.savedState, original);
+});
+
+test('greeting with one active journey returns welcome and preserves that journey', async () => {
+  const original = completedState();
+  const result = await sendWhatsAppMessage({
+    text: 'Hello',
+    initialState: original,
+    initialSession: { cvAwaiting: true },
+    classifierResult: readOnlyInterpretation('NONE', [task('SMALL_TALK_GREETING', 'Hello', 'greeting')])
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`]);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Hi!.*mrAI/i);
+  assert.equal(session.cvAwaiting, true);
+  assert.deepEqual(result.savedState, original);
+});
+
+test('greeting with multiple active journeys returns welcome and preserves each journey', async () => {
+  const original = completedState();
+  const workspaceDraft = { kind: 'google-doc', step: 'REVIEW' };
+  const result = await sendWhatsAppMessage({
+    text: 'Hi, what can you do?',
+    initialState: original,
+    initialSession: { cvAwaiting: true, workspaceDraft },
+    classifierResult: readOnlyInterpretation('NONE', [task('SMALL_TALK_GREETING', 'Hi, what can you do?', 'greeting')])
+  });
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`]);
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  assert.match(reply, /Hi!.*mrAI/i);
+  assert.equal(session.cvAwaiting, true);
+  assert.deepEqual(session.workspaceDraft, workspaceDraft);
+  assert.deepEqual(result.savedState, original);
+});
+
+test('capability overview is read-only while saved journeys are active', async () => {
+  const original = originalState();
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const result = await sendWhatsAppMessage({
+    text: 'What services can you help me with?',
+    initialState: original,
+    initialSession: { cvAwaiting: true },
+    classifierResult: readOnlyInterpretation('CAPABILITIES')
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`]);
+  assert.match(reply, /food and shopping/i);
+  assert.match(reply, /jobs and CVs/i);
+  assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
+  assert.equal(result.savedState.step, original.step);
+  assert.equal(session.cvAwaiting, true);
+});
+
+test('unfinished-task summary is read-only and names the saved Store Manager interview', async () => {
+  const original = originalState();
+  const expectedInterview = structuredClone(original.data.workHistoryInterview);
+  const result = await sendWhatsAppMessage({
+    text: 'What unfinished tasks do I have?',
+    initialState: original,
+    initialSession: { cvAwaiting: true },
+    classifierResult: readOnlyInterpretation('UNFINISHED_TASKS')
+  });
+  const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
+  const session = JSON.parse(result.sessionKvValues[`session:${sender}`]);
+  assert.match(reply, /Store Manager interview/i);
+  assert.match(reply, /CV work-history follow-up/i);
+  assert.match(reply, /Nothing has been resumed or changed/i);
+  assert.deepEqual(result.savedState.data.workHistoryInterview, expectedInterview);
+  assert.equal(result.savedState.step, original.step);
+  assert.equal(session.cvAwaiting, true);
+});
+
 test('inbound WhatsApp messages without provider IDs are quarantined once and acknowledged without blocking the queue', async () => {
   const original = completedState();
   const db = makeDb();
