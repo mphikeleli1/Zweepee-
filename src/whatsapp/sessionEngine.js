@@ -5988,16 +5988,8 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // 5b. Employer Forward-a-CV Ingestion Intercept
-    if (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae')) {
-      const cvReport = this.jobAggregator.ingestEmployerForwardedCV({
-        employerPhone: waId,
-        rawCvText: text,
-        targetRole: 'Cashier / Admin Staff'
-      });
-
-      return { text: cvReport.summary };
-    }
+    // Employer CV forwarding is intentionally disabled. There is no validated
+    // Core intent or approved structured event for this operation.
 
     // Flight-specific handling is allowed only after Core 2.0 classifies a travel request.
     const coreTravelRequest = this._lastAiInterpretation?.text === String(text) &&
