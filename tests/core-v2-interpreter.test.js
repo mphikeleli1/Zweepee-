@@ -20,12 +20,12 @@ function responseFor(message, overrides = {}) {
   };
 }
 
-test('routes every free-form message through one bounded model and parses Workers AI object responses', async () => {
+test('routes every free-form message through the approved fast model despite a stale large-model override', async () => {
   let calls = 0;
   const models = [];
   const message = 'Find me a job';
   const env = {
-    AI_MODEL: '@cf/meta/llama-3.1-8b-instruct',
+    AI_MODEL: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
     AI: { run: async (model, options) => {
       calls += 1;
       models.push({ model, responseFormat: options.response_format });
@@ -37,8 +37,7 @@ test('routes every free-form message through one bounded model and parses Worker
   assert.equal(calls, 1);
   assert.equal(models.length, 1);
   assert.equal(models[0].model, '@cf/zai-org/glm-4.7-flash');
-  assert.equal(models.some(({ model }) => model === '@cf/meta/llama-3.1-8b-instruct'), false);
-  assert.equal(models.some(({ model }) => model.includes('deepseek-r1-distill-qwen-32b')), false);
+  assert.equal(models.some(({ model }) => model === '@cf/meta/llama-3.3-70b-instruct-fp8-fast'), false);
   assert.equal(models[0].responseFormat, undefined);
   assert.equal(result.value.tasks[0].intent, 'JOB_SEEKING');
 });
