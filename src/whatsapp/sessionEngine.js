@@ -3406,9 +3406,10 @@ export class WhatsAppSessionEngine {
       return { text: 'To open an email safely, first list or search your inbox, then reply with the message number from the saved results.' };
     }
 
-    // Universal email action: collect details, prepare an immutable preview,
-    // and send only after the user explicitly approves that exact preview.
-    if (intakeSession.pendingUniversalExecution) {
+    // Universal email action: consume approval only when the universal AI gate
+    // assigns this exact reply to this exact pending preview.
+    if (intakeSession.pendingUniversalExecution &&
+        verifiedSelectionOwner === 'google-workspace-approval') {
       const pending = intakeSession.pendingUniversalExecution;
       if (/^RETRY$/i.test(normalisedMessage) && pending.recovery === true) {
         try {
@@ -3838,7 +3839,10 @@ export class WhatsAppSessionEngine {
     }
 
     // Submission approval, official portal hand-off and reference capture.
-    if (this.db && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
+    // Submit/cancel/status controls are accepted only for the exact pending pack
+    // selected by the universal AI gate, never by a generic command match.
+    if (this.db && verifiedSelectionOwner === 'submission-approval' &&
+        /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
       if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
