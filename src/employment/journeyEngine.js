@@ -131,7 +131,7 @@ export class EmploymentJourneyEngine {
     }
     if (!Object.keys(durable).length) return { success: true, status: 'NO_DURABLE_STATE' };
     const timestamp = now();
-    await this.db.prepare(`
+    const result = await this.db.prepare(`
       INSERT INTO mrai_journey_state (phone_number, state_json, updated_at)
       VALUES (?, ?, ?)
       ON CONFLICT(phone_number) DO UPDATE SET
