@@ -176,7 +176,8 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
           ? { latitude: Number(payload.location.latitude), longitude: Number(payload.location.longitude) }
           : null,
         receivedAt: now,
-        replayableText: payload.replayableText === true
+        replayableText: payload.replayableText === true,
+        identityProofVerified: payload.identityProofVerified === true
       }
     : null;
   // Recovery is optional. If the encryption secret is unavailable, retain no
@@ -185,7 +186,9 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
   // This function is called only after the provider webhook's authentication
   // has succeeded. Persist the sender proof beside the exact claimed event;
   // malformed sender IDs remain unverified and cannot enter Core identity flow.
-  const verifiedSender = normalizeVerifiedWhatsAppSender(normalizedPayload?.sender);
+  const verifiedSender = normalizedPayload?.identityProofVerified === true
+    ? normalizeVerifiedWhatsAppSender(normalizedPayload?.sender)
+    : null;
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
     (provider, message_id, actor_id, identity_verified, received_at, status, processing_token, updated_at, payload_json)
     VALUES (?, ?, ?, ?, ?, 'PROCESSING', ?, ?, ?)`)
@@ -1236,7 +1239,12 @@ const worker = {
           inboundMessageIdForOutcome = inboundMessageId;
           inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
             sender, messageText, buttonPayload, location: locationObj,
-            replayableText: !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia && (!metaMessage || metaMessage.type === 'text')
+            replayableText: !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia && (!metaMessage || metaMessage.type === 'text'),
+            // Meta always requires a valid signed webhook. Green-API is only
+            // identity-proofing eligible when its configured bearer secret is present.
+            identityProofVerified: providerType === 'META_WEBHOOK' ||
+              (providerType === 'GREEN_API' && typeof env?.GREEN_API_WEBHOOK_TOKEN === 'string' &&
+                env.GREEN_API_WEBHOOK_TOKEN.length >= 24)
           }, request.headers.get('x-mrai-inbound-replay-token'), env?.EXECUTION_DATA_ENCRYPTION_KEY);
           if (!inboundEventClaim.claimed) {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
