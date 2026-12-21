@@ -21,6 +21,14 @@ function senderVariants(phone) {
   return [phone, phone + '@c.us', phone + '@s.whatsapp.net'];
 }
 
+function containsLegacyField(value, fields) {
+  if (!value || typeof value !== 'object') return false;
+  for (const [key, child] of Object.entries(value)) {
+    if (fields.has(key) || containsLegacyField(child, fields)) return true;
+  }
+  return false;
+}
+
 export function createD1LegacyJourneyHandoverStore(db) {
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('A D1 database with prepare() and batch() is required');
@@ -78,6 +86,10 @@ export function createD1LegacyJourneyHandoverStore(db) {
       const plan = planLegacyJourneyHandover(inventory);
       if (plan.ok !== true || plan.automaticTransferAllowed !== true) {
         return { ok: false, code: plan.code || 'LEGACY_HANDOVER_REQUIRES_REVIEW', retrySafe: false };
+      }
+      const legacyFields = new Set(plan.actions.map((action) => action.field));
+      if (containsLegacyField(coreJourney, legacyFields)) {
+        return { ok: false, code: 'LEGACY_HANDOVER_CORE_RECORD_CONTAINS_LEGACY_STATE', retrySafe: false };
       }
 
       const eventPrefix = identity.provider + ':';
