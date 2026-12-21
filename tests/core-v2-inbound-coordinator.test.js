@@ -453,7 +453,7 @@ test('recovery-required inbound events resume deterministic orchestration withou
   const first = await coordinateInboundMessage(input);
   assert.equal(first.code, 'TASKS_PERSISTED_JOURNEY_PARK_PENDING');
   assert.equal(first.retrySafe, true);
-  assert.equal(modelCalls, 2);
+  assert.equal(modelCalls, 1);
 
   input.recoverInboundEvent = async ({ previousResult, actorId }) => {
     assert.equal(previousResult.code, 'TASKS_PERSISTED_JOURNEY_PARK_PENDING');
@@ -464,11 +464,11 @@ test('recovery-required inbound events resume deterministic orchestration withou
   assert.equal(recovered.ok, true);
   assert.equal(recovered.recovered, true);
   assert.equal(recovered.outcome, 'INBOUND_EVENT_RECOVERED');
-  assert.equal(modelCalls, 2);
+  assert.equal(modelCalls, 1);
   const replay = await coordinateInboundMessage(input);
   assert.equal(replay.replayed, true);
   assert.equal(replay.outcome, 'INBOUND_EVENT_RECOVERED');
-  assert.equal(modelCalls, 2);
+  assert.equal(modelCalls, 1);
 });
 
 
