@@ -1510,6 +1510,13 @@ const worker = {
           answerContract: { type: 'free_text' },
           step: 'AWAITING_RSA_ID'
         });
+        if (s.pendingCvDeletion?.objectKey) activeJourneyContexts.push({
+          type: 'cv-deletion-approval',
+          journeyLabel: 'Saved CV deletion approval',
+          currentQuestion: 'The user is reviewing deletion of the exact saved CV named ' + String(s.pendingCvDeletion.fileName || 'saved CV') + '. Delete only if the user explicitly chooses DELETE CV; CANCEL keeps the file.',
+          answerContract: { type: 'choice', values: ['DELETE CV', 'CANCEL'] },
+          step: 'AWAITING_EXACT_DELETE_APPROVAL'
+        });
         if (s.cvAwaiting === true) activeJourneyContexts.push({
           type: 'cv-work-history-follow-up',
           journeyLabel: 'CV work-history follow-up',
