@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLegacyFoodStateStore } from '../src/core/compatibility/legacyFoodStateStore.js';
 
-function makeDb(initialState, { forceConflict = false } = {}) {
+function makeDb(initialState, { forceConflict = false, owner = 'LEGACY' } = {}) {
   let row = {
     state_json: JSON.stringify(initialState),
-    updated_at: 1000
+    updated_at: 1000,
+    journey_owner: owner
   };
   const db = {
     prepare(sql) {
@@ -17,12 +18,12 @@ function makeDb(initialState, { forceConflict = false } = {}) {
           if (/^UPDATE mrai_journey_state SET state_json/.test(sql.trim())) {
             return {
               async run() {
-                if (forceConflict || !row ||
+                if (forceConflict || !row || row.journey_owner !== 'LEGACY' ||
                     row.updated_at !== args[3] ||
                     row.state_json !== args[4]) {
                   return { meta: { changes: 0 } };
                 }
-                row = { state_json: args[0], updated_at: args[1] };
+                row = { ...row, state_json: args[0], updated_at: args[1] };
                 return { meta: { changes: 1 } };
               }
             };
@@ -318,4 +319,21 @@ test('Core CAS conflicts do not overwrite newer session state', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.code, 'LEGACY_FOOD_SOURCE_VERSION_CONFLICT');
   assert.deepEqual(fixture.getState(), initial);
+});
+
+
+test('legacy food writer refuses all checkpoint writes after Core takes ownership', async () => {
+  const fixture = makeDb({ cart: [], step: 'STATE_IDLE' }, { owner: 'CORE' });
+  const store = createLegacyFoodStateStore(fixture.db);
+  const before = await store.read('27821234567');
+  const result = await store.patchFoodState({
+    actorPhone: '27821234567',
+    expectedSourceVersion: before.sourceVersion,
+    expectedSourceHash: before.sourceHash,
+    now: 2000,
+    set: { cart: [cartLine()] }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LEGACY_FOOD_SOURCE_VERSION_CONFLICT');
+  assert.deepEqual(fixture.getState(), { cart: [], step: 'STATE_IDLE' });
 });
