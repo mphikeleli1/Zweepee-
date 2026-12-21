@@ -6168,7 +6168,8 @@ export class WhatsAppSessionEngine {
 
     const screeningAnswerMatch = careerCommand.match(/^ANSWER APPLICATION QUESTION\s+(\d+)\s*:\s*([\s\S]+)$/i);
     const applicationPackAnswerAuthorized = groundedIntents.some(task => task.intent === 'APPLICATION_PACK_ANSWER');
-    if (screeningAnswerMatch && applicationPackAnswerAuthorized) {
+    if (screeningAnswerMatch && applicationPackAnswerAuthorized &&
+        verifiedSelectionOwner === 'application-pack-screening-questions') {
       if (!session.pendingApplicationPack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const result = recordApplicationPackAnswer(session.pendingApplicationPack, screeningAnswerMatch[1], screeningAnswerMatch[2]);
       if (!result.success) {
@@ -6191,7 +6192,8 @@ export class WhatsAppSessionEngine {
           'All screening questions now have candidate-supplied answers. Review the full pack before any application is submitted.') +
         '\nNothing has been sent to the employer.' };
     }
-    if (/^SHOW APPLICATION QUESTIONS$/i.test(careerCommand)) {
+    if (/^SHOW APPLICATION QUESTIONS$/i.test(careerCommand) &&
+        ['application-pack-management', 'application-pack-screening-questions'].includes(verifiedSelectionOwner)) {
       const pack = session.pendingApplicationPack;
       if (!pack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const questions = pack.screeningAnswers || [];
@@ -6205,7 +6207,7 @@ export class WhatsAppSessionEngine {
     // Vacancy-specific application pack preview. This prepares material only;
     // the existing APPLY <reference> command remains the separate approval gate.
     const preparePackMatch = careerCommand.match(/^(?:PREPARE APPLICATION|APPLICATION PACK)\s+(\d+)$/i);
-    if (preparePackMatch) {
+    if (preparePackMatch && careerTaskAuthorized) {
       const index = Number(preparePackMatch[1]) - 1;
       const vacancy = Array.isArray(session.jobSearchVacancies) ? session.jobSearchVacancies[index] : null;
       if (!vacancy) return { text: 'I cannot find that vacancy in your latest job-search results. Send FIND JOBS again, then choose a listed number.' };
@@ -6244,7 +6246,8 @@ export class WhatsAppSessionEngine {
         (pack.missingCandidateInput.length ? '\n\n*Still needed from you*\n' + pack.missingCandidateInput.join('\n') : '\n\nNo missing profile fields detected by this checklist.') +
         '\n\nThis is a draft only. Nothing has been sent. Check every detail. To proceed, use the separate application reference shown in your job results and reply *APPLY MR-...* for that vacancy. If no reference is shown, the employer application page is available here: ' + (pack.vacancySnapshot.applicationUrl || 'not supplied') };
     }
-    if (/^(?:CANCEL PACK|DISCARD APPLICATION PACK)$/i.test(careerCommand)) {
+    if (/^(?:CANCEL PACK|DISCARD APPLICATION PACK)$/i.test(careerCommand) &&
+        ['application-pack-management', 'application-pack-screening-questions'].includes(verifiedSelectionOwner)) {
       session.pendingApplicationPack = null;
       await this.saveSession(waId, session);
       return { text: 'Your application-pack draft has been discarded. No application was submitted.' };
