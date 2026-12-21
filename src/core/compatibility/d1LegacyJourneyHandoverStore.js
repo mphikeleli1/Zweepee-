@@ -117,6 +117,389 @@ export function createD1LegacyJourneyHandoverStore(db) {
               recordJson, now, now, legacyPhoneNumber, sourceVersion,
               sourcePayload, identity.provider, messageId, inboundClaim.fencingToken,
               ...senders, identity.actorId),
+          db.prepare(`SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json', '
+            SET journey_owner='CORE', updated_at=updated_at
+            WHERE phone_number=? AND journey_owner='LEGACY'
+              AND updated_at=? AND state_json=?
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM whatsapp_inbound_events e
+                WHERE e.provider=? AND e.message_id=? AND e.status='PROCESSING'
+                  AND e.processing_token=? AND e.identity_verified=1
+                  AND e.actor_id IN (?, ?, ?)
+                  AND (e.core_actor_id IS NULL OR e.core_actor_id=?)
+              )`)
+            .bind(legacyPhoneNumber, sourceVersion, sourcePayload,
+              coreJourney.actorId, coreJourney.journeyId, recordJson,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId),
+          db.prepare(`SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json', '
+            SET core_actor_id=?, core_message_hash=?, core_updated_at=?
+            WHERE provider=? AND message_id=? AND status='PROCESSING'
+              AND processing_token=? AND identity_verified=1
+              AND actor_id IN (?, ?, ?)
+              AND (core_actor_id IS NULL OR core_actor_id=?)
+              AND EXISTS (
+                SELECT 1 FROM mrai_journey_state s
+                WHERE s.phone_number=? AND s.journey_owner='CORE'
+                  AND s.updated_at=? AND s.state_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )`)
+            .bind(identity.actorId, messageHash, now,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId, legacyPhoneNumber, sourceVersion,
+              sourcePayload, coreJourney.actorId, coreJourney.journeyId, recordJson),
+          db.prepare(`SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json', '
+          return {
+            ok: true,
+            outcome: 'LEGACY_OWNERSHIP_TRANSFERRED',
+            actorId: identity.actorId,
+            journeyId: coreJourney.journeyId,
+            eventId: inboundClaim.eventId,
+            writesPerformed: true
+          };
+        }
+        return {
+          ok: false,
+          code: 'LEGACY_HANDOVER_CONFLICT',
+          retrySafe: true,
+          writesPerformed: false,
+          statementChanges: changes
+        };
+      } catch (_) {
+        // D1 batch is transactional: a statement error rolls the batch back.
+        return { ok: false, code: 'LEGACY_HANDOVER_TRANSACTION_FAILED', retrySafe: true, writesPerformed: false };
+      }
+    }
+  });
+}
+) END AS handover_guard`),
+          db.prepare(`UPDATE mrai_journey_state
+            SET journey_owner='CORE', updated_at=updated_at
+            WHERE phone_number=? AND journey_owner='LEGACY'
+              AND updated_at=? AND state_json=?
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM whatsapp_inbound_events e
+                WHERE e.provider=? AND e.message_id=? AND e.status='PROCESSING'
+                  AND e.processing_token=? AND e.identity_verified=1
+                  AND e.actor_id IN (?, ?, ?)
+                  AND (e.core_actor_id IS NULL OR e.core_actor_id=?)
+              )`)
+            .bind(legacyPhoneNumber, sourceVersion, sourcePayload,
+              coreJourney.actorId, coreJourney.journeyId, recordJson,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId),
+          db.prepare(`UPDATE whatsapp_inbound_events
+            SET core_actor_id=?, core_message_hash=?, core_updated_at=?
+            WHERE provider=? AND message_id=? AND status='PROCESSING'
+              AND processing_token=? AND identity_verified=1
+              AND actor_id IN (?, ?, ?)
+              AND (core_actor_id IS NULL OR core_actor_id=?)
+              AND EXISTS (
+                SELECT 1 FROM mrai_journey_state s
+                WHERE s.phone_number=? AND s.journey_owner='CORE'
+                  AND s.updated_at=? AND s.state_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )`)
+            .bind(identity.actorId, messageHash, now,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId, legacyPhoneNumber, sourceVersion,
+              sourcePayload, coreJourney.actorId, coreJourney.journeyId, recordJson)
+        ]);
+
+        const changes = results.map((result) => Number(result?.meta?.changes || 0));
+        if (changes.every((count) => count === 1)) {
+          return {
+            ok: true,
+            outcome: 'LEGACY_OWNERSHIP_TRANSFERRED',
+            actorId: identity.actorId,
+            journeyId: coreJourney.journeyId,
+            eventId: inboundClaim.eventId,
+            writesPerformed: true
+          };
+        }
+        return {
+          ok: false,
+          code: 'LEGACY_HANDOVER_CONFLICT',
+          retrySafe: true,
+          writesPerformed: false,
+          statementChanges: changes
+        };
+      } catch (_) {
+        // D1 batch is transactional: a statement error rolls the batch back.
+        return { ok: false, code: 'LEGACY_HANDOVER_TRANSACTION_FAILED', retrySafe: true, writesPerformed: false };
+      }
+    }
+  });
+}
+) END AS handover_guard`),
+          db.prepare(`UPDATE whatsapp_inbound_events
+            SET core_actor_id=?, core_message_hash=?, core_updated_at=?
+            WHERE provider=? AND message_id=? AND status='PROCESSING'
+              AND processing_token=? AND identity_verified=1
+              AND actor_id IN (?, ?, ?)
+              AND (core_actor_id IS NULL OR core_actor_id=?)
+              AND EXISTS (
+                SELECT 1 FROM mrai_journey_state s
+                WHERE s.phone_number=? AND s.journey_owner='CORE'
+                  AND s.updated_at=? AND s.state_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )`)
+            .bind(identity.actorId, messageHash, now,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId, legacyPhoneNumber, sourceVersion,
+              sourcePayload, coreJourney.actorId, coreJourney.journeyId, recordJson)
+        ]);
+
+        const changes = results.map((result) => Number(result?.meta?.changes || 0));
+        if (changes.every((count) => count === 1)) {
+          return {
+            ok: true,
+            outcome: 'LEGACY_OWNERSHIP_TRANSFERRED',
+            actorId: identity.actorId,
+            journeyId: coreJourney.journeyId,
+            eventId: inboundClaim.eventId,
+            writesPerformed: true
+          };
+        }
+        return {
+          ok: false,
+          code: 'LEGACY_HANDOVER_CONFLICT',
+          retrySafe: true,
+          writesPerformed: false,
+          statementChanges: changes
+        };
+      } catch (_) {
+        // D1 batch is transactional: a statement error rolls the batch back.
+        return { ok: false, code: 'LEGACY_HANDOVER_TRANSACTION_FAILED', retrySafe: true, writesPerformed: false };
+      }
+    }
+  });
+}
+) END AS handover_guard`),
+          db.prepare(`UPDATE mrai_journey_state
+            SET journey_owner='CORE', updated_at=updated_at
+            WHERE phone_number=? AND journey_owner='LEGACY'
+              AND updated_at=? AND state_json=?
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM whatsapp_inbound_events e
+                WHERE e.provider=? AND e.message_id=? AND e.status='PROCESSING'
+                  AND e.processing_token=? AND e.identity_verified=1
+                  AND e.actor_id IN (?, ?, ?)
+                  AND (e.core_actor_id IS NULL OR e.core_actor_id=?)
+              )`)
+            .bind(legacyPhoneNumber, sourceVersion, sourcePayload,
+              coreJourney.actorId, coreJourney.journeyId, recordJson,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId),
+          db.prepare(`UPDATE whatsapp_inbound_events
+            SET core_actor_id=?, core_message_hash=?, core_updated_at=?
+            WHERE provider=? AND message_id=? AND status='PROCESSING'
+              AND processing_token=? AND identity_verified=1
+              AND actor_id IN (?, ?, ?)
+              AND (core_actor_id IS NULL OR core_actor_id=?)
+              AND EXISTS (
+                SELECT 1 FROM mrai_journey_state s
+                WHERE s.phone_number=? AND s.journey_owner='CORE'
+                  AND s.updated_at=? AND s.state_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )`)
+            .bind(identity.actorId, messageHash, now,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId, legacyPhoneNumber, sourceVersion,
+              sourcePayload, coreJourney.actorId, coreJourney.journeyId, recordJson)
+        ]);
+
+        const changes = results.map((result) => Number(result?.meta?.changes || 0));
+        if (changes.every((count) => count === 1)) {
+          return {
+            ok: true,
+            outcome: 'LEGACY_OWNERSHIP_TRANSFERRED',
+            actorId: identity.actorId,
+            journeyId: coreJourney.journeyId,
+            eventId: inboundClaim.eventId,
+            writesPerformed: true
+          };
+        }
+        return {
+          ok: false,
+          code: 'LEGACY_HANDOVER_CONFLICT',
+          retrySafe: true,
+          writesPerformed: false,
+          statementChanges: changes
+        };
+      } catch (_) {
+        // D1 batch is transactional: a statement error rolls the batch back.
+        return { ok: false, code: 'LEGACY_HANDOVER_TRANSACTION_FAILED', retrySafe: true, writesPerformed: false };
+      }
+    }
+  });
+}
+) END AS handover_guard`)
+        ]);
+
+        const changes = [0, 2, 4].map((index) => Number(results?.[index]?.meta?.changes || 0));
+        if (changes.every((count) => count === 1)) {
+          return {
+            ok: true,
+            outcome: 'LEGACY_OWNERSHIP_TRANSFERRED',
+            actorId: identity.actorId,
+            journeyId: coreJourney.journeyId,
+            eventId: inboundClaim.eventId,
+            writesPerformed: true
+          };
+        }
+        return {
+          ok: false,
+          code: 'LEGACY_HANDOVER_CONFLICT',
+          retrySafe: true,
+          writesPerformed: false,
+          statementChanges: changes
+        };
+      } catch (_) {
+        // D1 batch is transactional: a statement error rolls the batch back.
+        return { ok: false, code: 'LEGACY_HANDOVER_TRANSACTION_FAILED', retrySafe: true, writesPerformed: false };
+      }
+    }
+  });
+}
+) END AS handover_guard`),
+          db.prepare(`UPDATE mrai_journey_state
+            SET journey_owner='CORE', updated_at=updated_at
+            WHERE phone_number=? AND journey_owner='LEGACY'
+              AND updated_at=? AND state_json=?
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM whatsapp_inbound_events e
+                WHERE e.provider=? AND e.message_id=? AND e.status='PROCESSING'
+                  AND e.processing_token=? AND e.identity_verified=1
+                  AND e.actor_id IN (?, ?, ?)
+                  AND (e.core_actor_id IS NULL OR e.core_actor_id=?)
+              )`)
+            .bind(legacyPhoneNumber, sourceVersion, sourcePayload,
+              coreJourney.actorId, coreJourney.journeyId, recordJson,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId),
+          db.prepare(`UPDATE whatsapp_inbound_events
+            SET core_actor_id=?, core_message_hash=?, core_updated_at=?
+            WHERE provider=? AND message_id=? AND status='PROCESSING'
+              AND processing_token=? AND identity_verified=1
+              AND actor_id IN (?, ?, ?)
+              AND (core_actor_id IS NULL OR core_actor_id=?)
+              AND EXISTS (
+                SELECT 1 FROM mrai_journey_state s
+                WHERE s.phone_number=? AND s.journey_owner='CORE'
+                  AND s.updated_at=? AND s.state_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )`)
+            .bind(identity.actorId, messageHash, now,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId, legacyPhoneNumber, sourceVersion,
+              sourcePayload, coreJourney.actorId, coreJourney.journeyId, recordJson)
+        ]);
+
+        const changes = results.map((result) => Number(result?.meta?.changes || 0));
+        if (changes.every((count) => count === 1)) {
+          return {
+            ok: true,
+            outcome: 'LEGACY_OWNERSHIP_TRANSFERRED',
+            actorId: identity.actorId,
+            journeyId: coreJourney.journeyId,
+            eventId: inboundClaim.eventId,
+            writesPerformed: true
+          };
+        }
+        return {
+          ok: false,
+          code: 'LEGACY_HANDOVER_CONFLICT',
+          retrySafe: true,
+          writesPerformed: false,
+          statementChanges: changes
+        };
+      } catch (_) {
+        // D1 batch is transactional: a statement error rolls the batch back.
+        return { ok: false, code: 'LEGACY_HANDOVER_TRANSACTION_FAILED', retrySafe: true, writesPerformed: false };
+      }
+    }
+  });
+}
+) END AS handover_guard`),
+          db.prepare(`UPDATE whatsapp_inbound_events
+            SET core_actor_id=?, core_message_hash=?, core_updated_at=?
+            WHERE provider=? AND message_id=? AND status='PROCESSING'
+              AND processing_token=? AND identity_verified=1
+              AND actor_id IN (?, ?, ?)
+              AND (core_actor_id IS NULL OR core_actor_id=?)
+              AND EXISTS (
+                SELECT 1 FROM mrai_journey_state s
+                WHERE s.phone_number=? AND s.journey_owner='CORE'
+                  AND s.updated_at=? AND s.state_json=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM core_v2_journeys j
+                WHERE j.actor_id=? AND j.journey_id=? AND j.record_json=?
+              )`)
+            .bind(identity.actorId, messageHash, now,
+              identity.provider, messageId, inboundClaim.fencingToken,
+              ...senders, identity.actorId, legacyPhoneNumber, sourceVersion,
+              sourcePayload, coreJourney.actorId, coreJourney.journeyId, recordJson)
+        ]);
+
+        const changes = results.map((result) => Number(result?.meta?.changes || 0));
+        if (changes.every((count) => count === 1)) {
+          return {
+            ok: true,
+            outcome: 'LEGACY_OWNERSHIP_TRANSFERRED',
+            actorId: identity.actorId,
+            journeyId: coreJourney.journeyId,
+            eventId: inboundClaim.eventId,
+            writesPerformed: true
+          };
+        }
+        return {
+          ok: false,
+          code: 'LEGACY_HANDOVER_CONFLICT',
+          retrySafe: true,
+          writesPerformed: false,
+          statementChanges: changes
+        };
+      } catch (_) {
+        // D1 batch is transactional: a statement error rolls the batch back.
+        return { ok: false, code: 'LEGACY_HANDOVER_TRANSACTION_FAILED', retrySafe: true, writesPerformed: false };
+      }
+    }
+  });
+}
+) END AS handover_guard`),
           db.prepare(`UPDATE mrai_journey_state
             SET journey_owner='CORE', updated_at=updated_at
             WHERE phone_number=? AND journey_owner='LEGACY'
