@@ -378,9 +378,11 @@ export async function interpretInboundMessage(env, message, context = {}, option
     const normalized = normalizeActiveJourneyDisposition(grounded, context);
     const checked = validateInterpretationEnvelope(normalized, message, validation);
     const durationMs = Date.now() - startedAt;
+    const overallExpired = durationMs > INTERPRETER_OVERALL_TIMEOUT_MS;
     console.log('[whatsapp-timing] stage=ai_interpretation model=' + configured +
-      ' duration_ms=' + durationMs + ' result=' + (checked.ok ? 'accepted' : checked.code));
+      ' duration_ms=' + durationMs + ' result=' + (overallExpired ? 'overall_timeout' : checked.ok ? 'accepted' : checked.code));
 
+    if (overallExpired) return { ok: false, code: 'INTERPRETATION_OVERALL_TIMEOUT' };
     if (!checked.ok) return { ok: false, code: checked.code, details: checked.details };
     return { ok: true, model: configured, value: checked.value, attempts: [] };
   } catch (error) {
