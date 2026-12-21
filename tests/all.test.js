@@ -282,9 +282,11 @@ test('10. Stateful WhatsApp Session Engine & Payment Webhooks', async () => {
   assert.ok(onboardingScreen.text.includes('what should I call you'));
   assert.doesNotMatch(onboardingScreen.text, /KFC|Woolies|Pick n Pay|24\/7 personal helper/i);
 
+  setClassifiedAnswer(sessionEngine, 'John Doe');
   const locationScreen = await sessionEngine.handleIncomingMessage('27820000000', 'John Doe');
   assert.match(locationScreen.text, /suburb and city/i);
 
+  setClassifiedAnswer(sessionEngine, 'Sandton, Johannesburg');
   const activeScreen = await sessionEngine.handleIncomingMessage('27820000000', 'Sandton, Johannesburg');
   assert.ok(activeScreen.text.includes("You're all set"));
 
@@ -1295,25 +1297,15 @@ test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention E
 test('42. Proactive Intelligent Sourcing Clarification Intercept', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
+  setClassifiedIntent(sessionEngine, 'SMALL_TALK_GREETING', 'hi');
   await sessionEngine.handleIncomingMessage('27842222222', 'hi');
+  setClassifiedAnswer(sessionEngine, 'Sandton');
   await sessionEngine.handleIncomingMessage('27842222222', 'Sandton');
+  setClassifiedAnswer(sessionEngine, 'John');
   await sessionEngine.handleIncomingMessage('27842222222', 'John');
 
-  // Simulate the same validated Core 2.0 result that the production Worker
-  // supplies before the session engine can enter a shopping clarification.
-  sessionEngine._lastAiInterpretation = {
-    text: 'Get me Sony headphones',
-    result: {
-      ok: true,
-      interpretation: {
-        tasks: [{
-          intent: 'RETAIL_SHOPPING',
-          confidence: 0.95,
-          evidence: 'Get me Sony headphones'
-        }]
-      }
-    }
-  };
+  // Model the Worker's validated Core 2.0 classification for the shopping request.
+  setClassifiedIntent(sessionEngine, 'RETAIL_SHOPPING', 'Get me Sony headphones');
   const clarificationScreen = await sessionEngine.handleIncomingMessage('27842222222', 'Get me Sony headphones');
   assert.equal(clarificationScreen.type, 'PROACTIVE_CLARIFICATION_SCREEN');
   assert.ok(clarificationScreen.text.includes('Intelligent Sourcing Clarification'));
