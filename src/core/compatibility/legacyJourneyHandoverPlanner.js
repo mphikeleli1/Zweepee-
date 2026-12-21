@@ -7,10 +7,6 @@
  */
 const ALLOWED = new Set(['preserve_reference', 'revalidate', 'discard_pending', 'manual_review']);
 const AUTOMATIC = new Set(['preserve_reference', 'revalidate', 'discard_pending']);
-const REQUIRED = new Set([
-  'ok', 'actorId', 'source', 'sourceVersion', 'sourceHash',
-  'continuityPolicyVersion', 'groups', 'unknownFields', 'migrationReady'
-]);
 
 export function planLegacyJourneyHandover(inventory) {
   if (!inventory || inventory.ok !== true ||
