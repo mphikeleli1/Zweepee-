@@ -1622,7 +1622,13 @@ const worker = {
           step: 'EXACT_SUBMISSION_APPROVAL'
         });
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
-        if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
+        if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({
+          type: 'multi-task-orchestration',
+          journeyLabel: 'Saved mrAI task list',
+          currentQuestion: 'You have a saved mrAI task list. Treat a task number or an explicit task-list control such as pause, restart, or cancel as an answer to this task-list question only. A separate service request must start a new request and must not be consumed as a task selection.',
+          answerContract: { type: 'free_text' },
+          step: s.pendingOrchestration.step || 'TASK_SELECTION'
+        });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({
           type: 'destination-clarification',
           journeyLabel: 'Saved task destination selection',
