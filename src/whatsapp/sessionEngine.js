@@ -2959,7 +2959,7 @@ export class WhatsAppSessionEngine {
       return { text: `What should the Google Doc be called? It will be created under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
-    if (intakeSession.driveBrowseDraft?.step === 'query') {
+    if (intakeSession.driveBrowseDraft?.step === 'query' && verifiedSelectionOwner === 'google-drive-browse') {
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveBrowseDraft;
         await this.saveSession(waId, intakeSession);
@@ -2979,7 +2979,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (intakeSession.driveFolderDraft) {
+    if (intakeSession.driveFolderDraft && verifiedSelectionOwner === 'google-drive-folder-create') {
       const draft = intakeSession.driveFolderDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveFolderDraft;
@@ -3010,7 +3010,7 @@ export class WhatsAppSessionEngine {
 
     // Drive rename wizard. File selection and the final rename both require
     // deterministic steps; the shared execution service still gates the write on YES.
-    if (intakeSession.driveManagementDraft) {
+    if (intakeSession.driveManagementDraft && verifiedSelectionOwner === 'google-drive-management') {
       const draft = intakeSession.driveManagementDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveManagementDraft;
@@ -3125,7 +3125,7 @@ export class WhatsAppSessionEngine {
 
     // Google Drive file creation: gather content first, then prepare an immutable
     // execution preview. The only write path is the shared explicit YES approval.
-    if (intakeSession.driveWriteDraft) {
+    if (intakeSession.driveWriteDraft && verifiedSelectionOwner === 'google-drive-file-create') {
       const draft = intakeSession.driveWriteDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveWriteDraft;
@@ -3749,7 +3749,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nFirst, what is your company’s registered name? Registration is subject to verification. Reply CANCEL to stop.' };
     }
-    if (employerRegistrationSession.employerRegistrationDraft) {
+    if (employerRegistrationSession.employerRegistrationDraft && verifiedSelectionOwner === 'employer-registration') {
       const draft = employerRegistrationSession.employerRegistrationDraft;
       if (/^cancel$/i.test(text)) {
         delete employerRegistrationSession.employerRegistrationDraft;
