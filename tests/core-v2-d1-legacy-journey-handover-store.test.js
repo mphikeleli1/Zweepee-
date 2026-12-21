@@ -26,7 +26,7 @@ function input() {
     coreJourney: {
       schemaVersion: 1, journeyId: 'journey-1', actorId, taskId: 'task-1',
       status: 'ACTIVE', version: 1, createdAt: now, updatedAt: now,
-      state: { pendingDestinationClarification: { city: 'x' } }
+      state: { adapter: 'government.guidance', stage: 'WAITING_FOR_FRESH_INPUT' }
     },
     messageHash: 'b'.repeat(64),
     now
@@ -70,7 +70,6 @@ test('atomic handover batches Core insert, legacy owner fence and Worker event b
   assert.match(db.statements[4].sql, /^UPDATE whatsapp_inbound_events/);
   assert.match(db.statements[5].sql, /^SELECT CASE WHEN changes\(\)=1/);
   assert.match(db.statements[0].sql, /e\.processing_token=\?/);
-  assert.match(db.statements[0].sql, /e\.processing_token=\?/);
   assert.match(db.statements[2].sql, /s\.state_json=\?/);
   assert.match(db.statements[4].sql, /e\.identity_verified=1/);
 });
@@ -100,6 +99,12 @@ test('unverified identity or mismatched sender address cannot write', async () =
   manual.sourcePayload = '{"blockedOperations":[{"kind":"UNKNOWN"}]}';
   const manualResult = await createD1LegacyJourneyHandoverStore(db).transfer(manual);
   assert.equal(manualResult.code, 'LEGACY_HANDOVER_REQUIRES_DOMAIN_REVIEW');
+  assert.equal(db.statements.length, 0);
+
+  const copiedState = input();
+  copiedState.coreJourney.state.pendingDestinationClarification = { city: 'x' };
+  const copiedResult = await createD1LegacyJourneyHandoverStore(db).transfer(copiedState);
+  assert.equal(copiedResult.code, 'LEGACY_HANDOVER_CORE_RECORD_CONTAINS_LEGACY_STATE');
   assert.equal(db.statements.length, 0);
 });
 
