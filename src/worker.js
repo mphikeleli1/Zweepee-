@@ -1369,15 +1369,18 @@ const worker = {
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
           if (ownerSession.restaurantMenuStep !== 'ITEMS') {
-            await transportAdapter.sendMessage(sender, { text: 'To add a restaurant menu photo, first send *add my restaurant* or *update my menu* and follow the WhatsApp steps. I only process menu photos during menu setup.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-outside-setup' }), { headers: { 'Content-Type': 'application/json' } });
+            messageText = 'The user uploaded an image. It was not uploaded during an active restaurant-menu setup. Ask what they want help doing with the image. Do not extract, publish, order, or change anything.';
+          } else {
+            const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
+            if (!extracted.ok) {
+              messageText = 'The user uploaded an image during restaurant-menu setup, but menu extraction failed: ' +
+                String(extracted.reason || 'image could not be read') +
+                '. Explain that nothing was added and ask whether they want to retry with a clearer image.';
+            } else {
+              messageText = 'The user uploaded a restaurant menu image during the active menu-items step. Extracted menu text for review: ' + extracted.text +
+                '. Treat this as an unconfirmed draft. Do not publish or change the live menu without the exact menu-review approval.';
+            }
           }
-          const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
-          if (!extracted.ok) {
-            await transportAdapter.sendMessage(sender, { text: extracted.reason });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          messageText = extracted.text;
         }
         // Every natural-language message is interpreted by the same AI front door.
         // No phrase recogniser may select, suppress, or authorise a destination.
