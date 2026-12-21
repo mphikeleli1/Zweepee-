@@ -1453,6 +1453,9 @@ const worker = {
         if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
           activeJourneyContexts.push({
             type: 'employment', step: savedEmploymentState.step,
+            journeyLabel: savedEmploymentState.data?.targetRole
+              ? String(savedEmploymentState.data.targetRole) + ' interview'
+              : 'Job-seeker interview',
             currentQuestion: getActiveEmploymentQuestion(savedEmploymentState),
             answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
             knownFields: Object.keys(savedEmploymentState.data || {})
