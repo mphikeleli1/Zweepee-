@@ -11,24 +11,24 @@ function fakeDb() {
         bind(...args) {
           return {
             async run() {
-              const key = sql.includes('SET actor_id =') ? args[3] + ':' + args[4] : args[2] + ':' + args[3];
+              const key = sql.includes('SET core_actor_id =') ? args[3] + ':' + args[4] : args[2] + ':' + args[3];
               const row = rows.get(key);
               if (!row) return { meta: { changes: 0 } };
-              if (sql.includes('SET actor_id =')) {
+              if (sql.includes('SET core_actor_id =')) {
                 const [actorId, hash, updatedAt, provider, messageId, token, allowedActor, allowedHash] = args;
                 if (row.status !== 'PROCESSING' || row.processing_token !== token ||
-                    (row.actor_id !== null && row.actor_id !== allowedActor) ||
+                    (row.core_actor_id !== null && row.core_actor_id !== allowedActor) ||
                     (row.core_message_hash !== null && row.core_message_hash !== allowedHash)) {
                   return { meta: { changes: 0 } };
                 }
-                row.actor_id = actorId;
+                row.core_actor_id = actorId;
                 row.core_message_hash = hash;
                 row.core_updated_at = updatedAt;
                 return { meta: { changes: 1 } };
               }
               const [value, updatedAt, provider, messageId, token, actorId, hash] = args;
               if (row.status !== 'PROCESSING' || row.processing_token !== token ||
-                  row.actor_id !== actorId || row.core_message_hash !== hash) {
+                  row.core_actor_id !== actorId || row.core_message_hash !== hash) {
                 return { meta: { changes: 0 } };
               }
               if (sql.includes('core_prepared_result_json')) row.core_prepared_result_json = value;
@@ -52,12 +52,12 @@ test('Core binds to the existing Worker processing claim without creating anothe
   const db = fakeDb();
   db.rows.set('GREEN_API:message-1', {
     status: 'PROCESSING', processing_token: identity.workerClaimToken,
-    actor_id: null, core_message_hash: null
+    core_actor_id: null, core_message_hash: null
   });
   const binding = createWorkerInboundEventBinding(db);
   assert.deepEqual(await binding.bindCoreIdentity({ ...identity, now: 10 }), { ok: true, bound: true });
   const row = db.rows.get('GREEN_API:message-1');
-  assert.equal(row.actor_id, identity.actorId);
+  assert.equal(row.core_actor_id, identity.actorId);
   assert.equal(row.core_message_hash, identity.messageHash);
   assert.equal(row.status, 'PROCESSING');
   assert.equal(row.processing_token, identity.workerClaimToken);
@@ -67,7 +67,7 @@ test('a stale Worker claim cannot bind or write Core state', async () => {
   const db = fakeDb();
   db.rows.set('GREEN_API:message-1', {
     status: 'PROCESSING', processing_token: 'newer_worker_claim_token',
-    actor_id: null, core_message_hash: null
+    core_actor_id: null, core_message_hash: null
   });
   const binding = createWorkerInboundEventBinding(db);
   assert.equal((await binding.bindCoreIdentity(identity)).code, 'WORKER_CORE_EVENT_BINDING_REJECTED');
@@ -79,7 +79,7 @@ test('actor or message hash cannot be rebound to a different identity', async ()
   const db = fakeDb();
   db.rows.set('GREEN_API:message-1', {
     status: 'PROCESSING', processing_token: identity.workerClaimToken,
-    actor_id: 'actor:other', core_message_hash: identity.messageHash
+    core_actor_id: 'actor:other', core_message_hash: identity.messageHash
   });
   const binding = createWorkerInboundEventBinding(db);
   assert.equal((await binding.bindCoreIdentity(identity)).code, 'WORKER_CORE_EVENT_BINDING_REJECTED');
@@ -89,7 +89,7 @@ test('prepared and final Core results require the same Worker token and actor/ha
   const db = fakeDb();
   db.rows.set('GREEN_API:message-1', {
     status: 'PROCESSING', processing_token: identity.workerClaimToken,
-    actor_id: identity.actorId, core_message_hash: identity.messageHash
+    core_actor_id: identity.actorId, core_message_hash: identity.messageHash
   });
   const binding = createWorkerInboundEventBinding(db);
   assert.equal((await binding.recordPreparedResult({
@@ -108,7 +108,7 @@ test('completed or uncertain Worker events reject Core writes', async () => {
   const db = fakeDb();
   db.rows.set('GREEN_API:message-1', {
     status: 'COMPLETED', processing_token: null,
-    actor_id: identity.actorId, core_message_hash: identity.messageHash
+    core_actor_id: identity.actorId, core_message_hash: identity.messageHash
   });
   const binding = createWorkerInboundEventBinding(db);
   assert.equal((await binding.recordCoreResult({
@@ -120,7 +120,7 @@ test('invalid identities and oversized results fail closed', async () => {
   const db = fakeDb();
   db.rows.set('GREEN_API:message-1', {
     status: 'PROCESSING', processing_token: identity.workerClaimToken,
-    actor_id: identity.actorId, core_message_hash: identity.messageHash
+    core_actor_id: identity.actorId, core_message_hash: identity.messageHash
   });
   const binding = createWorkerInboundEventBinding(db);
   assert.equal((await binding.bindCoreIdentity({ ...identity, messageHash: 'bad' })).code,
