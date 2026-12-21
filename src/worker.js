@@ -1520,8 +1520,10 @@ const worker = {
         }
         if (pendingEmployerQuestionContext) activeJourneyContexts.push({
           type: 'employer-screening-questions',
+          journeyLabel: 'Employer screening questions',
           vacancy: pendingEmployerQuestionContext.vacancy,
           currentQuestion: pendingEmployerQuestionContext.currentQuestion,
+          answerContract: { type: 'free_text' },
           step: pendingEmployerQuestionContext.step
         });
         if ((Array.isArray(s.cart) && s.cart.length > 0) || s.deliveryQuote || s.transactionId ||
