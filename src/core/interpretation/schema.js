@@ -6,6 +6,12 @@
  */
 export const INTERPRETATION_SCHEMA_VERSION = '2.0';
 
+export const META_REQUESTS = Object.freeze([
+  'NONE',
+  'CAPABILITIES',
+  'UNFINISHED_TASKS'
+]);
+
 export const CORE_INTENTS = Object.freeze([
   'FOOD_GROCERY_ORDER',
   'RETAIL_SHOPPING',
