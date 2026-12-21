@@ -5,11 +5,13 @@ import {
   MAX_ENTITIES_PER_TASK,
   MAX_EVIDENCE_SPANS_PER_TASK,
   MAX_MESSAGE_LENGTH,
-  MAX_TASKS_PER_MESSAGE
+  MAX_TASKS_PER_MESSAGE,
+  META_REQUESTS
 } from './schema.js';
 
 const INTENTS = new Set(CORE_INTENTS);
 const DISPOSITIONS = new Set(JOURNEY_DISPOSITIONS);
+const META_REQUEST_SET = new Set(META_REQUESTS);
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isText = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const isInteger = Number.isInteger;
@@ -37,6 +39,9 @@ function validateJourney(journey, activeJourney, tasks, message) {
   }
 
   const disposition = journey.disposition;
+  const candidates = Array.isArray(activeJourney?.journeys)
+    ? activeJourney.journeys.filter(isRecord)
+    : [activeJourney];
   if (!activeJourney) {
     if (disposition !== 'NONE') return failure('JOURNEY_WITHOUT_ACTIVE_JOURNEY');
     if (journey.journeyId != null || journey.questionId != null || journey.stateVersion != null || journey.answer != null) {
@@ -47,13 +52,18 @@ function validateJourney(journey, activeJourney, tasks, message) {
 
   if (disposition === 'NONE') return failure('ACTIVE_JOURNEY_DISPOSITION_REQUIRED');
 
-  const exactOwner =
-    journey.journeyId === activeJourney.journeyId &&
-    journey.questionId === activeJourney.questionId &&
-    journey.stateVersion === activeJourney.stateVersion;
+  const owners = candidates.filter(candidate =>
+    journey.journeyId === candidate.journeyId &&
+    journey.questionId === candidate.questionId &&
+    journey.stateVersion === candidate.stateVersion
+  );
+  const owner = owners.length === 1 ? owners[0] : null;
 
   if (disposition === 'ANSWER' || disposition === 'HELP' || disposition === 'MIXED') {
-    if (!exactOwner) return failure('ACTIVE_JOURNEY_REFERENCE_MISMATCH');
+    if (!owner) return failure('ACTIVE_JOURNEY_REFERENCE_MISMATCH');
+  } else if (journey.journeyId != null || journey.questionId != null ||
+      journey.stateVersion != null || journey.answer != null) {
+    return failure('UNEXPECTED_JOURNEY_REFERENCE');
   }
 
   if (disposition === 'ANSWER') {
@@ -66,9 +76,9 @@ function validateJourney(journey, activeJourney, tasks, message) {
         typeof journey.answer.value !== 'boolean') {
       return failure('INVALID_ACTIVE_ANSWER_VALUE');
     }
-    if (activeJourney.answerSchema && typeof activeJourney.answerSchema.validate === 'function') {
+    if (owner.answerSchema && typeof owner.answerSchema.validate === 'function') {
       let valid = false;
-      try { valid = activeJourney.answerSchema.validate(journey.answer.value) === true; } catch (_) {}
+      try { valid = owner.answerSchema.validate(journey.answer.value) === true; } catch (_) {}
       if (!valid) return failure('ACTIVE_ANSWER_SCHEMA_REJECTED');
     } else {
       return failure('ACTIVE_ANSWER_SCHEMA_REQUIRED');
@@ -108,6 +118,8 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
   }
   if (!isText(input.interpretationId, 128)) return failure('MISSING_INTERPRETATION_ID');
   if (!isText(input.language, 12)) return failure('MISSING_LANGUAGE');
+  const metaRequest = input.meta_request == null ? 'NONE' : input.meta_request;
+  if (!META_REQUEST_SET.has(metaRequest)) return failure('INVALID_META_REQUEST');
   if (!Array.isArray(input.tasks) || input.tasks.length > MAX_TASKS_PER_MESSAGE) return failure('INVALID_TASK_LIST');
 
   const taskIds = new Set();
@@ -179,6 +191,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
     schemaVersion: INTERPRETATION_SCHEMA_VERSION,
     interpretationId: input.interpretationId,
     language: input.language,
+    meta_request: metaRequest,
     tasks: Object.freeze(tasks),
     journey: Object.freeze({
       disposition: input.journey.disposition,
