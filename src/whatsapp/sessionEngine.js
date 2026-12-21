@@ -6056,10 +6056,9 @@ export class WhatsAppSessionEngine {
 
     // Add independently grounded work to an existing task list without disturbing its active task.
     const addRequest = !buttonPayload && text.match(/^add request\s*:\s*(.+)$/i);
-    if (addRequest && typeof this.aiInterpreter === 'function') {
+    if (addRequest && gateInterpretation?.ok) {
       try {
-        const ai = await this.aiInterpreter(addRequest[1]);
-        const additions = ai?.ok ? buildOrchestrationTasks(ai.interpretation) : [];
+        const additions = buildOrchestrationTasks(gateInterpretation);
         if (!additions.length) return { text: 'I could not identify a clear, grounded task in that request. Nothing has been added. Please describe the task more clearly.' };
         const existing = session.pendingOrchestration || { version: 1, tasks: [], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
         const nextId = existing.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
@@ -6155,10 +6154,9 @@ export class WhatsAppSessionEngine {
     }
 
     // Interpret a new request only when no task is currently active; never overwrite parked work.
-    if (!buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
+    if (!buttonPayload && !taskPlan?.activeTaskId && gateInterpretation?.ok && text.length > 3) {
       try {
-        const ai = await this.aiInterpreter(text);
-        this._lastAiInterpretation = { text, result: ai };
+        const ai = gateInterpretation;
         if (ai?.ok) {
           const incomingTasks = buildOrchestrationTasks(ai.interpretation);
           if (incomingTasks.length === 1) {
