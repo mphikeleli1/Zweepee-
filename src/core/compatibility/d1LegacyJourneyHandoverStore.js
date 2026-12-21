@@ -49,7 +49,7 @@ export function createD1LegacyJourneyHandoverStore(db) {
       coreJourney, messageHash, now
     } = {}) {
       if (!Number.isSafeInteger(sourceVersion) || sourceVersion < 0 ||
-          typeof sourcePayload !== 'string' ||
+          typeof sourcePayload !== 'string' || sourcePayload.length > 512_000 ||
           typeof legacyPhoneNumber !== 'string' || !PHONE.test(legacyPhoneNumber) ||
           typeof identity?.actorId !== 'string' || !ID.test(identity.actorId) ||
           identity.verified !== true || identity.channel !== 'WHATSAPP' ||
@@ -100,8 +100,14 @@ export function createD1LegacyJourneyHandoverStore(db) {
         return { ok: false, code: plan.code || 'LEGACY_HANDOVER_REQUIRES_REVIEW', retrySafe: false };
       }
 
+      let recordJson;
+      try { recordJson = JSON.stringify(coreJourney); }
+      catch (_) { return { ok: false, code: 'LEGACY_HANDOVER_CORE_RECORD_INVALID', retrySafe: false }; }
+      if (typeof recordJson !== 'string' || recordJson.length > 256_000) {
+        return { ok: false, code: 'LEGACY_HANDOVER_CORE_RECORD_INVALID', retrySafe: false };
+      }
       const legacyFields = new Set(plan.actions.map((action) => action.field));
-      if (containsLegacyField(coreJourney, legacyFields)) {
+      if (containsLegacyField(JSON.parse(recordJson), legacyFields)) {
         return {
           ok: false,
           code: 'LEGACY_HANDOVER_CORE_RECORD_CONTAINS_LEGACY_STATE',
@@ -117,11 +123,6 @@ export function createD1LegacyJourneyHandoverStore(db) {
       }
       if (identity.provider === 'META_WEBHOOK' && identity.actorId !== legacyPhoneNumber) {
         return { ok: false, code: 'LEGACY_HANDOVER_META_ACTOR_MISMATCH', retrySafe: false };
-      }
-
-      const recordJson = JSON.stringify(coreJourney);
-      if (typeof recordJson !== 'string' || recordJson.length > 256_000) {
-        return { ok: false, code: 'LEGACY_HANDOVER_CORE_RECORD_INVALID', retrySafe: false };
       }
 
       const senders = senderVariants(legacyPhoneNumber);
