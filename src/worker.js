@@ -1576,8 +1576,20 @@ const worker = {
           });
         }
         if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', step: s.googleDocDraft.step || null });
-        if (s.pendingUniversalExecution) activeJourneyContexts.push({ type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null });
-        if (s.pendingAgentExecution) activeJourneyContexts.push({ type: 'submission-approval', destination: s.pendingAgentExecution.destinationId || null, status: s.pendingAgentExecution.status || null });
+        if (s.pendingUniversalExecution) activeJourneyContexts.push({
+          type: 'google-workspace-approval',
+          journeyLabel: 'Google Workspace action approval',
+          currentQuestion: `A prepared ${String(s.pendingUniversalExecution.service || 'Google Workspace')} action (${String(s.pendingUniversalExecution.action || 'prepared action')}) is awaiting approval. Reply YES to approve this exact preview, NO to cancel, or RETRY only if mrAI has marked its outcome uncertain.`,
+          answerContract: { type: 'choice', values: ['YES', 'NO', 'RETRY'] },
+          step: 'EXACT_ACTION_APPROVAL'
+        });
+        if (s.pendingAgentExecution) activeJourneyContexts.push({
+          type: 'submission-approval',
+          journeyLabel: 'Prepared submission approval',
+          currentQuestion: `A prepared ${String(s.pendingAgentExecution.destinationId || 'service')} submission is awaiting your explicit instruction. Reply SUBMIT to approve this exact prepared pack, CANCEL to cancel, or STATUS to check its state.`,
+          answerContract: { type: 'choice', values: ['SUBMIT', 'CANCEL', 'STATUS'] },
+          step: 'EXACT_SUBMISSION_APPROVAL'
+        });
         if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
         if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
         if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
