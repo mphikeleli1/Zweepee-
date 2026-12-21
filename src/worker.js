@@ -1585,6 +1585,9 @@ const worker = {
             step: 'SELECT_MESSAGE'
           });
         }
+        if (s.driveFolderDraft) activeJourneyContexts.push({ type: 'google-drive-folder-create', journeyLabel: 'Google Drive folder creation', currentQuestion: `Your Google Drive folder creation is at the ${String(s.driveFolderDraft.step || 'name')} step. Supply the requested folder detail, or start a new request.`, answerContract: { type: 'free_text' }, step: s.driveFolderDraft.step || null });
+        if (s.driveWriteDraft) activeJourneyContexts.push({ type: 'google-drive-file-create', journeyLabel: 'Google Drive file creation', currentQuestion: `Your Google Drive file creation is at the ${String(s.driveWriteDraft.step || 'current')} step. Supply the requested file detail, or start a new request.`, answerContract: { type: 'free_text' }, step: s.driveWriteDraft.step || null });
+        if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', journeyLabel: 'Employer registration', currentQuestion: `Your employer registration is at the ${String(s.employerRegistrationDraft.step || 'current')} step. Supply the requested registration detail, or start a new request.`, answerContract: { type: 'free_text' }, step: s.employerRegistrationDraft.step || null });
         if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', journeyLabel: 'Google Docs draft', currentQuestion: `Your Google Docs draft is awaiting ${String(s.googleDocDraft.step || 'the next detail')}. Treat this message as an answer only if it supplies that detail; otherwise it may be a new request.`, answerContract: { type: 'free_text' }, step: s.googleDocDraft.step || null });
         if (s.pendingUniversalExecution) activeJourneyContexts.push({
           type: 'google-workspace-approval',
