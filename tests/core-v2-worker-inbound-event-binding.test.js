@@ -11,7 +11,7 @@ function fakeDb() {
         bind(...args) {
           return {
             async run() {
-              const key = args[3] + ':' + args[4];
+              const key = sql.includes('SET actor_id =') ? args[3] + ':' + args[4] : args[2] + ':' + args[3];
               const row = rows.get(key);
               if (!row) return { meta: { changes: 0 } };
               if (sql.includes('SET actor_id =')) {
