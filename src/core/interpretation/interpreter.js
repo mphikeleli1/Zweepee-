@@ -89,14 +89,18 @@ function alignExactEvidenceSpans(parsed, message) {
 
 function safeJourneyContext(activeJourney) {
   if (!activeJourney) return null;
-  return {
-    journeyId: activeJourney.journeyId,
-    questionId: activeJourney.questionId,
-    stateVersion: activeJourney.stateVersion,
-    capability: activeJourney.capability || null,
-    question: String(activeJourney.question || '').slice(0, 600),
-    answerContract: activeJourney.answerContract || null
-  };
+  const safeOne = (journey) => ({
+    journeyId: journey.journeyId,
+    questionId: journey.questionId,
+    stateVersion: journey.stateVersion,
+    capability: journey.capability || null,
+    question: String(journey.question || '').slice(0, 600),
+    answerContract: journey.answerContract || null
+  });
+  if (Array.isArray(activeJourney.journeys)) {
+    return { journeys: activeJourney.journeys.slice(0, 12).map(safeOne) };
+  }
+  return safeOne(activeJourney);
 }
 
 export function buildCoreInterpretationMessages(message, context = {}) {
@@ -120,7 +124,12 @@ export function buildCoreInterpretationMessages(message, context = {}) {
     'For GOOGLE_ACCOUNT_STATUS classify checking/listing connected Google accounts; GOOGLE_ACCOUNT_CONNECT is a request to link an account. These are distinct intents and neither grants consent to create, edit, send, share or delete data.',
     'For GOOGLE_DRIVE and GOOGLE_GMAIL_READ extract the exact operation phrase as operation (for example "show", "search", "read") and exact search terms as query. Search requires a non-empty query. For GOOGLE_DOCS_CREATE preserve an explicitly stated document title. For GOOGLE_CALENDAR extract the exact operation phrase and title/date/time if stated. Deterministic compatibility code will canonicalise only recognised exact operation values.',
     'When a Gmail message is selected, classify reply/respond as GOOGLE_GMAIL_REPLY, archive as GOOGLE_GMAIL_ARCHIVE, and move to Trash/delete as GOOGLE_GMAIL_TRASH. Preserve exact user evidence and any stated recipient, subject or message. Never infer approval to send, archive or trash.',
-    'For GOV_APPLICATION, NSFAS, SASSA, TAX_SARS, LEGAL_HELP, HEALTH_REFERRAL, INSURANCE and COMPLAINT_DISPUTE, identify the requested service or referral only. mrAI does not provide medical, legal, tax, financial or other regulated professional advice; do not turn an information request into professional advice or claim an application has been submitted.',
+    'For GOV_APPLICATION, NSFAS, SASSA, TAX_SARS, LEGAL_HELP, HEALTH_REFERRAL, INSURANCE and COMPLAINT_DISPUTE, identify the requested service or referral only. Visa, immigration, residence-permit and work-permit help belongs to GOV_APPLICATION; preserve the exact service the user named and do not invent a destination or legal status. mrAI does not provide medical, legal, tax, financial or other regulated professional advice; do not turn an information request into professional advice or claim an application has been submitted.',
+    'Understand accommodation requests as a request to find or arrange a place to stay, and classify them as TRAVEL_BOOKING unless the user is describing a housing dispute or legal problem (LEGAL_HELP). Preserve only stated accommodation type, location, budget and dates; ask for missing details through the task missing list. Do not claim a hotel or room is available.',
+    'When a user wants to find or hire a plumber, electrician, builder, roofer or another tradesperson, classify TRADES_HIRE and preserve the exact trade/service and stated location. Do not confuse hiring a tradesperson with preparing a trades quotation for the user\'s own business.',
+    'When a user offers their own item for sale, classify SELL_ITEM and preserve the exact item and any stated condition, price and location. A request to sell a phone is not a request to buy a used phone.',
+    'A request to buy groceries for home use, including a weekly grocery shop, is FOOD_GROCERY_ORDER. A request for prepared meals or a named restaurant is also FOOD_GROCERY_ORDER. Preserve stated fulfilment such as delivery or collection; never invent a basket, price or merchant.',
+    'A request to create a professional CV is CV_REQUEST with operation CREATE_DRAFT. A question about whether a saved CV exists is a read-only CV status request; do not classify it as a request to create, edit or send a CV.'
     'For TRAVEL_BOOKING and MOVING_TRANSPORT preserve only the user-stated origin, destination, date, time, traveller count and load details. For SELL_ITEM and BUY_USED_ITEM distinguish offering an item for sale from seeking to buy a used item. For MONEY_PAYMENTS identify the stated payment intent and exact amount/recipient/reference only; never infer consent to pay.',
     'APPLICATION_PACK_ANSWER is for a candidate supplying an answer to a numbered employer screening question in an existing application pack. Preserve the exact question number as question_number and the exact candidate answer as answer; this is draft content only and never submits or approves an application.',
     'For each task, return exact evidence spans using zero-based start and end character offsets into the exact user message. The text field must equal the exact source substring. Do not paraphrase evidence.',
@@ -129,16 +138,19 @@ export function buildCoreInterpretationMessages(message, context = {}) {
     'If a destination, person, amount, date, product, or action is not stated clearly, leave it missing. Do not infer it from a generic request.',
     'If the message is unclear or intent confidence is below the threshold, return no task and set journey disposition to UNCLEAR (or NONE when there is no active journey).',
     'When an active journey is supplied, compare the entire latest message with its exact pending question. Use ANSWER only if the whole message answers that question and contains no separate request. The answer evidence must span the entire message. Use HELP for a request to explain/rephrase the pending question. Use NEW_REQUEST for a new request. Use MIXED if the message contains both a response and a new request; in MIXED, do not return an answer value and do not advance the journey.',
-    'For ANSWER, copy journeyId, questionId and stateVersion exactly from context. Return one canonical answer value that satisfies the supplied answerContract. Never guess between allowed choices.',
+    'When one or more saved journeys are supplied, compare the entire latest message against every supplied pending question. Use ANSWER or HELP only when the whole message clearly belongs to exactly one candidate journey; copy that candidate\'s journeyId, questionId and stateVersion exactly. Return one canonical answer value that satisfies its answerContract. Never guess between allowed choices.',
+    'When multiple journeys are supplied, do not ask the user to choose a saved task merely because several exist. A clearly new request must be classified as NEW_REQUEST with its grounded task(s), while unrelated saved journeys remain unchanged. If a message is a clear answer to exactly one candidate, select that candidate by its exact references. If ownership is genuinely ambiguous, use UNCLEAR without advancing anything.'
     'For HELP, copy journeyId, questionId and stateVersion exactly from context. Do not return tasks or an answer.',
     'For NEW_REQUEST or MIXED, return grounded task(s); never change or answer the active journey.',
-    'Without an active journey, journey disposition must be NONE and no journey references may be returned.',
+    'Without an answerable active journey, journey disposition must be NONE and no journey references may be returned. For a read-only question about available services or what mrAI can help with, set meta_request to CAPABILITIES and tasks to []. For a read-only question about the user\'s unfinished or saved tasks, set meta_request to UNFINISHED_TASKS and tasks to []. These meta requests never answer, resume, pause, select, or mutate a journey. For every other message set meta_request to NONE. A general request for help with no service specified may use CAPABILITIES.',
+    'Return meta_request as exactly one of NONE, CAPABILITIES, or UNFINISHED_TASKS. Do not omit it.'
     'Output JSON only. No markdown, code fences, prose, or extra fields.',
     'Required shape:',
     JSON.stringify({
       schemaVersion: INTERPRETATION_SCHEMA_VERSION,
       interpretationId: 'unique-id',
       language: 'en',
+      meta_request: 'NONE',
       tasks: [{
         taskId: 'unique-task-id',
         intent: 'JOB_SEEKING',
