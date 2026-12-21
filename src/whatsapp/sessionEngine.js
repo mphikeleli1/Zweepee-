@@ -3651,7 +3651,8 @@ export class WhatsAppSessionEngine {
     // The profile is the durable source of truth. Recover an interrupted document
     // classification after a WhatsApp session expires or is recreated.
     if (!intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
-        !buttonPayload && /^(CV|RESUME|QUALIFICATION|CERTIFICATE|REFERENCE|OTHER|CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS|CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(documentReply)) {
+        !buttonPayload && verifiedSelectionOwner === 'document-intake-classification' &&
+        /^(CV|RESUME|QUALIFICATION|CERTIFICATE|REFERENCE|OTHER|CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS|CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(documentReply)) {
       const resumable = [...savedDocuments].reverse().find((doc) =>
         doc.objectKey && !doc.classification && !doc.classificationConfirmed
       );
@@ -3659,7 +3660,8 @@ export class WhatsAppSessionEngine {
         objectKey: resumable.objectKey, fileName: resumable.fileName, contentType: resumable.contentType
       };
     }
-    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
+    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload &&
+        verifiedSelectionOwner === 'document-intake-classification') {
       const classification = documentReply;
       const profile = documentProfile;
       const pendingDocuments = savedDocuments;
@@ -3939,7 +3941,8 @@ export class WhatsAppSessionEngine {
       !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
     );
     // Collect only actual required fields after approval of this exact vacancy.
-    if (!buttonPayload && session.pendingLeverQuestions?.applicationId && !pendingQuestionHasSeparateTask) {
+    if (!buttonPayload && session.pendingLeverQuestions?.applicationId && !pendingQuestionHasSeparateTask &&
+        verifiedSelectionOwner === 'employer-screening-questions') {
       const pending = session.pendingLeverQuestions;
       const reply = String(text || '').trim();
       if (restoredLeverQuestions && /^(?:hi|hello|hey|menu|help|resume application|continue application)[!. ]*$/i.test(reply)) {
@@ -4002,7 +4005,7 @@ export class WhatsAppSessionEngine {
 
     // New destination selection is created by the universal intent/orchestration
     // gate. This handler only consumes an already-authorised pending selection.
-    if (session.pendingDestinationClarification) {
+    if (session.pendingDestinationClarification && verifiedSelectionOwner === 'destination-clarification') {
       const pending = session.pendingDestinationClarification;
       const plan = session.pendingOrchestration;
       const task = plan?.tasks?.find((item) => item.id === pending.taskId);
@@ -5424,7 +5427,7 @@ export class WhatsAppSessionEngine {
     if (session.cvAwaiting && !buttonPayload && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
       return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
     }
-    if (session.cvAwaiting && !buttonPayload) {
+    if (session.cvAwaiting && !buttonPayload && verifiedSelectionOwner === 'cv-work-history-follow-up') {
       const explicitCvSkip = /^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text);
       const cvAnswerClassified = gateInterpretation?.ok === true &&
         gateInterpretation.interpretation?.active_journey_response?.is_answer === true &&
