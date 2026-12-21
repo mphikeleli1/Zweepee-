@@ -88,6 +88,33 @@ function hasInterruptibleSessionJourney(session) {
   });
 }
 
+export function hasMatchingInterruptibleSessionSnapshot(snapshot, currentSession) {
+  if (!snapshot || typeof snapshot !== 'object' || !currentSession || typeof currentSession !== 'object') return false;
+  try {
+    return INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.every(field =>
+      JSON.stringify(snapshot[field] ?? null) === JSON.stringify(currentSession[field] ?? null)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+export function shouldUseGreetingCapabilityReply(interpretation, sessionSnapshot, currentSession) {
+  if (!hasMatchingInterruptibleSessionSnapshot(sessionSnapshot, currentSession)) return false;
+  const activeJourneyResponse = interpretation?.active_journey_response || {};
+  if (activeJourneyResponse.is_answer === true || activeJourneyResponse.is_help_request === true) return false;
+  const tasks = Array.isArray(interpretation?.tasks) ? interpretation.tasks : [];
+  const groundedTasks = tasks.filter(task =>
+    Number(task?.confidence) >= 0.6 &&
+    typeof task?.evidence === 'string' && task.evidence.trim()
+  );
+  const hasGreeting = groundedTasks.some(task => task.intent === 'SMALL_TALK_GREETING');
+  const hasOtherActionableTask = groundedTasks.some(task =>
+    !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+  );
+  return hasGreeting && !hasOtherActionableTask;
+}
+
 function hasActiveJourneyField(session, field) {
   if (!Object.prototype.hasOwnProperty.call(session || {}, field)) return false;
   const value = session[field];
@@ -2711,11 +2738,25 @@ export class WhatsAppSessionEngine {
       // Preserve every checkpoint; silently dropping an older journey is data loss.
       await this.saveSession(waId, gateSession);
     }
-    const hasAnyActiveJourney = hasInterruptibleSessionJourney(gateSession);
+    const classifierSessionSnapshot = this._lastAiInterpretation?.text === String(incomingText || '').trim()
+      ? this._lastAiInterpretation.sessionSnapshot : null;
+    const classifierJourneyContexts = this._lastAiInterpretation?.text === String(incomingText || '').trim()
+      ? this._lastAiInterpretation.activeJourneyContexts : null;
+    const sessionSnapshotMatches = hasMatchingInterruptibleSessionSnapshot(classifierSessionSnapshot, gateSession);
+    const hasAnyActiveJourney = sessionSnapshotMatches
+      ? hasInterruptibleSessionJourney(classifierSessionSnapshot)
+      : hasInterruptibleSessionJourney(gateSession);
     const activeJourneyResponse = gateInterpretation?.interpretation?.active_journey_response || {};
     const hasHelpRequest = activeJourneyResponse.is_help_request === true;
     const isAnswerToCurrentStep = activeJourneyResponse.is_answer === true &&
       (gateInterpretation?.interpretation?.tasks || []).length === 0;
+    if (!buttonPayload && !isApprovalControl && gateInterpretation?.ok &&
+        shouldUseGreetingCapabilityReply(gateInterpretation.interpretation, classifierSessionSnapshot, gateSession)) {
+      const hasOpenJourney = hasAnyActiveJourney ||
+        (Array.isArray(classifierJourneyContexts) && classifierJourneyContexts.length > 0);
+      return { text: 'Hi! I’m mrAI. I can help you explore food and shopping, find work and prepare CVs, navigate government and education services, find local providers and tradespeople, get travel and accommodation guidance, and use connected Google services. Some services provide guidance or preparation only; I’ll tell you when a live provider is unavailable.' +
+        (hasOpenJourney ? '\\n\\nYour current task remains open. I have not advanced, paused, cleared or changed your saved information.' : '') };
+    }
     if (!buttonPayload && !isApprovalControl && hasAnyActiveJourney && gateInterpretation?.ok &&
         !isGroundedNewTask && !isAnswerToCurrentStep) {
       const clarification = String(gateInterpretation.interpretation.clarifying_question || '').trim();
