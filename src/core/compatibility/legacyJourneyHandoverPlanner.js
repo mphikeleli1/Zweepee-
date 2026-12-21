@@ -8,7 +8,7 @@ import { classifyLegacyContinuityField } from './legacyStateContinuityPolicy.js'
  * never guesses how domain-owned state should be reconstructed.
  */
 const ALLOWED = new Set(['preserve_reference', 'revalidate', 'discard_pending', 'manual_review']);
-const AUTOMATIC = new Set(['preserve_reference', 'revalidate', 'discard_pending']);
+const AUTOMATIC = new Set(['revalidate', 'discard_pending']);
 
 export function planLegacyJourneyHandover(inventory) {
   if (!inventory || inventory.ok !== true ||
