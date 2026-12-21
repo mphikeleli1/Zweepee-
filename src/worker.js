@@ -1570,8 +1570,20 @@ const worker = {
           });
         }
         if (s.heavyweightJourney?.destinationId) activeJourneyContexts.push({
-          type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
+          type: 'rulebook-preparation',
+          journeyLabel: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
+          currentQuestion: 'A guided preparation journey is active. Answer only the current preparation question, ask for help with that question, or explicitly pause it. A separate request must not be consumed as an answer.',
+          answerContract: { type: 'free_text' },
+          destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
           step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
+        });
+        if (s.parkedHeavyweightJourney?.destinationId) activeJourneyContexts.push({
+          type: 'rulebook-preparation',
+          journeyLabel: s.parkedHeavyweightJourney.destinationLabel || s.parkedHeavyweightJourney.destinationId,
+          currentQuestion: 'A guided preparation journey is paused. The user may explicitly resume it or leave it paused.',
+          answerContract: { type: 'choice', values: ['continue', 'resume', 'cancel', 'stop'] },
+          destination: s.parkedHeavyweightJourney.destinationLabel || s.parkedHeavyweightJourney.destinationId,
+          step: 'PAUSED'
         });
         if (s.flow?.rb) activeJourneyContexts.push({
           type: 'rulebook-flow',
