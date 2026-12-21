@@ -246,6 +246,7 @@ test('WhatsApp Core bridge assigns a multi-journey answer only to its exact owne
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.interpretation.active_journey_response.is_answer, true);
   assert.equal(result.interpretation.active_journey_response.journey_type, 'restaurant-area-selection');
+  assert.equal(result.interpretation.active_journey_response.current_question, journeys[0].currentQuestion);
 });
 
 test('WhatsApp Core bridge canonicalises a read-only saved CV status request', async () => {
