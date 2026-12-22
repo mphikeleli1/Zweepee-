@@ -45,7 +45,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
   async function getQuoteRow(jobId) {
     return db.prepare(`
       SELECT quote_id,job_id,provider_actor_id,status,quote_json,version,created_at,updated_at
-      FROM core_trades_job_quotes WHERE job_id=? ORDER BY created_at DESC,quote_id DESC LIMIT 1
+      FROM core_trades_job_quotes WHERE job_id=? ORDER BY rowid DESC LIMIT 1
     `).bind(jobId).first();
   }
   function eligible(provider, request, timestamp) {
