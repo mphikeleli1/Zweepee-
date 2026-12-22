@@ -146,26 +146,29 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
     } catch (_) { return {ok:false,code:'CROSS_DB_CORE_COMMIT_FAILED',retrySafe:true}; }
   }
 
-  async function finalize(coreReceipt, now) {
-    if (!coreReceipt?.ok || !ID.test(coreReceipt.intentId || '') ||
-        !HASH.test(coreReceipt.receiptHash || '') || !timeOk(now)) {
+  async function finalize({ intentId } = {}, now) {
+    if (!ID.test(intentId || '') || !timeOk(now)) {
       return {ok:false,code:'CROSS_DB_CORE_RECEIPT_REQUIRED'};
     }
     const intent = await workerDb.prepare(`SELECT * FROM core_v2_legacy_handover_intents
-      WHERE intent_id=? LIMIT 1`).bind(coreReceipt.intentId).first();
-    if (intent?.status === 'COMPLETED' && intent.receipt_hash === coreReceipt.receiptHash) {
-      return {ok:true,status:'COMPLETED',intentId:intent.intent_id,actorId:intent.actor_id};
-    }
-    if (!intent || intent.actor_id !== coreReceipt.actorId ||
-        intent.core_journey_id !== coreReceipt.journeyId ||
-        intent.source_hash !== coreReceipt.sourceHash) {
-      return {ok:false,code:'CROSS_DB_RECEIPT_MISMATCH'};
+      WHERE intent_id=? LIMIT 1`).bind(intentId).first();
+    if (!intent) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
+    const coreReceipt = await coreDb.prepare(`SELECT * FROM core_v2_legacy_handover_receipts
+      WHERE intent_id=? LIMIT 1`).bind(intentId).first();
+    if (!coreReceipt || coreReceipt.actor_id !== intent.actor_id ||
+        coreReceipt.journey_id !== intent.core_journey_id ||
+        coreReceipt.source_version !== intent.source_version ||
+        coreReceipt.source_hash !== intent.source_hash ||
+        coreReceipt.record_hash !== await hash(intent.core_record_json)) {
+      return {ok:false,code:'CROSS_DB_CORE_RECEIPT_NOT_VERIFIED',retrySafe:true};
     }
     const receiptHash = await hash(JSON.stringify({
       intentId:intent.intent_id,actorId:intent.actor_id,journeyId:intent.core_journey_id,
-      sourceVersion:intent.source_version,sourceHash:intent.source_hash,recordHash:coreReceipt.recordHash
+      sourceVersion:intent.source_version,sourceHash:intent.source_hash,recordHash:coreReceipt.record_hash
     }));
-    if (receiptHash !== coreReceipt.receiptHash) return {ok:false,code:'CROSS_DB_RECEIPT_INVALID'};
+    if (intent.status === 'COMPLETED' && intent.receipt_hash === receiptHash) {
+      return {ok:true,status:'COMPLETED',intentId:intent.intent_id,actorId:intent.actor_id};
+    }
     const accepted = senders(intent.phone_number);
     try {
       const results = await workerDb.batch([
