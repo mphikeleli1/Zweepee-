@@ -341,7 +341,7 @@ export function createProfessionalNativeTools() {
           lines.push('### [' + source.id + '] ' + source.title.trim());
           lines.push('- Publisher: ' + (source.publisher || 'Not recorded'));
           lines.push('- Source type: ' + (source.sourceType || 'Not recorded'));
-          lines.push('- Publication date: ' + (source.publishedAt == null ? 'Not recorded' : new Date(source.publishedAt).toISOString()));
+          const publicationDate = source.publishedAt == null ? null : new Date(source.publishedAt);\n          lines.push('- Publication date: ' + (publicationDate && Number.isFinite(publicationDate.getTime()) ? publicationDate.toISOString() : 'Not recorded or invalid'));
           lines.push('- Jurisdiction: ' + (source.jurisdiction || 'Not recorded'));
           lines.push('- Topic: ' + (source.topic || 'Not recorded'));
           lines.push('- Effective period: ' + (source.effectiveFrom || 'Not recorded') + ' to ' + (source.effectiveTo || 'Not recorded'));
