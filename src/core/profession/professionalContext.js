@@ -3,7 +3,7 @@ import { discoverProfessionalDomain, PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT } fro
 import { resolveProfessionalWorkspacePack } from './professionalWorkspacePacks.js';
 import { resolveProfessionalSpecialistProfile } from './professionalSpecialistProfiles.js';
 import { buildProfessionalWorkLifecycle } from './professionalWorkLifecycle.js';
-import { resolveIndustrialPsychologyWorkSystem } from './industrialPsychologyWorkSystem.js';
+import { resolveIndustrialPsychologyWorkSystem, buildIndustrialPsychologyWorkPlan } from './industrialPsychologyWorkSystem.js';
 
 /**
  * Adaptive professional context for the universal professional operating system.
@@ -235,6 +235,20 @@ export function buildProfessionalTaskContext(profile, task = {}) {
   const resolvedDomainId = domainDiscovery.ok
     ? domainDiscovery.domain?.id || specialist.profile?.domainId || (industrialPsychology.matched ? 'health-wellness' : null)
     : specialist.profile?.domainId || (industrialPsychology.matched ? 'health-wellness' : null);
+  const industrialPsychologyWorkPlan = industrialPsychology.matched
+    ? buildIndustrialPsychologyWorkPlan({
+        practiceAreaId: industrialPsychology.selectedPracticeArea?.id || null,
+        task: {
+          purpose: taskText(task, 'purpose'),
+          objective: taskText(task, 'objective'),
+          client: taskText(task, 'client'),
+          organisation: taskText(task, 'organisation'),
+          requirements: taskList(task, 'requirements'),
+          evidence: taskList(task, 'evidence')
+        },
+        jurisdiction: current.jurisdiction
+      })
+    : null;
   const workspace = resolveProfessionalWorkspacePack({
     domainId: resolvedDomainId,
     profession: current.profession.title,
@@ -243,6 +257,7 @@ export function buildProfessionalTaskContext(profile, task = {}) {
   const context = Object.freeze({
     profileId: current.profileId,
     industrialPsychologyWorkSystem: industrialPsychology.matched ? industrialPsychology.system : null,
+    industrialPsychologyWorkPlan,
     industrialPsychologyPracticeArea: industrialPsychology.selectedPracticeArea || null,
     industrialPsychologySystemStatus: industrialPsychology.matched ? 'SPECIALIST_WORK_SYSTEM_AVAILABLE' : 'NOT_APPLICABLE',
     industrialPsychologySpecialisationRecognised: industrialPsychology.matched ? industrialPsychology.specialisationRecognised : null,
