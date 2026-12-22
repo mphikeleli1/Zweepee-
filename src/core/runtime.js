@@ -24,6 +24,7 @@ import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSche
 import { createTradesTaskAdapter, resolveTradesIntakeAnswerSchema } from './adapters/tradesTaskAdapter.js';
 import { createD1TradesProviderStore } from './commerce/d1TradesProviderStore.js';
 import { createD1TradesJobStore } from './commerce/d1TradesJobStore.js';
+import { createD1TradesJobLifecycleStore } from './commerce/d1TradesJobLifecycleStore.js';
 import { createTradesProviderVerificationService } from './commerce/tradesProviderVerificationService.js';
 import { createTradesAuthorityVerificationProvider } from './commerce/tradesAuthorityVerificationProvider.js';
 
@@ -192,6 +193,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const groundTransportQuotes = createGroundTransportQuoteTaskAdapter({ taskStore, journeyStore, env });
   const tradesProviderStore = createD1TradesProviderStore(db);
   const tradesJobStore = createD1TradesJobStore(db);
+  const tradesJobLifecycleStore = createD1TradesJobLifecycleStore(db);
   const tradesTrustProvider = tradesProviderVerificationProvider || (tradesAuthorityVerificationDependencies
     ? createTradesAuthorityVerificationProvider(tradesAuthorityVerificationDependencies)
     : null);
@@ -630,6 +632,18 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     listTradesJobs({ actorId, limit } = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return tradesJobStore.listOwned(actorId, { limit });
+    },
+    selectTradesJobProvider(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobLifecycleStore.selectProvider(input);
+    },
+    listIncomingTradesJobRequests(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobLifecycleStore.listIncoming(input);
+    },
+    respondToTradesJobRequest(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobLifecycleStore.respondToRequest(input);
     },
     withdrawTradesProviderListingConsent(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
