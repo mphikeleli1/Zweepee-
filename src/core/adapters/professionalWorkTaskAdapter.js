@@ -259,7 +259,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         const statedLevel = String(profileEntity('experience_level') || '').toUpperCase();
         const profile = {
           version:1,
-          profileId:existing?.profileId || 'profile-' + crypto.randomUUID(),
+          profileId:existing?.profileId || 'profile-' + task.taskId.replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 80),
           ownerId:actorId,
           displayName:profileEntity('display_name') || existing?.displayName || professionTitle,
           profession:{ title:professionTitle, ...(profileEntity('profession_family') ? { family:profileEntity('profession_family') } : existing?.profession?.family ? { family:existing.profession.family } : {}) },
@@ -2745,10 +2745,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       if (!client || !engagement || client.consentStatus !== 'CONSENTED') {
         return fail('PROFESSIONAL_CLIENT_MEMBER_MESSAGE_RELATIONSHIP_NOT_ACTIVE');
       }
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(provider + ':' + inboundMessageId)));
+      const stableMessageId = Array.from(digest.slice(0, 20), (byte) => byte.toString(16).padStart(2, '0')).join('');
       return appendRegister({ actorId, taskId, expectedVersion:found.task.version,
         register:'clientInteractions',
         entry:{
-          interactionId:'clientmsg-' + crypto.randomUUID(),
+          interactionId:'clientmsg-' + stableMessageId,
           clientReference:clientRef,engagementId,
           interactionType:'CLIENT_MESSAGE',channel:'WHATSAPP',direction:'INBOUND',
           summary:messageText.trim(),status:'RECEIVED',
