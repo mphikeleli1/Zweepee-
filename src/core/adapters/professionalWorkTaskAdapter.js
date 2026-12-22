@@ -32,7 +32,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         return fail('PROFESSIONAL_WORK_TASK_STATE_CONFLICT');
       }
 
-      const context = isRecord(professionalWorkContext) ? professionalWorkContext : {};
+      const suppliedContext = isRecord(professionalWorkContext) ? professionalWorkContext : {};
+      const context = suppliedContext.ok === true && isRecord(suppliedContext.context)
+        ? suppliedContext.context
+        : suppliedContext;
       const compiled = buildUniversalProfessionalWorkSystem(context, {
         purpose: task.evidence?.map((item) => item.text).join(' ').slice(0, 1200) || null,
         objective: task.entities?.find((item) => ['task', 'objective', 'work'].includes(item.type))?.value || null,
