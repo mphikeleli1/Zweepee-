@@ -30,6 +30,24 @@ const decodeQuote = (row) => {
       status: row.status, version: row.version, quote, createdAt: row.created_at, updatedAt: row.updated_at };
   } catch (_) { return null; }
 };
+const decodeAppointment = (row) => {
+  if (!row || typeof row.appointment_id !== 'string') return null;
+  return { appointmentId: row.appointment_id, jobId: row.job_id,
+    providerActorId: row.provider_actor_id, status: row.status,
+    startsAt: row.starts_at, endsAt: row.ends_at, startsAtMs: row.starts_at_ms,
+    endsAtMs: row.ends_at_ms, location: row.location, version: row.version,
+    createdAt: row.created_at, updatedAt: row.updated_at };
+};
+const normalizeSAInstant = (value) => {
+  const raw = clean(value, 64).replace(' ', 'T');
+  const local = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(raw);
+  const zoned = /(?:Z|[+-]\\d{2}:\\d{2})$/i.test(raw);
+  if (!local && !zoned) return null;
+  const input = local ? raw + '+02:00' : raw;
+  const milliseconds = Date.parse(input);
+  return Number.isFinite(milliseconds)
+    ? { iso: new Date(milliseconds).toISOString(), milliseconds } : null;
+};
 
 export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } = {}) {
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
@@ -46,6 +64,13 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
     return db.prepare(`
       SELECT quote_id,job_id,provider_actor_id,status,quote_json,version,created_at,updated_at
       FROM core_trades_job_quotes WHERE job_id=? ORDER BY rowid DESC LIMIT 1
+    `).bind(jobId).first();
+  }
+  async function getAppointmentRow(jobId) {
+    return db.prepare(`
+      SELECT appointment_id,job_id,provider_actor_id,status,starts_at,ends_at,
+        starts_at_ms,ends_at_ms,location,version,created_at,updated_at
+      FROM core_trades_job_appointments WHERE job_id=? ORDER BY rowid DESC LIMIT 1
     `).bind(jobId).first();
   }
   function eligible(provider, request, timestamp) {
@@ -134,8 +159,15 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         const result = await db.prepare(`
           SELECT job_id,customer_actor_id,provider_actor_id,status,provider_response_status,request_json,version,created_at,updated_at
           FROM core_trades_jobs WHERE provider_actor_id=? AND provider_response_status='ACCEPTED'
-            AND status='PROVIDER_ACCEPTED'
-            AND NOT EXISTS (SELECT 1 FROM core_trades_job_quotes q WHERE q.job_id=core_trades_jobs.job_id AND q.status IN ('SUBMITTED','ACCEPTED'))
+            AND (
+              (status='PROVIDER_ACCEPTED' AND NOT EXISTS (
+                SELECT 1 FROM core_trades_job_quotes q WHERE q.job_id=core_trades_jobs.job_id AND q.status IN ('SUBMITTED','ACCEPTED')
+              ))
+              OR
+              (status='QUOTE_ACCEPTED' AND NOT EXISTS (
+                SELECT 1 FROM core_trades_job_appointments a WHERE a.job_id=core_trades_jobs.job_id AND a.status IN ('PROPOSED','CONFIRMED')
+              ))
+            )
           ORDER BY updated_at DESC,job_id ASC LIMIT ?
         `).bind(providerActorId, limit).all();
         const jobs = (result?.results || []).map(decode);
@@ -312,6 +344,133 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
             : 'Customer declined the quote. No booking has been made.' }
           : fail('TRADES_JOB_QUOTE_RESPONSE_PERSISTENCE_FAILED');
       } catch (_) { return fail('TRADES_JOB_QUOTE_RESPONSE_FAILED'); }
+    },
+    async proposeAppointment({ providerActorId, jobId, startsAt, endsAt, location = null } = {}) {
+      if (!validActor(providerActorId) || !clean(jobId, 160)) return fail('TRADES_APPOINTMENT_INPUT_INVALID');
+      const start = normalizeSAInstant(startsAt), end = normalizeSAInstant(endsAt);
+      const timestamp = now();
+      if (!start || !end || !Number.isSafeInteger(timestamp) || timestamp < 0 ||
+          start.milliseconds <= timestamp || end.milliseconds <= start.milliseconds ||
+          end.milliseconds - start.milliseconds < 15 * 60000 ||
+          end.milliseconds - start.milliseconds > 12 * 60 * 60000) return fail('TRADES_APPOINTMENT_TIME_INVALID');
+      try {
+        const job = decode(await getJob(jobId));
+        if (!job || job.providerActorId !== providerActorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+        if (job.status !== 'QUOTE_ACCEPTED' || job.providerResponseStatus !== 'ACCEPTED') return fail('TRADES_JOB_QUOTE_NOT_ACCEPTED');
+        const quote = decodeQuote(await getQuoteRow(jobId));
+        if (!quote || quote.status !== 'ACCEPTED') return fail('TRADES_JOB_QUOTE_NOT_ACCEPTED');
+        const candidate = (job.request.providerMatches || []).find((item) => item.providerId === providerActorId);
+        const provider = await db.prepare(`
+          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+            public_listing_consent,verification_status,verification_valid_until
+          FROM core_trades_providers WHERE actor_id=? LIMIT 1
+        `).bind(providerActorId).first();
+        if (!candidate || !Number.isSafeInteger(candidate.profileVersion) ||
+            !eligible(provider, job.request, timestamp) || provider.profile_version !== candidate.profileVersion) {
+          return fail('TRADES_PROVIDER_NO_LONGER_ELIGIBLE');
+        }
+        const pending = decodeAppointment(await getAppointmentRow(jobId));
+        if (pending?.status === 'PROPOSED') return fail('TRADES_APPOINTMENT_PROPOSAL_ALREADY_PENDING');
+        const appointmentLocation = clean(location, 240) || clean(job.request.location, 240);
+        if (!appointmentLocation) return fail('TRADES_APPOINTMENT_LOCATION_REQUIRED');
+        const conflict = await db.prepare(`
+          SELECT appointment_id FROM core_trades_job_appointments
+          WHERE provider_actor_id=? AND status IN ('PROPOSED','CONFIRMED')
+            AND starts_at_ms < ? AND ends_at_ms > ? LIMIT 1
+        `).bind(providerActorId, end.milliseconds, start.milliseconds).first();
+        if (conflict) return fail('TRADES_PROVIDER_APPOINTMENT_TIME_CONFLICT');
+        const appointmentId = 'trades-appointment-' + crypto.randomUUID();
+        const eventId = 'trades-appointment-proposed:' + crypto.randomUUID();
+        const appointment = { appointmentId, jobId, providerActorId,
+          startsAt: start.iso, endsAt: end.iso, location: appointmentLocation };
+        const results = await db.batch([
+          db.prepare(`UPDATE core_trades_jobs SET version=version+1,updated_at=?
+            WHERE job_id=? AND provider_actor_id=? AND status='QUOTE_ACCEPTED' AND version=?`)
+            .bind(timestamp, jobId, providerActorId, job.version),
+          db.prepare(`INSERT INTO core_trades_job_appointments
+            (appointment_id,job_id,provider_actor_id,status,starts_at,ends_at,starts_at_ms,ends_at_ms,location,version,created_at,updated_at)
+            SELECT ?,?,?,'PROPOSED',?,?,?,?,?,1,?,? WHERE EXISTS
+              (SELECT 1 FROM core_trades_jobs WHERE job_id=? AND provider_actor_id=? AND status='QUOTE_ACCEPTED' AND version=?)`)
+            .bind(appointmentId, jobId, providerActorId, start.iso, end.iso,
+              start.milliseconds, end.milliseconds, appointmentLocation, timestamp, timestamp,
+              jobId, providerActorId, job.version + 1),
+          db.prepare(`INSERT INTO core_trades_job_appointment_events
+            (event_id,appointment_id,job_id,actor_id,actor_role,event_type,details_json,recorded_at)
+            SELECT ?,?,?,?,'PROVIDER','APPOINTMENT_PROPOSED',?,? WHERE EXISTS
+              (SELECT 1 FROM core_trades_job_appointments WHERE appointment_id=? AND status='PROPOSED')`)
+            .bind(eventId, appointmentId, jobId, providerActorId, JSON.stringify(appointment),
+              timestamp, appointmentId)
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[1]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[2]?.meta?.changes || 0) !== 1) return fail('TRADES_APPOINTMENT_PROPOSAL_CONFLICT');
+        const saved = decodeAppointment(await getAppointmentRow(jobId));
+        const savedJob = decode(await getJob(jobId));
+        return saved && savedJob ? { ok: true, outcome: 'TRADES_APPOINTMENT_PROPOSED',
+          job: savedJob, appointment: saved,
+          note: 'Appointment proposal saved for customer confirmation. No calendar event or external message was created.' }
+          : fail('TRADES_APPOINTMENT_PERSISTENCE_FAILED');
+      } catch (_) { return fail('TRADES_APPOINTMENT_PROPOSAL_FAILED'); }
+    },
+    async getAppointment({ actorId, jobId } = {}) {
+      if (!validActor(actorId) || !clean(jobId, 160)) return fail('TRADES_APPOINTMENT_LOOKUP_INVALID');
+      try {
+        const job = decode(await getJob(jobId));
+        if (!job || (job.customerActorId !== actorId && job.providerActorId !== actorId)) return fail('TRADES_JOB_NOT_OWNED');
+        return { ok: true, appointment: decodeAppointment(await getAppointmentRow(jobId)) };
+      } catch (_) { return fail('TRADES_APPOINTMENT_LOOKUP_FAILED'); }
+    },
+    async respondToAppointment({ customerActorId, jobId, appointmentId, decision, expectedVersion } = {}) {
+      if (!validActor(customerActorId) || !clean(jobId, 160) || !clean(appointmentId, 180) ||
+          !['CONFIRM','DECLINE'].includes(decision) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+        return fail('TRADES_APPOINTMENT_RESPONSE_INVALID');
+      }
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_JOB_CLOCK_INVALID');
+      try {
+        const job = decode(await getJob(jobId));
+        if (!job || job.customerActorId !== customerActorId) return fail('TRADES_JOB_NOT_OWNED');
+        const appointment = decodeAppointment(await getAppointmentRow(jobId));
+        if (!appointment || appointment.appointmentId !== appointmentId) return fail('TRADES_APPOINTMENT_NOT_FOUND');
+        const nextAppointmentStatus = decision === 'CONFIRM' ? 'CONFIRMED' : 'DECLINED';
+        if (appointment.status === nextAppointmentStatus &&
+            ((decision === 'CONFIRM' && job.status === 'BOOKED') ||
+             (decision === 'DECLINE' && job.status === 'QUOTE_ACCEPTED'))) {
+          return { ok: true, outcome: 'TRADES_APPOINTMENT_RESPONSE_ALREADY_RECORDED', job, appointment, replay: true };
+        }
+        if (job.version !== expectedVersion || job.status !== 'QUOTE_ACCEPTED' ||
+            appointment.status !== 'PROPOSED') return fail('TRADES_APPOINTMENT_RESPONSE_STALE');
+        if (decision === 'CONFIRM' && appointment.startsAtMs <= timestamp) return fail('TRADES_APPOINTMENT_PROPOSAL_EXPIRED');
+        const nextJobStatus = decision === 'CONFIRM' ? 'BOOKED' : 'QUOTE_ACCEPTED';
+        const eventId = 'trades-appointment-response:' + crypto.randomUUID();
+        const results = await db.batch([
+          db.prepare(`UPDATE core_trades_jobs SET status=?,version=version+1,updated_at=?
+            WHERE job_id=? AND customer_actor_id=? AND status='QUOTE_ACCEPTED' AND version=?`)
+            .bind(nextJobStatus, timestamp, jobId, customerActorId, expectedVersion),
+          db.prepare(`UPDATE core_trades_job_appointments SET status=?,version=version+1,updated_at=?
+            WHERE appointment_id=? AND job_id=? AND status='PROPOSED' AND version=?`)
+            .bind(nextAppointmentStatus, timestamp, appointmentId, jobId, appointment.version),
+          db.prepare(`INSERT INTO core_trades_job_appointment_events
+            (event_id,appointment_id,job_id,actor_id,actor_role,event_type,details_json,recorded_at)
+            SELECT ?,?,?,?,'CUSTOMER',?,?,? WHERE EXISTS
+              (SELECT 1 FROM core_trades_job_appointments WHERE appointment_id=? AND status=?)`)
+            .bind(eventId, appointmentId, jobId, customerActorId,
+              decision === 'CONFIRM' ? 'APPOINTMENT_CONFIRMED' : 'APPOINTMENT_DECLINED',
+              JSON.stringify({ decision }), timestamp, appointmentId, nextAppointmentStatus)
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[1]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[2]?.meta?.changes || 0) !== 1) return fail('TRADES_APPOINTMENT_RESPONSE_CONFLICT');
+        const savedJob = decode(await getJob(jobId));
+        const savedAppointment = decodeAppointment(await getAppointmentRow(jobId));
+        return savedJob && savedAppointment ? { ok: true,
+          outcome: decision === 'CONFIRM' ? 'TRADES_JOB_BOOKED' : 'TRADES_APPOINTMENT_DECLINED',
+          job: savedJob, appointment: savedAppointment,
+          note: decision === 'CONFIRM'
+            ? 'Customer confirmed the provider-proposed appointment. The job is internally booked; no external calendar event, message or payment was created.'
+            : 'Customer declined the proposed appointment. The quote remains accepted and the provider may propose another time.' }
+          : fail('TRADES_APPOINTMENT_RESPONSE_PERSISTENCE_FAILED');
+      } catch (_) { return fail('TRADES_APPOINTMENT_RESPONSE_FAILED'); }
     }
   });
 }
