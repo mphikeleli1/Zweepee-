@@ -15,6 +15,28 @@ const freeze = (value) => {
   return value;
 };
 
+const PROFESSIONAL_OPERATING_PROMISE = Object.freeze({
+  purpose: 'Act as the professional’s work partner and operating memory, not merely a question-answering chatbot.',
+  capabilities: Object.freeze([
+    'Keep an organised picture of active projects, cases, clients, tasks, decisions and deliverables.',
+    'Turn conversations, notes and source material into traceable work products and reusable records.',
+    'Prepare reports, plans, analyses, correspondence, registers, proposals and other profession-appropriate drafts.',
+    'Track open actions, dependencies, blockers, decisions, evidence gaps and quality checks.',
+    'Remember why decisions were made and preserve the history of changes.',
+    'Prepare concise briefings, handovers, meeting preparation and progress summaries.',
+    'Check work against stated requirements and surface contradictions, omissions and unsupported claims.',
+    'Coordinate approved steps across connected tools without exceeding permissions.',
+    'Learn the professional’s confirmed working methods and improve proposed workflows without silently changing them.'
+  ]),
+  safeguards: Object.freeze([
+    'A draft is not an approved professional opinion, signed report or submitted deliverable.',
+    'A remembered preference is not permission to act.',
+    'A suggested tool is not a connected integration.',
+    'A generated checklist is not proof that a legal, technical or professional requirement is current.',
+    'The professional remains accountable for judgement, regulated decisions and sign-off.'
+  ])
+});
+
 const UNIVERSAL_WORK_CONTROLS = Object.freeze([
   'Confirm the real-world outcome and who is affected.',
   'Confirm mandate, authority, consent, scope and decision owners.',
@@ -148,6 +170,7 @@ export function buildUniversalProfessionalWorkSystem(context = {}, task = {}) {
     riskRegister: Object.freeze(source.risks.map((risk) => ({ risk, status: 'UNASSESSED', controlRequired: true }))),
     toolCategoriesToVerify: Object.freeze(source.tools),
     standardsAndRequirementsToVerify: Object.freeze(source.standardsToVerify),
+    professionalOperatingPromise: PROFESSIONAL_OPERATING_PROMISE,
     universalControls: UNIVERSAL_WORK_CONTROLS,
     naturalLanguageContract: 'The person may describe, correct, resume, change or question work in ordinary language. Interpret intent in context; preserve progress; clarify ambiguity; show the next useful step; never require exact command words or jargon.',
     completionRule: 'Complete only when required work packages, evidence, quality checks, competent review, accountable approval, delivery and records are satisfied for this task.',
