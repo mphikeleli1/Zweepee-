@@ -480,14 +480,32 @@ async function coordinateClaimedInboundMessage({
           details: handled
         });
       }
+      let tradesNotification = null;
+      if (currentJourney.capability === 'commerce.trades' &&
+          typeof adapterContext.queueTradesNotification === 'function' &&
+          typeof taskStore.listByActor === 'function') {
+        try {
+          const actorTasks = await taskStore.listByActor(actorId);
+          const tradesTask = Array.isArray(actorTasks)
+            ? actorTasks.find((item) => item.taskId === currentJourney.taskId &&
+                item.capabilityId === 'commerce.trades') : null;
+          if (tradesTask?.status === 'PREPARED') {
+            tradesNotification = await adapterContext.queueTradesNotification({
+              actorId, task: tradesTask, result: handled, now: now()
+            });
+          }
+        } catch (_) {
+          tradesNotification = { ok: false, code: 'TRADES_NOTIFICATION_QUEUE_FAILED' };
+        }
+      }
       if (handled?.outcome === 'CANDIDATE_PROFILE_SAVED' || handled?.journey?.status === 'COMPLETED') {
         const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext: professionalAdapterContext, now });
         if (!followOn.ok) return fail('FOLLOW_ON_TASK_DISPATCH_PENDING', {
           retrySafe: true, reason: followOn.code, completedJourneyId: currentJourney.journeyId
         });
-        return { ...handled, ok: true, followOnDispatch: followOn };
+        return { ...handled, ok: true, ...(tradesNotification ? { tradesNotification } : {}), followOnDispatch: followOn };
       }
-      return { ...handled, ok: true };
+      return { ...handled, ok: true, ...(tradesNotification ? { tradesNotification } : {}) };
     }
     return {
       ok: true,
