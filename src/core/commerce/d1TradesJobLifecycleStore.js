@@ -91,7 +91,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
     const specialisationMatch = specialisation && Array.isArray(specialisations) &&
       specialisations.some((item) => norm(item) === specialisation);
     const areaKey = (value) => norm(String(value).normalize('NFKD')
-      .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim());
+      .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim());
     const requestedAreas = String(request.location || '').split(',').map(areaKey).filter(Boolean);
     const declaredAreas = Array.isArray(areas)
       ? areas.flatMap((area) => String(area).split(',')).map(areaKey).filter(Boolean)
