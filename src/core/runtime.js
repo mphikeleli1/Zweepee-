@@ -43,6 +43,7 @@ import { createUniversalMerchantCourierCoordinator } from './commerce/universalM
 import { createD1EducationStore } from '../education/d1EducationStore.js';
 import { validateProfessionalProfile, resolveProfessionalContext, buildProfessionalTaskContext, proposeProfessionalAdaptation } from './profession/professionalContext.js';
 import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema } from './adapters/schoolAdmissionsTaskAdapter.js';
+import { createProfessionalWorkTaskAdapter } from './adapters/professionalWorkTaskAdapter.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -143,6 +144,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const healthNavigation = createHealthNavigationTaskAdapter({ taskStore, journeyStore });
   const insuranceNavigation = createInsuranceNavigationTaskAdapter({ taskStore, journeyStore });
   const schoolAdmissions = createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, educationStore });
+  const professionalWork = createProfessionalWorkTaskAdapter({ taskStore });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -167,7 +169,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'travel.booking': travelPreparation,
     'services.health_navigation': healthNavigation,
     'services.insurance_navigation': insuranceNavigation,
-    'education.applications': schoolAdmissions
+    'education.applications': schoolAdmissions,
+    'productivity.work_assistant': professionalWork
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
