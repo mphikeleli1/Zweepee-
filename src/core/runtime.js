@@ -159,8 +159,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const healthNavigation = createHealthNavigationTaskAdapter({ taskStore, journeyStore });
   const insuranceNavigation = createInsuranceNavigationTaskAdapter({ taskStore, journeyStore });
   const schoolAdmissions = createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, educationStore });
-  const professionalWork = createProfessionalWorkTaskAdapter({ taskStore });
   const professionalNativeTools = createProfessionalNativeTools();
+  const professionalWork = createProfessionalWorkTaskAdapter({ taskStore, nativeTools: professionalNativeTools });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
