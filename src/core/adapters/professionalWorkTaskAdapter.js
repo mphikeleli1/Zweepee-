@@ -15,7 +15,7 @@ import { buildProfessionalResearchKnowledgeBrief } from '../profession/professio
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null } = {}) {
+export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, searchProfessionalResearch = null } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
 
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
@@ -499,6 +499,29 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               sourceStatus: entity('source_status') || 'STATUS_UNKNOWN'
             });
             break;
+          case 'SEARCH_RESEARCH': {
+            const query = entity('research_query') || entity('title') || entity('content');
+            if (typeof query !== 'string' || !query.trim()) return fail('PROFESSIONAL_RESEARCH_QUERY_REQUIRED');
+            if (typeof searchProfessionalResearch !== 'function') {
+              return fail('PROFESSIONAL_RESEARCH_PROVIDER_NOT_CONFIGURED');
+            }
+            const search = await searchProfessionalResearch({
+              actorId, query: query.trim(), jurisdiction: entity('jurisdiction'),
+              topic: entity('topic'), providerId: entity('provider_id'),
+              toolId: entity('external_tool_id'), limit: 10
+            });
+            if (!search?.ok || !Array.isArray(search.results)) return search || fail('PROFESSIONAL_RESEARCH_SEARCH_UNAVAILABLE');
+            commandResult = await this.importProfessionalResearchResults({
+              actorId, taskId: input.taskId, expectedVersion: input.expectedVersion,
+              query: query.trim(), results: search.results.slice(0, 10), now
+            });
+            if (commandResult.ok) {
+              commandResult.providerId = search.providerId;
+              commandResult.toolId = search.toolId;
+              commandResult.externalSearchPerformed = true;
+            }
+            break;
+          }
           case 'CREATE_HANDOVER': {
             if (!task.workProductDraft) return fail('PROFESSIONAL_HANDOVER_DRAFT_REQUIRED');
             const handoverProductId = makeId('handoverdoc');
