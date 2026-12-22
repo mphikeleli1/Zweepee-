@@ -279,6 +279,15 @@ export function buildProfessionalTaskContext(profile, task = {}) {
       reviewer: taskText(task, 'reviewer', 160),
       approver: taskText(task, 'approver', 160)
     }),
+    taskContextReadiness: Object.freeze({
+      purposeProvided: Boolean(taskText(task, 'purpose')),
+      deliverableProvided: Boolean(taskText(task, 'deliverable', 240)),
+      projectProvided: Boolean(taskText(task, 'project', 240)),
+      requirementsProvided: taskList(task, 'requirements').length > 0,
+      evidenceProvided: taskList(task, 'evidence').length > 0,
+      accountabilityProvided: Boolean(taskText(task, 'decisionOwner', 160) || current.team.roles.length),
+      instruction: 'Ask only for missing context that materially affects this task; do not force every field for simple work.'
+    }),
     adaptationGuidance: Object.freeze({
       experienceLevel: current.experience.level,
       experienceNotes: current.experience.notes || null,
