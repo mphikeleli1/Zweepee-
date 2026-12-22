@@ -1086,6 +1086,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     requestProfessionalChange(input) {
       return professionalWork.recordChangeRequest(input);
     },
+    issueProfessionalClientIntakeToken(input) {
+      return professionalWork.issueClientIntakeToken(input);
+    },
+    revokeProfessionalClientIntakeTokens(input) {
+      return professionalWork.revokeClientIntakeTokens(input);
+    },
     recordProfessionalClientContext(input) {
       return professionalWork.recordClientContext(input);
     },
