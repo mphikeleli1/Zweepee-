@@ -226,7 +226,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                   toolRunId: makeId('toolrun'), toolId,
                   toolVersion: toolResult.toolVersion, input: toolInput,
                   result: { title: toolResult.title, sectionCount: toolResult.sectionCount,
-                    characterCount: toolResult.characterCount, productId: saved.product?.productId || null },
+                    characterCount: toolResult.characterCount, productId: saved.workProducts?.slice(-1)[0]?.productId || null },
                   provenance: toolResult.provenance, status: 'COMPLETED',
                   professionalSignOff: false
                 }, now
