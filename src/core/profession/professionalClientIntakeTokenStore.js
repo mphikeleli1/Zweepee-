@@ -80,6 +80,17 @@ export function createProfessionalClientIntakeTokenStore({ db, now = () => Date.
       };
     },
 
+    async revokeForWork({ actorId, workTaskId } = {}) {
+      if (!validText(actorId, 160) || !validText(workTaskId, 180)) {
+        return { ok: false, code: 'PROFESSIONAL_CLIENT_INTAKE_REVOKE_INPUT_INVALID' };
+      }
+      const result = await db.prepare(`UPDATE mrai_professional_client_intake_tokens
+        SET revoked_at = ?
+        WHERE actor_id = ? AND work_task_id = ? AND revoked_at IS NULL`)
+        .bind(now(), actorId.trim(), workTaskId.trim()).run();
+      return { ok: true, revokedCount: Number(result?.meta?.changes || 0) };
+    },
+
     async revoke({ actorId, token } = {}) {
       if (!validText(actorId, 160) || typeof token !== 'string' ||
           !/^[A-Za-z0-9_-]{40,50}$/.test(token)) {
