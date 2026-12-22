@@ -114,3 +114,14 @@ test('malformed sender is never marked as verified even when provider authentica
   assert.equal(row.actor_id, null);
   assert.equal(row.identity_verified, 0);
 });
+
+
+test('inbound completion confirms the exact processing token and rejects stale owners', async () => {
+  const db = statefulD1();
+  const first = await claimWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-fenced-complete');
+  assert.equal(await completeWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-fenced-complete', 'stale-token'), false);
+  assert.equal(db.rows.get('META_WEBHOOK:event-fenced-complete').status, 'PROCESSING');
+  assert.equal(await completeWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-fenced-complete', first.token), true);
+  assert.equal(db.rows.get('META_WEBHOOK:event-fenced-complete').status, 'COMPLETED');
+  assert.equal(await completeWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-fenced-complete', first.token), false);
+});
