@@ -45,7 +45,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
   async function getQuoteRow(jobId) {
     return db.prepare(`
       SELECT quote_id,job_id,provider_actor_id,status,quote_json,version,created_at,updated_at
-      FROM core_trades_job_quotes WHERE job_id=? LIMIT 1
+      FROM core_trades_job_quotes WHERE job_id=? ORDER BY created_at DESC,quote_id DESC LIMIT 1
     `).bind(jobId).first();
   }
   function eligible(provider, request, timestamp) {
@@ -135,7 +135,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
           SELECT job_id,customer_actor_id,provider_actor_id,status,provider_response_status,request_json,version,created_at,updated_at
           FROM core_trades_jobs WHERE provider_actor_id=? AND provider_response_status='ACCEPTED'
             AND status='PROVIDER_ACCEPTED'
-            AND NOT EXISTS (SELECT 1 FROM core_trades_job_quotes q WHERE q.job_id=core_trades_jobs.job_id)
+            AND NOT EXISTS (SELECT 1 FROM core_trades_job_quotes q WHERE q.job_id=core_trades_jobs.job_id AND q.status IN ('SUBMITTED','ACCEPTED'))
           ORDER BY updated_at DESC,job_id ASC LIMIT ?
         `).bind(providerActorId, limit).all();
         const jobs = (result?.results || []).map(decode);
@@ -186,13 +186,14 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         const job = decode(await getJob(jobId));
         if (!job || job.providerActorId !== providerActorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
         const existing = decodeQuote(await getQuoteRow(jobId));
-        if (existing) {
+        if (existing?.status === 'SUBMITTED') {
           if (existing.providerActorId === providerActorId && existing.quote.quoteDraft === quoteDraft &&
-              ['QUOTE_SUBMITTED','QUOTE_ACCEPTED'].includes(job.status)) {
+              job.status === 'QUOTE_SUBMITTED') {
             return { ok: true, outcome: 'TRADES_JOB_QUOTE_ALREADY_SUBMITTED', job, quote: existing, replay: true };
           }
           return fail('TRADES_JOB_QUOTE_ALREADY_EXISTS');
         }
+        if (existing?.status === 'ACCEPTED' || job.status === 'QUOTE_ACCEPTED') return fail('TRADES_JOB_QUOTE_ALREADY_ACCEPTED');
         if (job.providerResponseStatus !== 'ACCEPTED' || job.status !== 'PROVIDER_ACCEPTED') return fail('TRADES_JOB_NOT_READY_FOR_QUOTE');
         const quoteId = 'trades-quote-' + crypto.randomUUID();
         const quote = { quoteId, jobId, providerActorId, quoteDraft,
