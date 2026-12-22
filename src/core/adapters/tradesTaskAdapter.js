@@ -699,7 +699,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       const generatedQuote = TRADES.problems[0].finish(data, null, {});
       const jobId = clean(data.jobId, 160);
       const quote = jobId && typeof generatedQuote === 'string'
-        ? generatedQuote.replace(/I have \\*not\\* sent this to anyone\\.[^\\n]*/,
+        ? generatedQuote.replace(/I have \*not\* sent this to anyone\.[^\n]*/,
             'This quotation is attached to job ' + jobId + ' for customer review. No external message or booking has been made.')
         : generatedQuote;
       if (typeof quote !== 'string' || !quote.includes('QUOTATION (DRAFT, not sent)') ||
