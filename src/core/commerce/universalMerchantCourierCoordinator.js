@@ -114,5 +114,48 @@ export function createUniversalMerchantCourierCoordinator({
     };
   }
 
-  return Object.freeze({ bookOrRecover });
+  async function reconcileDeliveryStatus({ actorId, orderId, now = Date.now() } = {}) {
+    if (typeof actorId !== 'string' || !actorId.trim() ||
+        typeof orderId !== 'string' || !orderId.trim() ||
+        !Number.isSafeInteger(now) || now < 0) return fail('INVALID_MERCHANT_DELIVERY_STATUS_REQUEST');
+    const found = await orderStore.getOwnedOrder(actorId,orderId);
+    if (!found.ok) return found;
+    const order = found.order;
+    if (order.lifecycle_status === 'COMPLETED' && order.delivery_status === 'DELIVERED') {
+      return { ok:true, outcome:'MERCHANT_DELIVERY_ALREADY_COMPLETED', orderId };
+    }
+    if (order.lifecycle_status !== 'IN_DELIVERY' || !order.courier_booking_id ||
+        order.courier_booking_provider !== courierAdapter?.providerId ||
+        typeof courierAdapter?.lookupBooking !== 'function') {
+      return fail('MERCHANT_DELIVERY_TRACKING_NOT_CONFIGURED');
+    }
+    try { await assertWriteOwnership?.(); }
+    catch (_) { return fail('WHATSAPP_SENDER_OWNERSHIP_LOST',{retrySafe:true,sideEffects:false}); }
+    let evidence;
+    try {
+      evidence = await courierAdapter.lookupBooking({
+        idempotencyKey:order.idempotency_key+':courier',
+        orderId, bookingId:order.courier_booking_id,
+        quoteId:order.courier_quote_id
+      });
+    } catch (_) {
+      return fail('MERCHANT_DELIVERY_STATUS_LOOKUP_UNCERTAIN',{retrySafe:true});
+    }
+    if (evidence?.found !== true || evidence.provider !== courierAdapter.providerId ||
+        evidence.bookingId !== order.courier_booking_id ||
+        !['PICKED_UP','IN_TRANSIT','DELIVERED','FAILED'].includes(evidence.status)) {
+      return fail('MERCHANT_DELIVERY_STATUS_EVIDENCE_INVALID',{retrySafe:true});
+    }
+    const saved = await orderStore.recordCourierStatus({
+      actorId,orderId,expectedVersion:order.version,
+      provider:courierAdapter.providerId,status:evidence.status
+    },now);
+    if (!saved.ok) return {...saved,retrySafe:true};
+    return {
+      ok:true,outcome:evidence.status === 'DELIVERED' ? 'MERCHANT_DELIVERY_COMPLETED' : 'MERCHANT_DELIVERY_STATUS_UPDATED',
+      orderId,deliveryStatus:evidence.status,lifecycleStatus:saved.order.lifecycle_status
+    };
+  }
+
+  return Object.freeze({ bookOrRecover, reconcileDeliveryStatus });
 }
