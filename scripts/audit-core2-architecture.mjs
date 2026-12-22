@@ -38,6 +38,7 @@ export async function collectCore2ArchitectureAudit() {
   const legacyRouter = get('src/lib/router.js');
   const coreBridgeFactory = get('src/core/transport/workerCoreBridgeFactory.js');
   const coreWhatsAppBridge = get('src/core/transport/whatsappCoreBridge.js');
+  const coreRuntime = get('src/core/runtime.js');
   const wranglerConfig = JSON.parse(await readFile(path.join(ROOT, 'wrangler.json'), 'utf8'));
   const d1Bindings = Array.isArray(wranglerConfig.d1_databases) ? wranglerConfig.d1_databases : [];
   const workerDbBinding = d1Bindings.find(binding => binding.binding === 'DB') || null;
@@ -148,6 +149,9 @@ export async function collectCore2ArchitectureAudit() {
     coreBridgeFactoryInstantiatesRuntime: coreBridgeFactory.includes('createCoreV2Runtime({'),
     coreBridgeFactoryImportsWhatsAppBridge: /from ['\"]\.\/whatsappCoreBridge\.js['\"]/.test(coreBridgeFactory),
     whatsappBridgeCallsCoreCoordinator: coreWhatsAppBridge.includes('runtime.coordinateInboundEnvelope({'),
+    legacyStateReaderUsesWorkerDb: coreRuntime.includes('createLegacyStateReader(legacyStateDb)'),
+    legacyFoodStoreUsesFencedWorkerDb: coreRuntime.includes('createLegacyFoodStateStore(fencedLegacyStateDb)'),
+    legacyFoodStoreUnavailableWithoutFence: coreRuntime.includes('LEGACY_FOOD_WORKER_DB_OR_SENDER_FENCE_NOT_CONFIGURED'),
     legacyPhraseCounts,
     intentGateChecks,
     intentGateStatus,
@@ -171,7 +175,8 @@ export async function collectCore2ArchitectureAudit() {
     executionAuthorities.length > 1 || !report.core2RuntimeEntrypointPresent ||
     !report.coreBridgeFactoryImportedByWorker || !report.coreBridgeFactoryImportsRuntime ||
     !report.coreBridgeFactoryInstantiatesRuntime || !report.coreBridgeFactoryImportsWhatsAppBridge ||
-    !report.whatsappBridgeCallsCoreCoordinator;
+    !report.whatsappBridgeCallsCoreCoordinator || !report.legacyStateReaderUsesWorkerDb ||
+    !report.legacyFoodStoreUsesFencedWorkerDb || !report.legacyFoodStoreUnavailableWithoutFence;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
 }
