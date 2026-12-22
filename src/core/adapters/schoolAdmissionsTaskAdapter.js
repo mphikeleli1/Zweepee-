@@ -170,6 +170,7 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
           admissionsCalendarUrl: 'https://www.gdeadmissions.gov.za/admissions-phases/',
           nationalAdmissionsGuidanceUrl: 'https://www.education.gov.za/Informationfor/Parents/SchoolAdmissions/tabid/597/Default.aspx',
           deadline: '2027-01-31',
+          support: { phone: '0800 000 789', whatsapp: '060 891 0361', email: 'gdeinfo@gauteng.gov.za' },
           restrictions: [
             'This late window is only for new Grade 1 and Grade 8 applications for the 2027 school year.',
             'Only schools with available space are shown by the official portal.',
