@@ -82,3 +82,9 @@ was placed. A successful Live View handoff is not an order confirmation.
 ## Customer collection versus home delivery
 
 The universal merchant order lifecycle now distinguishes two fulfilment modes. `CLICK_AND_COLLECT` records the verified merchant collection branch and does not require a delivery address, courier quote, courier booking or courier tracking. `DELIVERY` requires a destination address and a current, provider-backed courier quote; only this mode can enter courier booking and delivery tracking. Both modes retain the same customer approval, verified payment and merchant acceptance gates. Existing persisted orders created with a courier quote are migrated as `DELIVERY` records so their history is preserved. The Core migration is source-only until separately authorised and applied.
+
+## Customer order approval and collection handover
+
+Before checkout proceeds, the customer receives an order-bound approval prompt containing the merchant/branch, basket, fulfilment method, collection or delivery address, item subtotal, courier charge where applicable, and total. Approval is an authenticated one-shot WhatsApp button and does not itself charge the customer or submit the order. Collection orders show no courier charge or booking requirement.
+
+After verified payment and merchant acceptance, a collection order becomes `READY_FOR_COLLECTION`. The customer can then use an authenticated order-bound WhatsApp button to confirm that the goods were collected. This records `CUSTOMER_CONFIRMED` and completes the order. It is explicitly customer-reported evidence, not a merchant scan, independent proof of identity at the counter, or proof of item condition. The confirmation is idempotent and bound to the customer-owned order. Migration `0008_core_v2_merchant_collection_handover.sql` is source-only until separately authorised and applied.
