@@ -12,6 +12,7 @@ import { createOwnershipGuardedD1 } from './ownershipGuardedDatabase.js';
 import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkStore.js';
 import { createCrossDatabaseLegacyHandover } from '../compatibility/crossDatabaseLegacyJourneyHandover.js';
 import { isValidatedInterpretationForMessage } from '../interpretation/validator.js';
+import { createResponseOutboxDispatcher } from './responseOutboxDispatcher.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -22,7 +23,8 @@ export function createWorkerCoreBridge({
   capabilityAdapters = {},
   modalityAdapters = {},
   interpretInbound = null,
-  previewOnly = false
+  previewOnly = false,
+  sendResponseMessage = null
 } = {}) {
   if (!senderLock?.stub || typeof senderLock.token !== 'string' ||
       !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
@@ -81,6 +83,16 @@ export function createWorkerCoreBridge({
     previewOnly
   });
   const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
+  if (previewOnly && sendResponseMessage !== null) {
+    throw new TypeError('Preview-only Core bridge cannot enable external response delivery');
+  }
+  const responseDispatcher = !previewOnly && typeof sendResponseMessage === 'function'
+    ? createResponseOutboxDispatcher({
+        responseOutbox: runtime.responseOutbox,
+        sendMessage: sendResponseMessage,
+        assertWriteOwnership
+      })
+    : null;
   // Compose the durable two-database transfer protocol at the factory boundary.
   // This exposes an explicit API only; it does not enable Worker routing or
   // initiate a transfer. Callers still need verified identity, claim, source,
@@ -160,6 +172,10 @@ export function createWorkerCoreBridge({
   return Object.freeze({
     runtime,
     legacyHandover,
+    deliverPendingResponses(actorId, options) {
+      if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
+      return responseDispatcher.deliverPending(actorId, options);
+    },
     resolveActor,
     handleFrontDoor,
     handle
