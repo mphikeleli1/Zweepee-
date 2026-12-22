@@ -236,7 +236,8 @@ export function buildProfessionalOperatingDashboard(record = {}) {
         interactionId: item.interactionId, interactionType: item.interactionType,
         channel: item.channel, direction: item.direction, clientReference: item.clientReference,
         engagementId: item.engagementId, interactionDate: item.interactionDate,
-        summary: item.summary, outcome: item.outcome, nextFollowUp: item.nextFollowUp,
+        summary: item.summary, requestedDate:item.requestedDate || null, requestedTime:item.requestedTime || null,
+        availability:item.availability || null, outcome: item.outcome, nextFollowUp: item.nextFollowUp,
         followUpDate: item.followUpDate, consentStatus: item.consentStatus,
         verificationStatus: item.verificationStatus, messageSentBySystem: false,
         clientAgreementVerified: false
