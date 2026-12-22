@@ -62,3 +62,10 @@ The source-level architecture audit now reports the database-isolation state as 
 ## Repository migration rehearsal
 
 `scripts/validate-migrations.sh` now replays the Worker migration chain against one disposable SQLite database and the isolated `migrations/core/` chain against a second, independent disposable database. It checks the required Core tables and runs `PRAGMA foreign_key_check` on both. This is a repository-level SQLite rehearsal only; it does not apply migrations to Cloudflare D1 or prove the deployed D1 ledger/schema.
+
+
+## Runtime isolation attestation — 23 December 2026
+
+Core runtime now fails closed unless `CORE_DB_ISOLATION_CONFIRMED=true` is present. A D1 binding named `CORE_DB` is not proof that it points to a different physical database: the current checked-in Worker configuration aliases it to the Worker `DB` database.
+
+Do not set this variable now. Set it only after Cloudflare provisioning is complete and the actual Worker and Core D1 database IDs have been independently checked and confirmed different. Keep it absent or false until then. The source guard supplements, but does not replace, the architecture audit of the binding IDs.
