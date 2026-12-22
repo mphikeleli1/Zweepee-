@@ -91,7 +91,7 @@ export function resolveTradesIntakeAnswerSchema(journey) {
   };
 }
 
-export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null } = {}) {
+export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null, jobStore = null } = {}) {
   if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
 
   async function syncTaskQuestion(actorId, taskId, question, now) {
@@ -148,18 +148,23 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
     if (found.task.status === 'PREPARED') {
       return { ok: true, outcome: 'TRADES_REQUEST_ALREADY_PREPARED', task: found.task, replay: true };
     }
+    const durableJob = jobStore && typeof jobStore.createFromRequest === 'function'
+      ? await jobStore.createFromRequest(actorId, brief)
+      : null;
+    if (durableJob && !durableJob.ok) return durableJob;
+    const durableBrief = durableJob?.job?.request || brief;
     const saved = await transitionTask(taskStore, {
       actorId, taskId: task.taskId, expectedVersion: found.task.version,
       nextStatus: 'PREPARED',
       patch: {
-        preparedActionRef: brief,
+        preparedActionRef: { ...durableBrief, jobId: durableJob?.job?.jobId || brief.requestId, jobLifecycleStatus: durableJob?.job?.status || 'REQUESTED' },
         confirmedInputs: Object.entries({ service, trade, specialisation, location, urgency, budget: brief.budget })
           .filter(([, value]) => value != null && value !== '')
           .map(([key, value]) => ({ key, value }))
       }
     }, now);
     return saved.ok
-      ? { ok: true, outcome: 'TRADES_REQUEST_PREPARED', task: saved.task, request: brief,
+      ? { ok: true, outcome: 'TRADES_REQUEST_PREPARED', task: saved.task, request: durableBrief, job: durableJob?.job || null,
           message: 'I have prepared your job request. I have not contacted or booked a tradesperson.' }
       : fail('TRADES_REQUEST_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
   }
