@@ -490,6 +490,15 @@ const ENGINEERING = [
     evidence:['measured or authoritative resource data','interval load and tariff records','site survey and shading or wind data','equipment datasheets and warranties','utility connection requirements','commissioning and performance measurements'],
     risks:['unsafe electrical installation','unrealistic energy yield','grid protection mismatch','battery thermal or fire hazard','unapproved grid connection']
   }
+,
+  {
+    id:'automotive-technician', domainId:'automotive-mechanical-services', aliases:['motor mechanic','automotive technician','vehicle mechanic','auto mechanic','diesel mechanic'],
+    knowledge:['vehicle systems and manufacturer service information','engine, transmission and driveline','braking, steering and suspension','electrical and electronic diagnostics','emissions and cooling systems','safe lifting and high-voltage awareness','repair verification and service history'],
+    workflows:['confirm vehicle identity, customer concern and repair authority','review service history, warning indicators and symptoms','perform safe inspection and diagnostic tests','compare findings with manufacturer specifications','prepare repair options, parts and labour estimate','obtain customer approval before work','complete repair using approved procedures and compatible parts','verify operation with appropriate tests','record parts, measurements, defects and warranty details'],
+    deliverables:['vehicle intake and condition report','diagnostic report','repair estimate','job card','parts and labour record','road-test or verification record','service history update'],
+    evidence:['VIN, make, model, year and engine variant','customer-reported symptoms','diagnostic trouble codes and live data','manufacturer service procedures','parts compatibility and source','pre- and post-repair test results'],
+    risks:['unsafe lifting or vehicle movement','brake or steering failure','high-voltage electric vehicle exposure','incorrect part or software coding','unapproved work and cost']
+  }
 ];
 
 export const PROFESSIONAL_SPECIALIST_PROFILES = freeze(ENGINEERING.map((item) => ({
