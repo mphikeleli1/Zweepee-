@@ -85,17 +85,21 @@ This is deliberately read-only. Cloudflare KV does not provide compare-and-swap 
 - Google OAuth account records and encrypted credentials remain in their existing Google tables/secrets; Core must not copy bearer credentials into task/journey JSON.
 - Durable Object user passports, KV user/catalogue/cache records, queues and dead-letter/recovery state are independent state sources and are not migrated merely by creating Core task/journey tables.
 
-## Worker-to-Core bridge composition (not yet called by Worker)
+## Worker-to-Core bridge composition
 
-A composition factory now exists at `src/core/transport/workerCoreBridgeFactory.js`. It requires the separately provisioned `CORE_DB`, the existing Worker `DB`, and the current sender Durable Object lock token/fence. It composes the Core runtime with `createWorkerInboundEventBinding(env.DB)` so Core binds to the Worker's already-claimed inbound event instead of claiming a second event. Both Core D1 operations and Worker event-ledger updates are wrapped with the sender-fence assertion. The bridge refuses entry without the Worker's inbound processing token.
+The Worker imports `createWorkerCoreBridge` from `src/core/transport/workerCoreBridgeFactory.js`. The factory imports and instantiates `createCoreV2Runtime`, composes `createWhatsAppCoreBridge`, and injects `createWorkerInboundEventBinding(env.DB)` so Core binds to the Worker's already-claimed inbound event rather than claiming a second event. The WhatsApp bridge calls `runtime.coordinateInboundEnvelope()`.
 
-This factory is intentionally not imported or invoked by `src/worker.js`. The Worker still needs verified provider-to-actor resolution, safe conversion of the existing single-gate interpretation into the Core bridge call, response delivery mapping, and a recoverable legacy journey handover. The synthetic legacy journey identifiers in the compatibility interpreter are not proof of Core journey ownership, so they cannot be passed through as if they were Core-owned journeys. No live message is routed into this factory yet.
+The Worker invokes this bridge only in guarded/special paths: the Green-API approval-button handoff, secure client-document relationship handling, and conditional Core preview/production handoff. This is not universal Core ownership of WhatsApp ingress. The ordinary inbound path still retains the legacy session engine and deterministic service handlers. The existing AI front door remains the single natural-language interpretation boundary.
+
+The bridge requires the Worker's `DB`, a separate `CORE_DB`, and the current sender Durable Object lock token/fence. Both Core D1 operations and Worker event-ledger updates are fenced. The bridge refuses entry without the Worker's inbound processing token. Its composition is present in source; universal ingress cutover and complete domain adapter parity are not complete.
 
 ## Database isolation boundary
 
-The Core runtime now requires an explicit `CORE_DB` D1 binding for its journey, task, approval and Core-owned event tables. It deliberately does not fall back to `env.DB`, which is the existing Worker database binding. This prevents an accidental Core runtime initialisation from writing its new state tables into the current production Worker database.
+The Core runtime requires an explicit `CORE_DB` D1 binding for Core-owned journey, task, approval and event tables. It does not fall back to `env.DB`. The Worker inbound-event binding is separate: `createWorkerInboundEventBinding(env.DB)` writes only the existing Worker-owned `whatsapp_inbound_events` ledger, while Core-owned state uses `CORE_DB`.
 
-The Worker inbound-event binding is a separate dependency: when the eventual bridge is wired, `createWorkerInboundEventBinding(env.DB)` must be injected as the runtime `inboundEventStore`. That adapter writes only the existing Worker-owned `whatsapp_inbound_events` ledger, while the Core runtime's own state stores use `CORE_DB`. The dedicated database schema is supplied separately at `migrations-core-v2/0001_core_v2_isolated_schema.sql`. It creates only Core-owned tables and deliberately omits the legacy migration `0057` alteration to `whatsapp_inbound_events`; that table belongs to the Worker database. Do not apply the ordinary root `migrations/` sequence to a fresh Core database, because it includes changes to existing Worker-owned tables. No `CORE_DB` binding or database ID is provisioned by this code change, and no migration has been applied.
+The current `wrangler.json` maps both `DB` and `CORE_DB` to the same D1 database ID. That is a configuration alias, not isolation. The Core handoff must remain disabled until a separate D1 database is provisioned and its real ID is configured under `CORE_DB`. The architecture audit now flags matching IDs as a release-gate failure.
+
+The dedicated Core schema is maintained in `migrations/core/` and must be applied only to the separate Core database. Do not apply the root `migrations/` sequence to a fresh Core database: it contains Worker-owned table changes, including the alteration to `whatsapp_inbound_events`. No migration has been applied as part of this work.
 
 ## New Core 2.0 state (separate and not yet a replacement)
 - `core_v2_journeys`: typed Core-owned journeys.
