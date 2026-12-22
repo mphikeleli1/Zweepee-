@@ -227,6 +227,34 @@ export function createWorkerCoreBridge({
       return result;
   }
 
+  async function sendTaskApprovalButton({ actorId, taskId, recipient } = {}) {
+    if (previewOnly || typeof sendInteractiveApproval !== 'function') {
+      return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
+    }
+    if (recipient !== senderPhoneNumber) {
+      return { ok: false, code: 'APPROVAL_RECIPIENT_MISMATCH' };
+    }
+    try { await assertWriteOwnership(); }
+    catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+    const prompt = await runtime.getTaskApprovalPrompt({ actorId, taskId });
+    if (!prompt.ok) return prompt;
+    // Prompt lookup is an await: revalidate the sender fence immediately before
+    // the external Green-API send, not merely before reading the approval.
+    try {
+      await assertWriteOwnership();
+      const receipt = await sendInteractiveApproval(recipient, {
+        text: 'Please review and approve this action. Nothing will be executed unless you press Approve.',
+        buttons: [{ buttonId: prompt.buttonId, buttonText: 'Approve' }]
+      });
+      if (receipt?.success !== true || receipt?.provider !== 'GREEN_API') {
+        return { ok: false, code: 'APPROVAL_BUTTON_DELIVERY_NOT_CONFIRMED', retrySafe: false };
+      }
+      return { ok: true, taskId, approvalId: prompt.approvalId, messageId: receipt.messageId || null };
+    } catch (_) {
+      return { ok: false, code: 'APPROVAL_BUTTON_DELIVERY_UNCERTAIN', retrySafe: false };
+    }
+  }
+
   return Object.freeze({
     runtime,
     legacyHandover,
@@ -245,35 +273,12 @@ export function createWorkerCoreBridge({
       catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
       const prepared = await runtime.prepareTaskAction(input);
       if (!prepared?.ok) return prepared;
-      const delivered = await this.sendTaskApprovalButton({ actorId, taskId, recipient });
+      const delivered = await sendTaskApprovalButton({ actorId, taskId, recipient });
       return delivered.ok
         ? { ...prepared, approvalDelivery: delivered }
         : { ok: false, code: delivered.code, retrySafe: delivered.retrySafe === true, prepared };
     },
-    async sendTaskApprovalButton({ actorId, taskId, recipient } = {}) {
-      if (previewOnly || typeof sendInteractiveApproval !== 'function') {
-        return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
-      }
-      if (recipient !== senderPhoneNumber) {
-        return { ok: false, code: 'APPROVAL_RECIPIENT_MISMATCH' };
-      }
-      try { await assertWriteOwnership(); }
-      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
-      const prompt = await runtime.getTaskApprovalPrompt({ actorId, taskId });
-      if (!prompt.ok) return prompt;
-      try {
-        const receipt = await sendInteractiveApproval(recipient, {
-          text: 'Please review and approve this action. Nothing will be executed unless you press Approve.',
-          buttons: [{ buttonId: prompt.buttonId, buttonText: 'Approve' }]
-        });
-        if (receipt?.success !== true || receipt?.provider !== 'GREEN_API') {
-          return { ok: false, code: 'APPROVAL_BUTTON_DELIVERY_NOT_CONFIRMED', retrySafe: false };
-        }
-        return { ok: true, taskId, approvalId: prompt.approvalId, messageId: receipt.messageId || null };
-      } catch (_) {
-        return { ok: false, code: 'APPROVAL_BUTTON_DELIVERY_UNCERTAIN', retrySafe: false };
-      }
-    },
+    sendTaskApprovalButton,
     resolveActor,
     handleFrontDoor,
     handle
