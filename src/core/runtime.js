@@ -83,6 +83,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (sendWhatsAppMessage !== null && typeof sendWhatsAppMessage !== 'function') {
     throw new TypeError('Core 2.0 sendWhatsAppMessage must be a trusted WhatsApp sender');
   }
+  if (sendWhatsAppMessage && typeof assertWriteOwnership !== 'function') {
+    throw new TypeError('Core 2.0 WhatsApp response delivery requires sender ownership fencing');
+  }
   if (interpretInbound !== null && typeof interpretInbound !== 'function') {
     throw new TypeError('Core 2.0 interpretInbound must be a validated interpreter function');
   }
