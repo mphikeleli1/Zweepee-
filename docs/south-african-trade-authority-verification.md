@@ -121,3 +121,11 @@ A renewed decision is blocked until a response exists for the latest evidence re
 The customer intake path now creates a durable, customer-owned Trades job record in Core D1 when the request is prepared. The record preserves the original request, the discovery snapshot and a first append-only event marking the request as prepared. Creation is idempotent across retries, and read methods are scoped to the owning customer.
 
 This is a request record, not a booking or provider engagement. It does not assign a provider, contact a tradesperson, submit a quote, reserve a date, collect payment or mark work complete. Those require explicit customer/provider journeys and authenticated party authority. Migration `0014_core_trades_jobs.sql` is source-only and has not been applied.
+
+## Customer provider selection and provider response
+
+The job lifecycle store now supports a customer selecting one of the provider identities in that job's discovery snapshot. Before recording the selection it rechecks the provider's current independent verification expiry, public-listing consent, declared availability, trade/specialisation and exact service area. A provider whose status changed after discovery is rejected.
+
+A selection is recorded as awaiting provider response; it does not send a WhatsApp message or otherwise contact the provider. The assigned provider can read only their own incoming requests and accept or decline against the current job version. Both decisions are recorded in a separate append-only lifecycle event stream. A provider acceptance changes the job to `PROVIDER_ACCEPTED`; it is not a quote, agreed price, appointment or booking. A decline leaves the customer free to select another eligible provider.
+
+Runtime methods expose customer selection, provider-owned incoming requests and provider response for authenticated callers. The WhatsApp natural-language selection/response journeys and outbound delivery are not yet wired, so these methods are not a claim of a live customer/provider messaging flow. Migration `0015_core_trades_provider_selection.sql` is source-only and has not been applied.
