@@ -82,7 +82,7 @@ test('Core food continuity reads and writes stop when the WhatsApp sender fence 
     };
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { CORE_DB: db, AI: { async run() { return { response: '{}' }; } } },
     assertWriteOwnership: async () => { throw new Error('SENDER_FENCE_LOST'); }
   });
   await assert.rejects(runtime.legacyFoodStateStore.read('27821234567'), /SENDER_FENCE_LOST/);
