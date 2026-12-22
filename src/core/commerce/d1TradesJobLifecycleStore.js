@@ -46,7 +46,7 @@ const normalizeSAInstant = (value) => {
   const input = local ? raw + '+02:00' : raw;
   const milliseconds = Date.parse(input);
   return Number.isFinite(milliseconds)
-    ? { iso: new Date(milliseconds).toISOString(), milliseconds } : null;
+    ? { iso: new Date(milliseconds + 2 * 60 * 60 * 1000).toISOString().replace('Z', '+02:00'), milliseconds } : null;
 };
 
 export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } = {}) {
