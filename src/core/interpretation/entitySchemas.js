@@ -13,6 +13,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   NSFAS: ['destination', 'service', 'application_reference', 'institution'],
   SASSA: ['destination', 'service', 'application_reference'],
   TRADES_HIRE: ['service', 'trade', 'location', 'budget', 'urgency', 'appointment_window', 'property_type', 'access_constraints', 'materials', 'job_size'],
+  TRADES_QUOTE: ['trade', 'business', 'business_name', 'vat', 'customer', 'service', 'job', 'location', 'items', 'validity', 'notes'],
   LEGAL_HELP: ['destination', 'matter', 'location'],
   HEALTH_REFERRAL: ['destination', 'specialty', 'location', 'urgency'],
   TRAVEL_BOOKING: ['origin', 'destination', 'date', 'time', 'traveller_count', 'accommodation_type', 'location', 'budget', 'check_in', 'check_out'],
