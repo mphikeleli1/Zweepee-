@@ -233,7 +233,7 @@ export function createWorkerCoreBridge({
       }
       const clientMessageTasks = input.validatedInterpretation?.tasks || [];
       if (clientMessageTasks.length === 1 &&
-          clientMessageTasks[0]?.intent === 'CLIENT_ENGAGEMENT_MESSAGE') {
+          ['CLIENT_ENGAGEMENT_MESSAGE','CLIENT_APPOINTMENT_REQUEST'].includes(clientMessageTasks[0]?.intent)) {
         if (previewOnly || !professionalClientWhatsAppIdentityStore ||
             typeof sendResponseMessage !== 'function') {
           return { ok:false,code:'CLIENT_MESSAGE_ROUTE_NOT_CONFIGURED' };
@@ -260,7 +260,7 @@ export function createWorkerCoreBridge({
           messageId:input.eventId,processingToken:input.workerClaimToken,
           actorId:relationship.actor_id,workTaskId:relationship.work_task_id,
           clientRef:relationship.client_ref,engagementId:relationship.engagement_id,
-          permission:'MESSAGE_PROFESSIONAL',
+          permission:clientMessageTasks[0].intent === 'CLIENT_APPOINTMENT_REQUEST' ? 'COORDINATE_APPOINTMENTS' : 'MESSAGE_PROFESSIONAL',
           now:typeof input.now === 'function' ? input.now() : Date.now()
         });
         if (!authorised?.ok) {
@@ -278,13 +278,16 @@ export function createWorkerCoreBridge({
           memberId:relationship.memberId,memberRole:relationship.memberRole,
           provider:input.provider,inboundMessageId:input.eventId,
           messageText:input.messageText,
+          interactionType:clientMessageTasks[0].intent === 'CLIENT_APPOINTMENT_REQUEST' ? 'APPOINTMENT_REQUEST' : 'CLIENT_MESSAGE',
           now:typeof input.now === 'function' ? input.now() : Date.now()
         });
         if (!saved?.ok) return saved;
         try {
           await assertWriteOwnership();
           const sent = await sendResponseMessage(senderPhoneNumber,{
-            text:'Your message has been added to the professional’s engagement inbox. They can review it and respond through mrAI.'
+            text:clientMessageTasks[0].intent === 'CLIENT_APPOINTMENT_REQUEST'
+              ? 'Your appointment request has been added to the professional’s engagement inbox. No appointment is booked or changed until the professional confirms it.'
+              : 'Your message has been added to the professional’s engagement inbox. They can review it and respond through mrAI.'
           });
           if (sent?.success !== true) return { ok:false,code:'CLIENT_MESSAGE_CONFIRMATION_UNCERTAIN',retrySafe:false,recorded:true };
           return { ok:true,outcome:'CLIENT_MESSAGE_RECORDED',messageRecorded:true,
