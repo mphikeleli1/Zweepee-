@@ -146,6 +146,16 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
         (rawTask.intent !== 'WORK_ASSISTANT' || !PROFESSIONAL_WORK_ACTIONS.includes(rawTask.workAction))) {
       return failure('INVALID_PROFESSIONAL_WORK_ACTION');
     }
+    if (rawTask.workProductDraft != null) {
+      const draft = rawTask.workProductDraft;
+      if (rawTask.intent !== 'WORK_ASSISTANT' || rawTask.workAction !== 'SAVE_WORK_PRODUCT' ||
+          !isRecord(draft) || !isText(draft.title, 180) ||
+          !/^[A-Z_]{2,40}$/.test(draft.type || '') ||
+          typeof draft.content !== 'string' || draft.content.trim().length < 80 ||
+          draft.content.length > 20000) {
+        return failure('INVALID_PROFESSIONAL_WORK_PRODUCT_DRAFT');
+      }
+    }
     taskIds.add(rawTask.taskId);
     if (!INTENTS.has(rawTask.intent)) return failure('UNSUPPORTED_INTENT', rawTask.intent);
     if (!Array.isArray(rawTask.evidence) || rawTask.evidence.length < 1 || rawTask.evidence.length > MAX_EVIDENCE_SPANS_PER_TASK) {
@@ -196,6 +206,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
       taskId: rawTask.taskId,
       intent: rawTask.intent,
       ...(rawTask.workAction != null ? { workAction: rawTask.workAction } : {}),
+      ...(rawTask.workProductDraft != null ? { workProductDraft: Object.freeze({ title: rawTask.workProductDraft.title.trim(), type: rawTask.workProductDraft.type, content: rawTask.workProductDraft.content.trim() }) } : {}),
       evidence: Object.freeze(rawTask.evidence.map((span) => Object.freeze({ ...span }))),
       entities: Object.freeze(entities),
       missing: Object.freeze([...rawTask.missing]),
