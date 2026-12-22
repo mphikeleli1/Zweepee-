@@ -1032,8 +1032,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 (scope && scope.length > 4000) || (deliverable && deliverable.length > 2000)) {
               return fail('PROFESSIONAL_CLIENT_INTAKE_DETAILS_INVALID');
             }
-            const clientRef = makeId('client');
-            const engagementId = makeId('mandate');
+            const stableWorkId = target.task.taskId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+            const clientRef = 'client-' + stableWorkId;
+            const engagementId = 'mandate-' + stableWorkId;
             const existingClient = (target.task.preparedActionRef.clientRecords || [])
               .find((item) => item.clientRef === clientRef);
             let clientResult = existingClient
