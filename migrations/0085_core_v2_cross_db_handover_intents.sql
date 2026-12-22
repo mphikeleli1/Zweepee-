@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS core_v2_legacy_handover_intents (
   core_journey_id TEXT NOT NULL,
   core_task_id TEXT NOT NULL,
   core_record_json TEXT NOT NULL,
+  core_created_at INTEGER NOT NULL,
+  core_updated_at INTEGER NOT NULL,
   message_hash TEXT NOT NULL CHECK (length(message_hash)=64),
   status TEXT NOT NULL CHECK (status IN ('PREPARED','CORE_COMMITTED','COMPLETED','RECOVERY_REQUIRED')),
   receipt_hash TEXT,
