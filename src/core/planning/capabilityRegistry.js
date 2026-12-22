@@ -57,6 +57,8 @@ const INTENT_CAPABILITIES = Object.freeze({
   TRADES_SUPPLIER_RECONCILE: 'commerce.trades',
   TRADES_JOB_ASSIGN_CREW: 'commerce.trades',
   TRADES_JOB_CREW_SUMMARY: 'commerce.trades',
+  TRADES_JOB_SCHEDULE_CREW: 'commerce.trades',
+  TRADES_JOB_CREW_SCHEDULE_SUMMARY: 'commerce.trades',
   TRADES_JOB_RECORD_LABOUR: 'commerce.trades',
   TRADES_JOB_RECORD_EXPENSE: 'commerce.trades',
   TRADES_JOB_PROFITABILITY_SUMMARY: 'commerce.trades',
