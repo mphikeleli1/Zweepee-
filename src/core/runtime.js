@@ -48,6 +48,7 @@ import { createProfessionalProfileService } from './profession/professionalProfi
 import { createProfessionalAuthorityService } from './profession/professionalAuthorityService.js';
 import { createProfessionalNativeTools } from './profession/professionalNativeTools.js';
 import { createProfessionalExternalToolGateway } from './profession/professionalExternalToolGateway.js';
+import { createProfessionalToolRegistry } from './profession/professionalToolRegistry.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -164,6 +165,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const professionalExternalTools = createProfessionalExternalToolGateway({
     providers: professionalExternalToolProviders,
     authorizeAction: authorizeProfessionalExternalToolAction
+  });
+  const professionalToolRegistry = createProfessionalToolRegistry({
+    nativeTools: professionalNativeTools,
+    externalTools: professionalExternalTools
   });
   const professionalWork = createProfessionalWorkTaskAdapter({ taskStore, nativeTools: professionalNativeTools });
 
@@ -884,19 +889,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     listConnectedProfessionalTools(input) {
       return professionalExternalTools.listAvailableTools(input);
     },
-    async listProfessionalTools({ actorId } = {}) {
-      const native = professionalNativeTools.list();
-      const external = await professionalExternalTools.listAvailableTools({ actorId });
-      return {
-        ok: external.ok === true,
-        tools: [
-          ...native.map((tool) => ({ ...tool, providerId: 'mrai', connectionStatus: 'BUILT_IN' })),
-          ...(external.ok ? external.tools : [])
-        ],
-        connections: external.ok ? external.connections : [],
-        externalConnectionCheck: external.ok ? 'COMPLETED' : 'UNAVAILABLE',
-        externalError: external.ok ? null : external.code
-      };
+    listProfessionalTools(input) {
+      return professionalToolRegistry.list(input);
+    },
+    runProfessionalTool(input) {
+      return professionalToolRegistry.run(input);
     },
     invokeConnectedProfessionalTool(input) {
       return professionalExternalTools.invoke(input);
