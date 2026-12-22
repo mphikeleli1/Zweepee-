@@ -111,3 +111,20 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 | Keep an actor-owned execution trace | `toolRuns` stores provider/tool, provider receipt and authorization receipt, not provider credentials | Source connected; not tested. |
 
 **Limitations:** no external provider is claimed connected merely because the gateway exists. External write actions still need a separate trusted approval workflow. No tests/builds/deployments were run.
+
+
+## Implementation slice: daily briefing defect correction
+
+- Corrected the rolling 24-hour boundary in `professionalGrowthIntelligence.js`. The prior source referenced an undefined `within24Hours` variable; the module now defines the rolling boundary directly from the supplied clock.
+- Existing `professional-growth-intelligence.test.js` includes upcoming action and milestone assertions that exercise this path.
+- Test execution remains intentionally deferred; the correction is source-inspected, not runtime-verified.
+
+## Implementation slice: connected external professional tools
+
+- Added actor-scoped connected-tool discovery to inbound professional context.
+- Added exact provider/tool selection for natural-language professional tool actions.
+- External tools are eligible for ordinary invocation only when their live descriptor says `readOnly=true` and `requiresApproval=false`.
+- Invocation routes through the existing registry and external gateway, which rechecks provider connection and requires trusted server-side authorization.
+- External write tools or tools requiring approval are rejected before provider invocation; a separate trusted approval workflow remains outstanding.
+- Added `tests/professional-tool-registry.test.js` for actor scoping, read-only invocation, approval denial and missing authorization. Tests are authored but not run.
+- No external provider is claimed connected. No tests, builds, migrations or deployments were run.
