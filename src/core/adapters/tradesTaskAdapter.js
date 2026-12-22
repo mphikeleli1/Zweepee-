@@ -276,7 +276,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               (cancellation.recordedAt ? ' (' + new Date(cancellation.recordedAt).toISOString() + ')' : '') + '.'
             : '';
           message = 'Job ' + job.jobId + ': ' + job.status + '. Provider response: ' + response + '.' +
-            (currentQuote ? ' Quote ' + currentQuote.quoteId + ' (' + currentQuote.status + '):\n' + currentQuote.quote.quoteDraft : '') +
+            (currentQuote ? ' Quote ' + currentQuote.quoteId + ' (' + (job.status === 'CANCELLED' ? 'HISTORICAL_' + currentQuote.status : currentQuote.status) + '):\n' + currentQuote.quote.quoteDraft : '') +
             quoteStateText + appointmentText + cancellationText;
           preparedActionRef = { kind: 'TRADES_JOB_STATUS', jobId: job.jobId,
             lifecycleStatus: job.status, providerResponseStatus: response,
