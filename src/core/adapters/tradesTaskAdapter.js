@@ -7,6 +7,7 @@
  */
 import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
+import { TRADES } from '../../lib/tradesRuleBook.js';
 
 const ADAPTER = 'core.trades-intake.v1';
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
@@ -17,6 +18,15 @@ const readEntity = (task, names) => {
   return typeof found?.value === 'string' ? found.value.trim().slice(0, 240) : '';
 };
 const clean = (value, max = 240) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+const QUOTE_QUESTIONS = Object.freeze(TRADES.problems[0].questions.filter((item) => item.optional !== true));
+const quoteQuestionFor = (index) => {
+  const item = QUOTE_QUESTIONS[index];
+  if (!item) return null;
+  const prompt = typeof item.prompt === 'function' ? item.prompt({ ctx: { profile: 'TRADE' } }) : item.prompt;
+  return { questionId: 'trades-quote:' + item.key, text: prompt,
+    answerContract: { type: 'free_text', maxLength: item.maxLength || 600 } };
+};
 
 const QUESTION_ORDER = Object.freeze([
   { key: 'service', text: 'What work do you need done? Please describe the problem or job.', maxLength: 600 },
@@ -114,7 +124,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE']),
 
     async start({ actorId, task, professionalWorkContext = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -124,7 +134,54 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
       if (found.task.status === 'PREPARED') {
-        return { ok: true, outcome: 'TRADES_REQUEST_ALREADY_PREPARED', task: found.task, replay: true };
+        return { ok: true, outcome: task.intent === 'TRADES_QUOTE'
+          ? 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED' : 'TRADES_REQUEST_ALREADY_PREPARED',
+          task: found.task, replay: true };
+      }
+      if (task.intent === 'TRADES_QUOTE') {
+        const journeyId = 'trades-quote-' + task.taskId;
+        const existingQuote = await getJourney(journeyStore, actorId, journeyId);
+        if (existingQuote.ok) {
+          const journey = existingQuote.journey;
+          if (journey.taskId !== task.taskId || journey.capability !== this.capabilityId ||
+              journey.data?.adapter !== ADAPTER || journey.data?.mode !== 'QUOTE') {
+            return fail('TRADES_QUOTE_JOURNEY_IDENTITY_CONFLICT');
+          }
+          if (journey.status !== 'ACTIVE') return fail('TRADES_QUOTE_JOURNEY_NOT_ACTIVE');
+          const synced = await syncTaskQuestion(actorId, task.taskId, journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'TRADES_QUOTE_RESUMED', task: synced.task, journey, replay: true }
+            : fail('TRADES_QUOTE_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+        }
+        const entity = (names) => readEntity(task, names);
+        const data = {
+          adapter: ADAPTER, mode: 'QUOTE',
+          trade: entity(['trade']),
+          business: entity(['business', 'business_name']),
+          vat: entity(['vat']),
+          customer: entity(['customer']),
+          job: entity(['job', 'service']),
+          location: entity(['location']),
+          items: entity(['items', 'materials']),
+          valid: entity(['valid', 'validity']),
+          extra: entity(['notes', 'extra'])
+        };
+        const index = QUOTE_QUESTIONS.findIndex((item) => {
+          const value = clean(data[item.key], item.maxLength || 600);
+          if (!value || value.length < (item.minLength || 1)) return true;
+          return typeof item.validate === 'function' && Boolean(item.validate(value));
+        });
+        if (index < 0) return this.prepareQuote({ actorId, task, data, now });
+        const currentQuestion = quoteQuestionFor(index);
+        const created = await createJourney(journeyStore, {
+          actorId, journeyId, taskId: task.taskId, capability: this.capabilityId,
+          currentQuestion, data: { ...data, adapter: ADAPTER, mode: 'QUOTE', stepIndex: index }
+        }, now);
+        if (!created.ok) return created;
+        const synced = await syncTaskQuestion(actorId, task.taskId, currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'TRADES_QUOTE_INFORMATION_REQUIRED', task: synced.task, journey: created.journey }
+          : fail('TRADES_QUOTE_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
       }
       const existing = await getJourney(journeyStore, actorId, 'trades-intake-' + task.taskId);
       if (existing.ok) {
@@ -168,6 +225,42 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
         : fail('TRADES_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
     },
 
+    async prepareQuote({ actorId, task, data, now = Date.now(), journey = null } = {}) {
+      if (!actorId || task?.actorId !== actorId || task.intent !== 'TRADES_QUOTE' ||
+          task.capabilityId !== this.capabilityId || data?.adapter !== ADAPTER || data?.mode !== 'QUOTE') {
+        return fail('INVALID_TRADES_QUOTE_PREPARATION');
+      }
+      const quote = TRADES.problems[0].finish(data, null, {});
+      if (typeof quote !== 'string' || !quote.includes('QUOTATION (DRAFT, not sent)')) {
+        return fail('TRADES_QUOTE_DRAFT_GENERATION_FAILED');
+      }
+      const found = await getTask(taskStore, actorId, task.taskId);
+      if (!found.ok) return found;
+      if (found.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED', task: found.task, replay: true };
+      }
+      const prepared = {
+        kind: 'TRADES_QUOTE_DRAFT',
+        trade: clean(data.trade, 120), business: clean(data.business, 80),
+        customer: clean(data.customer, 80), job: clean(data.job, 500),
+        location: clean(data.location, 160), quoteDraft: quote,
+        quoteStatus: 'DRAFT_NOT_SENT', approvalStatus: 'NOT_REQUESTED',
+        externalActionsPerformed: false, customerContacted: false,
+        source: 'CORE_TRADES_ADAPTER_REUSING_EXISTING_QUOTE_RULEBOOK'
+      };
+      const saved = await transitionTask(taskStore, {
+        actorId, taskId: task.taskId, expectedVersion: found.task.version,
+        nextStatus: 'PREPARED', patch: { preparedActionRef: prepared,
+          confirmedInputs: Object.entries(data).filter(([key, value]) =>
+            !['adapter', 'mode', 'stepIndex'].includes(key) && value != null && value !== '')
+            .map(([key, value]) => ({ key, value })) }
+      }, now);
+      return saved.ok
+        ? { ok: true, outcome: 'TRADES_QUOTE_DRAFT_PREPARED', task: saved.task,
+            quote: prepared, journey, message: 'Your quotation draft is ready. It has not been sent to the customer.' }
+        : fail('TRADES_QUOTE_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
+    },
+
     async advance({ actorId, journey, answer, inboundEventId, now = Date.now() } = {}) {
       if (!journey || journey.capability !== this.capabilityId ||
           journey.data?.adapter !== ADAPTER || journey.status !== 'ACTIVE') {
@@ -177,6 +270,37 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
       if (!taskResult.ok) return taskResult;
       const schema = resolveTradesIntakeAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('TRADES_ANSWER_REJECTED');
+      if (journey.data.mode === 'QUOTE') {
+        const quoteItem = QUOTE_QUESTIONS[journey.data.stepIndex];
+        if (!quoteItem || journey.currentQuestion.questionId !== 'trades-quote:' + quoteItem.key) {
+          return fail('TRADES_QUOTE_QUESTION_STATE_MISMATCH');
+        }
+        const quoteAnswer = clean(answer, quoteItem.maxLength || 600);
+        const validationMessage = typeof quoteItem.validate === 'function' ? quoteItem.validate(quoteAnswer) : null;
+        if (validationMessage) return { ok: false, code: 'TRADES_QUOTE_ANSWER_NEEDS_CORRECTION', message: validationMessage };
+        const quoteData = { ...journey.data, [quoteItem.key]: quoteAnswer };
+        const nextIndex = QUOTE_QUESTIONS.findIndex((entry, index) => {
+          if (index <= journey.data.stepIndex) return false;
+          const value = clean(quoteData[entry.key], entry.maxLength || 600);
+          if (!value || value.length < (entry.minLength || 1)) return true;
+          return typeof entry.validate === 'function' && Boolean(entry.validate(value));
+        });
+        const nextQuestion = nextIndex >= 0 ? quoteQuestionFor(nextIndex) : null;
+        const advancedQuote = await advanceJourney(journeyStore, {
+          actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId, answer: quoteAnswer,
+          inboundEventId, validateAnswer: schema.validate,
+          nextQuestion, nextData: { ...quoteData, stepIndex: nextIndex >= 0 ? nextIndex : QUOTE_QUESTIONS.length }
+        }, now);
+        if (!advancedQuote.ok) return advancedQuote;
+        if (nextQuestion) {
+          const synced = await syncTaskQuestion(actorId, journey.taskId, nextQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'TRADES_QUOTE_INFORMATION_REQUIRED', task: synced.task, journey: advancedQuote.journey }
+            : fail('TRADES_QUOTE_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+        }
+        return this.prepareQuote({ actorId, task: taskResult.task, data: quoteData, now, journey: advancedQuote.journey });
+      }
       const item = QUESTION_ORDER[journey.data.stepIndex];
       if (!item || journey.currentQuestion.questionId !== 'trades-intake:' + item.key) {
         return fail('TRADES_QUESTION_STATE_MISMATCH');
