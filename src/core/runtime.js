@@ -21,6 +21,7 @@ import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSch
 import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSchema } from './adapters/groundTransportQuoteTaskAdapter.js';
 
 import { createSaServicePreparationTaskAdapter, resolveSaServicePreparationAnswerSchema } from './adapters/saServicePreparationTaskAdapter.js';
+import { createLegalNavigationTaskAdapter, resolveLegalNavigationAnswerSchema } from './adapters/legalNavigationTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -119,6 +120,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const groundTransportQuotes = createGroundTransportQuoteTaskAdapter({ taskStore, journeyStore, env });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
+  const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -138,14 +140,16 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.food': publicMerchantDelivery,
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
-    'services.sa_administration': saServicePreparation
+    'services.sa_administration': saServicePreparation,
+    'services.legal_navigation': legalNavigation
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
     'commerce.food': publicMerchantDelivery,
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
-    'services.sa_administration': saServicePreparation
+    'services.sa_administration': saServicePreparation,
+    'services.legal_navigation': legalNavigation
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
@@ -809,7 +813,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters: activeTaskAdapters,
         journeyAdapters: activeJourneyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
