@@ -105,6 +105,20 @@ export function createD1TradesJobStore(db, { now = () => Date.now() } = {}) {
         return job ? { ok: true, job } : fail('TRADES_JOB_RECORD_INVALID');
       } catch (_) { return fail('TRADES_JOB_LOOKUP_FAILED'); }
     },
+    async getAccessible(actorId, jobId) {
+      if (!validActor(actorId) || !clean(jobId, 160)) return fail('TRADES_JOB_ACTOR_REQUIRED');
+      try {
+        const row = await db.prepare(`
+          SELECT job_id,customer_actor_id,provider_actor_id,status,provider_response_status,
+            request_json,version,created_at,updated_at
+          FROM core_trades_jobs
+          WHERE job_id=? AND (customer_actor_id=? OR provider_actor_id=?) LIMIT 1
+        `).bind(jobId, actorId, actorId).first();
+        if (!row) return { ok: true, job: null };
+        const job = decodeJob(row);
+        return job ? { ok: true, job } : fail('TRADES_JOB_RECORD_INVALID');
+      } catch (_) { return fail('TRADES_JOB_LOOKUP_FAILED'); }
+    },
     async listOwned(customerActorId, { limit = 20 } = {}) {
       if (!validActor(customerActorId) || !Number.isInteger(limit) || limit < 1 || limit > 50) {
         return fail('TRADES_JOB_OWNER_REQUIRED');
