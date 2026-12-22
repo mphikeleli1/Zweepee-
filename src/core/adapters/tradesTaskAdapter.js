@@ -615,7 +615,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                 recordId: deliveryId, procurementId: rfqId, procurementType: 'DELIVERY_RECORD',
                 title, description: readEntityValues(task, ['description', 'condition', 'delivery_date', 'notes'], 1800) || null,
                 supplier, quantity: received, unit, currency: po.currency, scopeReference, relatedReference: jobId,
-                status: 'PROVIDER_REPORTED_RECEIVED',
+                status: priorDelivered + received === po.quantity ? 'USER_REPORTED_RECEIVED' : 'PARTIALLY_RECEIVED',
                 notes: 'Provider-reported delivery only; not independently confirmed. purchaseOrderDraftId=' + poId +
                   '; deliveryReference=' + deliveryRef + '; cumulativeQuantityBefore=' + priorDelivered +
                   '; condition and date are provider-reported.'
@@ -651,7 +651,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                 recordId: invoiceId, procurementId: rfqId, procurementType: 'INVOICE_RECORD',
                 title, description: readEntityValues(task, ['description', 'invoice_date', 'vat', 'notes'], 1800) || null,
                 supplier, amount, currency, quantity: po.quantity, unit: po.unit || null,
-                scopeReference, relatedReference: jobId, status: 'PROVIDER_REPORTED_RECEIVED',
+                scopeReference, relatedReference: jobId, status: 'RECEIVED',
                 notes: 'Provider-entered invoice record only; not authenticated, tax-validated or approved. purchaseOrderDraftId=' + poId +
                   '; invoiceNumber=' + invoiceNumber + '; purchaseOrderAmount=' + po.amount + '; purchaseOrderCurrency=' + po.currency
               });
@@ -688,8 +688,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                   '; PO amount ' + po.currency + ' ' + po.amount + '; invoice amount ' + invoice.currency + ' ' + invoice.amount +
                   '; delivery records ' + deliveries.length + '; invoice ' + invoiceId,
                 supplier: po.supplier, amount: invoice.amount, currency: invoice.currency,
-                quantity: delivered, unit: po.unit || null, scopeReference, relatedReference: jobId, status: outcome,
-                notes: 'Automated arithmetic/record-link check only; no proof of physical receipt, supplier authenticity, VAT compliance, invoice validity, approval or payment. purchaseOrderDraftId=' + poId +
+                quantity: delivered, unit: po.unit || null, scopeReference, relatedReference: jobId, status: 'DRAFT_REVIEW',
+                notes: 'reconciliationOutcome=' + outcome + '. Automated arithmetic/record-link check only; no proof of physical receipt, supplier authenticity, VAT compliance, invoice validity, approval or payment. purchaseOrderDraftId=' + poId +
                   '; invoiceRecordId=' + invoiceId + '; quantityMatches=' + quantityMatches + '; amountMatches=' + amountMatches
               });
               if (!review.ok) return review;
