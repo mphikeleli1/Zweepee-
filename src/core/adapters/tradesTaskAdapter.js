@@ -414,11 +414,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const supplier = readEntity(task, ['supplier', 'counterparty']) || null;
             const amountText = readEntity(task, ['amount', 'price']);
             const quantityText = readEntity(task, ['quantity']);
-            const normalizedAmount = amountText ? amountText.replace(/^(?:R|ZAR)\\s*/i, '').replace(/,/g, '').trim() : '';
-            if (normalizedAmount && !/^\\d{1,10}(?:\\.\\d{1,2})?$/.test(normalizedAmount)) return fail('TRADES_JOB_PROCUREMENT_AMOUNT_INVALID');
+            const normalizedAmount = amountText ? amountText.replace(/^(?:R|ZAR)\s*/i, '').replace(/,/g, '').trim() : '';
+            if (normalizedAmount && !/^\d{1,10}(?:\.\d{1,2})?$/.test(normalizedAmount)) return fail('TRADES_JOB_PROCUREMENT_AMOUNT_INVALID');
             const amount = normalizedAmount ? Number(normalizedAmount) : null;
             const normalizedQuantity = quantityText ? quantityText.replace(/,/g, '').trim() : '';
-            if (normalizedQuantity && !/^\\d{1,8}(?:\\.\\d{1,3})?$/.test(normalizedQuantity)) return fail('TRADES_JOB_PROCUREMENT_QUANTITY_INVALID');
+            if (normalizedQuantity && !/^\d{1,8}(?:\.\d{1,3})?$/.test(normalizedQuantity)) return fail('TRADES_JOB_PROCUREMENT_QUANTITY_INVALID');
             const quantity = normalizedQuantity ? Number(normalizedQuantity) : null;
             const currency = readEntity(task, ['currency']) || (amountText ? 'ZAR' : null);
             const allowedTypes = ['REQUISITION', 'QUOTATION', 'COMPARISON', 'APPROVAL_REQUEST',
