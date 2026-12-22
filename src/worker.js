@@ -2259,6 +2259,72 @@ const worker = {
           }), { headers: { 'Content-Type': 'application/json' } });
         }
 
+        // Production Core handoff is opt-in and requires its separately provisioned
+        // database. The existing AI front door remains the sole interpreter.
+        if (env?.CORE_V2_WHATSAPP_ENABLED === 'true' &&
+            !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+          const reason = !frontDoorInterpretation?.ok
+            ? 'CORE_FRONT_DOOR_INTERPRETATION_UNAVAILABLE'
+            : !senderLock || !inboundEventClaim?.token || !inboundMessageId
+              ? 'CORE_WHATSAPP_TRANSPORT_PROOF_MISSING'
+              : !env?.CORE_DB ? 'CORE_DB_NOT_CONFIGURED'
+              : providerType !== 'GREEN_API' ? 'CORE_WHATSAPP_PROVIDER_NOT_CONFIGURED'
+              : null;
+          if (reason) {
+            if (inboundEventClaim?.token && inboundMessageId) {
+              await failWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId,
+                inboundEventClaim.token, true, reason);
+            }
+            return new Response(JSON.stringify({ success: false, retry: true, error: reason }), {
+              status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+            });
+          }
+          let coreBridge;
+          let coreResult;
+          try {
+            coreBridge = createWorkerCoreBridge({
+              env, senderLock,
+              senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
+              executionService: null,
+              capabilityAdapters: {}, modalityAdapters: {},
+              previewOnly: false,
+              sendResponseMessage: (to, payload) => transportAdapter.sendMessage(to, payload)
+            });
+            coreResult = await coreBridge.handleFrontDoor({
+              frontDoorInterpretation, messageText: incomingForIntent,
+              provider: providerType, eventId: inboundMessageId,
+              senderAddress: sender, workerClaimToken: inboundEventClaim.token,
+              receivedAt: Date.now(), now: () => Date.now()
+            });
+          } catch (error) {
+            coreResult = {
+              ok: false, code: 'CORE_WHATSAPP_HANDOFF_UNAVAILABLE', retrySafe: true,
+              reason: String(error?.message || 'unknown').slice(0, 120)
+            };
+          }
+          if (!coreResult?.ok) {
+            const retryable = coreResult?.retrySafe === true;
+            await failWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId,
+              inboundEventClaim.token, retryable, coreResult?.code || 'CORE_WHATSAPP_HANDOFF_FAILED');
+            return new Response(JSON.stringify({ success: false, retry: retryable, coreHandoff: coreResult }), {
+              status: retryable ? 503 : 200,
+              headers: { 'Content-Type': 'application/json', ...(retryable ? { 'Retry-After': '30' } : {}) }
+            });
+          }
+          let delivery = { ok: false, code: 'CORE_RESPONSE_DELIVERY_PENDING', retrySafe: true };
+          try {
+            const identity = await coreBridge.resolveActor({
+              provider: providerType, eventId: inboundMessageId,
+              workerClaimToken: inboundEventClaim.token, senderAddress: sender
+            });
+            if (identity?.ok) delivery = await coreBridge.deliverPendingResponses(identity.actorId);
+          } catch (_) {}
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'core-v2-whatsapp-handoff',
+            coreHandoff: coreResult, responseDelivery: delivery
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
         // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
