@@ -11,7 +11,7 @@ function db() {
   };
 }
 
-test('cross-database handover requires both D1 bindings and a sender-fence verifier', () => {
+test('cross-database handover requires sender identity, both D1 bindings and a sender-fence verifier', () => {
   assert.throws(() => createCrossDatabaseLegacyHandover({ workerDb: db(), coreDb: db(), senderPhoneNumber: '27820000000' }), /sender-fence verifier/);
   assert.throws(() => createCrossDatabaseLegacyHandover({
     workerDb: db(), senderPhoneNumber: '27820000000', assertWriteOwnership: async () => true
@@ -20,7 +20,7 @@ test('cross-database handover requires both D1 bindings and a sender-fence verif
 
 test('prepare fails closed when the current sender fence cannot be verified', async () => {
   const coordinator = createCrossDatabaseLegacyHandover({
-    workerDb: db(), coreDb: db(),
+    workerDb: db(), coreDb: db(), senderPhoneNumber: '27820000000',
     assertWriteOwnership: async () => { throw new Error('stale fence'); }
   });
   const result = await coordinator.prepare({});
@@ -39,7 +39,7 @@ test('prepare rejects incomplete identity, claim and source proof before any dat
     async batch() { writes += 1; return []; }
   };
   const coordinator = createCrossDatabaseLegacyHandover({
-    workerDb: tracked, coreDb: db(), assertWriteOwnership: async () => true
+    workerDb: tracked, coreDb: db(), senderPhoneNumber: '27820000000', assertWriteOwnership: async () => true
   });
   const result = await coordinator.prepare({});
   assert.deepEqual(result, { ok: false, code: 'CROSS_DB_HANDOVER_INPUT_INVALID' });
@@ -112,7 +112,7 @@ test('pending recovery listing is sender-scoped and bounded', async () => {
     async batch() { return []; }
   };
   const coordinator = createCrossDatabaseLegacyHandover({
-    workerDb, coreDb: db(),
+    workerDb, coreDb: db(), senderPhoneNumber: '27820000000',
     assertWriteOwnership: async () => { fenceChecks += 1; }
   });
   const result = await coordinator.listRecoverable({ phoneNumber: '27820000000', limit: 5 });
