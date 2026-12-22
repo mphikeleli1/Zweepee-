@@ -9,6 +9,7 @@
 
 const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
 const TYPES = new Set(['TEXT', 'BUTTON', 'LOCATION', 'AUDIO', 'DOCUMENT', 'IMAGE']);
+const INPUT_MODALITIES = new Set(['TEXT', 'VOICE_TRANSCRIPT']);
 
 const fail = (code) => ({ ok: false, code });
 
@@ -35,6 +36,9 @@ export function createCoreInboundEnvelope(input = {}) {
 
   const recipientPhone = boundedString(input.authenticatedRecipientPhone, 15);
   if (recipientPhone === undefined || (recipientPhone !== null && !/^\d{7,15}$/.test(recipientPhone))) return fail('INBOUND_AUTHENTICATED_RECIPIENT_INVALID');
+
+  const inputModality = input.inputModality == null ? 'TEXT' : boundedString(input.inputModality, 32);
+  if (!INPUT_MODALITIES.has(inputModality)) return fail('INBOUND_INPUT_MODALITY_INVALID');
 
   const receivedAt = Number(input.receivedAt);
   if (!Number.isSafeInteger(receivedAt) || receivedAt < 0) return fail('INBOUND_TIMESTAMP_INVALID');
@@ -93,6 +97,7 @@ export function createCoreInboundEnvelope(input = {}) {
       actorId,
       authenticatedRecipientPhone: recipientPhone,
       receivedAt,
+      inputModality,
       correlationId,
       content: Object.freeze(normalized)
     })
@@ -108,7 +113,8 @@ export function createWhatsAppCoreInboundEnvelope({
   provider, eventId, actorId, receivedAt = Date.now(),
   messageText = '', buttonPayload = null, location = null,
   mediaRef = null, mediaKind = null, mimeType = null, fileName = null,
-  durationSeconds = null, correlationId = null, authenticatedRecipientPhone = null
+  durationSeconds = null, correlationId = null, authenticatedRecipientPhone = null,
+  inputModality = 'TEXT'
 } = {}) {
   let content;
   if (buttonPayload) {
@@ -131,6 +137,6 @@ export function createWhatsAppCoreInboundEnvelope({
     content = { type: 'TEXT', text: messageText };
   }
   return createCoreInboundEnvelope({
-    provider, eventId, actorId, receivedAt, correlationId, content, authenticatedRecipientPhone
+    provider, eventId, actorId, receivedAt, correlationId, content, authenticatedRecipientPhone, inputModality
   });
 }
