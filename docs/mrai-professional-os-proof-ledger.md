@@ -199,3 +199,21 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - No tests, builds, migrations or deployments were run for this slice.
 
 **Status: SOURCE IMPLEMENTED — NOT RUNTIME OR PRODUCTION VERIFIED.**
+
+
+## Implementation slice: WhatsApp reminder and voice-note confirmations
+
+| Requirement | Implementation path | Automated test | Execution / integration status |
+|---|---|---|---|
+| Reminder opt-in status | Existing explicit ENABLE_REMINDERS action and actor-owned preference record → WhatsApp Core response | Added opt-in response test | Source wired; tests not run. |
+| Reminder revocation status | Existing DISABLE_REMINDERS action and actor-owned preference record → WhatsApp Core response | Added revocation response test | Source wired; tests not run. |
+| Honest delivery status | WhatsApp response explicitly distinguishes saved preference/planned candidates from scheduled or sent messages | Same response tests | No reminder scheduler/outbox delivery connected for professional work records. |
+| Voice-note capture confirmation | CAPTURE_VOICE_NOTE result → saved actor-owned voiceNotes register → WhatsApp Core response | Added voice-note response test | Source wired; tests not run. |
+| Voice transcript provenance | Response identifies the transcript as captured, not human-verified or an executed instruction | Same response test | Transcription/provider live operation remains unverified. |
+
+- Reminder confirmations now state clearly that enabling a preference does not schedule or send WhatsApp messages. Disabling reminders also does not claim to cancel an already queued delivery.
+- Voice-note confirmations include only the saved transcript and explicit client/project references and state that the transcript is not human-verified or an instruction already executed.
+- No scheduler, delivery outbox, client-facing intake token store, or public client document-submission route was created in this slice.
+- No tests, builds, migrations or deployments were run.
+
+**Status: SOURCE IMPLEMENTED — NOT RUNTIME OR PRODUCTION VERIFIED.**
