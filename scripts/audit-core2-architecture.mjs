@@ -36,6 +36,21 @@ export async function collectCore2ArchitectureAudit() {
   const round2 = get('src/whatsapp/round2Handlers.js');
   const regression = get('src/whatsapp/regressionHandlers.js');
   const legacyRouter = get('src/lib/router.js');
+  const wranglerConfig = JSON.parse(await readFile(path.join(ROOT, 'wrangler.json'), 'utf8'));
+  const d1Bindings = Array.isArray(wranglerConfig.d1_databases) ? wranglerConfig.d1_databases : [];
+  const workerDbBinding = d1Bindings.find(binding => binding.binding === 'DB') || null;
+  const coreDbBinding = d1Bindings.find(binding => binding.binding === 'CORE_DB') || null;
+  const coreDatabaseIsolation = {
+    workerDbConfigured: Boolean(workerDbBinding?.database_id),
+    coreDbConfigured: Boolean(coreDbBinding?.database_id),
+    separateDatabaseIds: Boolean(workerDbBinding?.database_id && coreDbBinding?.database_id &&
+      workerDbBinding.database_id !== coreDbBinding.database_id),
+    workerDatabaseName: workerDbBinding?.database_name || null,
+    coreDatabaseName: coreDbBinding?.database_name || null,
+    status: !coreDbBinding?.database_id ? 'CORE_DB_NOT_CONFIGURED' :
+      !workerDbBinding?.database_id ? 'WORKER_DB_NOT_CONFIGURED' :
+        workerDbBinding.database_id === coreDbBinding.database_id ? 'CORE_DB_ALIASES_WORKER_DB' : 'SEPARATE_DATABASES_CONFIGURED'
+  };
 
   const legacyPhraseCounts = {
     sessionEngine: countMatches(session, /lower\.includes\(/g),
@@ -124,8 +139,7 @@ export async function collectCore2ArchitectureAudit() {
   const report = {
     scope: 'tracked JavaScript source under src/',
     sourceFileCount: files.length,
-    core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),
-    core2RuntimeImportedByWorker: /from ['\"]\.\/core\/runtime\.js['\"]/.test(worker),
+    coreDatabaseIsolation,\n    core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),\n    core2RuntimeImportedByWorker: /from ['\"]\.\/core\/runtime\.js['\"]/.test(worker),
     core2RuntimeInstantiatedByWorker: worker.includes('createCoreV2Runtime('),
     coreWhatsAppBridgeImportedByWorker: /from ['\"]\.\/core\/transport\/whatsappCoreBridge\.js['\"]/.test(worker),
     coreInboundCoordinatorCalledByWorker: worker.includes('coordinateInboundEnvelope('),
