@@ -39,3 +39,21 @@ test('renders pending journey clarification from the current question', () => {
   });
   assert.match(reply.text, /What suburb should I search/);
 });
+
+test('confirms professional draft export to encrypted Vault without implying approval', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true,
+    command: 'EXPORT_WORK_PRODUCT_TO_VAULT',
+    outcome: 'PROFESSIONAL_WORK_PRODUCT_EXPORTED_TO_VAULT',
+    result: {
+      outcome: 'PROFESSIONAL_WORK_PRODUCT_EXPORTED_TO_VAULT',
+      item: { itemId: 'vault-item-123' },
+      draftOnly: true,
+      professionalSignOff: false
+    }
+  });
+  assert.match(reply.text, /encrypted private Vault/);
+  assert.match(reply.text, /vault-item-123/);
+  assert.match(reply.text, /not been approved, signed or issued/);
+  assert.equal(reply.retrySafe, false);
+});
