@@ -197,13 +197,16 @@ export function buildProfessionalTaskContext(profile, task = {}) {
     profession: current.profession.title,
     specialisation: requestedSpecialisation
   });
-  const workspace = resolveProfessionalWorkspacePack({
+  const specialist = resolveProfessionalSpecialistProfile({
     domainId: domainDiscovery.ok ? domainDiscovery.domain?.id : null,
     profession: current.profession.title,
     specialisation: requestedSpecialisation
   });
-  const specialist = resolveProfessionalSpecialistProfile({
-    domainId: domainDiscovery.ok ? domainDiscovery.domain?.id : null,
+  const resolvedDomainId = domainDiscovery.ok
+    ? domainDiscovery.domain?.id || specialist.profile?.domainId || null
+    : specialist.profile?.domainId || null;
+  const workspace = resolveProfessionalWorkspacePack({
+    domainId: resolvedDomainId,
     profession: current.profession.title,
     specialisation: requestedSpecialisation
   });
