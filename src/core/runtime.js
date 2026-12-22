@@ -46,6 +46,7 @@ import { validateProfessionalProfile, resolveProfessionalContext, buildProfessio
 import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema } from './adapters/schoolAdmissionsTaskAdapter.js';
 import { createProfessionalWorkTaskAdapter } from './adapters/professionalWorkTaskAdapter.js';
 import { createProfessionalProfileService } from './profession/professionalProfileService.js';
+import { createD1ProfessionalProfileStore } from './profession/d1ProfessionalProfileStore.js';
 import { createProfessionalAuthorityService } from './profession/professionalAuthorityService.js';
 import { createProfessionalNativeTools } from './profession/professionalNativeTools.js';
 import { createProfessionalExternalToolGateway } from './profession/professionalExternalToolGateway.js';
@@ -94,9 +95,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
 
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
-  const professionalProfiles = professionalProfileStore
-    ? createProfessionalProfileService({ store: professionalProfileStore })
-    : null;
+  const resolvedProfessionalProfileStore = professionalProfileStore || createD1ProfessionalProfileStore(db);
+  const professionalProfiles = createProfessionalProfileService({ store: resolvedProfessionalProfileStore });
   const vaultPinGuard = professionalVaultPinGuard || (
     env?.DB?.prepare && env?.VAULT_DATA_ENCRYPTION_KEY
       ? createVaultPinGuard({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY })
