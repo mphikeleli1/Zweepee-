@@ -163,3 +163,10 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Uses deterministic references derived from the inbound task to make retries idempotent for this intake command. If the second record cannot be written after client creation, returns an explicit partial/recovery result rather than claiming success.
 - WhatsApp renderer reports the client reference, draft mandate and consent status.
 - Client-facing secure intake links, document requests and automated follow-up are not yet implemented. Tests are not run; dedicated intake tests remain required.
+
+
+### Client intake implementation notes
+
+- Client and mandate references are now derived from the stable professional workstream ID rather than the individual inbound command ID, so a repeated intake request can detect and reuse the same records.
+- Client intake is limited to a minimal label/reference and draft mandate. It does not collect identity documents, sensitive client details, or imply consent. Consent remains NOT_RECORDED unless explicitly supplied.
+- Added a WhatsApp response test for draft mandate and consent boundaries. Test authored, not run.
