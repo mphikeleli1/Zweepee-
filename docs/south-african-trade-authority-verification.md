@@ -173,7 +173,7 @@ The assigned provider can submit a completion summary only after at least one ev
 
 Supplier discovery is available only through a connected external tool explicitly classified as `SUPPLIER`, read-only and not requiring approval. The runtime will not fall back to invented suppliers, generic web snippets or unverified catalogue assumptions. Search results must include a named supplier, exact item, numeric price, currency, unit, availability status and HTTPS source URL. Results are saved to the actor-owned task against the booked Trades job and accepted quote or customer-accepted variation. A source result is an observation at retrieval time, not proof of current stock, a binding quotation or supplier reliability.
 
-Quote comparison groups only exact matching item names, currency and unit, and sorts by listed price within that group. It does not claim best overall value. Delivery, VAT, specification, stock and final pricing must be confirmed with the supplier. Search and comparison are read-only: no supplier is contacted, no purchase order is issued, no spend is approved and no payment is made. If no eligible supplier connector is configured, discovery fails closed as not connected.
+Quote comparison groups only exact matching item names, specification, currency and unit, and sorts by listed price within that group. It does not claim best overall value. Delivery, VAT, specification, stock and final pricing must be confirmed with the supplier. Search and comparison are read-only: no supplier is contacted, no purchase order is issued, no spend is approved and no payment is made. If no eligible supplier connector is configured, discovery fails closed as not connected.
 
 ## Job materials and supplier procurement
 
