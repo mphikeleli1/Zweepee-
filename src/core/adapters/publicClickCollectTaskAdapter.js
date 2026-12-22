@@ -345,7 +345,6 @@ export function createPublicClickCollectTaskAdapter({
       if (journey.status !== 'COMPLETED' || !journey.data?.discovery) {
         return fail('CLICK_COLLECT_RECONCILIATION_EVIDENCE_UNAVAILABLE');
       }
-      if (!taskResult.ok) return taskResult;
       if (taskResult.task.status === 'PREPARED') {
         return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: taskResult.task, replay: true };
       }
