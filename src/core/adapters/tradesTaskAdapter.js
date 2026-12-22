@@ -203,7 +203,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const quoteStateText = currentQuote?.status === 'SUBMITTED'
             ? ' A quote is awaiting your decision; the job is not booked.'
             : currentQuote?.status === 'ACCEPTED'
-              ? ' You accepted the quote; the job is still not booked.'
+              ? (job.status === 'BOOKED' ? ' The quote and appointment are confirmed; the job is booked in mrAI.'
+                : ' You accepted the quote; the job is still not booked.')
               : currentQuote?.status === 'DECLINED'
                 ? ' The quote was declined; no booking has been made.'
                 : response === 'ACCEPTED' ? ' The provider accepted the enquiry; no quote has been agreed and no booking has been made.'
@@ -263,7 +264,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             : 'You have no new trades job requests awaiting your response.') +
             (accepted.jobs.length ? '\n\nAccepted jobs requiring your next step:\n' + accepted.jobs.map((job) =>
               '- ' + job.jobId + ': ' + (job.request?.service || 'service request') +
-              '. Prepare/revise a quote or propose an appointment for this job reference.').join('\n') : '');
+              (job.status === 'QUOTE_ACCEPTED'
+                ? '. The customer accepted your quote. Propose an appointment for this job.'
+                : '. Prepare or revise the quote for this job.')).join('\n') : '');
           preparedActionRef = { kind: 'TRADES_PROVIDER_INBOX', pendingCount: result.jobs.length,
             acceptedJobCount: accepted.jobs.length, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_PROVIDER_PROPOSE_APPOINTMENT') {
