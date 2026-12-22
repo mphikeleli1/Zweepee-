@@ -6,7 +6,7 @@ function db({ actorId = '27820000000', identityVerified = 1 } = {}) {
   return {
     prepare(sql) {
       return { bind() { return { async first() {
-        if (sql.includes('SELECT actor_id, identity_verified')) return { actor_id: actorId, identity_verified: identityVerified };
+        if (sql.includes('SELECT actor_id, identity_verified')) return { actor_id: actorId, identity_verified: identityVerified, updated_at: 1700000000000 };
         return null;
       }, async run() { return { meta: { changes: 0 } }; } }; } };
     },
