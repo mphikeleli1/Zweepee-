@@ -72,3 +72,12 @@ Public-register checks are currently manual/portal-based for the mapped sources.
 Provider registration now asks for the issuing body, registration number and registered scope/designation where the provider has an official trade registration. The provider may answer "none" where they hold no such registration. The prompt explicitly says not to send an ID number.
 
 This field is stored separately from the provider's general self-declared qualification/insurance claims and is passed only to the trusted authority connector for checking. It is still an unverified claim until the issuer or contracted verifier confirms it. It is not displayed as a verified credential and does not by itself make a provider discoverable.
+
+
+## Expiry and withdrawal controls
+
+- A provider whose verification validity deadline has passed is excluded from discovery immediately.
+- The provider's owned profile reports `REVERIFICATION_REQUIRED` rather than implying that the old verification is current.
+- The authorised review queue includes expired verified profiles. A new independent check is required before the profile can return to verified discovery.
+- A provider can withdraw public-listing consent. The owner-controlled operation removes the profile from public discovery and writes a separate consent-withdrawal audit event. It does not delete the private provider record or erase the historical verification decision.
+- Restoring public listing requires the provider to explicitly register/consent again; profile changes reset verification and require a fresh independent review.
