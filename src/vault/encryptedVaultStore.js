@@ -134,9 +134,17 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       const metadataCiphertext = await encryptMetadata(metadata, key, owner, itemId);
       await bucket.put(objectKey, encryptedObject, { httpMetadata: { contentType: 'application/octet-stream' } });
       try {
-        await db.prepare(
-          'INSERT INTO mrai_vault_items (owner_key, item_id, object_key, metadata_ciphertext, created_at, updated_at, source_event_key) VALUES (?, ?, ?, ?, ?, ?, ?)'
-        ).bind(ownerKey, itemId, objectKey, metadataCiphertext, metadata.createdAt, metadata.updatedAt, sourceEventKey).run();
+        if (sourceEventKey) {
+          await db.prepare(
+            'INSERT INTO mrai_vault_items (owner_key, item_id, object_key, metadata_ciphertext, created_at, updated_at, source_event_key) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          ).bind(ownerKey, itemId, objectKey, metadataCiphertext, metadata.createdAt, metadata.updatedAt, sourceEventKey).run();
+        } else {
+          // Preserve existing Vault writes until the optional source-event
+          // migration is applied; ordinary uploads do not depend on column 0093.
+          await db.prepare(
+            'INSERT INTO mrai_vault_items (owner_key, item_id, object_key, metadata_ciphertext, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+          ).bind(ownerKey, itemId, objectKey, metadataCiphertext, metadata.createdAt, metadata.updatedAt).run();
+        }
       } catch (error) {
         try { await bucket.delete(objectKey); } catch (_) {}
         if (sourceEventKey) {
