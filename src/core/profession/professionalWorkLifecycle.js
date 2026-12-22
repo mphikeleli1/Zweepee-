@@ -234,12 +234,13 @@ export function transitionProfessionalWorkStage(lifecycle, stageId, nextStatus, 
       return { ok: false, code: 'PROFESSIONAL_WORK_DEPENDENCIES_NOT_CLOSED', details: unfinished };
     }
   }
+  const unresolvedInputs = (current.missingInputs || []).filter((key) => !hasValue(evidence[key]));
   if (nextStatus === 'READY_FOR_REVIEW' &&
-      (current.status !== 'IN_PROGRESS' || current.missingInputs.length)) {
+      (current.status !== 'IN_PROGRESS' || unresolvedInputs.length)) {
     return {
       ok: false,
-      code: current.missingInputs.length ? 'PROFESSIONAL_WORK_STAGE_INPUTS_MISSING' : 'PROFESSIONAL_WORK_STAGE_NOT_IN_PROGRESS',
-      details: current.missingInputs
+      code: unresolvedInputs.length ? 'PROFESSIONAL_WORK_STAGE_INPUTS_MISSING' : 'PROFESSIONAL_WORK_STAGE_NOT_IN_PROGRESS',
+      details: unresolvedInputs
     };
   }
   if (nextStatus === 'APPROVED' &&
@@ -283,6 +284,8 @@ export function transitionProfessionalWorkStage(lifecycle, stageId, nextStatus, 
     ? Object.freeze({
         ...stage,
         status: nextStatus,
+        missingInputs: nextStatus === 'READY_FOR_REVIEW' ? Object.freeze([]) : stage.missingInputs,
+        readiness: nextStatus === 'READY_FOR_REVIEW' ? 'INPUTS_CONFIRMED' : stage.readiness,
         transitionEvidence: Object.freeze({ ...evidence })
       })
     : stage);
