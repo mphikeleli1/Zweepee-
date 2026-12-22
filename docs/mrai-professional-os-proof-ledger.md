@@ -287,3 +287,16 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - The invitation/relationship schema migration 0088 remains unapplied. The dedicated secret is not configured or verified. No tests/builds run; no merge/deployment/production activation.
 
 **Status: GUARDED IDENTITY SERVICE AND PROFESSIONAL INVITATION API CONNECTED IN SOURCE — CLIENT CONVERSATION EXPERIENCE NOT YET CONNECTED OR VERIFIED.**
+
+
+### Separate client workspace view and explicit sharing boundary
+
+- Extended the pending 0088 relationship schema so each accepted client relationship retains its exact professional `work_task_id`; the identity store now returns that workstream reference when resolving the authenticated client's relationship.
+- Added an actor-scoped professional operation to record a client-visible item against one exact client and engagement. Supported item types are update, document request, appointment, deliverable, decision and general message. The professional must have an existing client/engagement record and the client's consent status must be `CONSENTED`. Items are explicitly marked `CLIENT_VISIBLE`; they are not copied from private professional notes.
+- Added a client workspace projection that returns only the client's display label, the selected engagement's limited title/status/due date, and explicitly shared non-revoked items. It does not return the professional's work plan, private notes, other clients, financial registers, internal evidence, or unshared work products.
+- Added consent synchronisation: an active relationship resolved from a provider-authenticated inbound event carries the original accepted consent version/provider/message receipt into the exact actor-owned professional workstream. This marks the matching client record CONSENTED before the client workspace is returned.
+- Added a bridge method that resolves the authenticated sender's active client relationship, requires an exact client + engagement selection, synchronises the consent receipt, then requests the filtered client workspace.
+- The professional share and client workspace operations are source-level service/runtime/bridge APIs. They are not yet exposed as natural-language WhatsApp actions or wired into a client-specific AI conversation route. Client uploads, client-owned memory, inbound client requests, and invitation message delivery remain outstanding.
+- Migration 0088 remains unapplied; no secret configured/verified; no tests/builds run; no merge/deployment.
+
+**Status: ISOLATED CLIENT WORKSPACE PROJECTION + EXPLICIT PROFESSIONAL SHARING API IMPLEMENTED IN SOURCE — NOT YET A LIVE CLIENT CHAT EXPERIENCE.**
