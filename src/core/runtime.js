@@ -39,6 +39,7 @@ import { createUniversalMerchantOrderApprovalAdapter } from './transport/univers
 import { createUniversalMerchantPaymentCoordinator } from './commerce/universalMerchantPaymentCoordinator.js';
 import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
 import { createUniversalMerchantCourierCoordinator } from './commerce/universalMerchantCourierCoordinator.js';
+import { createD1EducationStore } from '../education/d1EducationStore.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -62,6 +63,17 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const db = assertWriteOwnership
     ? createOwnershipGuardedD1(rawDb, assertWriteOwnership)
     : rawDb;
+  const educationDbBinding = env?.EDUCATION_DB || null;
+  const educationEncryptionKey = env?.EDUCATION_DATA_ENCRYPTION_KEY || null;
+  if (Boolean(educationDbBinding) !== Boolean(educationEncryptionKey)) {
+    throw new TypeError('Core 2.0 education requires both EDUCATION_DB and EDUCATION_DATA_ENCRYPTION_KEY; education remains unavailable until both are configured');
+  }
+  const educationDb = educationDbBinding && assertWriteOwnership
+    ? createOwnershipGuardedD1(educationDbBinding, assertWriteOwnership)
+    : educationDbBinding;
+  const educationStore = educationDb
+    ? createD1EducationStore(educationDb, educationEncryptionKey)
+    : null;
 
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
@@ -787,6 +799,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     legacyStateReader,
     legacyFoodStateStore,
+    educationStore,
     inspectLegacyFoodState(actorId) {
       return legacyFoodStateStore.read(actorId);
     },
