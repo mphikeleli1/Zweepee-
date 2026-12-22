@@ -864,6 +864,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!professionalAuthority) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_AUTHORITY_VERIFICATION_NOT_CONFIGURED' });
       return professionalAuthority.verifyReviewer(input);
     },
+    submitProfessionalReviewDecision(input) {
+      if (!professionalAuthority) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_AUTHORITY_VERIFICATION_NOT_CONFIGURED' });
+      return professionalAuthority.submitReviewDecision(input);
+    },
     saveProfessionalProfile(input) {
       if (!professionalProfiles) return { ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' };
       return professionalProfiles.save(input);
