@@ -2050,7 +2050,13 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
       if (found.task.status === 'PREPARED') {
-        return { ok: true, outcome: 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED', task: found.task, replay: true };
+        const priorAction = found.task.preparedActionRef || null;
+        const priorJobResult = priorAction?.jobId && typeof jobStore?.getAccessible === 'function'
+          ? await jobStore.getAccessible(actorId, priorAction.jobId) : null;
+        if (priorJobResult && !priorJobResult.ok) return priorJobResult;
+        return { ok: true, outcome: 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED',
+          task: found.task, quote: priorAction,
+          job: priorJobResult?.job || null, replay: true };
       }
       let submittedQuote = null;
       if (clean(data.jobId, 160)) {
