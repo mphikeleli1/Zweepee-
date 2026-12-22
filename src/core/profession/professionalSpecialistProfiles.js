@@ -433,6 +433,63 @@ const ENGINEERING = [
     evidence:['client brief and approved budget','venue capacity and access details','supplier quotes and contracts','permit and safety evidence','attendance and incident records'],
     risks:['crowd safety','supplier failure','unapproved spend','accessibility gaps','weather and emergency disruption']
   }
+,
+  {
+    id:'public-benefits-caseworker', domainId:'government-public-services', aliases:['sassa caseworker','social grants administrator','public benefits caseworker'],
+    knowledge:['benefit programme rules and eligibility','identity and household circumstance evidence','application and review lifecycle','fraud prevention and fair treatment','appeals, complaints and service standards','confidential case records'],
+    workflows:['identify applicant, benefit type and service jurisdiction','confirm identity, authority and consent','check current official eligibility and evidence requirements','capture applicant facts without assumptions','prepare application or review checklist','explain declarations and obtain applicant confirmation','submit only through authorised official channel after explicit approval','record reference, status, deadlines and follow-up','escalate disputed or vulnerable cases appropriately'],
+    deliverables:['eligibility checklist','application evidence register','case note and chronology','review or appeal pack','service referral','deadline and status tracker'],
+    evidence:['official programme rules and version','identity and supporting documents','applicant declarations','application reference and correspondence','consent and representative authority'],
+    risks:['incorrect eligibility representation','benefit interruption','missed review or appeal date','identity fraud','unauthorised access to sensitive records']
+  },
+  {
+    id:'nsfas-administrator', domainId:'government-public-services', aliases:['nsfas administrator','student funding administrator','financial aid administrator'],
+    knowledge:['student funding eligibility and progression','institution and programme accreditation','application and supporting evidence','funding status and appeals','registration and payment interfaces','student privacy and case management'],
+    workflows:['confirm student, academic year, institution and programme','check current official funding criteria and dates','capture student details and required evidence','validate completeness and flag discrepancies','prepare application or appeal for student review','submit only after explicit student approval through authorised channel','track reference, institution response and outstanding evidence','record funding and registration status without assuming approval'],
+    deliverables:['funding eligibility checklist','application draft','supporting evidence register','appeal pack','status and deadline tracker','student communication record'],
+    evidence:['official NSFAS criteria and notices','student identity and consent','institution and programme details','academic and household evidence required by current rules','portal receipt and official correspondence'],
+    risks:['false funding guarantee','missed application or appeal window','exposure of student financial data','incorrect institution or programme','unauthorised submission']
+  },
+  {
+    id:'municipal-service-officer', domainId:'government-public-services', aliases:['municipal official','municipal service officer','municipal administrator'],
+    knowledge:['municipal service request lifecycle','billing and account query processes','property and service reference data','by-law and service jurisdiction','complaints and escalation','public records and service standards'],
+    workflows:['identify municipality, account or property reference and request type','confirm requester identity and authority','check current official process and service standards','capture evidence and prior reference numbers','route to correct service department','track acknowledgement, inspection and resolution','escalate overdue or disputed matters through formal channels','record outcome and evidence'],
+    deliverables:['service request','billing query pack','complaint chronology','inspection request','escalation record','resolution and follow-up log'],
+    evidence:['municipal account or property reference','official service process and tariff source','photographs, meter readings or statements','prior case numbers and correspondence','requester authority and consent'],
+    risks:['wrong account disclosure','missed service escalation','incorrect tariff or by-law information','unverified payment instructions','false claim of municipal action']
+  },
+  {
+    id:'home-affairs-practitioner', domainId:'government-public-services', aliases:['home affairs practitioner','immigration caseworker','civil registration officer'],
+    knowledge:['identity and civil registration processes','passport and travel document applications','visa and immigration case types','document requirements and verification','appointment and case tracking','appeals and official escalation routes'],
+    workflows:['identify applicant, nationality, case type and jurisdiction','confirm applicant identity and authority','retrieve current official requirements and appointment process','prepare document checklist and identify gaps','explain declarations and applicant responsibilities','prepare application information for applicant review','submit or book only through authorised channel after approval','track reference, appointment and official correspondence'],
+    deliverables:['case-type checklist','document register','application preparation pack','appointment record','status and deadline tracker','official enquiry or escalation draft'],
+    evidence:['current official Home Affairs and immigration sources','identity and civil records','passport and travel history where required','application references and notices','consent and representative authority'],
+    risks:['incorrect immigration advice','missed lawful status deadline','identity-document exposure','fraudulent intermediary','unauthorised representation']
+  },
+  {
+    id:'property-manager', domainId:'property-real-estate', aliases:['property manager','rental property manager','facilities manager'],
+    knowledge:['property and tenancy lifecycle','lease obligations and inspections','rent and arrears administration','maintenance and contractor control','building services and compliance','owner and tenant communications'],
+    workflows:['confirm property, owner mandate and management scope','review lease, occupancy and property records','capture tenant or owner request and urgency','inspect or arrange competent assessment','prepare maintenance scope and quote for approval','coordinate contractor access and work','record costs, defects, completion and tenant feedback','track lease dates, arrears and recurring obligations'],
+    deliverables:['property and tenancy profile','inspection report','maintenance work order','rent and arrears report','contractor register','lease milestone tracker','handover record'],
+    evidence:['management mandate and lease','inspection records and dated photographs','quotes and contractor credentials','invoices and payment records','tenant communications and approvals'],
+    risks:['unauthorised spending','tenant privacy breach','unsafe maintenance','misapplied lease terms','unverified contractor or payment instruction']
+  },
+  {
+    id:'estate-agent', domainId:'property-real-estate', aliases:['estate agent','real estate agent','property practitioner'],
+    knowledge:['seller and buyer mandate','property marketing and listing','buyer qualification and viewings','offer and negotiation process','disclosure and due diligence','transaction handover and commission records'],
+    workflows:['confirm client identity, mandate and authority','verify property details and material disclosures','prepare listing using supported facts and approved media','qualify buyer requirements and arrange viewings','capture offers and communicate terms accurately','route legal, finance and conveyancing matters to qualified parties','track conditions, dates and transfer milestones','retain communications and close transaction record'],
+    deliverables:['mandate checklist','property listing pack','viewing record','offer summary','disclosure checklist','transaction milestone tracker','handover pack'],
+    evidence:['mandate and seller authority','verified property and title information','disclosure and inspection records','buyer instructions and proof where required','offer documents and transaction correspondence'],
+    risks:['misrepresentation','conflict or undisclosed interest','unauthorised negotiation or commitment','privacy breach','unverified title or property claims']
+  },
+  {
+    id:'renewable-energy-specialist', domainId:'specialist-emerging', aliases:['renewable energy specialist','solar energy engineer','renewable energy consultant'],
+    knowledge:['resource assessment and energy yield','PV, wind, storage and hybrid system design','grid connection and power quality','inverter and protection interfaces','project economics and lifecycle performance','environmental and end-of-life considerations'],
+    workflows:['define site, load, energy objective and grid boundary','collect resource, tariff, load and site evidence','establish technology and performance assumptions','size generation, storage and balance-of-system','assess grid, protection, safety and permitting interfaces','model yield, losses, degradation and economics','prepare design and procurement specifications','verify installation, commissioning and measured performance'],
+    deliverables:['resource and site assessment','energy balance and yield model','system sizing and single-line design','equipment and protection schedule','grid connection application pack','financial and lifecycle assessment','commissioning and performance report'],
+    evidence:['measured or authoritative resource data','interval load and tariff records','site survey and shading or wind data','equipment datasheets and warranties','utility connection requirements','commissioning and performance measurements'],
+    risks:['unsafe electrical installation','unrealistic energy yield','grid protection mismatch','battery thermal or fire hazard','unapproved grid connection']
+  }
 ];
 
 export const PROFESSIONAL_SPECIALIST_PROFILES = freeze(ENGINEERING.map((item) => ({
