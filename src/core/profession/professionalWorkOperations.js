@@ -10,7 +10,7 @@ const list = (v, max = 50) => Array.isArray(v) ? v.filter(isRecord).slice(-max) 
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
   'projects', 'actions', 'decisions', 'meetings', 'knowledge',
   'researchSources', 'handovers', 'qualityReviews', 'practiceOperations',
-  'changeRequests', 'clientRecords'
+  'changeRequests', 'clientRecords', 'professionalReviews'
 ]);
 
 export function buildProfessionalOperatingDashboard(record = {}) {
@@ -57,7 +57,13 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     decisions: { awaitingDecision: unresolvedDecisions.length, items: unresolvedDecisions.slice(0, 20) },
     research: { sourceCount: sources.length, sources: sources.slice(-20) },
     meetings: latestMeeting,
-    handovers: list(record.handovers, 10),
+    handovers: list(record.handovers, 10).map((item) => ({
+      handoverId: item.handoverId, recipient: item.recipient, productId: item.productId,
+      productVersion: item.productVersion, qualityReviewStatus: item.qualityReviewStatus,
+      professionalReviewStatus: item.professionalReviewStatus, approvalStatus: item.approvalStatus,
+      deliveryStatus: item.deliveryStatus, status: item.status
+    })),
+    professionalReviews: list(record.professionalReviews, 30),
     knowledge: list(record.knowledge, 30),
     practiceOperations: list(record.practiceOperations, 30),
     latestQualityReview: latestReview,
