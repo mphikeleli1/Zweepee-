@@ -156,7 +156,7 @@ export function createD1WhatsAppActorLinkStore(db) {
       const digits = senderMatch[1];
       const acceptedSenderIds = [digits, digits + '@c.us', digits + '@s.whatsapp.net'];
       try {
-        const event = await db.prepare(`SELECT actor_id, identity_verified, updated_at
+        const event = await db.prepare(`SELECT actor_id, identity_verified, received_at
           FROM whatsapp_inbound_events
           WHERE provider=? AND message_id=? AND processing_token=?
             AND status='PROCESSING' LIMIT 1`)
@@ -177,7 +177,7 @@ export function createD1WhatsAppActorLinkStore(db) {
               LIMIT 1`)
             .bind(Math.max(0, now - MAX_PROOF_AGE_MS), ...acceptedSenderIds).first()
           : null;
-        if (!Number.isSafeInteger(event.updated_at) || event.updated_at < 0) {
+        if (!Number.isSafeInteger(event.received_at) || event.received_at < 0) {
           return { ok: false, code: 'WHATSAPP_INBOUND_IDENTITY_TIMESTAMP_INVALID' };
         }
         return {
@@ -188,7 +188,7 @@ export function createD1WhatsAppActorLinkStore(db) {
           provider,
           channel: 'WHATSAPP',
           verified: true,
-          identityVersion: String(event.updated_at),
+          identityVersion: String(event.received_at),
           address: digits + '@c.us'
         };
       } catch (_) {
