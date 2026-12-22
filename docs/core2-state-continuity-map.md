@@ -217,3 +217,17 @@ is still pending; completed journeys with a saved profile may resume their
 separately idempotent follow-on task dispatch. A runtime regression test covers
 an active journey with a matching confirmed answer and asserts zero calls to
 `advance()`. This test has not been run.
+
+
+### Active journey answer / task-state reconciliation
+
+A confirmed inbound answer can be durably applied to an ACTIVE journey before
+the associated task's pending-question state is updated. On recovery, Core
+recognizes the matching inbound event in `confirmedAnswers` and invokes only
+the capability adapter's deterministic `reconcile()` method; it never calls
+`advance()` for that already-applied answer. The employment and public
+click-and-collect adapters rebuild the task's `WAITING_FOR_USER_INPUT`
+pending-question state from the durable active journey, using task-version
+compare-and-swap. A mismatch or failed write remains a retryable reconciliation
+failure. The runtime regression test asserts that recovery reconciles once and
+does not advance the journey again. Tests are not run.
