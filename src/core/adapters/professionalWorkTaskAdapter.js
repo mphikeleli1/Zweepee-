@@ -523,6 +523,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               successCriteria: entity('success_criteria')
             });
             break;
+          case 'LIST_VAULT_DOCUMENTS':
+            commandResult = await this.listProfessionalVaultDocuments({ actorId, limit: 50 });
+            break;
           case 'LINK_VAULT_DOCUMENT':
             commandResult = await this.linkProfessionalVaultDocument({
               ...input, vaultItemId: entity('vault_item_id'),
