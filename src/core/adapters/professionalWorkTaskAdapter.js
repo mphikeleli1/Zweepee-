@@ -487,7 +487,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               ...input, sourceId: makeId('source'),
               title: entity('source_title') || entity('title'),
               url: entity('source_url'), publisher: entity('publisher'),
-              sourceType: entity('source_type') || 'USER_SUPPLIED'
+              sourceType: entity('source_type') || 'USER_SUPPLIED',
+              jurisdiction: entity('jurisdiction'), topic: entity('topic'),
+              effectiveFrom: entity('effective_from'), effectiveTo: entity('effective_to'),
+              sourceStatus: entity('source_status') || 'STATUS_UNKNOWN'
             });
             break;
           case 'CREATE_HANDOVER': {
