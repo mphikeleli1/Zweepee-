@@ -39,7 +39,9 @@ export const PROFESSIONAL_DOMAINS = freeze([
   { id: 'specialist-emerging', title: 'Specialist and emerging industries', examples: ['renewable energy specialists', 'robotics specialists', 'space industry professionals', 'circular economy practitioners', 'blockchain specialists', 'specialist consultants', 'new and hybrid professional roles'] }
 ]);
 
-const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const normalise = (value) => String(value || '').toLocaleLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ').trim()
+  .split(' ').filter(Boolean).map((token) => token.length > 3 && token.endsWith('s') ? token.slice(0, -1) : token).join(' ');
 
 export function discoverProfessionalDomain({ profession, specialisation = null } = {}) {
   const query = normalise([profession, specialisation].filter(Boolean).join(' '));
