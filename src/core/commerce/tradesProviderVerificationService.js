@@ -36,40 +36,40 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
             p.experience_json,p.credential_claims_json,p.authority_credentials_json,p.profile_version,
             p.verification_status,p.verification_valid_until,p.created_at,p.updated_at,
             (SELECT a.decision_id FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision_id,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision_id,
             (SELECT a.decision FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
             (SELECT a.reason FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_review_reason,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_review_reason,
             (SELECT a.authority_id FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_id,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_id,
             (SELECT a.verification_route FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_verification_route,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_verification_route,
             (SELECT a.authority_reference FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_reference,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_reference,
             (SELECT a.authority_checked_at FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_checked_at,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_checked_at,
             (SELECT a.verification_scopes_json FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_verification_scopes_json,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_verification_scopes_json,
             (SELECT r.response_id FROM core_trades_provider_evidence_responses r
               WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
                 SELECT a.decision_id FROM core_trades_provider_verification_audit a
-                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+                WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1
               ) LIMIT 1) AS response_id,
             (SELECT r.response_text FROM core_trades_provider_evidence_responses r
               WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
                 SELECT a.decision_id FROM core_trades_provider_verification_audit a
-                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+                WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1
               ) LIMIT 1) AS provider_response,
             (SELECT r.evidence_reference FROM core_trades_provider_evidence_responses r
               WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
                 SELECT a.decision_id FROM core_trades_provider_verification_audit a
-                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+                WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1
               ) LIMIT 1) AS provider_evidence_reference,
             (SELECT r.submitted_at FROM core_trades_provider_evidence_responses r
               WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
                 SELECT a.decision_id FROM core_trades_provider_verification_audit a
-                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+                WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1
               ) LIMIT 1) AS response_submitted_at
           FROM core_trades_providers p
           WHERE p.public_listing_consent=1 AND (
