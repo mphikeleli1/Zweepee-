@@ -46,7 +46,23 @@ function chooseSource(context = {}) {
     tools: industrial.toolCategories,
     standardsToVerify: industrial.southAfricaRequirementsToVerify
   } : null;
-  const source = industrialSource || specialist || discipline || workspace;
+  // User-defined professional profiles are the universal fallback. A new,
+  // hybrid or uncatalogued profession must not be excluded by our registry.
+  const userDefinedSource = {
+    id: 'user-defined-professional-work-profile',
+    profession: context.profession?.title || null,
+    knowledge: list(context.responsibilities),
+    workflow: list(context.workflows),
+    deliverables: list(context.deliverables),
+    evidence: list(context.evidenceRequirements),
+    risks: list(context.knownRisks),
+    tools: list(context.availableTools),
+    standardsToVerify: list(context.requiredStandards)
+  };
+  const source = industrialSource || specialist || discipline || workspace ||
+    (userDefinedSource.workflow.length || userDefinedSource.knowledge.length
+      ? userDefinedSource
+      : null);
   if (!source) return null;
   return {
     profession: industrial?.profession || context.profession?.title || null,
