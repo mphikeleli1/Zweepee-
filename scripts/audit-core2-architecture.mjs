@@ -159,7 +159,8 @@ export async function collectCore2ArchitectureAudit() {
     ]
   };
 
-  const hasLegacy = Object.values(legacyPhraseCounts).some(Boolean) ||
+  const hasLegacy = coreDatabaseIsolation.status !== 'SEPARATE_DATABASES_CONFIGURED' ||
+    Object.values(legacyPhraseCounts).some(Boolean) ||
     workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 ||
     workerPreCoreDomainDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
     executionAuthorities.length > 1 || !report.core2RuntimeEntrypointPresent ||
