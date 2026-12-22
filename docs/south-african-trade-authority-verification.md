@@ -81,3 +81,13 @@ This field is stored separately from the provider's general self-declared qualif
 - The authorised review queue includes expired verified profiles. A new independent check is required before the profile can return to verified discovery.
 - A provider can withdraw public-listing consent. The owner-controlled operation removes the profile from public discovery and writes a separate consent-withdrawal audit event. It does not delete the private provider record or erase the historical verification decision.
 - Restoring public listing requires the provider to explicitly register/consent again; profile changes reset verification and require a fresh independent review.
+
+
+## WhatsApp provider self-service controls
+
+The shared interpretation gate now has distinct canonical intents for a provider asking to withdraw their public listing or update their work availability. Both use the existing `commerce.trades` capability and actor-owned task/journey stores; they do not create a second provider-management system.
+
+- **Withdraw listing:** the provider is shown what will happen and must answer yes or no. Yes withdraws public-listing consent; no leaves it unchanged. The private profile and verification history are retained.
+- **Update availability:** the provider chooses available, limited or unavailable. This changes only the provider's declared availability; it is not a live confirmation of appointment capacity.
+- Invalid answers do not change provider state. Completed journeys have a recovery path if task-state persistence is interrupted.
+- The customer discovery query still returns only providers whose independent verification is current, whose public-listing consent is active and whose declared availability is available or limited.
