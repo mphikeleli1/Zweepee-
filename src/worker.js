@@ -24,6 +24,9 @@ import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
+import { createVaultPinGuard } from './vault/vaultPinGuard.js';
+import { createEncryptedVaultStore } from './vault/encryptedVaultStore.js';
+import { saveWhatsAppDocumentToVault } from './vault/whatsappVaultUpload.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
@@ -536,6 +539,42 @@ const worker = {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
+
+    if (path === '/vault/pin' && method === 'GET') {
+      if (!env?.DB?.prepare || !env?.VAULT_DATA_ENCRYPTION_KEY) {
+        return new Response('Secure Vault setup is unavailable.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+      const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mrAI Vault PIN</title><body style="font-family:system-ui;max-width:420px;margin:48px auto;padding:20px"><h1>Secure mrAI Vault</h1><p id="purpose">Protect your private documents with a six-digit PIN.</p><form id="pin-form"><label for="pin">Six-digit PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{6}" maxlength="6" required style="display:block;width:100%;box-sizing:border-box;padding:14px;margin:12px 0;font-size:22px;letter-spacing:8px"><button style="padding:12px 20px">Continue securely</button></form><p id="message" role="status"></p><script>const token=location.hash.slice(1);history.replaceState(null,'',location.pathname+location.search);const purpose=new URLSearchParams(location.search).get('purpose');document.getElementById('purpose').textContent=purpose==='UNLOCK'?'Enter your six-digit Vault PIN to unlock your documents.':'Choose a six-digit PIN for your private documents. Do not reuse your banking PIN.';document.getElementById('pin-form').addEventListener('submit',async e=>{e.preventDefault();const field=document.getElementById('pin');const pin=field.value;if(!/^[0-9]{6}$/.test(pin)){document.getElementById('message').textContent='Enter exactly six numbers.';return;}field.value='';document.getElementById('message').textContent='Checking securely…';try{const response=await fetch('/api/v25/vault/pin/challenge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,pin})});const result=await response.json();document.getElementById('message').textContent=response.ok&&result.ok?'Vault unlocked for five minutes. Return to WhatsApp and send your document again.':(result.message||'That PIN or link could not be accepted. Return to WhatsApp and request a fresh link.');if(response.ok&&result.ok)document.getElementById('pin-form').remove();}catch{document.getElementById('message').textContent='Connection problem. Return to WhatsApp and request a fresh link.';}});</script></body></html>`;
+      return new Response(html, { headers: {
+        'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, max-age=0',
+        'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+      }});
+    }
+    if (path === '/api/v25/vault/pin/challenge' && method === 'POST') {
+      if (!env?.DB?.prepare || !env?.VAULT_DATA_ENCRYPTION_KEY) {
+        return Response.json({ ok: false, message: 'Secure Vault setup is unavailable.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+      const parsed = await readJsonBodyLimited(request, 4096);
+      if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
+        return Response.json({ ok: false, message: 'Invalid request.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+      }
+      try {
+        const guard = createVaultPinGuard({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY });
+        const result = await guard.completeChallenge(parsed.value.token, parsed.value.pin);
+        if (!result.ok) {
+          const message = result.code === 'PIN_TEMPORARILY_LOCKED'
+            ? 'Too many incorrect attempts. Wait before requesting another link.'
+            : 'That link or PIN could not be accepted. Return to WhatsApp and request a fresh link.';
+          return Response.json({ ok: false, message }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+        }
+        return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[vault-pin] challenge failed:', String(error?.message || 'UNKNOWN').slice(0, 100));
+        return Response.json({ ok: false, message: 'Secure Vault setup could not be completed. Please try again.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
 
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
@@ -1455,6 +1494,73 @@ const worker = {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
+          const vaultCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const vaultCvState = await vaultCvEngine.getOnboardingState(sender);
+          const awaitingExistingCv = vaultCvState.step === 'AWAITING_CV_UPLOAD';
+          if (!awaitingExistingCv) {
+            const pinGuard = sessionEngine.vaultPinGuard;
+            if (!pinGuard || !env?.MRAI_VAULT_BUCKET?.put || !env?.DB?.prepare || !env?.VAULT_DATA_ENCRYPTION_KEY) {
+              await transportAdapter.sendMessage(sender, { text: 'Your encrypted document Vault is not available right now. I have not saved the file. Please try again later.' });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'vault-upload-blocked', reason: 'VAULT_NOT_CONFIGURED' }), { headers: { 'Content-Type': 'application/json' } });
+            }
+            if (!(await pinGuard.isUnlocked(sender))) {
+              const configured = await pinGuard.isConfigured(sender);
+              const purpose = configured ? 'UNLOCK' : 'SETUP';
+              const challenge = await pinGuard.issueChallenge(sender, purpose);
+              if (!challenge.ok) {
+                await transportAdapter.sendMessage(sender, { text: 'I have not saved your document. Secure PIN access could not be started. Please try again later.' });
+                return await inboundResponse(JSON.stringify({ success: true, handled: 'vault-upload-blocked', reason: challenge.code || 'PIN_CHALLENGE_UNAVAILABLE' }), { headers: { 'Content-Type': 'application/json' } });
+              }
+              const base = env?.MRAI_PUBLIC_URL || 'https://mr-everything.busanigama.workers.dev';
+              const link = new URL('/vault/pin', base);
+              link.searchParams.set('purpose', purpose);
+              link.hash = challenge.token;
+              await transportAdapter.sendMessage(sender, { text: (purpose === 'SETUP'
+                ? 'Before I can save your private document, set a six-digit Vault PIN on this secure page.'
+                : 'Before I can save your private document, unlock your Vault on this secure page.') +
+                '\\n' + link.toString() + '\\nThen send the document again.' });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'vault-upload-requires-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
+            }
+            const vaultStore = createEncryptedVaultStore({
+              db: env.DB, bucket: env.MRAI_VAULT_BUCKET,
+              encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY
+            });
+            const uploaded = await saveWhatsAppDocumentToVault({
+              vaultStore, actorId: sender, media: greenMessage.media
+            });
+            if (!uploaded.ok) {
+              const message = uploaded.code === 'VAULT_DOCUMENT_TOO_LARGE'
+                ? 'That document is larger than 10 MB. I have not saved it.'
+                : uploaded.code === 'VAULT_DOCUMENT_FORMAT_UNSUPPORTED'
+                  ? 'I can securely store PDF, DOC, DOCX, JPG, JPEG and PNG files.'
+                  : 'I could not safely save that document to your encrypted Vault. Nothing was added.';
+              await transportAdapter.sendMessage(sender, { text: message });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'vault-upload-failed', reason: uploaded.code }), { headers: { 'Content-Type': 'application/json' } });
+            }
+            const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
+            pendingDocuments.push({
+              vaultItemId: uploaded.item.itemId, fileName: uploaded.item.fileName,
+              contentType: uploaded.item.contentType, size: uploaded.item.size,
+              receivedAt: uploaded.item.createdAt, storage: 'ENCRYPTED_MRAI_VAULT',
+              classification: 'UNCLASSIFIED_BY_USER'
+            });
+            await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
+            const intakeSession = await sessionEngine.getSession(sender);
+            intakeSession.pendingDocumentIntake = {
+              vaultItemId: uploaded.item.itemId, fileName: uploaded.item.fileName,
+              contentType: uploaded.item.contentType
+            };
+            await sessionEngine.saveSession(sender, intakeSession);
+            messageText = [
+              'The user uploaded a private document and it has been stored in their encrypted, owner-scoped mrAI Vault.',
+              'Document reference: ' + uploaded.item.itemId,
+              'File name: ' + uploaded.item.fileName,
+              'No document content has been extracted or interpreted.',
+              'Ask what the user wants to do with this document and what type of document it is.',
+              'Do not share, submit, or send it anywhere without a separate explicit approval.'
+            ].join(' ');
+          } else {
           const stored = await saveJobResume(env, greenMessage.media, sender);
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
@@ -1506,7 +1612,7 @@ const worker = {
             'Readable text extracted: ' + (stored.extractedText ? 'yes' : 'no'),
             awaitingExistingCv ? 'A saved CV-upload journey is awaiting document confirmation.' : 'Ask the user to classify the document before importing or sharing any extracted details.'
           ].join(' ');
-
+          }
         }
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
