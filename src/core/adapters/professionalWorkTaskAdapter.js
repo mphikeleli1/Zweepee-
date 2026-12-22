@@ -1339,7 +1339,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           authorization.actionApproved !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
-      const stored = await professionalVaultStore.getMetadata(actorId, vaultItemId);
+      const stored = await professionalVaultStore.getMetadata(authorization.vaultOwnerId, vaultItemId);
       if (!stored?.item?.itemId) return fail('PROFESSIONAL_VAULT_ITEM_NOT_FOUND');
       const logicalId = documentId || ('vault-' + vaultItemId);
       const existing = (found.task.preparedActionRef.documentRecords || [])
@@ -1400,7 +1400,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       if (workProductId != null && (typeof workProductId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(workProductId))) {
         return fail('PROFESSIONAL_DOCUMENT_WORK_PRODUCT_ID_INVALID');
       }
-      const stored = await professionalVaultStore.put(actorId, {
+      const stored = await professionalVaultStore.put(authorization.vaultOwnerId, {
         fileName, contentType, category, bytes, description
       });
       if (!stored?.ok || !stored.item?.itemId) return fail(stored?.code || 'PROFESSIONAL_VAULT_UPLOAD_FAILED');
@@ -1455,7 +1455,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           authorization.pinVerified !== true || authorization.consentGranted !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
-      const items = await professionalVaultStore.list(actorId, limit);
+      const items = await professionalVaultStore.list(authorization.vaultOwnerId, limit);
       return { ok: true, items, ownerScoped: true, encryptedAtRest: true };
     },
 
@@ -1470,7 +1470,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           authorization.actionApproved !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
-      const result = await professionalVaultStore.get(actorId, itemId);
+      const result = await professionalVaultStore.get(authorization.vaultOwnerId, itemId);
       if (!result) return fail('PROFESSIONAL_VAULT_ITEM_NOT_FOUND');
       return { ok: true, item: result.item, bytes: result.bytes, ownerScoped: true, decryptedForAuthorizedRead: true };
     },
