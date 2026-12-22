@@ -197,14 +197,23 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId: job.jobId });
           if (!quoteResult.ok) return quoteResult;
           const currentQuote = quoteResult.quote;
+          const quoteStateText = currentQuote?.status === 'SUBMITTED'
+            ? ' A quote is awaiting your decision; the job is not booked.'
+            : currentQuote?.status === 'ACCEPTED'
+              ? ' You accepted the quote; the job is still not booked.'
+              : currentQuote?.status === 'DECLINED'
+                ? ' The quote was declined; no booking has been made.'
+                : response === 'ACCEPTED' ? ' The provider accepted the enquiry; no quote has been agreed and no booking has been made.'
+                  : response === 'DECLINED' ? ' The provider declined the enquiry; you can select another eligible provider.'
+                    : response === 'AWAITING_RESPONSE' ? ' The provider has not responded yet.'
+                      : ' No provider response has been recorded yet.';
           message = 'Job ' + job.jobId + ': ' + job.status + '. Provider response: ' + response + '.' +
             (currentQuote ? ' Quote ' + currentQuote.quoteId + ' (' + currentQuote.status + '):\\n' + currentQuote.quote.quoteDraft : '') +
-            (response === 'ACCEPTED' ? ' The provider accepted the enquiry; no quote has been agreed and no booking has been made.'
-              : response === 'DECLINED' ? ' The provider declined the enquiry; you can select another eligible provider.'
-                : response === 'AWAITING_RESPONSE' ? ' The provider has not responded yet.'
-                  : ' No provider response has been recorded yet.');
+            quoteStateText;
           preparedActionRef = { kind: 'TRADES_JOB_STATUS', jobId: job.jobId,
-            lifecycleStatus: job.status, providerResponseStatus: response, externalActionsPerformed: false };
+            lifecycleStatus: job.status, providerResponseStatus: response,
+            quoteId: currentQuote?.quoteId || null, quoteStatus: currentQuote?.status || 'NONE',
+            externalActionsPerformed: false };
           result = { ok: true, job };
         } else if (task.intent === 'TRADES_JOB_SELECT_PROVIDER') {
           const jobs = await jobStore.listOwned(actorId, { limit: 20 });
@@ -249,6 +258,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           preparedActionRef = { kind: 'TRADES_PROVIDER_INBOX', pendingCount: result.jobs.length,
             acceptedJobCount: accepted.jobs.length, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_APPROVE_QUOTE') {
+          if (found.task.status === 'PREPARED' &&
+              found.task.preparedActionRef?.kind === 'TRADES_JOB_QUOTE_DECISION') {
+            return { ok: true, outcome: 'TRADES_JOB_QUOTE_RESPONSE_ALREADY_RECORDED',
+              task: found.task, replay: true };
+          }
           const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
           const quoteId = readEntity(task, ['quote_id', 'quoteid']);
           const decisionValue = readEntity(task, ['decision', 'response', 'action']).toLowerCase();
