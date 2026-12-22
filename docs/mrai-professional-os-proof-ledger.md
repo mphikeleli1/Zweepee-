@@ -412,12 +412,12 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 
 | Requirement | Implementation path | Automated test | Execution / integration status |
 |---|---|---|---|
-| Persistent professional profiles | `src/core/profession/d1ProfessionalProfileStore.js` stores validated profile JSON in Core D1, keyed by owner and profile ID | Not added or run in this slice | Source implemented; migration 0091 is required and remains unapplied. |
+| Persistent professional profiles | `src/core/profession/d1ProfessionalProfileStore.js` stores validated profile JSON in Core D1, keyed by owner and profile ID | Not added or run in this slice | Source implemented; Core migration `migrations/core/0006_mrai_professional_profiles.sql` is required and remains unapplied. |
 | Multiple professions per person | Each profile is independently stored; one selected profile per owner is enforced by a partial unique index | Not added or run in this slice | Selection is separate from profile lifecycle status. |
 | Explicit profile selection | Store supports actor-scoped `setActiveProfile()` and `getActiveProfileId()`; existing profile service validates ownership and profile existence | Not added or run in this slice | Wired as the default Core runtime store; injected stores remain supported. |
 | Session context | Existing runtime resolver now always uses the profile service unless an explicit trusted resolver is injected | Not added or run in this slice | Runtime source wired; WhatsApp profile setup/selection journey and persistence not yet end-to-end verified. |
 
-**Status:** source implementation only. Migration 0091 not applied. No tests/builds run, no merge or deployment.
+**Status:** source implementation only. Core migration `migrations/core/0006_mrai_professional_profiles.sql` not applied. No tests/builds run, no merge or deployment.
 
 
 ### Profile availability boundary
@@ -527,7 +527,7 @@ The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `
 - Future reminders are persisted; disabled, revoked, completed, changed or no-longer-valid candidates are cancelled. Re-enabling creates new consent-versioned dedupe keys. Claims expire safely before send; once a send starts, an interrupted/uncertain result is never automatically retried.
 - Before delivery, the dispatcher re-reads the work record, verifies the same consent timestamp and candidate, resolves a verified WhatsApp recipient, acquires the sender Durable Object lock and checks ownership. It marks SENT only on provider-confirmed success.
 - Canonical phone actors can receive reminders only through a recent completed, identity-verified Green-API inbound event; linked actors use their verified actor-link recipient. No guessed phone destinations.
-- Requires Core D1 migration 0093, Worker D1 inbound identity data, `USER_PASSPORT_DO`, Core WhatsApp enabled and configured provider transport. Source only; no tests/builds, migration application or live delivery verification.
+- Requires Core D1 migration `migrations/core/0007_mrai_professional_reminder_outbox.sql`, Worker D1 inbound identity data, `USER_PASSPORT_DO`, Core WhatsApp enabled and configured provider transport. Source only; no tests/builds, migration application or live delivery verification.
 
 ## Core D1 migration separation
 
@@ -535,3 +535,8 @@ The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `
 - The Core task migration deliberately omits the Worker-side `ALTER TABLE whatsapp_inbound_events` statement; that belongs to the Worker D1 chain.
 - Added `docs/core-d1-setup-and-migrations.md` with the exact target split and prerequisites.
 - Current `wrangler.json` still has no `CORE_DB` binding or database ID. The binding cannot be fabricated. Core 2.0 remains unavailable until a separate Core D1 is provisioned, bound and migrated. No migrations were applied.
+
+
+### Migration target correction
+
+The earlier root-level `migrations/0091_mrai_professional_profiles.sql` and `migrations/0093_mrai_professional_reminder_outbox.sql` files were removed to prevent accidental application to Worker D1. Their canonical replacements are `migrations/core/0006_mrai_professional_profiles.sql` and `migrations/core/0007_mrai_professional_reminder_outbox.sql` for the separate Core D1 chain.
