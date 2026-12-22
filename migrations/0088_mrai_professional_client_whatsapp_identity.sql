@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS mrai_professional_client_whatsapp_links (
   actor_id TEXT NOT NULL,
   client_ref TEXT NOT NULL,
   engagement_id TEXT NOT NULL,
+  work_task_id TEXT NOT NULL,
   phone_hash TEXT NOT NULL,
   consent_version TEXT NOT NULL,
   consented_at INTEGER NOT NULL,
