@@ -69,7 +69,6 @@ export function createTradesNotificationQueue({ actorLinkStore, responseOutbox }
     async queueForTaskResult({ actorId, task, result, now = Date.now() } = {}) {
       if (typeof actorId !== 'string' || !actorId.trim() ||
           !task || typeof task.taskId !== 'string' || !task.taskId ||
-          typeof task.executionId !== 'string' || !task.executionId ||
           !Number.isSafeInteger(now) || now < 0) return fail('TRADES_NOTIFICATION_CONTEXT_INVALID');
       if (!NOTIFIABLE.has(task.intent)) return { ok: true, queued: false, reason: 'EVENT_NOT_NOTIFIABLE' };
       const job = result?.result?.job || result?.job || null;
@@ -99,7 +98,8 @@ export function createTradesNotificationQueue({ actorLinkStore, responseOutbox }
         provider: 'GREEN_API',
         inboundEventId: 'trades-event-' + suffix,
         taskId: 'trades-notify-' + suffix,
-        executionId: 'trades-notify-exec-' + suffix,
+        executionId: typeof task.executionId === 'string' && task.executionId
+          ? task.executionId : 'trades-notify-exec-' + suffix,
         recipient: identity.address.replace('@c.us', ''),
         responseText: notificationText(task.intent, result, jobId)
       }, now);
