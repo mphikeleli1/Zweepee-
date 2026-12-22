@@ -327,5 +327,5 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
       return { ok: true, providers: providers.slice(0, limit).map(({ _locationSpecificity, ...provider }) => provider) };
     }
   });
-}import { normaliseLocality, locationComponents } from '../location/localityMatching.js';
+}
 
