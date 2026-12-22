@@ -25,9 +25,11 @@ import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null } = {}) {
-  const rawDb = env?.DB;
+  // Core-owned journey/task/approval state must use a separately provisioned
+  // D1 binding. Never fall back to the Worker's production DB binding.
+  const rawDb = env?.CORE_DB;
   if (!rawDb || typeof rawDb.prepare !== 'function' || typeof rawDb.batch !== 'function') {
-    throw new TypeError('Core 2.0 requires the isolated D1 database binding');
+    throw new TypeError('Core 2.0 requires a separately provisioned CORE_DB D1 binding; env.DB is not an acceptable fallback');
   }
   if (!env?.AI || typeof env.AI.run !== 'function') {
     throw new TypeError('Core 2.0 requires the configured Workers AI binding');
