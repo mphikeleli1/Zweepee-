@@ -6,6 +6,7 @@
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const cleanText = (v, max = 2000) => typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
 const list = (v, max = 50) => Array.isArray(v) ? v.filter(isRecord).slice(-max) : [];
+import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchKnowledge.js';
 
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
   'projects', 'actions', 'decisions', 'meetings', 'knowledge',
@@ -78,6 +79,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     professionalReviews: list(record.professionalReviews, 30),
     toolRuns: list(record.toolRuns, 30),
     knowledge: list(record.knowledge, 30),
+    researchKnowledge: buildProfessionalResearchKnowledgeBrief(record, '', { limit: 20 }),
     practiceOperations: list(record.practiceOperations, 30),
     latestQualityReview: latestReview,
     risks: list(work.riskRegister, 20),
