@@ -255,6 +255,37 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
     },
 
     async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
+      if (!actorId || !journeyId) return fail('EMPLOYMENT_RECONCILIATION_IDENTITY_REQUIRED');
+      const current = await getJourney(journeyStore, actorId, journeyId);
+      if (!current.ok) return current;
+      if (current.journey.capability !== 'employment.candidate' ||
+          current.journey.data?.adapter !== 'employment.job_seeker_onboarding') {
+        return fail('EMPLOYMENT_RECONCILIATION_JOURNEY_NOT_OWNED');
+      }
+      if (current.journey.status === 'ACTIVE') {
+        const task = await getTask(taskStore, actorId, current.journey.taskId);
+        if (!task.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
+        const question = current.journey.currentQuestion;
+        if (!question) return fail('EMPLOYMENT_ACTIVE_JOURNEY_QUESTION_MISSING', { retrySafe: true });
+        if (task.task.status === 'WAITING_FOR_USER_INPUT' &&
+            task.task.pendingQuestion?.questionId === question.questionId &&
+            task.task.pendingQuestion?.text === question.text) {
+          return { ok: true, outcome: 'EMPLOYMENT_TASK_STATE_ALREADY_SYNCED', task: task.task, replay: true };
+        }
+        if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(task.task.status)) {
+          return fail('EMPLOYMENT_TASK_STATE_SYNC_CONFLICT', { retrySafe: false });
+        }
+        const updated = await transitionTask(taskStore, {
+          actorId, taskId: current.journey.taskId, expectedVersion: task.task.version,
+          nextStatus: 'WAITING_FOR_USER_INPUT', patch: { pendingQuestion: question }
+        }, now);
+        return updated.ok
+          ? { ok: true, outcome: 'EMPLOYMENT_TASK_STATE_RECONCILED', task: updated.task }
+          : fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: updated.code, retrySafe: true });
+      }
+      if (current.journey.status !== 'COMPLETED') {
+        return fail('EMPLOYMENT_RECONCILIATION_STATUS_UNSUPPORTED', { retrySafe: false });
+      }
       const reconciled = await reconcileEmploymentCandidateProfileSave({
         journeyStore, actorId, journeyId, db, now
       });
