@@ -3015,16 +3015,21 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       if (existing) return existing.revokedAt
         ? fail('PROFESSIONAL_CLIENT_DOCUMENT_SHARE_PREVIOUSLY_REVOKED')
         : {ok:true,outcome:'PROFESSIONAL_CLIENT_DOCUMENT_ALREADY_SHARED',entry:existing,replay:true};
-      const authorization = await authorizeProfessionalVaultAccess({
-        actorId,action:'LINK',taskId,itemId:vaultItemId,
-        purpose:'SHARE_CLIENT_DOCUMENT_WITH_CLIENT'
-      });
+      let authorization;
+      try {
+        authorization = await authorizeProfessionalVaultAccess({
+          actorId,action:'LINK',taskId,itemId:vaultItemId,
+          purpose:'SHARE_CLIENT_DOCUMENT_WITH_CLIENT'
+        });
+      } catch (_) { return fail('PROFESSIONAL_VAULT_ACCESS_CHECK_UNAVAILABLE', {retrySafe:true}); }
       if (!authorization?.ok || authorization.actorId!==actorId ||
           authorization.pinVerified!==true || authorization.consentGranted!==true ||
-          authorization.actionApproved!==true) {
+          authorization.actionApproved!==true || !/^[0-9]{7,15}$/.test(authorization.vaultOwnerId || '')) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
-      const stored = await professionalVaultStore.getMetadata(authorization.vaultOwnerId,vaultItemId);
+      let stored;
+      try { stored = await professionalVaultStore.getMetadata(authorization.vaultOwnerId,vaultItemId); }
+      catch (_) { return fail('PROFESSIONAL_VAULT_METADATA_UNAVAILABLE', {retrySafe:true}); }
       if (!stored?.item?.itemId) return fail('PROFESSIONAL_VAULT_ITEM_NOT_FOUND');
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',
         new TextEncoder().encode([actorId,taskId,clientRef,engagementId,vaultItemId].join(':'))));
