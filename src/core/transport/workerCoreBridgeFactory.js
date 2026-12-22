@@ -368,9 +368,42 @@ export function createWorkerCoreBridge({
         actorId: identity.actorId, taskId, clientRef, engagementId
       });
       if (!workspace?.ok) return workspace;
-      return professionalClientRoomAccessStore.issue({
+      if (previewOnly || typeof sendResponseMessage !== 'function') {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_DELIVERY_UNAVAILABLE' };
+      }
+      let base;
+      try {
+        base = new URL(env.MRAI_PUBLIC_BASE_URL);
+        if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) {
+          throw new Error('INVALID_PUBLIC_BASE_URL');
+        }
+      } catch (_) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_PUBLIC_URL_NOT_CONFIGURED' };
+      }
+      const recipient = await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
+        actorId: identity.actorId, clientRef, engagementId, memberId
+      });
+      if (!recipient?.ok) return recipient;
+      const issued = await professionalClientRoomAccessStore.issue({
         actorId: identity.actorId, workTaskId: taskId, clientRef, engagementId, memberId, ttlMs
       });
+      if (!issued?.ok) return issued;
+      const roomUrl = new URL('/client-room', base.origin);
+      roomUrl.hash = issued.token;
+      try {
+        await assertWriteOwnership();
+        await sendResponseMessage(recipient.phone, {
+          text: `Your secure mrAI engagement room is ready: ${roomUrl.toString()}\\n\\nThis private link is single-use and expires at ${new Date(issued.expiresAt).toISOString()}. Only information explicitly shared with your engagement is visible.`
+        });
+        return { ok:true,outcome:'PROFESSIONAL_CLIENT_ROOM_INVITATION_DELIVERED',
+          clientRef,engagementId,memberId,expiresAt:issued.expiresAt,
+          access:'READ_ONLY_SHARED_ROOM',deliveryStatus:'SENT' };
+      } catch (_) {
+        await professionalClientRoomAccessStore.revokeGrant({
+          actorId:identity.actorId,clientRef,engagementId,memberId,token:issued.token
+        });
+        return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_DELIVERY_FAILED',retrySafe:true };
+      }
     },
     async revokeProfessionalClientTeamMember({ taskId, clientRef, engagementId, memberId, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
       const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
