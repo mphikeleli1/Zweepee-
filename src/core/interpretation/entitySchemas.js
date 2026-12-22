@@ -16,6 +16,8 @@ export const ENTITY_SCHEMAS = Object.freeze({
   TRADES_QUOTE: ['trade', 'business', 'business_name', 'vat', 'customer', 'service', 'job', 'location', 'items', 'validity', 'notes'],
   TRADES_JOB_PROPOSE_VARIATION: ['job_id', 'scope_change', 'reason', 'price_delta', 'time_impact_days'],
   TRADES_JOB_REVIEW_VARIATION: ['job_id', 'variation_id', 'decision'],
+  TRADES_JOB_RECORD_PROCUREMENT: ['job_id', 'procurement_type', 'title', 'item', 'material', 'description', 'materials', 'supplier', 'amount', 'price', 'currency', 'quantity', 'unit', 'capacity_unit', 'scope_reference', 'variation_id', 'status', 'notes', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
+  TRADES_JOB_PROCUREMENT_STATUS: ['job_id', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
   TRADES_PROVIDER_REGISTER: ['business', 'business_name', 'trade', 'specialisation', 'specialization', 'service_area', 'areas_served', 'location', 'experience', 'qualification', 'registration', 'licence', 'license', 'insurance', 'public_listing_consent', 'consent'],
   LEGAL_HELP: ['destination', 'matter', 'location'],
   HEALTH_REFERRAL: ['destination', 'specialty', 'location', 'urgency'],
