@@ -648,14 +648,15 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         actorId, taskId, expectedVersion,
         update: (record) => {
           if (!record.lifecycle) throw new Error('PROFESSIONAL_WORK_LIFECYCLE_UNAVAILABLE');
+          const previousStatus = record.lifecycle.stages.find((stage) => stage.id === stageId)?.status || null;
           const transition = transitionProfessionalWorkStage(record.lifecycle, stageId, nextStatus, evidence);
           if (!transition.ok) throw new Error(transition.code);
           record.lifecycle = transition.lifecycle;
           if (!Array.isArray(record.lifecycleHistory)) record.lifecycleHistory = [];
           if (record.lifecycleHistory.length >= 300) throw new Error('PROFESSIONAL_LIFECYCLE_HISTORY_LIMIT_REACHED');
           record.lifecycleHistory.push({
-            stageId, previousStatus: record.lifecycle.stages.find((stage) => stage.id === stageId)?.transitionEvidence?.previousStatus || null,
-            nextStatus, evidence: { ...evidence }, recordedAt: now, recordedBy: actorId
+            stageId, previousStatus, nextStatus, evidence: { ...evidence },
+            recordedAt: now, recordedBy: actorId
           });
           record.updatedAt = now;
           record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
