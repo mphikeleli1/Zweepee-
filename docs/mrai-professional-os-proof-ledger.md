@@ -34,3 +34,38 @@ This ledger distinguishes source implementation from verified runtime behaviour.
 ## Overall status
 
 **IN PROGRESS — NOT PRODUCTION VERIFIED.** No tests, builds, migrations or deployments were run as part of this implementation slice.
+
+## Implementation slice: consented reminders and voice transcript continuity
+
+| Requirement | Implementation path | Automated test | Execution / integration status |
+|---|---|---|---|
+| Explicit reminder opt-in and revocation | `professionalReminderPolicy.js` → actor-scoped prepared work record update in `professionalWorkTaskAdapter.js` → `runtime.js` public APIs | `tests/professional-reminder-policy.test.js` | Tests authored; not run. API source wired; no natural-language action yet. |
+| Reminder candidates for assigned actions and engagement milestones | `planProfessionalWorkReminders()`; dashboard exposes the candidate plan | Reminder policy tests | Candidate planning only. No scheduled outbox, cron delivery or WhatsApp send is claimed. |
+| Voice transcript provenance through Core | Worker transcribes Green-API audio before the shared AI gate; marks `VOICE_TRANSCRIPT`; transport envelope validates and preserves modality; inbound coordinator supplies modality to professional context | `tests/core-v2-inbound-envelope.test.js`, `tests/whatsapp-core-bridge.test.js` | Tests authored; not run. Source path inspected; live WhatsApp/Core operation not verified. |
+| Voice transcript interpretation safety | Interpreter prompt distinguishes voice transcripts and asks for confirmation when critical names, amounts, dates or work targets are uncertain | Existing interpreter test suite not extended in this slice | Not run. |
+
+### Reminder boundaries
+
+- Enabling reminders requires `consentConfirmed: true` from the caller and stores the consent timestamp, actor, channel, timezone and lead-time settings.
+- Revocation disables future planning.
+- The planner only uses explicitly recorded open actions and unresolved dated engagement milestones, excluding actions owned by another actor.
+- These are reminder candidates, not scheduled deliveries. A trusted scheduler, durable outbox, recipient resolution, WhatsApp delivery and provider receipt reconciliation remain outstanding.
+- The existing project reminder tables are project-scoped and were not falsely reused as a professional-work reminder delivery backend.
+
+### Voice boundaries
+
+- Existing Green-API voice transcription uses the configured Workers AI Whisper model and a bounded, allow-listed media download.
+- The transcribed words are interpreted by the same shared AI front door as typed messages; the Core bridge now preserves that the source was a voice transcript.
+- No raw audio bytes, provider credentials or media URLs are copied into the Core input-modality field.
+- This slice does not add Meta Cloud API audio download support or claim that a voice recording is automatically attached to a client/project. The interpreter receives the transcript and professional context, and must resolve the work target safely.
+
+### Outstanding proof and next wiring
+
+1. Run the new reminder and voice transport tests when testing is authorised.
+2. Add Core inbound tests proving voice transcript modality reaches professional interpretation context without creating a second interpretation.
+3. Add a natural-language reminder preference action, including explicit opt-in and revocation confirmations.
+4. Add a durable professional reminder outbox and scheduled dispatcher with actor-to-WhatsApp recipient resolution, idempotency, sender fencing and delivery receipts.
+5. Add end-to-end tests for voice notes being attached to the correct client/project only after unambiguous targeting or clarification.
+6. Add Meta Cloud API voice download only after secure media-token handling and host/redirect constraints are implemented.
+
+**Status: IN PROGRESS — NOT PRODUCTION VERIFIED.** No tests, builds, migrations or deployments were run for this slice.
