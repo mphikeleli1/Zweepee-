@@ -133,6 +133,7 @@ function safeProfessionalWorkContext(value) {
     taskContextReadiness: safe.taskContextReadiness || null,
     professionalOperatingPromise: safe.professionalOperatingPromise || null,
     operatingBrief: safe.operatingBrief || null,
+    operatingDashboard: safe.operatingDashboard || null,
     workProducts: Array.isArray(safe.workProducts) ? safe.workProducts.slice(-5) : [],
     naturalLanguageContract: safe.naturalLanguageContract || null,
     contextTruncated: true
