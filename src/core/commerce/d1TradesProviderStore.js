@@ -1,0 +1,103 @@
+/**
+ * Private, actor-owned tradesperson registration with consent-gated discovery.
+ * Self-registration is never verification. Public search returns only records
+ * independently marked VERIFIED and explicitly opted into public listing.
+ */
+const fail = (code) => ({ ok: false, code });
+const validOwner = (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 128;
+const clean = (v, max) => typeof v === 'string' ? v.trim().replace(/\\s+/g, ' ').slice(0, max) : '';
+const list = (v, maxItems, maxLength) => Array.isArray(v) && v.length > 0 &&
+  v.length <= maxItems && v.every((x) => clean(x, maxLength).length > 0);
+
+export function createD1TradesProviderStore(db, { now = () => Date.now() } = {}) {
+  if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
+    throw new TypeError('Core D1 trades provider store is required');
+  }
+  return Object.freeze({
+    async register(actorId, input) {
+      if (!validOwner(actorId) || !input || typeof input !== 'object' ||
+          !clean(input.businessName, 160) || !clean(input.trade, 120) ||
+          !list(input.specialisations, 20, 120) || !list(input.serviceAreas, 30, 120) ||
+          !clean(input.experience, 500) || !list(input.credentialClaims, 20, 200) ||
+          input.publicListingConsent !== true) return fail('TRADES_PROVIDER_REGISTRATION_INVALID');
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
+      const values = [
+        actorId, clean(input.businessName, 160), clean(input.trade, 120),
+        JSON.stringify(input.specialisations.map((v) => clean(v, 120))),
+        JSON.stringify(input.serviceAreas.map((v) => clean(v, 120))),
+        JSON.stringify({ description: clean(input.experience, 500) }),
+        JSON.stringify(input.credentialClaims.map((v) => clean(v, 200))),
+        'WHATSAPP_ACCOUNT', 1, 'PENDING_REVIEW', '[]', 'NOT_DECLARED', timestamp, timestamp
+      ];
+      try {
+        await db.prepare(`
+          INSERT INTO core_trades_providers
+          (actor_id,business_name,trade,specialisations_json,service_areas_json,experience_json,
+           credential_claims_json,contact_method,public_listing_consent,verification_status,
+           verification_evidence_json,availability_status,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(actor_id) DO UPDATE SET
+            business_name=excluded.business_name, trade=excluded.trade,
+            specialisations_json=excluded.specialisations_json, service_areas_json=excluded.service_areas_json,
+            experience_json=excluded.experience_json, credential_claims_json=excluded.credential_claims_json,
+            public_listing_consent=excluded.public_listing_consent,
+            verification_status='PENDING_REVIEW', verification_evidence_json='[]',
+            availability_status='NOT_DECLARED', profile_version=core_trades_providers.profile_version+1,
+            updated_at=excluded.updated_at
+        `).bind(...values).run();
+        return { ok: true, outcome: 'TRADES_PROVIDER_REGISTERED_PENDING_VERIFICATION',
+          verificationStatus: 'PENDING_REVIEW', publicListingConsent: true,
+          message: 'Your provider profile is saved privately and awaiting verification. It is not yet visible to customers.' };
+      } catch (_) {
+        return fail('TRADES_PROVIDER_REGISTRATION_PERSISTENCE_FAILED');
+      }
+    },
+    async getOwned(actorId) {
+      if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
+      const row = await db.prepare(`SELECT * FROM core_trades_providers WHERE actor_id=? LIMIT 1`).bind(actorId).first();
+      if (!row) return { ok: true, provider: null };
+      try {
+        return { ok: true, provider: {
+          actorId: row.actor_id, businessName: row.business_name, trade: row.trade,
+          specialisations: JSON.parse(row.specialisations_json), serviceAreas: JSON.parse(row.service_areas_json),
+          experience: JSON.parse(row.experience_json), credentialClaims: JSON.parse(row.credential_claims_json),
+          publicListingConsent: row.public_listing_consent === 1, verificationStatus: row.verification_status,
+          availabilityStatus: row.availability_status, profileVersion: row.profile_version
+        }};
+      } catch (_) { return fail('TRADES_PROVIDER_RECORD_INVALID'); }
+    },
+    async listVerified({ trade, location, limit = 10 } = {}) {
+      const wantedTrade = clean(trade, 120).toLocaleLowerCase();
+      const wantedLocation = clean(location, 120).toLocaleLowerCase();
+      if (!wantedTrade || !wantedLocation || !Number.isInteger(limit) || limit < 1 || limit > 25) {
+        return fail('TRADES_PROVIDER_SEARCH_INVALID');
+      }
+      const result = await db.prepare(`
+        SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
+          experience_json,availability_status,profile_version
+        FROM core_trades_providers
+        WHERE verification_status='VERIFIED' AND public_listing_consent=1
+          AND availability_status IN ('AVAILABLE','LIMITED')
+          AND lower(trade)=?
+        ORDER BY business_name COLLATE NOCASE ASC LIMIT ?
+      `).bind(wantedTrade, limit).all();
+      const rows = Array.isArray(result?.results) ? result.results : [];
+      const providers = [];
+      for (const row of rows) {
+        try {
+          const areas = JSON.parse(row.service_areas_json);
+          if (!Array.isArray(areas) || !areas.some((area) =>
+            clean(area, 120).toLocaleLowerCase() === wantedLocation)) continue;
+          providers.push({
+            providerId: row.actor_id, businessName: row.business_name, trade: row.trade,
+            specialisations: JSON.parse(row.specialisations_json), serviceAreas: areas,
+            experience: JSON.parse(row.experience_json), availabilityStatus: row.availability_status,
+            profileVersion: row.profile_version
+          });
+        } catch (_) { /* Invalid provider records are excluded from discovery. */ }
+      }
+      return { ok: true, providers };
+    }
+  });
+}
