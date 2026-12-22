@@ -530,6 +530,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: 'NOT_BOOKED'
       };
     },
+    getUniversalMerchantCourierPerformance(input = {}) {
+      return universalMerchantOrders.getCourierProviderPerformance(input);
+    },
     reconcileUniversalMerchantDelivery(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantCourier.reconcileDeliveryStatus(input);
