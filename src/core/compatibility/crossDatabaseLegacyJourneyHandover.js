@@ -219,7 +219,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
         guard(workerDb),
         workerDb.prepare(`UPDATE whatsapp_inbound_events
           SET core_actor_id=?,core_message_hash=?,core_updated_at=?
-          WHERE provider=? AND message_id=? AND status IN ('PROCESSING','RECOVERY_REQUIRED')
+          WHERE provider=? AND message_id=? AND status='PROCESSING'
             AND processing_token=? AND identity_verified=1 AND actor_id IN (?,?,?)
             AND (core_actor_id IS NULL OR core_actor_id=?)
             AND (core_message_hash IS NULL OR core_message_hash=?)
