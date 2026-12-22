@@ -135,6 +135,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   async function recoverInboundEvent({
     actorId, provider, eventId, messageHash, previousResult, now = Date.now()
   } = {}) {
+    if (previewOnly) {
+      return { ok: false, code: 'CORE_PREVIEW_RECOVERY_DISABLED', retrySafe: true };
+    }
     if (previousResult == null) {
       const inboundEventKey = provider + ':' + eventId;
       if (typeof taskStore.listByInboundEvent === 'function') {
