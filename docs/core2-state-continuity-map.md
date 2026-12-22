@@ -164,3 +164,6 @@ Protocol phases:
 4. `recover`: retry Core commit idempotently and finalize from the durable receipt after interruption.
 
 This is staged code, not a live integration. The old same-database handover store must not be used with separate DB bindings. Neither new migration has been applied; the coordinator is not wired into Worker routing; no background recovery runner, failure-injection tests, migration validation or runtime tests have been completed. Do not enable live handover until those checks pass and the exact migration schemas are reconciled.
+
+
+Contract tests have been added in `tests/cross-database-legacy-handover.test.js` for mandatory database/fence dependencies, stale-fence rejection, invalid-proof rejection before writes, and missing-intent recovery. These tests have not been executed. The coordinator also rejects Core journey records containing any legacy checkpoint field identified by the continuity plan; domain-owned legacy values are not copied into Core.
