@@ -161,7 +161,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -170,6 +170,58 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
+      if (task.intent === 'TRADES_PROVIDER_STATUS') {
+        if (!providerStore || typeof providerStore.getVerificationProgress !== 'function') {
+          return fail('TRADES_PROVIDER_STATUS_NOT_CONFIGURED');
+        }
+        const result = await providerStore.getVerificationProgress(actorId);
+        if (!result.ok) return result;
+        if (!result.provider) {
+          return {
+            ok: true, outcome: 'TRADES_PROVIDER_PROFILE_NOT_FOUND',
+            message: 'I cannot find a tradesperson profile registered to this WhatsApp account. If you registered using another account, use that same account to check its status.'
+          };
+        }
+        const provider = result.provider;
+        const verificationText = {
+          AWAITING_INDEPENDENT_REVIEW: 'Awaiting independent verification review',
+          MORE_EVIDENCE_REQUIRED: 'The reviewer has requested more evidence',
+          VERIFIED_CURRENT: 'Independently verified and current',
+          REVERIFICATION_REQUIRED: 'Verification has expired and must be renewed',
+          NOT_APPROVED: 'The application was not approved',
+          STATUS_REQUIRES_SUPPORT: 'The status needs support review'
+        }[provider.verificationStatus] || 'Status unavailable';
+        const listingText = {
+          CONSENT_NOT_ACTIVE: 'Public listing consent is not active',
+          ELIGIBLE_FOR_PUBLIC_SEARCH: 'Eligible for public search, subject to matching the customer\'s trade and service area',
+          NOT_CURRENTLY_DISCOVERABLE: 'Not currently visible in customer search'
+        }[provider.publicListingStatus] || 'Public listing status unavailable';
+        const availabilityText = {
+          AVAILABLE: 'Available',
+          LIMITED: 'Limited availability',
+          UNAVAILABLE: 'Unavailable',
+          NOT_DECLARED: 'Not declared'
+        }[provider.availabilityStatus] || 'Not declared';
+        const dateText = (value) => Number.isFinite(value)
+          ? new Date(value).toISOString().slice(0, 10) : null;
+        const expiry = dateText(provider.verificationValidUntil);
+        const lastReview = dateText(provider.lastReviewedAt);
+        const lines = [
+          'Your tradesperson profile: ' + provider.businessName,
+          'Trade: ' + provider.trade,
+          'Verification: ' + verificationText + '.',
+          expiry ? 'Verification valid until: ' + expiry + '.' : null,
+          lastReview ? 'Last review decision recorded: ' + lastReview + '.' : null,
+          'Public listing: ' + listingText + '.',
+          'Your declared availability: ' + availabilityText + '.',
+          'mrAI records the status supplied by its verification workflow; it does not itself certify trade qualifications.'
+        ].filter(Boolean);
+        return {
+          ok: true, outcome: 'TRADES_PROVIDER_STATUS_RETURNED',
+          providerStatus: provider,
+          message: lines.join('\n')
+        };
+      }
       if (found.task.status === 'PREPARED') {
         return { ok: true, outcome: task.intent === 'TRADES_QUOTE'
           ? 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED' : 'TRADES_REQUEST_ALREADY_PREPARED',
