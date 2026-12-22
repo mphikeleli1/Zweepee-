@@ -1000,15 +1000,29 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         entry: { knowledgeId, title: title.trim(), content: content.trim(), tags, sourceReferences }, now });
     },
 
-    async addResearchSource({ actorId, taskId, expectedVersion, sourceId, title, publisher = null, url = null, publishedAt = null, accessedAt = Date.now(), sourceType = 'UNSPECIFIED', notes = null, now = Date.now() } = {}) {
+    async addResearchSource({ actorId, taskId, expectedVersion, sourceId, title, publisher = null, url = null,
+      publishedAt = null, accessedAt = Date.now(), sourceType = 'UNSPECIFIED', notes = null,
+      jurisdiction = null, topic = null, effectiveFrom = null, effectiveTo = null,
+      sourceStatus = 'STATUS_UNKNOWN', now = Date.now() } = {}) {
+      const validDate = (value) => value == null || (typeof value === 'string' &&
+        /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
       if (typeof sourceId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(sourceId) ||
           typeof title !== 'string' || !title.trim() || title.length > 300 ||
-          (url != null && (typeof url !== 'string' || url.length > 2000 || !/^https?:\/\//i.test(url))) ||
+          (publisher != null && (typeof publisher !== 'string' || publisher.length > 180)) ||
+          (url != null && (typeof url !== 'string' || url.length > 2000 || !/^https?:\\/\\//i.test(url))) ||
           !Number.isFinite(accessedAt) ||
           (publishedAt != null && !Number.isFinite(publishedAt)) ||
-          typeof sourceType !== 'string' || sourceType.length > 80) return fail('PROFESSIONAL_SOURCE_INVALID');
+          typeof sourceType !== 'string' || sourceType.length > 80 ||
+          (jurisdiction != null && (typeof jurisdiction !== 'string' || jurisdiction.length > 120)) ||
+          (topic != null && (typeof topic !== 'string' || topic.length > 240)) ||
+          !validDate(effectiveFrom) || !validDate(effectiveTo) ||
+          (effectiveFrom && effectiveTo && Date.parse(effectiveFrom) > Date.parse(effectiveTo)) ||
+          !['STATUS_UNKNOWN', 'CURRENT_CONFIRMED_BY_USER', 'SUPERSEDED', 'WITHDRAWN'].includes(sourceStatus)) {
+        return fail('PROFESSIONAL_SOURCE_INVALID');
+      }
       return appendRegister({ actorId, taskId, expectedVersion, register: 'researchSources',
         entry: { sourceId, title: title.trim(), publisher, url, publishedAt, accessedAt, sourceType,
+          jurisdiction, topic, effectiveFrom, effectiveTo, sourceStatus,
           verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED', notes }, now });
     },
 
