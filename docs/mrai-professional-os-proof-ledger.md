@@ -528,3 +528,10 @@ The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `
 - Before delivery, the dispatcher re-reads the work record, verifies the same consent timestamp and candidate, resolves a verified WhatsApp recipient, acquires the sender Durable Object lock and checks ownership. It marks SENT only on provider-confirmed success.
 - Canonical phone actors can receive reminders only through a recent completed, identity-verified Green-API inbound event; linked actors use their verified actor-link recipient. No guessed phone destinations.
 - Requires Core D1 migration 0093, Worker D1 inbound identity data, `USER_PASSPORT_DO`, Core WhatsApp enabled and configured provider transport. Source only; no tests/builds, migration application or live delivery verification.
+
+## Core D1 migration separation
+
+- Added `migrations/core/0001`–`0007` as a separate Core D1 migration chain for journeys, approvals, tasks, inbound events, profile persistence and reminder outbox.
+- The Core task migration deliberately omits the Worker-side `ALTER TABLE whatsapp_inbound_events` statement; that belongs to the Worker D1 chain.
+- Added `docs/core-d1-setup-and-migrations.md` with the exact target split and prerequisites.
+- Current `wrangler.json` still has no `CORE_DB` binding or database ID. The binding cannot be fabricated. Core 2.0 remains unavailable until a separate Core D1 is provisioned, bound and migrated. No migrations were applied.
