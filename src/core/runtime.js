@@ -232,7 +232,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const professionalWork = createProfessionalWorkTaskAdapter({
     taskStore, nativeTools: professionalNativeTools, professionalToolRegistry, searchProfessionalResearch,
     professionalVaultStore: vaultStore, authorizeProfessionalVaultAccess: vaultAccessAuthorizer,
-    professionalClientIntakeTokenStore, professionalClientWhatsAppIdentityStore
+    professionalClientIntakeTokenStore, professionalClientWhatsAppIdentityStore, professionalProfiles
   });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
