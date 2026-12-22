@@ -32,8 +32,9 @@ import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonA
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createUniversalMerchantOrderStore } from './commerce/universalMerchantOrderStore.js';
 import { createUniversalMerchantOrderApprovalAdapter } from './transport/universalMerchantOrderApprovalAdapter.js';
+import { createUniversalMerchantPaymentCoordinator } from './commerce/universalMerchantPaymentCoordinator.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -69,6 +70,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const approvalStore = createD1ApprovalStore(db);
   const responseOutbox = createD1ResponseOutbox(db);
   const universalMerchantOrders = createUniversalMerchantOrderStore(db);
+  const universalMerchantPayments = createUniversalMerchantPaymentCoordinator({
+    orderStore: universalMerchantOrders, paymentAdapter: merchantPaymentAdapter, assertWriteOwnership
+  });
   const merchantOrderApprovalAdapter = createUniversalMerchantOrderApprovalAdapter({
     approvalStore, orderStore: universalMerchantOrders, assertWriteOwnership
   });
@@ -517,6 +521,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         approvalExpiresAt: expiresAt, paymentStatus: 'NOT_STARTED',
         merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: 'NOT_BOOKED'
       };
+    },
+    startUniversalMerchantPayment(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantPayments.startOrRecover(input);
     },
     async getUniversalMerchantOrderApprovalPrompt({ actorId, orderId } = {}) {
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
