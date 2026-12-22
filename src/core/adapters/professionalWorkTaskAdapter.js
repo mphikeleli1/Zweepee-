@@ -407,6 +407,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         outcome: workRecord.state === 'DISCOVERY_REQUIRED'
           ? 'PROFESSIONAL_WORK_DISCOVERY_REQUIRED'
           : 'PROFESSIONAL_WORK_PLAN_PREPARED',
+        ...(workRecord.state === 'DISCOVERY_REQUIRED'
+          ? { message: compiled.discovery?.questions?.[0] || 'What work are you trying to complete, in your own words?' }
+          : { message: 'I have opened your professional workstream and prepared its work plan. What would you like to tackle first?' }),
         task: saved.task,
         workRecord
       };
