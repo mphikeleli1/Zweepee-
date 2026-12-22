@@ -481,7 +481,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const member = matchingAssignments[0];
             const scheduledShifts = (work.task.preparedActionRef.resources || []).filter((item) =>
               item.resourceId && String(item.resourceId).startsWith('trades-shift-') &&
-              String(item.notes || '').includes('assignmentId=' + member.resourceId));
+              String(item.name || '').trim().toLocaleLowerCase() === String(member.name || '').trim().toLocaleLowerCase());
             const overlap = scheduledShifts.some((item) => {
               const parts = String(item.period || '').split('/');
               const priorStart = Date.parse(parts[0]), priorEnd = Date.parse(parts[1]);
