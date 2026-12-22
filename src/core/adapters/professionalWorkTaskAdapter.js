@@ -2268,7 +2268,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
     async recordBilling({ actorId, taskId, expectedVersion, recordId, billingType,
       title, clientReference = null, engagementId = null, invoiceReference = null,
       amount, taxAmount = null, currency = null, dueDate = null,
-      paymentReference = null, notes = null, sourceActivityIds = [], now = Date.now() } = {}) {
+      paymentReference = null, relatedReference = null, notes = null, sourceActivityIds = [], now = Date.now() } = {}) {
       const types = ['INVOICE_DRAFT', 'EXPENSE_RECORD', 'PAYMENT_RECEIPT',
         'CREDIT_NOTE_DRAFT', 'STATEMENT_NOTE'];
       const money = (value) => value == null || value === '' ? null :
@@ -2278,7 +2278,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       if (typeof recordId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(recordId) ||
           !types.includes(billingType) || typeof title !== 'string' || !title.trim() || title.length > 240 ||
           !validText(clientReference, 100) || !validText(engagementId, 100) ||
-          !validText(invoiceReference, 100) || !validText(paymentReference, 180) ||
+          !validText(invoiceReference, 100) || !validText(paymentReference, 180) || !validText(relatedReference, 180) ||
           !validText(notes, 2000) || !Array.isArray(sourceActivityIds) || sourceActivityIds.length > 100 ||
           !sourceActivityIds.every((id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id)) ||
           !Number.isFinite(value) || value < 0 ||
@@ -2305,6 +2305,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           clientReference: clientReference?.trim() || null,
           engagementId: engagementId?.trim() || null,
           invoiceReference: invoiceReference?.trim() || null,
+          relatedReference: relatedReference?.trim() || null,
           amount: value, taxAmount: tax, currency: currency.toUpperCase(),
           dueDate: dueDate || null, paymentReference: paymentReference?.trim() || null,
           notes: notes?.trim() || null, sourceActivityIds:[...new Set(sourceActivityIds)], status: defaults[billingType],
