@@ -135,3 +135,46 @@ test('Worker Core bridge refuses a phone identity that differs from the sender l
     }
   }), /authenticated normalized sender phone number/);
 });
+
+
+test('front-door handoff rejects missing or mismatched interpretation before touching Core', async () => {
+  let databaseReads = 0;
+  const trackedDb = {
+    prepare() {
+      databaseReads += 1;
+      return { bind() { return { async first() { return null; } }; } };
+    },
+    async batch() { return []; }
+  };
+  const bridge = createWorkerCoreBridge({
+    env: { DB: trackedDb, CORE_DB: db(), AI: { async run() { return { response: '{}' }; } } },
+    senderPhoneNumber: '27820000000',
+    senderLock: {
+      stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } },
+      token: 'lock-token-1234567890', fence: 7, phoneNumber: '27820000000'
+    }
+  });
+  const missing = await bridge.handleFrontDoor({
+    messageText: 'Find me a job',
+    frontDoorInterpretation: { ok: false, reason: 'INTERPRETATION_FAILED' },
+    provider: 'GREEN_API', eventId: 'front-door-event-1',
+    workerClaimToken: 'worker_claim_token_123456',
+    senderAddress: '27820000000@c.us'
+  });
+  assert.equal(missing.code, 'CORE_FRONT_DOOR_INTERPRETATION_MISSING_OR_MISMATCHED');
+  const mismatched = await bridge.handleFrontDoor({
+    messageText: 'Find me a job',
+    frontDoorInterpretation: {
+      ok: true,
+      coreEnvelope: {
+        schemaVersion: '2.0',
+        content: { type: 'TEXT', text: 'Find me a flight' }
+      }
+    },
+    provider: 'GREEN_API', eventId: 'front-door-event-2',
+    workerClaimToken: 'worker_claim_token_123456',
+    senderAddress: '27820000000@c.us'
+  });
+  assert.equal(mismatched.code, 'CORE_FRONT_DOOR_INTERPRETATION_MISSING_OR_MISMATCHED');
+  assert.equal(databaseReads, 0);
+});
