@@ -21,7 +21,6 @@ const clean = (value, max = 240) => value.trim().replace(/\s+/g, ' ').slice(0, m
 const list = (value, maxItems, maxLength = 160) =>
   Array.isArray(value) && value.length <= maxItems &&
   value.every((item) => text(item, maxLength));
-const unique = (items) => [...new Set(items.map((item) => item.toLocaleLowerCase()))];
 
 function invalid(code, details = undefined) {
   return { ok: false, code, ...(details === undefined ? {} : { details }) };
