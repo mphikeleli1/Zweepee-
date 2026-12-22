@@ -22,6 +22,7 @@ export function createTradesAuthorityVerificationProvider({
   identityAccountBindingVerifier,
   businessVerifier,
   authorityConnectors = {},
+  generalTradeVerifier = null,
   attestationIssuer,
   now = () => Date.now()
 } = {}) {
@@ -53,21 +54,31 @@ export function createTradesAuthorityVerificationProvider({
 
     async verifyTradesProviderCredentials(input) {
       if (!configured) return fail('TRADES_TRUST_PROVIDERS_NOT_CONFIGURED');
-      const { providerActorId, profileVersion, businessName, trade, specialisations = [], credentialClaims = [], authorityCredentials = [] } = input || {};
+      const { providerActorId, profileVersion, businessName, trade,
+        specialisations = [], credentialClaims = [], authorityCredentials = [] } = input || {};
       if (!clean(providerActorId, 128) || !Number.isSafeInteger(profileVersion) || profileVersion < 1 ||
           !clean(businessName, 200) || !clean(trade, 120) || !Array.isArray(specialisations) ||
-          !Array.isArray(credentialClaims) || !Array.isArray(authorityCredentials)) return fail('TRADES_VERIFICATION_INPUT_INVALID');
+          !Array.isArray(credentialClaims) || !Array.isArray(authorityCredentials)) {
+        return fail('TRADES_VERIFICATION_INPUT_INVALID');
+      }
 
+      // Statutorily regulated trades must use their named authority connector.
+      // Other trades can use a contracted verification partner; mrAI itself
+      // never verifies credentials or substitutes its own judgement.
       const authority = resolveSouthAfricanTradeAuthority(trade);
-      if (!authority.supported) return fail(authority.code, { trade });
-
-      const connector = authorityConnectors[authority.authority.id];
-      if (!connector || typeof connector.verifyCredential !== 'function') {
+      const statutoryAuthority = authority.supported ? authority.authority : null;
+      const connector = statutoryAuthority ? authorityConnectors[statutoryAuthority.id] : null;
+      const usesContractedPartner = !statutoryAuthority;
+      if (statutoryAuthority && typeof connector?.verifyCredential !== 'function') {
         return fail('TRADE_AUTHORITY_CONNECTOR_NOT_CONFIGURED', {
-          authorityId: authority.authority.id,
-          authorityName: authority.authority.name,
-          verificationRoute: authority.authority.verificationRoute,
-          officialRegisterUrl: authority.authority.officialRegisterUrl
+          authorityId: statutoryAuthority.id, authorityName: statutoryAuthority.name,
+          verificationRoute: statutoryAuthority.verificationRoute,
+          officialRegisterUrl: statutoryAuthority.officialRegisterUrl
+        });
+      }
+      if (usesContractedPartner && typeof generalTradeVerifier?.verifyTradeProvider !== 'function') {
+        return fail('TRADES_GENERAL_VERIFICATION_PARTNER_NOT_CONFIGURED', {
+          trade, verificationRoute: 'CONTRACTED_VERIFICATION_PARTNER'
         });
       }
 
@@ -104,43 +115,49 @@ export function createTradesAuthorityVerificationProvider({
       }
 
       try {
-        credential = await connector.verifyCredential({
-          providerActorId,
-          profileVersion,
-          trade,
-          specialisations,
-          credentialClaims,
-          authorityCredentials,
-          authority: authority.authority
-        });
+        credential = statutoryAuthority
+          ? await connector.verifyCredential({
+              providerActorId, profileVersion, trade, specialisations,
+              credentialClaims, authorityCredentials, authority: statutoryAuthority
+            })
+          : await generalTradeVerifier.verifyTradeProvider({
+              providerActorId, profileVersion, jurisdiction: 'ZA', trade,
+              specialisations, credentialClaims, authorityCredentials,
+              verificationRoute: 'CONTRACTED_VERIFICATION_PARTNER'
+            });
       } catch (_) {
-        return fail('TRADE_AUTHORITY_CHECK_UNAVAILABLE', { authorityId: authority.authority.id });
+        return fail(statutoryAuthority ? 'TRADE_AUTHORITY_CHECK_UNAVAILABLE'
+          : 'TRADES_GENERAL_VERIFICATION_PARTNER_UNAVAILABLE', {
+          authorityId: statutoryAuthority?.id || null
+        });
       }
+
+      const verifierId = statutoryAuthority?.id || clean(credential?.verificationPartnerId, 160);
       if (!record(credential) || credential.verified !== true ||
-          credential.credentialsCurrent !== true ||
-          credential.issuerConfirmed !== true || credential.scopeMatch !== true ||
+          credential.credentialsCurrent !== true || credential.issuerConfirmed !== true ||
+          credential.scopeMatch !== true ||
           !Number.isFinite(credential.checkedAt) || credential.checkedAt > now() ||
           credential.providerActorId !== providerActorId ||
-          credential.profileVersion !== profileVersion ||
-          credential.authorityId !== authority.authority.id ||
+          credential.profileVersion !== profileVersion || !verifierId ||
+          (statutoryAuthority && credential.authorityId !== statutoryAuthority.id) ||
+          (usesContractedPartner && credential.verificationPartnerId !== verifierId) ||
           !Array.isArray(credential.evidenceReferences) || credential.evidenceReferences.length === 0 ||
           credential.evidenceReferences.some((ref) => !clean(ref, 300)) ||
           !clean(credential.attestationId) || !clean(credential.authorityReference, 300) ||
-          !Number.isFinite(credential.validUntil) ||
-          credential.validUntil <= now()) {
-        return fail('TRADE_CREDENTIAL_NOT_CURRENT_OR_NOT_AUTHORITY_CONFIRMED', {
-          authorityId: authority.authority.id
+          !Number.isFinite(credential.validUntil) || credential.validUntil <= now()) {
+        return fail(statutoryAuthority ? 'TRADE_CREDENTIAL_NOT_CURRENT_OR_NOT_AUTHORITY_CONFIRMED'
+          : 'TRADES_PARTNER_VERIFICATION_NOT_CONFIRMED', {
+          authorityId: statutoryAuthority?.id || null,
+          verificationRoute: usesContractedPartner ? 'CONTRACTED_VERIFICATION_PARTNER' : statutoryAuthority.verificationRoute
         });
       }
 
       let attestation;
       try {
         attestation = await attestationIssuer.issueTradesProviderAttestation({
-          providerActorId,
-          profileVersion,
-          jurisdiction: 'ZA',
-          trade,
-          authorityId: authority.authority.id,
+          providerActorId, profileVersion, jurisdiction: 'ZA', trade,
+          authorityId: verifierId,
+          verificationRoute: usesContractedPartner ? 'CONTRACTED_VERIFICATION_PARTNER' : statutoryAuthority.verificationRoute,
           identityAttestationId: identity.attestationId,
           accountBindingAttestationId: binding.attestationId,
           businessAttestationId: business.attestationId,
@@ -149,10 +166,8 @@ export function createTradesAuthorityVerificationProvider({
           authorityCheckedAt: credential.checkedAt,
           verifiedScopes: credential.verifiedScopes || [],
           evidenceReferences: [
-            identity.evidenceReference,
-            binding.evidenceReference,
-            business.evidenceReference,
-            ...credential.evidenceReferences
+            identity.evidenceReference, binding.evidenceReference,
+            business.evidenceReference, ...credential.evidenceReferences
           ],
           validUntil: Math.min(identity.validUntil, binding.validUntil, business.validUntil, credential.validUntil)
         });
@@ -164,26 +179,23 @@ export function createTradesAuthorityVerificationProvider({
           attestation.providerActorId !== providerActorId ||
           attestation.profileVersion !== profileVersion ||
           !clean(attestation.attestationId) || !Number.isFinite(attestation.validUntil) ||
-          attestation.validUntil <= now() || attestation.validUntil > Math.min(identity.validUntil, binding.validUntil, business.validUntil, credential.validUntil) ||
+          attestation.validUntil <= now() ||
+          attestation.validUntil > Math.min(identity.validUntil, binding.validUntil, business.validUntil, credential.validUntil) ||
           !Array.isArray(attestation.evidenceReferences) || attestation.evidenceReferences.length < 4 ||
           attestation.evidenceReferences.some((ref) => !clean(ref, 300))) {
         return fail('TRADES_COMPOSITE_ATTESTATION_INVALID');
       }
 
       return {
-        verified: true,
-        identityVerified: true,
-        identityAccountBindingVerified: true,
-        businessVerified: true,
-        credentialsCurrent: true,
-        issuerConfirmed: true,
-        scopeMatch: true,
-        authorityId: authority.authority.id,
+        verified: true, identityVerified: true, identityAccountBindingVerified: true,
+        businessVerified: true, credentialsCurrent: true, issuerConfirmed: true,
+        scopeMatch: true, authorityId: verifierId,
+        verificationRoute: usesContractedPartner ? 'CONTRACTED_VERIFICATION_PARTNER' : statutoryAuthority.verificationRoute,
         authorityReference: credential.authorityReference,
-        authorityCheckedAt: credential.checkedAt,
-        providerActorId,
-        profileVersion,
-        verificationProvider: 'EXTERNAL_IDENTITY_BUSINESS_AND_TRADE_AUTHORITIES',
+        authorityCheckedAt: credential.checkedAt, providerActorId, profileVersion,
+        verificationProvider: usesContractedPartner
+          ? 'EXTERNAL_IDENTITY_BUSINESS_AND_CONTRACTED_TRADE_VERIFICATION'
+          : 'EXTERNAL_IDENTITY_BUSINESS_AND_TRADE_AUTHORITIES',
         attestationId: attestation.attestationId,
         evidenceReferences: attestation.evidenceReferences,
         validUntil: attestation.validUntil
