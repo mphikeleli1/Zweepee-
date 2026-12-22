@@ -39,8 +39,8 @@ test('preserves a role-specific work-history interview without rebuilding its an
       workHistoryInterview: {
         index: 1,
         questions: [
-          { field: 'employerAndTitle', question: 'Who employed you?' },
-          { field: 'dates', question: 'What dates?' }
+          { field: 'employerAndTitle', prompt: 'Who employed you?' },
+          { field: 'dates', prompt: 'What dates?' }
         ],
         answers: { employerAndTitle: 'Example Engineering' }
       }
