@@ -226,11 +226,20 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'Your declared availability: ' + availabilityText + '.',
           'mrAI records the status supplied by its verification workflow; it does not itself certify trade qualifications.'
         ].filter(Boolean);
-        return {
-          ok: true, outcome: 'TRADES_PROVIDER_STATUS_RETURNED',
-          providerStatus: provider,
-          message: lines.join('\n')
-        };
+        const prepared = await transitionTask(taskStore, {
+          actorId, taskId: task.taskId, expectedVersion: found.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'TRADES_PROVIDER_STATUS',
+            verificationStatus: provider.verificationStatus,
+            publicListingStatus: provider.publicListingStatus,
+            externalActionsPerformed: false
+          } }
+        }, now);
+        return prepared.ok
+          ? { ok: true, outcome: 'TRADES_PROVIDER_STATUS_RETURNED', task: prepared.task,
+              providerStatus: provider, message: lines.join('\n') }
+          : fail('TRADES_PROVIDER_STATUS_TASK_PERSISTENCE_PENDING', { retrySafe: true, reason: prepared.code });
       }
       if (task.intent === 'TRADES_PROVIDER_REGISTER') {
         if (!providerStore) return fail('TRADES_PROVIDER_REGISTRATION_NOT_CONFIGURED');
