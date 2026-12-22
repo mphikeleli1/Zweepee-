@@ -18,7 +18,7 @@ export class MCPServerAdapter {
     return [
       {
         name: 'discover_supply_demand',
-        description: 'Exposes myAI zero-ad-bias matching engine to external agents across Jobs, Property, Travel, and Commerce.',
+        description: 'Legacy agent-network lookup only. It searches registered agent offers; it does not search mrAI's merchant, trades, employment, travel or professional directories.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -110,7 +110,7 @@ export class MCPServerAdapter {
               {
                 type: 'text',
                 text: JSON.stringify({
-                  status: 'SUCCESS',
+                  status: matches.status || 'NO_CONNECTED_INVENTORY',
                   networkNode: 'myai_v25_open_node',
                   zeroAdBias: true,
                   vertical: matches.vertical,
