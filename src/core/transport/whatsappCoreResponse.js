@@ -196,6 +196,31 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (['ENABLE_REMINDERS', 'DISABLE_REMINDERS', 'SHOW_REMINDER_PLAN'].includes(result.command)) {
+      const details = result.result || {};
+      const plans = Array.isArray(details.reminderPlan?.plans) ? details.reminderPlan.plans : [];
+      const preference = details.preference || details.reminderPreference || null;
+      let message;
+      if (result.command === 'ENABLE_REMINDERS') {
+        message = 'WhatsApp reminder preference is saved for this workstream. I can identify ' +
+          plans.length + ' reminder candidate(s) from recorded actions and dated milestones. ' +
+          'Automatic WhatsApp delivery is not connected yet, so no messages are scheduled or sent.';
+      } else if (result.command === 'DISABLE_REMINDERS') {
+        message = 'WhatsApp reminders are switched off for this workstream. No future reminder candidates will be planned. ' +
+          'Previously queued delivery cannot be confirmed or cancelled until the delivery scheduler is connected.';
+      } else {
+        message = preference?.enabled
+          ? 'Your WhatsApp reminder preference is enabled. There are ' + plans.length +
+            ' upcoming reminder candidate(s). Automatic delivery is not connected, so none are scheduled or sent.'
+          : 'WhatsApp reminders are not enabled for this workstream.';
+      }
+      if (plans.length) {
+        message += '\\n' + plans.slice(0, 5).map((item) =>
+          text(item.title, 120) + ' — ' + new Date(item.scheduledAt).toISOString()
+        ).join('\\n');
+      }
+      return { text: message, handled: true, outcome, retrySafe: false };
+    }
     if (result.command === 'LIST_VAULT_DOCUMENTS' && result.result?.ok === true) {
       const items = Array.isArray(result.result.items) ? result.result.items : [];
       return {
