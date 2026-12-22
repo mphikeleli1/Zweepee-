@@ -566,3 +566,13 @@ The earlier root-level `migrations/0091_mrai_professional_profiles.sql` and `mig
 - If provider delivery is not confirmed, the pending invitation is revoked and the bridge returns an uncertain-delivery result. The raw token is not returned to the professional's workspace.
 - Role names are normalized from ordinary language (client lead, contributor, viewer, decision maker); unspecified roles default to least-privileged CONTRIBUTOR.
 - Source only; no live WhatsApp delivery verification or tests.
+
+## Implementation correction: client member identity lookup
+
+- Corrected the active client-relationship query in `professionalClientWhatsAppIdentityStore.js` to return the `phone_hash` used as the opaque member ID by downstream client-message and document-submission records.
+- The query now also requires `revoked_at IS NULL`, in addition to `status='ACTIVE'`, so a stale or inconsistent revoked row cannot be treated as an active relationship.
+- This restores the member reference needed by existing role-checked client message, appointment-request and document-submission routes. It does not widen any role permissions.
+- The existing phone-ciphertext migration is `0092_mrai_client_member_phone_ciphertext.sql`; it is source-only and has not been applied.
+- No tests/builds were run. No migrations were applied and no deployment occurred.
+
+**Status: source correction committed; runtime behaviour remains unverified.**
