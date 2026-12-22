@@ -120,6 +120,52 @@ export function createD1TaskStore(db) {
       return rows.map(decode).filter(Boolean);
     },
 
+    async compareAndSwapWithResponse(actorId, taskId, expectedVersion, expectedStatus, nextRecord, response) {
+      if (!response || typeof response.outboxId !== 'string' || !response.outboxId ||
+          typeof response.provider !== 'string' || !['GREEN_API', 'META_WEBHOOK'].includes(response.provider) ||
+          typeof response.inboundEventId !== 'string' || !response.inboundEventId ||
+          typeof response.executionId !== 'string' || !response.executionId ||
+          typeof response.recipient !== 'string' || !/^\\d{7,15}$/.test(response.recipient) ||
+          typeof response.responseText !== 'string' || !response.responseText.trim() ||
+          response.responseText.length > 4000 || typeof response.responseHash !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(response.responseHash) ||
+          nextRecord.status !== 'COMPLETED' || nextRecord.actorId !== actorId ||
+          nextRecord.taskId !== taskId || nextRecord.executionId !== response.executionId) return false;
+      const update = db.prepare(
+        `UPDATE ${TABLE}
+         SET status=?, version=?, record_json=?, updated_at=?
+         WHERE actor_id=? AND task_id=? AND version=? AND status=?`
+      ).bind(nextRecord.status,nextRecord.version,JSON.stringify(nextRecord),nextRecord.updatedAt,
+        actorId,taskId,expectedVersion,expectedStatus);
+      const insert = db.prepare(
+        `INSERT INTO core_v2_response_outbox
+         (outbox_id,actor_id,provider,inbound_event_id,task_id,execution_id,recipient,
+          response_text,response_hash,status,created_at,updated_at)
+         SELECT ?,t.actor_id,?,?,?,?,?,?,?,'PENDING',?,?
+         FROM ${TABLE} t
+         WHERE t.actor_id=? AND t.task_id=? AND t.status='COMPLETED'
+           AND t.version=? AND json_extract(t.record_json,'$.executionId')=?
+         ON CONFLICT(actor_id,provider,inbound_event_id,task_id) DO NOTHING`
+      ).bind(response.outboxId,response.provider,response.inboundEventId,taskId,
+        response.executionId,response.recipient,response.responseText,response.responseHash,
+        nextRecord.updatedAt,nextRecord.updatedAt,actorId,taskId,nextRecord.version,response.executionId);
+      try {
+        const results = await db.batch([update,insert]);
+        if (!Array.isArray(results) || results.length !== 2 ||
+            Number(results[0]?.meta?.changes || 0) !== 1) return false;
+        const existing = await db.prepare(
+          `SELECT outbox_id,execution_id,recipient,response_hash
+           FROM core_v2_response_outbox
+           WHERE actor_id=? AND provider=? AND inbound_event_id=? AND task_id=? LIMIT 1`
+        ).bind(actorId,response.provider,response.inboundEventId,taskId).first();
+        return !!existing && existing.outbox_id === response.outboxId &&
+          existing.execution_id === response.executionId && existing.recipient === response.recipient &&
+          existing.response_hash === response.responseHash;
+      } catch (_) {
+        return false;
+      }
+    },
+
     async compareAndSwap(actorId, taskId, expectedVersion, expectedStatus, nextRecord) {
       const result = await db.prepare(
         `UPDATE ${TABLE}
