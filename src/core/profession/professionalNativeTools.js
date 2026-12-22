@@ -1,0 +1,203 @@
+/**
+ * In-house deterministic tools for the universal professional workspace.
+ *
+ * These tools are deliberately local and side-effect free. They do not call
+ * external providers, claim professional approval, or replace competent review.
+ */
+
+const fail = (code) => ({ ok: false, code });
+const finite = (value) => Number.isFinite(value) && Math.abs(value) <= 1e15;
+
+function normaliseUnit(value) {
+  return String(value || '').trim().toLowerCase().replace(/[²]/g, '2')
+    .replace(/[³]/g, '3').replace(/\s+/g, ' ');
+}
+
+const UNIT_GROUPS = Object.freeze({
+  length: Object.freeze({
+    m: 1, metre: 1, meter: 1, metres: 1, meters: 1,
+    mm: 0.001, millimetre: 0.001, millimeter: 0.001,
+    cm: 0.01, centimetre: 0.01, centimeter: 0.01,
+    km: 1000, kilometre: 1000, kilometer: 1000,
+    in: 0.0254, inch: 0.0254, inches: 0.0254,
+    ft: 0.3048, foot: 0.3048, feet: 0.3048,
+    yd: 0.9144, yard: 0.9144, yards: 0.9144,
+    mi: 1609.344, mile: 1609.344, miles: 1609.344
+  }),
+  area: Object.freeze({
+    'm2': 1, 'square metre': 1, 'square meter': 1,
+    'mm2': 1e-6, 'cm2': 1e-4, 'km2': 1e6,
+    ha: 10000, hectare: 10000, hectares: 10000,
+    acre: 4046.8564224, acres: 4046.8564224,
+    'ft2': 0.09290304, 'square foot': 0.09290304,
+    'in2': 0.00064516, 'square inch': 0.00064516
+  }),
+  volume: Object.freeze({
+    'm3': 1, 'cubic metre': 1, 'cubic meter': 1,
+    litre: 0.001, liter: 0.001, l: 0.001, ml: 1e-6,
+    'cm3': 1e-6, 'mm3': 1e-9,
+    'ft3': 0.028316846592, 'cubic foot': 0.028316846592,
+    'in3': 1.6387064e-5, 'us gallon': 0.003785411784,
+    gallon: 0.003785411784
+  }),
+  mass: Object.freeze({
+    kg: 1, kilogram: 1, kilograms: 1, g: 0.001, gram: 0.001,
+    grams: 0.001, mg: 1e-6, tonne: 1000, tonnes: 1000,
+    t: 1000, lb: 0.45359237, lbs: 0.45359237,
+    pound: 0.45359237, pounds: 0.45359237, oz: 0.028349523125
+  }),
+  pressure: Object.freeze({
+    pa: 1, kpa: 1000, mpa: 1e6, bar: 100000,
+    mbar: 100, psi: 6894.757293168, atm: 101325
+  }),
+  energy: Object.freeze({
+    j: 1, joule: 1, joules: 1, kj: 1000,
+    mj: 1e6, wh: 3600, kwh: 3600000, cal: 4.184, kcal: 4184
+  }),
+  power: Object.freeze({ w: 1, watt: 1, watts: 1, kw: 1000, mw: 1e6, hp: 745.699871582 }),
+  speed: Object.freeze({ 'm/s': 1, 'km/h': 1 / 3.6, mph: 0.44704, knot: 0.514444444444, knots: 0.514444444444 })
+});
+
+function resolveUnit(unit) {
+  const key = normaliseUnit(unit);
+  for (const [dimension, units] of Object.entries(UNIT_GROUPS)) {
+    if (Object.prototype.hasOwnProperty.call(units, key)) {
+      return { dimension, factor: units[key], canonical: key };
+    }
+  }
+  return null;
+}
+
+function evaluateArithmetic(expression) {
+  if (typeof expression !== 'string' || !expression.trim() || expression.length > 240) {
+    return fail('CALCULATION_EXPRESSION_INVALID');
+  }
+  const source = expression.replace(/\s+/g, '');
+  let index = 0;
+  let operations = 0;
+  const peek = () => source[index];
+  const take = () => source[index++];
+
+  function primary() {
+    if (peek() === '+') { take(); return primary(); }
+    if (peek() === '-') { take(); return -primary(); }
+    if (peek() === '(') {
+      take();
+      const value = addSub();
+      if (take() !== ')') throw new Error('CALCULATION_PARENTHESES_INVALID');
+      return value;
+    }
+    const start = index;
+    while (/[0-9.]/.test(peek() || '')) take();
+    const token = source.slice(start, index);
+    if (!token || !/^\d+(\.\d+)?$|^\.\d+$/.test(token)) {
+      throw new Error('CALCULATION_TOKEN_INVALID');
+    }
+    const value = Number(token);
+    if (!finite(value)) throw new Error('CALCULATION_VALUE_OUT_OF_RANGE');
+    return value;
+  }
+  function power() {
+    let left = primary();
+    if (peek() === '^') {
+      take();
+      const right = power();
+      if (Math.abs(right) > 12) throw new Error('CALCULATION_EXPONENT_OUT_OF_RANGE');
+      left = left ** right;
+    }
+    if (!finite(left)) throw new Error('CALCULATION_RESULT_OUT_OF_RANGE');
+    return left;
+  }
+  function multiplyDivide() {
+    let value = power();
+    while (peek() === '*' || peek() === '/') {
+      const op = take();
+      const right = power();
+      if (op === '/' && right === 0) throw new Error('CALCULATION_DIVISION_BY_ZERO');
+      value = op === '*' ? value * right : value / right;
+      if (!finite(value)) throw new Error('CALCULATION_RESULT_OUT_OF_RANGE');
+      operations++;
+    }
+    return value;
+  }
+  function addSub() {
+    let value = multiplyDivide();
+    while (peek() === '+' || peek() === '-') {
+      const op = take();
+      const right = multiplyDivide();
+      value = op === '+' ? value + right : value - right;
+      if (!finite(value)) throw new Error('CALCULATION_RESULT_OUT_OF_RANGE');
+      operations++;
+    }
+    return value;
+  }
+  try {
+    const value = addSub();
+    if (index !== source.length) return fail('CALCULATION_TOKEN_INVALID');
+    if (operations > 80) return fail('CALCULATION_COMPLEXITY_LIMIT');
+    return { ok: true, value, expression };
+  } catch (error) {
+    return fail(error?.message || 'CALCULATION_FAILED');
+  }
+}
+
+const TOOL_DESCRIPTORS = Object.freeze([
+  Object.freeze({
+    toolId: 'professional.calculator',
+    name: 'Professional calculator',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Evaluate bounded arithmetic expressions without executing code.',
+    input: Object.freeze(['expression']),
+    sideEffects: false,
+    professionalSignOff: false
+  }),
+  Object.freeze({
+    toolId: 'professional.unit_converter',
+    name: 'Measurement unit converter',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Convert supported length, area, volume, mass, pressure, energy, power and speed units.',
+    input: Object.freeze(['value', 'fromUnit', 'toUnit']),
+    sideEffects: false,
+    professionalSignOff: false
+  })
+]);
+
+export function createProfessionalNativeTools() {
+  return Object.freeze({
+    list() {
+      return TOOL_DESCRIPTORS.map((tool) => ({ ...tool, input: [...tool.input] }));
+    },
+    run({ toolId, input } = {}) {
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        return fail('PROFESSIONAL_TOOL_INPUT_INVALID');
+      }
+      if (toolId === 'professional.calculator') {
+        const result = evaluateArithmetic(input.expression);
+        return result.ok ? {
+          ok: true, toolId, toolVersion: 1, result: result.value,
+          expression: result.expression, provenance: 'DETERMINISTIC_IN_HOUSE_CALCULATION',
+          professionalSignOff: false
+        } : result;
+      }
+      if (toolId === 'professional.unit_converter') {
+        if (!finite(input.value)) return fail('UNIT_CONVERSION_VALUE_INVALID');
+        const from = resolveUnit(input.fromUnit);
+        const to = resolveUnit(input.toUnit);
+        if (!from || !to) return fail('UNIT_CONVERSION_UNIT_UNSUPPORTED');
+        if (from.dimension !== to.dimension) return fail('UNIT_CONVERSION_DIMENSION_MISMATCH');
+        const result = input.value * from.factor / to.factor;
+        if (!finite(result)) return fail('UNIT_CONVERSION_RESULT_OUT_OF_RANGE');
+        return {
+          ok: true, toolId, toolVersion: 1, inputValue: input.value,
+          fromUnit: from.canonical, toUnit: to.canonical, result,
+          dimension: from.dimension,
+          provenance: 'DETERMINISTIC_IN_HOUSE_UNIT_CONVERSION',
+          professionalSignOff: false
+        };
+      }
+      return fail('PROFESSIONAL_TOOL_NOT_FOUND');
+    }
+  });
+}
