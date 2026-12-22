@@ -13,6 +13,11 @@
       "binding": "DB",
       "database_name": "myai-v25-db",
       "database_id": "2cdfc577-13bd-4997-94ff-84ebdfed07dc"
+    },
+    {
+      "binding": "CORE_DB",
+      "database_name": "myai-v25-db",
+      "database_id": "2cdfc577-13bd-4997-94ff-84ebdfed07dc"
     }
   ],
   "kv_namespaces": [
