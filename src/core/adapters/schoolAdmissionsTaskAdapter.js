@@ -47,7 +47,32 @@ export function resolveSchoolAdmissionsAnswerSchema(journey) {
   return {
     contract: journey.currentQuestion.answerContract,
     validate(answer) {
-      return typeof answer === 'string' && answer.trim().length > 0 && answer.trim().length <= 240;
+      if (typeof answer !== 'string' || !answer.trim() || answer.trim().length > 240) return false;
+      const value = answer.trim();
+      switch (step.key) {
+        case 'learnerLabel':
+          return /^[a-zA-Z0-9][a-zA-Z0-9 -]{0,47}$/.test(value);
+        case 'province':
+          return PROVINCE_LOOKUP.has(normalize(value));
+        case 'academicYear': {
+          const year = Number(value);
+          return /^\\d{4}$/.test(value) && Number.isInteger(year) && year >= 2026 && year <= 2200;
+        }
+        case 'grade': {
+          const grade = normalize(value).replace(/^grade\\s*/, '');
+          return grade === 'r' || (/^\\d{1,2}$/.test(grade) && Number(grade) >= 1 && Number(grade) <= 12);
+        }
+        case 'alreadyApplied':
+          return ['yes', 'no'].includes(normalize(value));
+        case 'area':
+          return value.length >= 2;
+        case 'school':
+          return value.length >= 2;
+        case 'authority':
+          return normalize(value) === "i confirm i am the parent or legal guardian and authorised to manage this learner's school application.";
+        default:
+          return false;
+      }
     }
   };
 }
