@@ -28,6 +28,8 @@ export const ENTITY_SCHEMAS = Object.freeze({
   TRADES_SUPPLIER_RECONCILE: ['job_id', 'rfq_reference', 'rfq_id', 'procurement_id', 'purchase_order_reference', 'purchase_order_id', 'po_reference', 'invoice_reference', 'invoice_id', 'procurement_record_id', 'scope_reference', 'variation_id', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
   TRADES_JOB_ASSIGN_CREW: ['job_id', 'resource_name', 'team_member', 'subcontractor', 'person_name', 'title', 'team_role', 'role', 'responsibility', 'description', 'notes', 'assignment_type', 'worker_type', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
   TRADES_JOB_CREW_SUMMARY: ['job_id', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
+  TRADES_JOB_SCHEDULE_CREW: ['job_id', 'resource_name', 'team_member', 'person_name', 'crew_assignment_id', 'assignment_id', 'work_date', 'date', 'start_time', 'starts_at', 'time', 'end_time', 'ends_at', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
+  TRADES_JOB_CREW_SCHEDULE_SUMMARY: ['job_id', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
   TRADES_JOB_RECORD_LABOUR: ['job_id', 'work_date', 'date', 'duration_minutes', 'hours', 'hourly_rate', 'rate', 'currency', 'title', 'description', 'notes', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
   TRADES_JOB_RECORD_EXPENSE: ['job_id', 'amount', 'currency', 'category', 'title', 'description', 'counterparty', 'supplier', 'transaction_reference', 'notes', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
   TRADES_JOB_PROFITABILITY_SUMMARY: ['job_id', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
