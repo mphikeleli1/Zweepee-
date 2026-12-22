@@ -104,6 +104,17 @@ export function renderWhatsAppCoreOutcome(result) {
   const dashboard = dashboardText(result);
   const workList = professionalWorkListText(result);
   if (result.ok === true) {
+    if (result.command === 'RUN_PROFESSIONAL_TOOL' && result.result?.toolResult) {
+      const tool = result.result.toolResult;
+      const value = Number.isFinite(tool.result) ? String(Number(tool.result.toPrecision(12))) : 'unavailable';
+      const summary = tool.dimension
+        ? 'Converted ' + tool.inputValue + ' ' + text(tool.fromUnit, 30) + ' to ' + value + ' ' + text(tool.toUnit, 30) + '.'
+        : 'Calculation: ' + text(tool.expression, 160) + ' = ' + value + '.';
+      return {
+        text: summary + ' The result is saved in your professional work record. Check units, inputs and professional assumptions before relying on it.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'SAVE_WORK_PRODUCT' || outcome === 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED') {
       const products = result.result?.workProducts || result.workProducts || [];
       const product = products.slice(-1)[0] || null;
