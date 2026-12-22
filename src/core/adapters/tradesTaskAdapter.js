@@ -198,13 +198,27 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         let message = '';
         let preparedActionRef = null;
         if (task.intent === 'TRADES_JOB_STATUS') {
-          const jobs = await jobStore.listOwned(actorId, { limit: 20 });
-          if (!jobs.ok) return jobs;
           const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
-          const job = requested ? jobs.jobs.find((item) => item.jobId === requested)
-            : jobs.jobs.length === 1 ? jobs.jobs[0] : null;
-          if (!job) return { ok: false, code: jobs.jobs.length > 1 ? 'TRADES_JOB_STATUS_NEEDS_JOB_REFERENCE' : 'TRADES_JOB_NOT_FOUND',
-            message: jobs.jobs.length > 1 ? 'Please identify which trades job you mean.' : 'I cannot find a trades job saved to your account.' };
+          let job = null;
+          let accessibleCount = 0;
+          if (requested) {
+            const accessible = await jobStore.getAccessible(actorId, requested);
+            if (!accessible.ok) return accessible;
+            job = accessible.job;
+          } else {
+            const customerJobs = await jobStore.listOwned(actorId, { limit: 20 });
+            if (!customerJobs.ok) return customerJobs;
+            const providerJobs = typeof jobLifecycleStore.listAcceptedForProvider === 'function'
+              ? await jobLifecycleStore.listAcceptedForProvider({ providerActorId: actorId, limit: 20 })
+              : { ok: true, jobs: [] };
+            if (!providerJobs.ok) return providerJobs;
+            const combined = [...customerJobs.jobs, ...(providerJobs.jobs || [])];
+            const unique = [...new Map(combined.map((item) => [item.jobId, item])).values()];
+            accessibleCount = unique.length;
+            job = unique.length === 1 ? unique[0] : null;
+          }
+          if (!job) return { ok: false, code: accessibleCount > 1 ? 'TRADES_JOB_STATUS_NEEDS_JOB_REFERENCE' : 'TRADES_JOB_NOT_FOUND',
+            message: accessibleCount > 1 ? 'Please identify which trades job you mean.' : 'I cannot find a trades job saved to your account.' };
           const response = job.providerResponseStatus || 'NOT_SENT';
           const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId: job.jobId });
           if (!quoteResult.ok) return quoteResult;
@@ -234,8 +248,10 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               (event.details?.completionId ? ' [' + event.details.completionId + ']' : '')).join('\n')
             : '';
           const latestCompletion = [...workEvents].reverse().find((event) => event.eventType === 'COMPLETION_SUBMITTED');
-          const quoteStateText = currentQuote?.status === 'SUBMITTED'
-            ? ' A quote is awaiting your decision; the job is not booked.'
+          const quoteStateText = job.status === 'CANCELLED'
+            ? ' This job was cancelled before work started.'
+            : currentQuote?.status === 'SUBMITTED'
+              ? ' A quote is awaiting your decision; the job is not booked.'
             : currentQuote?.status === 'ACCEPTED'
               ? (job.status === 'BOOKED' ? ' The quote and appointment are confirmed; the job is booked in mrAI.'
                 : ' You accepted the quote; the job is still not booked.')
@@ -319,7 +335,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             (task.evidence || []).map((item) => item.text).filter(Boolean).join(' ');
           if (!requested || !note || note.trim().length < 3) return { ok: false, code: 'TRADES_JOB_PROGRESS_DETAILS_REQUIRED',
             message: 'Please identify the booked job and describe the work completed so far. Nothing has been recorded yet.' };
-          const owned = await jobStore.getOwned(actorId, requested);
+          const owned = await jobStore.getAccessible(actorId, requested);
           if (!owned.ok) return owned;
           if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
           result = await jobLifecycleStore.recordWorkProgress({ providerActorId: actorId, jobId: requested,
@@ -335,7 +351,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const reference = readEntity(task, ['evidence_reference', 'source_url', 'reference']) || null;
           if (!requested || !description) return { ok: false, code: 'TRADES_JOB_EVIDENCE_DETAILS_REQUIRED',
             message: 'Please identify the job and describe the supporting evidence. You may include a document or photo reference, but this chat action does not upload files.' };
-          const owned = await jobStore.getOwned(actorId, requested);
+          const owned = await jobStore.getAccessible(actorId, requested);
           if (!owned.ok) return owned;
           if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
           result = await jobLifecycleStore.attachWorkEvidence({ providerActorId: actorId, jobId: requested,
@@ -351,7 +367,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const summary = readEntity(task, ['completion_summary', 'summary', 'description']);
           if (!requested || !summary || summary.trim().length < 10) return { ok: false, code: 'TRADES_JOB_COMPLETION_DETAILS_REQUIRED',
             message: 'Please identify the job and provide a clear completion summary. At least one evidence record must already be attached. Nothing has been submitted.' };
-          const owned = await jobStore.getOwned(actorId, requested);
+          const owned = await jobStore.getAccessible(actorId, requested);
           if (!owned.ok) return owned;
           if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
           result = await jobLifecycleStore.submitWorkCompletion({ providerActorId: actorId, jobId: requested,
@@ -369,7 +385,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
           if (!jobId) return { ok: false, code: 'TRADES_JOB_PROCUREMENT_JOB_REFERENCE_REQUIRED',
             message: 'Please give the exact Trades job reference. Nothing has been recorded.' };
-          const owned = await jobStore.getOwned(actorId, jobId);
+          const owned = await jobStore.getAccessible(actorId, jobId);
           if (!owned.ok) return owned;
           if (!owned.job || owned.job.providerActorId !== actorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
           if (!['BOOKED', 'IN_PROGRESS', 'COMPLETION_SUBMITTED', 'COMPLETED'].includes(owned.job.status)) {
@@ -1317,7 +1333,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const materials = readEntityValues(task, ['materials', 'material', 'item', 'supplier_search'], 2500);
           if (!jobId || !materials) return { ok: false, code: 'TRADES_SUPPLIER_SEARCH_DETAILS_REQUIRED',
             message: 'Give the exact booked job reference and the materials or items you need. No supplier search was started.' };
-          const owned = await jobStore.getOwned(actorId, jobId);
+          const owned = await jobStore.getAccessible(actorId, jobId);
           if (!owned.ok) return owned;
           if (!owned.job || owned.job.providerActorId !== actorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
           if (!['BOOKED', 'IN_PROGRESS'].includes(owned.job.status)) return fail('TRADES_SUPPLIER_JOB_NOT_BOOKED');
@@ -1461,7 +1477,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           if(rawPrice){if(!/^-?\d{1,8}(?:\.\d{1,2})?$/.test(rawPrice))return{ok:false,code:'TRADES_VARIATION_PRICE_FORMAT_INVALID',message:'State the price change as a plain rand amount, e.g. 1250.00 or -250.00. Nothing changed.'};priceDeltaCents=Math.round(Number(rawPrice)*100);}
           if(rawDays){if(!/^-?\d{1,4}$/.test(rawDays))return{ok:false,code:'TRADES_VARIATION_TIME_FORMAT_INVALID',message:'State the schedule impact as a whole number of days. Nothing changed.'};timeImpactDays=Number(rawDays);}
           if(!jobId||!scopeChange||!reason)return{ok:false,code:'TRADES_JOB_VARIATION_DETAILS_REQUIRED',message:'Give the exact job reference, describe the changed or additional work, and explain why. State price/time impact if applicable. Nothing changed.'};
-          const owned=await jobStore.getOwned(actorId,jobId);if(!owned.ok)return owned;if(!owned.job||owned.job.providerActorId!==actorId)return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+          const owned=await jobStore.getAccessible(actorId,jobId);if(!owned.ok)return owned;if(!owned.job||owned.job.providerActorId!==actorId)return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
           result=await jobLifecycleStore.proposeVariation({providerActorId:actorId,jobId,scopeChange,reason,priceDeltaCents,timeImpactDays,eventId:'trades-variation-submit:'+task.taskId,expectedVersion:owned.job.version});
           if(!result.ok)return result;message='Change order '+result.variation.variationId+' saved for customer review. The original accepted quote and approved scope have not changed. No extra work or charge is authorised until the customer accepts this exact change order.';
           preparedActionRef={kind:'TRADES_JOB_VARIATION_SUBMISSION',jobId,variationId:result.variation.variationId,variationStatus:result.variation.status,externalActionsPerformed:false};
