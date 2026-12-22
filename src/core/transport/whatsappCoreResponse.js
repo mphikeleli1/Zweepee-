@@ -72,7 +72,7 @@ function dashboardText(result) {
       lines.push('Blocker: ' + text(item.blockers[0].issue, 180));
     }
   }
-  return lines.join('\\n').slice(0, 1400);
+  return lines.join('\n').slice(0, 1400);
 }
 
 /**
@@ -91,7 +91,7 @@ export function renderWhatsAppCoreOutcome(result) {
   const dashboard = dashboardText(result);
   if (result.ok === true) {
     if (dashboard) {
-      return { text: 'Your professional work overview:\\n' + dashboard, handled: true, outcome, retrySafe: false };
+      return { text: 'Your professional work overview:\n' + dashboard, handled: true, outcome, retrySafe: false };
     }
     if (outcome === 'EXPLAIN_PENDING_QUESTION' && detail) {
       return { text: OUTCOME_MESSAGES[outcome] + "\n" + detail, handled: true, outcome, retrySafe: false };
