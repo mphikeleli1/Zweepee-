@@ -36,8 +36,8 @@ export function buildProfessionalDailyBriefing(record = {}, options = {}) {
     const dueAt = timestamp(action.dueAt ?? action.dueDate);
     if (dueAt !== null && dueAt < now) {
       add(1, 'OVERDUE_COMMITMENT', action.actionId, action.description || action.title, dueAt, action.actionId);
-    } else if (dueAt !== null && dueAt <= dayEnd.getTime()) {
-      add(2, 'DUE_TODAY', action.actionId, action.description || action.title, dueAt, action.actionId);
+    } else if (dueAt !== null && dueAt <= within24Hours) {
+      add(2, 'DUE_WITHIN_24_HOURS', action.actionId, action.description || action.title, dueAt, action.actionId);
     } else if (dueAt !== null && dueAt <= sevenDays) {
       add(4, 'DUE_THIS_WEEK', action.actionId, action.description || action.title, dueAt, action.actionId);
     }
@@ -53,6 +53,14 @@ export function buildProfessionalDailyBriefing(record = {}, options = {}) {
         !records(part.evidence).length) {
       add(3, 'EVIDENCE_MISSING', part.id, part.instruction || 'Required evidence is missing', null, part.id);
     }
+  }
+
+  for (const interaction of records(record.clientInteractions)) {
+    const dueAt = timestamp(interaction.followUpDate);
+    if (dueAt === null || dueAt > sevenDays || !asText(interaction.nextFollowUp)) continue;
+    add(dueAt < now ? 1 : dueAt <= within24Hours ? 2 : 4,
+      dueAt < now ? 'CLIENT_FOLLOW_UP_OVERDUE' : 'CLIENT_FOLLOW_UP_UPCOMING',
+      interaction.interactionId, interaction.nextFollowUp, dueAt, interaction.interactionId);
   }
 
   for (const decision of records(record.decisions)) {
@@ -72,7 +80,7 @@ export function buildProfessionalDailyBriefing(record = {}, options = {}) {
     if (dueAt !== null && dueAt < now) {
       add(1, 'ENGAGEMENT_DEADLINE_OVERDUE', engagement.recordId, engagement.title || engagement.deliverable || engagement.milestone || engagement.obligation, dueAt, engagement.recordId);
     } else if (dueAt !== null && dueAt <= sevenDays) {
-      add(dueAt <= dayEnd.getTime() ? 2 : 4, 'ENGAGEMENT_DEADLINE_UPCOMING',
+      add(dueAt <= within24Hours ? 2 : 4, 'ENGAGEMENT_DEADLINE_UPCOMING',
         engagement.recordId, engagement.title || engagement.deliverable || engagement.milestone || engagement.obligation,
         dueAt, engagement.recordId);
     }
@@ -104,7 +112,9 @@ export function buildProfessionalDailyBriefing(record = {}, options = {}) {
     totalItems: unique.length,
     counts: {
       overdue: unique.filter((item) => item.type.includes('OVERDUE')).length,
-      dueToday: unique.filter((item) => item.type === 'DUE_TODAY' || item.type === 'ENGAGEMENT_DEADLINE_UPCOMING' && item.dueAt <= dayEnd.getTime()).length,
+      dueWithin24Hours: unique.filter((item) => item.type === 'DUE_WITHIN_24_HOURS' ||
+        item.type === 'ENGAGEMENT_DEADLINE_UPCOMING' && item.dueAt <= within24Hours ||
+        item.type === 'CLIENT_FOLLOW_UP_UPCOMING' && item.dueAt <= within24Hours).length,
       blocked: unique.filter((item) => item.type === 'WORK_BLOCKED').length,
       decisions: unique.filter((item) => item.type === 'DECISION_WAITING').length,
       evidenceGaps: unique.filter((item) => item.type === 'EVIDENCE_MISSING').length,
