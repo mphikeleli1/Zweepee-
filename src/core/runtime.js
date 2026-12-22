@@ -279,6 +279,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             (item.publisher != null && (typeof item.publisher !== 'string' || item.publisher.length > 180)) ||
             (item.snippet != null && (typeof item.snippet !== 'string' || item.snippet.length > 4000)) ||
             (item.abstract != null && (typeof item.abstract !== 'string' || item.abstract.length > 8000)) ||
+            (item.contentText != null && (typeof item.contentText !== 'string' || item.contentText.length > 12000)) ||
+            (item.claims != null && (!Array.isArray(item.claims) || item.claims.length > 20 ||
+              item.claims.some((claim) => !claim || typeof claim !== 'object' || Array.isArray(claim) ||
+                typeof claim.claimKey !== 'string' || !claim.claimKey.trim() || claim.claimKey.length > 180 ||
+                !['AFFIRMS', 'DENIES'].includes(claim.position) ||
+                (claim.statement != null && (typeof claim.statement !== 'string' || claim.statement.length > 500))))) ||
             !publishedAtValid) {
           invalidResultCount += 1;
           continue;
@@ -307,6 +313,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         }
         if (!existing.sourceToolIds.includes(item.sourceToolId)) {
           existing.sourceToolIds.push(item.sourceToolId);
+        }
+        if ((!existing.contentText || existing.contentText.length < (item.contentText || '').length) &&
+            typeof item.contentText === 'string') existing.contentText = item.contentText;
+        if (!Array.isArray(existing.claims)) existing.claims = [];
+        for (const claim of Array.isArray(item.claims) ? item.claims : []) {
+          if (!existing.claims.some((prior) => prior.claimKey === claim.claimKey &&
+              prior.position === claim.position && prior.statement === claim.statement)) {
+            existing.claims.push(claim);
+          }
         }
         continue;
       }
