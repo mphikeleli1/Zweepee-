@@ -46,6 +46,7 @@ import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema 
 import { createProfessionalWorkTaskAdapter } from './adapters/professionalWorkTaskAdapter.js';
 import { createProfessionalProfileService } from './profession/professionalProfileService.js';
 import { createProfessionalAuthorityService } from './profession/professionalAuthorityService.js';
+import { createProfessionalNativeTools } from './profession/professionalNativeTools.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -159,6 +160,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const insuranceNavigation = createInsuranceNavigationTaskAdapter({ taskStore, journeyStore });
   const schoolAdmissions = createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, educationStore });
   const professionalWork = createProfessionalWorkTaskAdapter({ taskStore });
+  const professionalNativeTools = createProfessionalNativeTools();
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -867,6 +869,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     submitProfessionalReviewDecision(input) {
       if (!professionalAuthority) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_AUTHORITY_VERIFICATION_NOT_CONFIGURED' });
       return professionalAuthority.submitReviewDecision(input);
+    },
+    listProfessionalNativeTools() {
+      return professionalNativeTools.list();
+    },
+    runProfessionalNativeTool(input) {
+      return professionalNativeTools.run(input);
     },
     saveProfessionalProfile(input) {
       if (!professionalProfiles) return { ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' };
