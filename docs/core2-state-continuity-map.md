@@ -133,3 +133,10 @@ A pending reservation does not expire automatically. This is deliberate: a crash
 **Worker guard now connected (still not a live handover):** after acquiring or verifying the sender lock, the Worker reads ownership through `/employment-owner/status` using that exact lock token and fence. Legacy employment onboarding KV reads and writes are allowed only when the result is a valid `LEGACY` state. If ownership is `TRANSFER_PENDING`, `CORE`, unavailable, or malformed, the Worker blocks the legacy employment route and does not read or write the legacy onboarding KV state. Employment document intake is also blocked in those states so it cannot mutate the legacy employment profile.
 
 The Core employment execution path is not yet wired into the Worker, and no reserve → Core journey creation → commit workflow exists yet. Therefore a `CORE` owner is deliberately told that its live execution path is not enabled; the Worker does not fall back to legacy. This is a protective routing guard, not a completed migration or production cutover.
+
+
+## Worker-to-Core identity resolution boundary
+
+The staged Worker Core bridge now resolves the Core actor from the exact provider-authenticated inbound event in the Worker's D1 ledger. Resolution requires the current Worker processing token, verified sender identity, supported provider and current sender Durable Object fence. The caller-supplied actorId is not authoritative; the bridge replaces it with the resolved actor ID before entering Core. Explicit Green-API actor links are only inherited from a matching, recent, completed verified link proof; Meta events resolve only to their own canonical verified phone actor. Unverified, mismatched or unavailable identity resolution fails closed. The sender-address parser was corrected to recognise digit-based WhatsApp IDs.
+
+This remains a staged bridge contract, not a live Worker integration. The Worker does not yet invoke the factory, and no Core database binding or production cutover has been performed. The added regression tests have not been run.
