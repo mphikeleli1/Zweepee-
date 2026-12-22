@@ -129,6 +129,20 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
         return fail('TRADES_VERIFICATION_PROFILE_STALE_OR_INELIGIBLE');
       }
 
+      try {
+        const latestRequest = await db.prepare(`
+          SELECT a.decision_id,a.decision,
+            (SELECT r.response_id FROM core_trades_provider_evidence_responses r
+              WHERE r.actor_id=a.actor_id AND r.review_decision_id=a.decision_id
+                AND r.profile_version=a.profile_version LIMIT 1) AS response_id
+          FROM core_trades_provider_verification_audit a
+          WHERE a.actor_id=? ORDER BY a.decided_at DESC LIMIT 1
+        `).bind(providerActorId).first();
+        if (latestRequest?.decision === 'MORE_EVIDENCE_REQUIRED' && !latestRequest.response_id) {
+          return fail('TRADES_VERIFICATION_PROVIDER_RESPONSE_REQUIRED');
+        }
+      } catch (_) { return fail('TRADES_VERIFICATION_RESPONSE_LOOKUP_FAILED'); }
+
       let credential = null;
       if (decision === 'VERIFY') {
         try {
