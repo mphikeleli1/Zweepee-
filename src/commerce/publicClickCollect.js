@@ -331,6 +331,26 @@ const verifiedPublicChannel = (value, verifiedHost) => {
   } catch { return null; }
 };
 
+export function normaliseMerchantLocation(value) {
+  return String(value || '').normalize('NFKD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\\s+/g, ' ');
+}
+
+export function merchantLocationMatchesAddress(requestedArea, branchAddress) {
+  const requested = String(requestedArea || '').trim();
+  const address = normaliseMerchantLocation(branchAddress);
+  if (!requested || !address) return false;
+  // The first comma-separated component is the most specific locality
+  // (normally suburb); do not silently accept a different branch in the city.
+  const locality = normaliseMerchantLocation(requested.split(',')[0]);
+  if (!locality || locality.length < 2) return false;
+  return (' ' + address + ' ').includes(' ' + locality + ' ');
+}
+
 const verifiedBranch = (branch, evidence, fallbackEvidenceId = '', expectedHost = '') => {
   const name = String(branch?.name || '').trim();
   const address = String(branch?.address || '').trim();
@@ -439,7 +459,7 @@ export class AnyPublicBusinessAdapter {
         !String(result.businessName || '').trim()) {
       return { available: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
     }
-    if (!branch) return { available: false, code: 'EXACT_MERCHANT_BRANCH_NOT_VERIFIED' };
+    if (!branch) return { available: false, code: 'EXACT_MERCHANT_BRANCH_NOT_VERIFIED' };\n    if (!merchantLocationMatchesAddress(area, branch.address)) return { available: false, code: 'MERCHANT_BRANCH_OUTSIDE_REQUESTED_AREA', retrySafe: true };
     if (result.fulfilment !== 'CLICK_AND_COLLECT') {
       return { available: false, code: 'CLICK_AND_COLLECT_NOT_VERIFIED' };
     }
@@ -490,7 +510,7 @@ export class AnyPublicBusinessAdapter {
           result.evidence?.businessIdentityVisible !== true ||
           result.evidence?.businessEvidenceType !== 'PUBLIC_PAGE_TITLE_AND_BODY_MATCH' ||
           !requestedBusiness || observedBusiness.toLowerCase() !== requestedBusiness.toLowerCase() ||
-          !result.evidence?.finalUrl || !branch) {
+          !result.evidence?.finalUrl || !branch || !merchantLocationMatchesAddress(area, branch.address)) {
         return { available: false, code: result?.code || 'BUSINESS_OR_BRANCH_EVIDENCE_INCOMPLETE' };
       }
       return {
@@ -527,7 +547,7 @@ export class AnyPublicBusinessAdapter {
     if (!result.ok || result.businessVerified !== true || !verifiedUrl ||
         !selectedDomainMatches ||
         !String(result.identityEvidenceId || '').trim() ||
-        result.fulfilment !== 'CLICK_AND_COLLECT' || !branch) {
+        result.fulfilment !== 'CLICK_AND_COLLECT' || !branch || !merchantLocationMatchesAddress(area, branch.address)) {
       return { available: false, code: result.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED' };
     }
     return {
