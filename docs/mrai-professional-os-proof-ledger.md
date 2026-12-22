@@ -84,3 +84,17 @@ This ledger distinguishes source implementation from verified runtime behaviour.
 The existing project reminder outbox is not reused for professional work. Its outbox rows reference `core_v2_projects(project_id)` through a foreign key; professional work records are stored in actor-owned Core task records and are not guaranteed to have a corresponding project row. Reusing those tables would either fail writes or create misleading project identities. A dedicated professional reminder outbox migration is required before any scheduled delivery can be claimed or enabled.
 
 **Current reminder status: preference and candidate planning are connected; delivery is explicitly NOT_SCHEDULED.**
+
+## Implementation slice: professional voice-note capture
+
+| Requirement | Implementation path | Automated test | Execution / integration status |
+|---|---|---|---|
+| Preserve transcript source modality | Worker transcription → validated Core inbound envelope → professional context `inputModality: VOICE_TRANSCRIPT` | `tests/core-v2-inbound-envelope.test.js`, `tests/whatsapp-core-bridge.test.js` | Tests authored; not run. |
+| Recognise dictated professional notes | Interpreter action `CAPTURE_VOICE_NOTE`, only for voice-derived dictation and not ordinary voice questions | `tests/core-v2-interpreter.test.js` | Test authored; not run. |
+| Attach to correct workstream | Existing actor-owned active workstream selection; explicit project/client/work references can disambiguate; no active or ambiguous workstream asks a question | Adapter command path | Adapter end-to-end test still outstanding. |
+| Verify client/project references | `professionalVoiceNotePolicy.js` requires any supplied client or project reference to match an existing record in that actor's work record | `tests/professional-voice-note-policy.test.js` | Tests authored; not run. |
+| Preserve note in professional memory | Actor-scoped `voiceNotes` register, versioned update, dashboard visibility and provenance metadata | Policy tests; adapter tests outstanding | Source wired; not production verified. |
+
+Voice notes preserve the transcript only; raw audio is not stored by this register. The transcript is marked `NOT_HUMAN_VERIFIED`. A note is never attached to another actor's work record. If the target client or project cannot be matched, no note is saved and a clarification is requested.
+
+**Status: voice-note capture is implemented in source; automated tests have not been run and live WhatsApp end-to-end behavior is not verified.**
