@@ -7,6 +7,7 @@ const fail = (code) => ({ ok: false, code });
 const NOTIFIABLE = new Set([
   'TRADES_JOB_SELECT_PROVIDER',
   'TRADES_PROVIDER_RESPOND_TO_JOB',
+  'TRADES_QUOTE',
   'TRADES_JOB_APPROVE_QUOTE',
   'TRADES_PROVIDER_PROPOSE_APPOINTMENT',
   'TRADES_JOB_CONFIRM_APPOINTMENT',
@@ -28,6 +29,9 @@ function notificationText(intent, result, jobId) {
     case 'TRADES_PROVIDER_RESPOND_TO_JOB':
       return 'The tradesperson has responded to your request for job ' + jobId +
         '. Open mrAI to review the response and next steps.';
+    case 'TRADES_QUOTE':
+      return 'A tradesperson submitted a quote for job ' + jobId +
+        '. Please review the exact quote in mrAI. Accepting a quote and booking the job are separate steps.';
     case 'TRADES_JOB_APPROVE_QUOTE':
       return 'The customer has updated the quote decision for job ' + jobId +
         '. Please review the job in mrAI. Appointment booking is a separate step.';
