@@ -17,7 +17,7 @@ function authenticatedContext(envelope, actorId) {
     ['GREEN_API', 'META_WEBHOOK'].includes(envelope.provider) &&
     typeof envelope.eventId === 'string' && !!envelope.eventId &&
     typeof actorId === 'string' && envelope.actorId === actorId &&
-    /^\\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '');
+    /^\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '');
 }
 
 export function createUniversalMerchantCollectionConfirmationAdapter({
