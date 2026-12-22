@@ -76,6 +76,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       };
     }),
     professionalReviews: list(record.professionalReviews, 30),
+    toolRuns: list(record.toolRuns, 30),
     knowledge: list(record.knowledge, 30),
     practiceOperations: list(record.practiceOperations, 30),
     latestQualityReview: latestReview,
