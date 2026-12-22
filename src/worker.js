@@ -573,7 +573,7 @@ const worker = {
     if (path === '/client-room' && method === 'GET') {
       const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mrAI Shared Engagement Room</title><style>body{font:16px system-ui;margin:0;background:#f5f6f8;color:#18202a}main{max-width:760px;margin:32px auto;padding:20px}section{background:white;border:1px solid #e2e5e9;border-radius:14px;padding:18px;margin:14px 0}h1{font-size:26px}small,.muted{color:#596575}.item{border-top:1px solid #e7e9ed;padding:14px 0;white-space:pre-wrap;overflow-wrap:anywhere}.status{padding:12px;background:#eef2f7;border-radius:8px}button{padding:12px 18px;border:0;border-radius:8px;background:#172b4d;color:white;font-size:16px}</style><main><h1>Shared Engagement Room</h1><p class="muted">A private space for information the professional has explicitly shared with this engagement.</p><p id="status" class="status">Checking your secure invitation…</p><section id="room" hidden><h2 id="engagement"></h2><p id="client" class="muted"></p><div id="items"></div><p class="muted">Only explicitly shared items appear here. Private professional notes and other clients' information are excluded.</p></section></main><script>
 const statusEl=document.getElementById('status');
-async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{credentials:'same-origin',cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.message||'Your access has expired or been revoked. Ask the professional for a new invitation.');document.getElementById('engagement').textContent=d.workspace.engagement.title||'Shared engagement';document.getElementById('client').textContent=d.workspace.client.displayLabel||'Client workspace';const list=document.getElementById('items');list.replaceChildren();if(!d.workspace.sharedItems.length){const p=document.createElement('p');p.textContent='Nothing has been shared here yet.';list.append(p);}for(const item of d.workspace.sharedItems){const article=document.createElement('article');article.className='item';const h=document.createElement('h3');h.textContent=item.title||'Shared item';const body=document.createElement('p');body.textContent=item.content||'';article.append(h,body);list.append(article);}document.getElementById('room').hidden=false;statusEl.textContent='You are viewing the latest shared information.';}catch(e){statusEl.textContent=e.message;}}
+async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{credentials:'same-origin',cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.message||'Your access has expired or been revoked. Ask the professional for a new invitation.');document.getElementById('engagement').textContent=d.workspace.engagement.title||'Shared engagement';document.getElementById('client').textContent=d.workspace.client.displayLabel||'Client workspace';const list=document.getElementById('items');list.replaceChildren();if(!d.workspace.sharedItems.length){const p=document.createElement('p');p.textContent='Nothing has been shared here yet.';list.append(p);}for(const item of d.workspace.sharedItems){const article=document.createElement('article');article.className='item';const h=document.createElement('h3');h.textContent=item.title||'Shared item';const body=document.createElement('p');body.textContent=item.content||'';article.append(h,body);if(item.downloadAvailable&&item.shareId){const link=document.createElement('a');link.href='/api/v25/client-room/document/'+encodeURIComponent(item.shareId);link.textContent='Download document';link.setAttribute('download','');article.append(link);}list.append(article);}document.getElementById('room').hidden=false;statusEl.textContent='You are viewing the latest shared information.';}catch(e){statusEl.textContent=e.message;}}
 (async()=>{const token=location.hash.slice(1);if(token){history.replaceState(null,'',location.pathname);statusEl.textContent='Opening your secure room…';try{const r=await fetch('/api/v25/client-room/exchange',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({token})});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.message||'This invitation is invalid, expired or already used.');await loadRoom();}catch(e){statusEl.textContent=e.message;}}else{await loadRoom();}setInterval(()=>{if(document.visibilityState==='visible')loadRoom();},15000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadRoom();});})();
 </script></main></html>`;
       return new Response(html, { headers: {
@@ -596,6 +596,53 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         }});
       } catch (_) { return Response.json({ok:false,message:'Shared room access is temporarily unavailable.'},{status:503,headers:{'Cache-Control':'no-store'}}); }
     }
+    const clientDocumentMatch = path.match(/^\\/api\\/v25\\/client-room\\/document\\/([A-Za-z0-9_-]{1,120})$/);
+    if (clientDocumentMatch && method === 'GET') {
+      if (!env?.DB?.prepare || !env?.CORE_DB?.prepare ||
+          !env?.MRAI_VAULT_BUCKET?.get || !env?.VAULT_DATA_ENCRYPTION_KEY) {
+        return Response.json({ok:false,message:'Secure document access is not configured.'},{status:503,headers:{'Cache-Control':'no-store'}});
+      }
+      const cookie=(request.headers.get('cookie')||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('mrai_client_room='));
+      const sessionToken=cookie?.slice('mrai_client_room='.length)||'';
+      try {
+        const roomStore=createProfessionalClientRoomAccessStore({db:env.DB});
+        const session=await roomStore.resolveSession({sessionToken});
+        if(!session.ok) return Response.json({ok:false,message:'Your room access has expired or been revoked.'},{status:401,headers:{'Cache-Control':'no-store'}});
+        const row=await env.CORE_DB.prepare('SELECT actor_id,task_id,status,record_json FROM core_v2_tasks WHERE actor_id=? AND task_id=? LIMIT 1')
+          .bind(session.actorId,session.workTaskId).first();
+        if(!row||row.status!=='PREPARED'||typeof row.record_json!=='string') return Response.json({ok:false,message:'This engagement is no longer available.'},{status:404,headers:{'Cache-Control':'no-store'}});
+        let record;try{record=JSON.parse(row.record_json);}catch(_){record=null;}
+        const work=record?.preparedActionRef;
+        if(record?.actorId!==session.actorId||record?.taskId!==session.workTaskId||
+          work?.kind!=='UNIVERSAL_PROFESSIONAL_WORK_RECORD'||work.actorId!==session.actorId) {
+          return Response.json({ok:false,message:'The shared engagement could not be verified.'},{status:403,headers:{'Cache-Control':'no-store'}});
+        }
+        const client=(work.clientRecords||[]).find(v=>v.clientRef===session.clientRef);
+        const engagement=(work.engagementRecords||[]).find(v=>v.engagementId===session.engagementId&&v.clientReference===session.clientRef);
+        if(!client||client.consentStatus!=='CONSENTED'||!engagement) return Response.json({ok:false,message:'Client consent or engagement access is no longer active.'},{status:403,headers:{'Cache-Control':'no-store'}});
+        const shared=(work.clientSharedItems||[]).find(v=>v.shareId===clientDocumentMatch[1]&&
+          v.clientRef===session.clientRef&&v.engagementId===session.engagementId&&
+          v.itemType==='DOCUMENT'&&v.visibility==='CLIENT_VISIBLE'&&v.downloadable===true&&!v.revokedAt);
+        if(!shared||typeof shared.vaultOwnerId!=='string'||!/^[0-9]{7,15}$/.test(shared.vaultOwnerId)||
+          typeof shared.vaultItemId!=='string') return Response.json({ok:false,message:'This document is no longer shared.'},{status:404,headers:{'Cache-Control':'no-store'}});
+        const vault=createEncryptedVaultStore({db:env.DB,bucket:env.MRAI_VAULT_BUCKET,encryptionSecret:env.VAULT_DATA_ENCRYPTION_KEY});
+        const stored=await vault.get(shared.vaultOwnerId,shared.vaultItemId);
+        if(!stored?.item||!stored.bytes||stored.item.contentType!==shared.contentType||stored.item.size!==shared.size) {
+          return Response.json({ok:false,message:'The shared document could not be verified.'},{status:404,headers:{'Cache-Control':'no-store'}});
+        }
+        const fileName=String(stored.item.fileName||'shared-document').replace(/[\\r\\n"]/g,'_').slice(0,140);
+        return new Response(stored.bytes,{headers:{
+          'Content-Type':stored.item.contentType,
+          'Content-Length':String(stored.item.size),
+          'Content-Disposition':"attachment; filename=\""+fileName+"\"",
+          'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+          'Referrer-Policy':'no-referrer'
+        }});
+      } catch (_) {
+        return Response.json({ok:false,message:'The shared document is temporarily unavailable.'},{status:503,headers:{'Cache-Control':'no-store'}});
+      }
+    }
+
     if (path === '/api/v25/client-room/data' && method === 'GET') {
       if (!env?.DB?.prepare || !env?.CORE_DB?.prepare) return Response.json({ok:false,message:'Shared room is not configured.'},{status:503,headers:{'Cache-Control':'no-store'}});
       const cookie=(request.headers.get('cookie')||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('mrai_client_room='));
@@ -618,7 +665,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         if(!client||client.consentStatus!=='CONSENTED'||!engagement) return Response.json({ok:false,message:'Client consent or engagement access is no longer active.'},{status:403,headers:{'Cache-Control':'no-store'}});
         const sharedItems=(work.clientSharedItems||[]).filter(v=>v.clientRef===session.clientRef&&v.engagementId===session.engagementId&&v.visibility==='CLIENT_VISIBLE'&&!v.revokedAt)
           .sort((a,b)=>(a.recordedAt||0)-(b.recordedAt||0)).slice(-100)
-          .map(({shareId,itemType,title,content,recordedAt})=>({shareId,itemType,title,content,sharedAt:recordedAt||null}));
+          .map((item)=>({shareId:item.shareId,itemType:item.itemType,title:item.title,content:item.content,sharedAt:item.recordedAt||null,downloadAvailable:item.itemType==='DOCUMENT'&&item.downloadable===true&&Boolean(item.vaultItemId)}));
         return Response.json({ok:true,workspace:{
           client:{displayLabel:client.displayLabel},
           engagement:{title:engagement.title,status:engagement.status,dueDate:engagement.dueDate||null},
