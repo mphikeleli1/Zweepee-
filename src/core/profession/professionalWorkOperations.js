@@ -11,7 +11,7 @@ import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchK
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
   'projects', 'plans', 'actions', 'financialEntries', 'procurementRecords', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'resources', 'handovers', 'qualityReviews', 'practiceOperations',
-  'changeRequests', 'clientRecords', 'professionalReviews'
+  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords'
 ]);
 
 export function buildProfessionalOperatingDashboard(record = {}) {
@@ -27,6 +27,33 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const resources = list(record.resources);
   const financialEntries = list(record.financialEntries);
   const procurementRecords = list(record.procurementRecords);
+  const engagementRecords = list(record.engagementRecords);
+  const engagementGroups = Object.values(engagementRecords.reduce((groups, item) => {
+    const key = item.engagementId || item.recordId;
+    groups[key] = groups[key] || { engagementId: key, records: [], deliverables: 0,
+      milestones: 0, obligations: 0, variations: 0, fees: [] };
+    const group = groups[key];
+    group.records.push(item);
+    if (item.engagementType === 'DELIVERABLE') group.deliverables += 1;
+    if (item.engagementType === 'MILESTONE') group.milestones += 1;
+    if (item.engagementType === 'OBLIGATION') group.obligations += 1;
+    if (item.engagementType === 'VARIATION') group.variations += 1;
+    if (item.engagementType === 'FEE' && Number.isFinite(item.feeAmount) && item.currency) {
+      group.fees.push({ amount: item.feeAmount, currency: item.currency });
+    }
+    return groups;
+  }, {})).map((group) => ({
+    engagementId: group.engagementId, deliverables: group.deliverables,
+    milestones: group.milestones, obligations: group.obligations, variations: group.variations,
+    fees: group.fees, records: group.records.map((item) => ({
+      recordId: item.recordId, engagementType: item.engagementType, title: item.title,
+      status: item.status, dueDate: item.dueDate || null,
+      verificationStatus: item.verificationStatus,
+      contractExecuted: item.contractExecuted, clientAccepted: item.clientAccepted,
+      obligationDischarged: item.obligationDischarged, variationApplied: item.variationApplied,
+      invoiceIssued: item.invoiceIssued, paymentReceived: item.paymentReceived
+    }))
+  }));
   const procurementGroups = Object.values(procurementRecords.reduce((groups, item) => {
     const key = item.procurementId || item.recordId;
     groups[key] = groups[key] || { procurementId: key, records: [], suppliers: [], quotationCount: 0,
@@ -138,6 +165,23 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       approvalStatus: plan.approvalStatus || 'NOT_APPROVED',
       externalResourcesReserved: plan.externalResourcesReserved === true
     })),
+    clientEngagements: {
+      records: engagementRecords.slice(-100).map((item) => ({
+        recordId: item.recordId, engagementId: item.engagementId,
+        engagementType: item.engagementType, clientReference: item.clientReference,
+        title: item.title, scope: item.scope, deliverable: item.deliverable,
+        milestone: item.milestone, obligation: item.obligation,
+        feeAmount: item.feeAmount, currency: item.currency, dueDate: item.dueDate,
+        termsReference: item.termsReference, status: item.status,
+        verificationStatus: item.verificationStatus, contractExecuted: item.contractExecuted,
+        clientAccepted: item.clientAccepted, obligationDischarged: item.obligationDischarged,
+        variationApplied: item.variationApplied, invoiceIssued: item.invoiceIssued,
+        paymentReceived: item.paymentReceived
+      })),
+      workflows: engagementGroups.slice(-50),
+      controls: { records: engagementRecords.length, contractsExecutedBySystem: 0,
+        variationsAppliedBySystem: 0, invoicesIssuedBySystem: 0, paymentsReceivedBySystem: 0 }
+    },
     procurement: {
       records: procurementRecords.slice(-100).map((item) => ({
         recordId: item.recordId, procurementId: item.procurementId,
@@ -292,7 +336,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
@@ -300,7 +344,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       'Owner workload is a count of assigned open actions, not a measure of available capacity.',
       'Resource capacity and costs are user-supplied estimates and are not independently verified.',
       'Financial actuals, budgets, commitments and forecasts are user-recorded inputs, not bank- or accounting-system verified transactions.',
-      'Procurement records are user-supplied and unverified; quotations are compared only when scope, currency, quantity and unit match.',
+      'Procurement records are user-supplied and unverified; quotations are compared only when scope, currency, quantity and unit match.',\n      'Client engagement records are user-supplied and unverified; mandates and variations remain drafts until separately authorised and executed.',\n      'Recorded deliverables, milestones and obligations do not prove acceptance, completion or discharge; fees are not invoices or payments.',
       'Approval requests, purchase-order drafts, delivery records and invoice records do not themselves grant approval, issue orders, verify receipt or pay invoices.',
       'Financial comparisons are grouped by currency, period, project and category; unlike currencies and periods are never combined.',
       'Capacity comparisons combine only matching resource names, periods and units; missing capacity is never treated as zero.',
