@@ -17,6 +17,7 @@ function db({ actorId = '27820000000', identityVerified = 1 } = {}) {
 test('Worker Core bridge requires a separately provisioned CORE_DB', () => {
   assert.throws(() => createWorkerCoreBridge({
     env: { DB: db(), AI: { async run() { return { response: '{}' }; } } },
+    senderPhoneNumber: '27820000000',
     senderLock: { stub: { async fetch() { return new Response('{}'); } }, token: 'lock-token', fence: 1 }
   }), /CORE_DB/);
 });
@@ -30,6 +31,7 @@ test('Worker Core bridge requires a current sender lock and existing Worker D1 e
   assert.throws(() => createWorkerCoreBridge({ env }), /sender lock/);
   const bridge = createWorkerCoreBridge({
     env,
+    senderPhoneNumber: '27820000000',
     senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
   });
   assert.equal(typeof bridge.handle, 'function');
@@ -49,6 +51,7 @@ test('Worker Core bridge refuses to enter Core without the Worker event claim to
       CORE_DB: db(),
       AI: { async run() { return { response: '{}' }; } }
     },
+    senderPhoneNumber: '27820000000',
     senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
   });
   const result = await bridge.handle({
@@ -67,6 +70,7 @@ test('Worker Core bridge derives actor identity from the verified claimed webhoo
       DB: db(), CORE_DB: db(),
       AI: { async run() { return { response: '{}' }; } }
     },
+    senderPhoneNumber: '27820000000',
     senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
   });
   const identity = await bridge.resolveActor({
@@ -85,6 +89,7 @@ test('Worker Core bridge rejects an unverified sender identity', async () => {
       DB: db({ identityVerified: 0 }), CORE_DB: db(),
       AI: { async run() { return { response: '{}' }; } }
     },
+    senderPhoneNumber: '27820000000',
     senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
   });
   const identity = await bridge.resolveActor({
