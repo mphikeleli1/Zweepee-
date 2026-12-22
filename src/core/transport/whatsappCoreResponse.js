@@ -75,6 +75,19 @@ function dashboardText(result) {
   return lines.join('\n').slice(0, 1400);
 }
 
+
+function professionalWorkListText(result) {
+  const tasks = result?.startedTask?.result?.tasks || result?.tasks;
+  if (!Array.isArray(tasks)) return '';
+  if (!tasks.length) return 'You do not have any open professional workstreams yet.';
+  return tasks.slice(0, 8).map((item, index) => {
+    const record = item?.preparedActionRef || {};
+    const work = record.workSystem || {};
+    const label = text(work.task?.summary, 120) || text(work.profession, 120) || 'Professional workstream';
+    return (index + 1) + '. ' + label + ' — ' + text(record.state, 40);
+  }).join('\\n').slice(0, 1200);
+}
+
 /**
  * @returns {{text:string, handled:boolean, outcome:string|null, retrySafe:boolean}}
  */
@@ -89,7 +102,11 @@ export function renderWhatsAppCoreOutcome(result) {
 
   const detail = questionText(result);
   const dashboard = dashboardText(result);
+  const workList = professionalWorkListText(result);
   if (result.ok === true) {
+    if (workList) {
+      return { text: 'Your professional workstreams:\\n' + workList, handled: true, outcome, retrySafe: false };
+    }
     if (dashboard) {
       return { text: 'Your professional work overview:\n' + dashboard, handled: true, outcome, retrySafe: false };
     }
