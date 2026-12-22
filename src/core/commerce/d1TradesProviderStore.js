@@ -138,7 +138,8 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
       try {
         const row = await db.prepare(`
           SELECT p.business_name,p.trade,p.verification_status,p.verification_valid_until,
-            p.public_listing_consent,p.availability_status,
+            p.verification_authority_id,p.verification_route,p.verification_authority_reference,
+            p.verification_authority_checked_at,p.public_listing_consent,p.availability_status,
             (SELECT a.decision FROM core_trades_provider_verification_audit a
               WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
             (SELECT a.decided_at FROM core_trades_provider_verification_audit a
@@ -166,6 +167,10 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
             trade: row.trade,
             verificationStatus: status,
             verificationValidUntil: row.verification_valid_until,
+            verificationAuthorityId: row.verification_authority_id || null,
+            verificationRoute: row.verification_route || null,
+            verificationAuthorityReference: row.verification_authority_reference || null,
+            verificationAuthorityCheckedAt: row.verification_authority_checked_at || null,
             lastReviewOutcome: row.latest_decision || null,
             lastReviewedAt: row.latest_decided_at || null,
             evidenceRequest: row.latest_decision === 'MORE_EVIDENCE_REQUIRED'
@@ -295,7 +300,8 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
       while (true) {
         const result = await db.prepare(`
           SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
-            experience_json,availability_status,profile_version,verification_valid_until
+            experience_json,availability_status,profile_version,verification_valid_until,
+            verification_authority_id,verification_route
           FROM core_trades_providers
           WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
             AND availability_status IN ('AVAILABLE','LIMITED')
@@ -324,6 +330,8 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
               specialisations: JSON.parse(row.specialisations_json), serviceAreas: areas,
               matchedServiceArea: matchedAreas.sort((a, b) => b.length - a.length)[0],
               availabilityStatus: row.availability_status, profileVersion: row.profile_version,
+              verificationAuthorityId: row.verification_authority_id || null,
+              verificationRoute: row.verification_route || null,
               _locationSpecificity: specificity
             });
           } catch (_) { /* Invalid provider records are excluded from discovery. */ }
