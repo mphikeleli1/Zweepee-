@@ -181,7 +181,10 @@ export function buildProfessionalTaskContext(profile, task = {}) {
   const checked = validateProfessionalProfile(profile, { ownerId: profile?.ownerId });
   if (!checked.ok) return checked;
   const current = checked.profile;
-  const requestedSpecialisation = text(task.specialisation, 120) ? clean(task.specialisation, 120) : null;
+  const primarySpecialisation = current.specialisations.find((item) => item.level === 'PRIMARY') || current.specialisations[0] || null;
+  const requestedSpecialisation = text(task.specialisation, 120)
+    ? clean(task.specialisation, 120)
+    : primarySpecialisation?.name || null;
   const knownSpecialisations = current.specialisations.map((item) => item.name.toLocaleLowerCase());
   const specialisationKnown = !requestedSpecialisation ||
     knownSpecialisations.includes(requestedSpecialisation.toLocaleLowerCase());
