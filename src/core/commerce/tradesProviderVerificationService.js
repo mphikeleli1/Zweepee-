@@ -32,14 +32,42 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           authority.validUntil <= timestamp) return fail('TRADES_VERIFICATION_REVIEWER_NOT_AUTHORIZED');
       try {
         const result = await db.prepare(`
-          SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
-            experience_json,credential_claims_json,authority_credentials_json,profile_version,verification_status,verification_valid_until,created_at,updated_at
-          FROM core_trades_providers
-          WHERE public_listing_consent=1 AND (
-            verification_status='PENDING_REVIEW' OR
-            (verification_status='VERIFIED' AND verification_valid_until <= ?)
+          SELECT p.actor_id,p.business_name,p.trade,p.specialisations_json,p.service_areas_json,
+            p.experience_json,p.credential_claims_json,p.authority_credentials_json,p.profile_version,
+            p.verification_status,p.verification_valid_until,p.created_at,p.updated_at,
+            (SELECT a.decision_id FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision_id,
+            (SELECT a.decision FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
+            (SELECT a.reason FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_review_reason,
+            (SELECT r.response_id FROM core_trades_provider_evidence_responses r
+              WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
+                SELECT a.decision_id FROM core_trades_provider_verification_audit a
+                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+              ) LIMIT 1) AS response_id,
+            (SELECT r.response_text FROM core_trades_provider_evidence_responses r
+              WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
+                SELECT a.decision_id FROM core_trades_provider_verification_audit a
+                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+              ) LIMIT 1) AS provider_response,
+            (SELECT r.evidence_reference FROM core_trades_provider_evidence_responses r
+              WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
+                SELECT a.decision_id FROM core_trades_provider_verification_audit a
+                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+              ) LIMIT 1) AS provider_evidence_reference,
+            (SELECT r.submitted_at FROM core_trades_provider_evidence_responses r
+              WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
+                SELECT a.decision_id FROM core_trades_provider_verification_audit a
+                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+              ) LIMIT 1) AS response_submitted_at
+          FROM core_trades_providers p
+          WHERE p.public_listing_consent=1 AND (
+            p.verification_status='PENDING_REVIEW' OR
+            (p.verification_status='VERIFIED' AND p.verification_valid_until <= ?)
           )
-          ORDER BY created_at ASC LIMIT ?
+          ORDER BY CASE WHEN response_submitted_at IS NOT NULL THEN 0 ELSE 1 END,
+            p.created_at ASC LIMIT ?
         `).bind(timestamp, limit).all();
         return { ok: true, cases: (result.results || []).map((row) => ({
           providerActorId: row.actor_id, businessName: row.business_name, trade: row.trade,
@@ -49,7 +77,15 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           credentialClaims: JSON.parse(row.credential_claims_json),
           authorityCredentials: JSON.parse(row.authority_credentials_json || '[]'),
           profileVersion: row.profile_version,
-          reviewReason: row.verification_status === 'VERIFIED' ? 'REVERIFICATION_REQUIRED' : 'NEW_PROVIDER',
+          reviewReason: row.latest_decision === 'MORE_EVIDENCE_REQUIRED'
+            ? 'PROVIDER_RESPONSE_RECEIVED'
+            : row.verification_status === 'VERIFIED' ? 'REVERIFICATION_REQUIRED' : 'NEW_PROVIDER',
+          latestDecisionId: row.latest_decision_id || null,
+          latestDecision: row.latest_decision || null,
+          latestReviewReason: row.latest_review_reason || null,
+          providerResponse: row.provider_response || null,
+          providerEvidenceReference: row.provider_evidence_reference || null,
+          responseSubmittedAt: row.response_submitted_at || null,
           verificationValidUntil: row.verification_valid_until,
           submittedAt: row.created_at, updatedAt: row.updated_at
         })) };
