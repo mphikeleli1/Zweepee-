@@ -95,3 +95,16 @@ The isolated Core migration rehearsal now requires this table to exist and check
 A second isolation gap was found: the runtime checked that `CORE_DB` existed and rejected a missing binding, but a binding aliasing the Worker's physical D1 database still satisfied that check. The source now also requires `CORE_DB_ISOLATION_CONFIRMED=true` before constructing Core stores.
 
 This is an operator attestation, not automatic proof. It must remain unset until Cloudflare provisioning is complete and the two actual D1 database IDs have been checked and confirmed different. The static architecture audit now also requires the runtime guard. Core will not initialise merely because a same-database alias is present.
+
+## Typed inbound adapter inventory — 23 December 2026
+
+A fresh source trace of the current branch confirms the typed Core coordinator is reachable through the bridge, but modality coverage is not complete:
+
+- **BUTTON:** Core runtime installs a deterministic router for the existing merchant approval, collection confirmation and task-approval button adapters. Unknown button IDs fail closed.
+- **LOCATION:** The provider parser extracts coordinates and optional address, and the canonical envelope validates them. No Core LOCATION handler is registered by the Worker bridge factory.
+- **AUDIO:** The existing Worker downloads/transcribes voice notes before the ordinary text interpretation path. The resulting transcript is text evidence; no Core AUDIO handler is registered.
+- **DOCUMENT / IMAGE:** The Worker retains existing special handling, including secure client document intake and menu-photo extraction. No general Core DOCUMENT or IMAGE handler is registered.
+- The typed coordinator requires both `handle()` and `reconcile()` for every registered modality. Missing adapters return `INBOUND_MODALITY_ADAPTER_UNAVAILABLE`; they do not silently fall back to legacy processing.
+
+This is an adapter-coverage inventory, not permission to cut over. The existing Worker media handlers remain authoritative until each behavior has a deterministic Core adapter with equivalent identity, consent, ownership, storage, validation and recovery protections. Do not flatten media into text, copy provider download URLs into Core records, or duplicate the existing handlers. The next implementation step is to extract reusable, provider-neutral handler contracts around the existing Worker processing functions, then register them only when both handling and reconciliation are implemented.
+
