@@ -10,7 +10,7 @@ import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchK
 
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
   'projects', 'plans', 'actions', 'decisions', 'meetings', 'knowledge', 'lessons',
-  'researchSources', 'handovers', 'qualityReviews', 'practiceOperations',
+  'researchSources', 'resources', 'handovers', 'qualityReviews', 'practiceOperations',
   'changeRequests', 'clientRecords', 'professionalReviews'
 ]);
 
@@ -24,6 +24,25 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const decisions = list(record.decisions);
   const products = list(record.workProducts);
   const sources = list(record.researchSources);
+  const resources = list(record.resources);
+  const resourceGroups = Object.values(resources.reduce((groups, item) => {
+    const key = [item.name, item.period || 'PERIOD_UNSPECIFIED', item.unit || 'UNIT_UNSPECIFIED'].join('|');
+    groups[key] = groups[key] || { name: item.name, period: item.period || null, unit: item.unit || null,
+      capacity: null, allocated: 0, hasAllocation: false, cost: 0, hasCost: false, currency: null, entries: 0 };
+    const group = groups[key];
+    group.entries += 1;
+    if (Number.isFinite(item.capacity)) group.capacity = item.capacity;
+    if (Number.isFinite(item.allocated)) { group.allocated += item.allocated; group.hasAllocation = true; }
+    if (Number.isFinite(item.cost)) { group.cost += item.cost; group.hasCost = true; }
+    if (item.currency) group.currency = item.currency;
+    return groups;
+  }, {})).map((group) => ({
+    ...group,
+    allocated: group.hasAllocation ? group.allocated : null,
+    cost: group.hasCost ? group.cost : null,
+    status: group.capacity == null || !group.hasAllocation ? 'INSUFFICIENT_DATA' :
+      (group.allocated > group.capacity ? 'OVER_ALLOCATED' : 'WITHIN_RECORDED_CAPACITY')
+  }));
   const openActions = actions.filter((x) => !['DONE', 'CANCELLED'].includes(x.status));
   const overdue = openActions.filter((x) => Number.isFinite(x.dueAt) && x.dueAt < Date.now());
   const unresolvedDecisions = decisions.filter((x) => !['DECIDED', 'WITHDRAWN'].includes(x.status));
@@ -68,6 +87,17 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       approvalStatus: plan.approvalStatus || 'NOT_APPROVED',
       externalResourcesReserved: plan.externalResourcesReserved === true
     })),
+    resources: {
+      entries: resources.slice(-50).map((item) => ({
+        resourceId: item.resourceId, name: item.name, resourceType: item.resourceType,
+        capacity: item.capacity, allocated: item.allocated, unit: item.unit, period: item.period,
+        cost: item.cost, currency: item.currency, projectReference: item.projectReference,
+        capacityStatus: item.capacityStatus, verificationStatus: item.verificationStatus
+      })),
+      summaries: resourceGroups.slice(0, 50),
+      overAllocated: resourceGroups.filter((item) => item.status === 'OVER_ALLOCATED').length,
+      insufficientData: resourceGroups.filter((item) => item.status === 'INSUFFICIENT_DATA').length
+    },
     portfolio: {
       activeProjects: projects.filter((x) => !['CLOSED', 'CANCELLED'].includes(x.status)).length,
       projects
@@ -180,6 +210,8 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       'Deadlines and overdue labels use only explicitly recorded due dates.',
       'Dependency readiness is derived only from recorded action IDs and statuses.',
       'Owner workload is a count of assigned open actions, not a measure of available capacity.',
+      'Resource capacity and costs are user-supplied estimates and are not independently verified.',
+      'Capacity comparisons combine only matching resource names, periods and units; missing capacity is never treated as zero.',
       'A source is not verified merely because it is recorded.',
       'A draft is not approved, signed or delivered.',
       'A meeting note or handover does not create commitments for other people.',
