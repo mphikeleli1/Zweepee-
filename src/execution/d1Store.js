@@ -88,19 +88,20 @@ export class D1ExecutionStore {
     ).run();
   }
 
-  // Keep the execution UNKNOWN while reconciling. The token and expiry are
-  // claimed atomically, so a crashed worker cannot strand APPROVED forever.
-  async claimRecovery(id, token, now, leaseUntil) {
+  // Claim any interrupted nonterminal provider state without changing its
+  // state before reconciliation. The expected state fences stale workers.
+  async claimRecovery(id, expectedState, token, now, leaseUntil) {
     const result = await this.db.prepare(`
       UPDATE mrai_executions
       SET recovery_token = ?, recovery_lease_until = ?, updated_at = ?
-      WHERE id = ? AND state = 'UNKNOWN'
+      WHERE id = ? AND state = ?
+        AND state IN ('APPROVED','SUBMITTED','UNKNOWN')
         AND (recovery_token IS NULL OR recovery_lease_until IS NULL OR recovery_lease_until <= ?)
-    `).bind(token, leaseUntil, now, id, now).run();
+    `).bind(token, leaseUntil, now, id, expectedState, now).run();
     return Number(result.meta?.changes || 0) === 1;
   }
 
-  async finishRecovery(id, token, patch) {
+  async finishRecovery(id, expectedState, token, patch) {
     const columns = {
       state: 'state', updatedAt: 'updated_at', submittedAt: 'submitted_at',
       verifiedAt: 'verified_at', errorCode: 'error_code'
@@ -120,17 +121,17 @@ export class D1ExecutionStore {
     sets.push('recovery_token = NULL', 'recovery_lease_until = NULL');
     values.push(id, token);
     const result = await this.db.prepare(
-      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE id = ? AND state = 'UNKNOWN' AND recovery_token = ?`
-    ).bind(...values).run();
+      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE id = ? AND state = ? AND recovery_token = ?`
+    ).bind(...values, expectedState, token).run();
     return Number(result.meta?.changes || 0) === 1;
   }
 
-  async releaseRecovery(id, token, now) {
+  async releaseRecovery(id, expectedState, token, now) {
     const result = await this.db.prepare(`
       UPDATE mrai_executions
       SET recovery_token = NULL, recovery_lease_until = NULL, updated_at = ?
-      WHERE id = ? AND state = 'UNKNOWN' AND recovery_token = ?
-    `).bind(now, id, token).run();
+      WHERE id = ? AND state = ? AND recovery_token = ?
+    `).bind(now, id, expectedState, token).run();
     return Number(result.meta?.changes || 0) === 1;
   }
 
