@@ -133,6 +133,19 @@ export function createTradesAuthorityVerificationProvider({
       }
 
       const verifierId = statutoryAuthority?.id || clean(credential?.verificationPartnerId, 160);
+      const declaredScopes = [trade, ...specialisations]
+        .map((scope) => clean(scope, 160)?.toLocaleLowerCase()).filter(Boolean);
+      const verifiedScopes = Array.isArray(credential?.verifiedScopes)
+        ? credential.verifiedScopes.map((scope) => clean(scope, 160)) : [];
+      const exactVerifiedScopeMatch = verifiedScopes.length > 0 && verifiedScopes.length <= 30 &&
+        verifiedScopes.every(Boolean) &&
+        verifiedScopes.some((scope) => declaredScopes.includes(scope.toLocaleLowerCase()));
+      if (!exactVerifiedScopeMatch) {
+        return fail('TRADES_VERIFICATION_SCOPE_NOT_EXACTLY_CONFIRMED', {
+          authorityId: statutoryAuthority?.id || null,
+          verificationRoute: usesContractedPartner ? 'CONTRACTED_VERIFICATION_PARTNER' : statutoryAuthority.verificationRoute
+        });
+      }
       if (!record(credential) || credential.verified !== true ||
           credential.credentialsCurrent !== true || credential.issuerConfirmed !== true ||
           credential.scopeMatch !== true ||
@@ -164,7 +177,7 @@ export function createTradesAuthorityVerificationProvider({
           credentialAttestationId: credential.attestationId,
           authorityReference: credential.authorityReference,
           authorityCheckedAt: credential.checkedAt,
-          verifiedScopes: credential.verifiedScopes || [],
+          verifiedScopes,
           evidenceReferences: [
             identity.evidenceReference, binding.evidenceReference,
             business.evidenceReference, ...credential.evidenceReferences
@@ -192,7 +205,7 @@ export function createTradesAuthorityVerificationProvider({
         scopeMatch: true, authorityId: verifierId,
         verificationRoute: usesContractedPartner ? 'CONTRACTED_VERIFICATION_PARTNER' : statutoryAuthority.verificationRoute,
         authorityReference: credential.authorityReference,
-        authorityCheckedAt: credential.checkedAt, providerActorId, profileVersion,
+        authorityCheckedAt: credential.checkedAt, verifiedScopes, providerActorId, profileVersion,
         verificationProvider: usesContractedPartner
           ? 'EXTERNAL_IDENTITY_BUSINESS_AND_CONTRACTED_TRADE_VERIFICATION'
           : 'EXTERNAL_IDENTITY_BUSINESS_AND_TRADE_AUTHORITIES',
