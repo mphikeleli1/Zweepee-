@@ -456,3 +456,11 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 - Before recording, the bridge rechecks the member's current stored role for `MESSAGE_PROFESSIONAL`. VIEWER and revoked members cannot write. The actor-owned professional work record receives the exact inbound message, engagement, opaque member ID, role, provider and inbound message ID in its client interaction register.
 - The client receives a confirmation only after the record is saved and the WhatsApp provider confirms the reply. No claim is made that the professional has read or answered it.
 - This is a secure message-to-inbox path, not yet a conversational AI response or client document-upload flow. Source only: no tests/builds, migrations applied, merge or deployment.
+
+## Implementation slice: natural-language professional profile setup and selection
+
+- Added `CREATE_PROFESSIONAL_PROFILE` and `ACTIVATE_PROFESSIONAL_PROFILE` to the existing WORK_ASSISTANT action contract.
+- The setup action requires an explicit profession title; captures only supplied specialisations, responsibilities, deliverables, workflows, standards, tools, experience, team and jurisdiction; leaves unknown fields empty/UNSPECIFIED; and never invents credentials or qualifications.
+- A second specialisation for an existing profession updates that profession's profile rather than creating a duplicate. A different profession is stored separately and does not silently replace the currently selected profile. The first profile is activated automatically; later switches require an explicit named request.
+- The existing persistent D1 profile service is injected into the professional adapter. The profile command itself is recorded as an actor-owned Core task receipt.
+- Source only: migration 0091 must be applied to Core D1; no tests/builds, merge or deployment.
