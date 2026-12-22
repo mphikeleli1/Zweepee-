@@ -2315,7 +2315,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
     },
 
     async recordServiceActivity({ actorId, taskId, expectedVersion, activityId,
-      activityType, title, clientReference = null, engagementId = null, workDate = null,
+      activityType, title, clientReference = null, engagementId = null, relatedReference = null, workDate = null,
       durationMinutes = null, billingStatus = null, hourlyRate = null, currency = null,
       deliverableReference = null, progressStatus = null, notes = null, now = Date.now() } = {}) {
       const types = ['TIME_ENTRY', 'SERVICE_NOTE', 'DELIVERABLE_PROGRESS'];
@@ -2329,7 +2329,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       if (typeof activityId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(activityId) ||
           !types.includes(activityType) || typeof title !== 'string' || !title.trim() || title.length > 240 ||
           !validText(clientReference, 100) || !validText(engagementId, 100) ||
-          !validText(deliverableReference, 180) || !validText(notes, 2000) ||
+          !validText(relatedReference, 180) || !validText(deliverableReference, 180) || !validText(notes, 2000) ||
           (workDate != null && (typeof workDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(workDate))) ||
           (minutes != null && (!Number.isFinite(minutes) || minutes <= 0 || minutes > 1440)) ||
           (rate != null && (!Number.isFinite(rate) || rate < 0)) ||
@@ -2344,7 +2344,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       return appendRegister({ actorId, taskId, expectedVersion, register: 'serviceActivities',
         entry: { activityId, activityType, title: title.trim(),
           clientReference: clientReference?.trim() || null,
-          engagementId: engagementId?.trim() || null, workDate,
+          engagementId: engagementId?.trim() || null, relatedReference: relatedReference?.trim() || null, workDate,
           durationMinutes: minutes, billingStatus: billing,
           hourlyRate: rate, currency: currency?.toUpperCase() || null,
           deliverableReference: deliverableReference?.trim() || null,
