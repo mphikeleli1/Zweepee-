@@ -270,14 +270,14 @@ test('SUBMITTED execution interrupted before verification verifies its durable s
 
 test('APPROVED execution is resubmitted only after definitive absence using the same key', async () => {
   const keys = [];
-  let lookups = 0;
+  let lookups = 0, executionId = null;
   const adapter = {
     supportsIdempotencyKey: true,
     async prepare() { return { preview: { action: 'Send' }, operation: { body: 'hello' } }; },
     async execute(operation, context) { keys.push(context.idempotencyKey); return { id: 'resubmitted' }; },
     async lookupByIdempotencyKey(operation, context) {
       lookups++;
-      assert.equal(context.idempotencyKey, 'approved-not-found');
+      assert.equal(context.idempotencyKey, executionId);
       return { status: 'NOT_FOUND', definitive: true };
     },
     async verify(submission) { return { verified: submission.id === 'resubmitted' }; }
@@ -286,11 +286,8 @@ test('APPROVED execution is resubmitted only after definitive absence using the 
   const registry = new ConnectorRegistry().register({ provider: 'mail', domains: ['email'], adapter });
   const service = new ExecutionService({ registry, store, idFactory: () => 'recovery-token' });
   const item = await service.prepare({ userId: 'u1', provider: 'mail', domain: 'email', action: 'send', input: {} });
+  executionId = item.id;
   await store.compareAndSet(item.id, EXECUTION_STATES.PREPARED, { state: EXECUTION_STATES.APPROVED });
-  // Use a deterministic execution ID so the retry proves it reuses the original key.
-  const record = await store.get(item.id);
-  record.id = 'approved-not-found';
-  // The store key remains the original ID; provider context must use that exact ID.
   const recovered = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
   assert.equal(recovered.state, EXECUTION_STATES.SUCCEEDED);
   assert.equal(lookups, 1);
