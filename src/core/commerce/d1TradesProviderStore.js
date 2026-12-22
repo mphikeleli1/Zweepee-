@@ -104,8 +104,12 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
           AND availability_status IN ('AVAILABLE','LIMITED')
           AND lower(trade)=?
-        ORDER BY business_name COLLATE NOCASE ASC LIMIT 250
-      `).bind(timestamp, wantedTrade).all();
+          AND EXISTS (
+            SELECT 1 FROM json_each(core_trades_providers.service_areas_json) AS area
+            WHERE lower(trim(area.value))=?
+          )
+        ORDER BY business_name COLLATE NOCASE ASC LIMIT ?
+      `).bind(timestamp, wantedTrade, wantedLocation, limit).all();
       const rows = Array.isArray(result?.results) ? result.results : [];
       const providers = [];
       for (const row of rows) {
