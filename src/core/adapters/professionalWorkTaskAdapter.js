@@ -2486,6 +2486,43 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       }
     },
 
+    async confirmClientWhatsAppConsent({ actorId, taskId, clientRef, engagementId, consentVersion, provider, messageId, consentedAt = Date.now() } = {}) {
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
+          typeof consentVersion !== 'string' || !/^[A-Za-z0-9._:-]{1,80}$/.test(consentVersion) ||
+          !['GREEN_API', 'META_WEBHOOK'].includes(provider) ||
+          typeof messageId !== 'string' || !messageId.trim() || messageId.length > 256 ||
+          !Number.isSafeInteger(consentedAt) || consentedAt < 0) return fail('PROFESSIONAL_CLIENT_CONSENT_PROOF_INVALID');
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_CONSENT_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find((item) => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find((item) =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_CONSENT_RELATIONSHIP_MISMATCH');
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion: found.task.version,
+        update: (record) => {
+          const target = (record.clientRecords || []).find((item) => item.clientRef === clientRef);
+          if (!target) throw new Error('PROFESSIONAL_CLIENT_CONSENT_CLIENT_MISSING');
+          target.consentStatus = 'CONSENTED';
+          target.whatsappConsent = {
+            status: 'VERIFIED_ACCEPTANCE', consentVersion, provider, inboundMessageId: messageId,
+            consentedAt, identityProofRequired: true
+          };
+          record.updatedAt = consentedAt;
+          record.operatingBrief = buildProfessionalOperatingBrief(record, { now: consentedAt });
+          return record;
+        }
+      }, consentedAt);
+      return updated.ok
+        ? { ok: true, outcome: 'PROFESSIONAL_CLIENT_WHATSAPP_CONSENT_RECORDED', task: updated.task }
+        : updated;
+    },
+
     async shareClientItem({ actorId, taskId, expectedVersion, clientRef, engagementId, shareId = 'share-' + crypto.randomUUID(), itemType, title, content, now = Date.now() } = {}) {
       const allowedTypes = ['UPDATE', 'DOCUMENT_REQUEST', 'APPOINTMENT', 'DELIVERABLE', 'DECISION', 'GENERAL_MESSAGE'];
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
