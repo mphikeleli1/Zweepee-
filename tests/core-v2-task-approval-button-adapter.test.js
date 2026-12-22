@@ -15,6 +15,7 @@ const task = {
 const envelope = (buttonId) => ({
   schemaVersion: '2.0', provider: 'META_WEBHOOK', eventId: 'wamid-1',
   actorId: 'actor-1', receivedAt: 100,
+  authenticatedRecipientPhone: '27821234567',
   content: { type: 'BUTTON', buttonId }
 });
 const makeAdapter = ({ storedApproval = approval, storedTask = task, execute, recover, owner } = {}) =>
@@ -31,7 +32,7 @@ test('structured approval button resolves actor-owned approval and uses stored t
   const adapter = makeAdapter({ execute: async (input) => { invoked = input; return { ok: true, outcome: 'EXECUTED' }; } });
   const result = await adapter.handle({ envelope: envelope('core:v1:approve:approval_reference_123456'), actorId: 'actor-1', now: 200 });
   assert.equal(result.outcome, 'EXECUTED');
-  assert.deepEqual(invoked, { actorId: 'actor-1', taskId: 'task-1', approvalId: approval.approvalId, now: 200 });
+  assert.deepEqual(invoked, { actorId: 'actor-1', taskId: 'task-1', approvalId: approval.approvalId, now: 200, deliveryContext: { provider: 'META_WEBHOOK', inboundEventId: 'wamid-1', recipient: '27821234567' } });
 });
 
 test('approval button cannot select another actor approval or inject a task ID', async () => {
