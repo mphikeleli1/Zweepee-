@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkerCoreBridge } from '../src/core/transport/workerCoreBridgeFactory.js';
+import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
 
 function db({ actorId = '27820000000', identityVerified = 1 } = {}) {
   return {
@@ -162,19 +163,38 @@ test('front-door handoff rejects missing or mismatched interpretation before tou
     senderAddress: '27820000000@c.us'
   });
   assert.equal(missing.code, 'CORE_FRONT_DOOR_INTERPRETATION_MISSING_OR_MISMATCHED');
+  const brandedForOtherText = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'interpretation-other-text',
+    language: 'en',
+    meta_request: 'NONE',
+    tasks: [],
+    journey: { disposition: 'NONE' }
+  }, 'Find me a flight');
+  assert.equal(brandedForOtherText.ok, true);
   const mismatched = await bridge.handleFrontDoor({
     messageText: 'Find me a job',
-    frontDoorInterpretation: {
-      ok: true,
-      coreEnvelope: {
-        schemaVersion: '2.0',
-        content: { type: 'TEXT', text: 'Find me a flight' }
-      }
-    },
+    frontDoorInterpretation: { ok: true, coreEnvelope: brandedForOtherText.value },
     provider: 'GREEN_API', eventId: 'front-door-event-2',
     workerClaimToken: 'worker_claim_token_123456',
     senderAddress: '27820000000@c.us'
   });
   assert.equal(mismatched.code, 'CORE_FRONT_DOOR_INTERPRETATION_MISSING_OR_MISMATCHED');
+  const exactTextEnvelope = validateInterpretationEnvelope({
+    schemaVersion: '2.0',
+    interpretationId: 'interpretation-exact-text',
+    language: 'en',
+    meta_request: 'NONE',
+    tasks: [],
+    journey: { disposition: 'NONE' }
+  }, 'Find me a job');
+  assert.equal(exactTextEnvelope.ok, true);
+  const exact = await bridge.handleFrontDoor({
+    messageText: 'Find me a job',
+    frontDoorInterpretation: { ok: true, coreEnvelope: exactTextEnvelope.value },
+    provider: 'GREEN_API', eventId: 'front-door-event-3',
+    senderAddress: '27820000000@c.us'
+  });
+  assert.equal(exact.code, 'WORKER_INBOUND_CLAIM_REQUIRED');
   assert.equal(databaseReads, 0);
 });
