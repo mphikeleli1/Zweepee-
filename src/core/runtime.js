@@ -196,6 +196,27 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         // already mutated the journey. Recovery must never call advance()
         // again merely because the Worker result write was lost.
         const adapter = activeJourneyAdapters?.[answered.capability];
+        if (answered.status === 'ACTIVE') {
+          if (!adapter || typeof adapter.reconcile !== 'function') {
+            return { ok: false, code: 'INBOUND_EVENT_ACTIVE_ANSWER_RECONCILIATION_UNAVAILABLE', retrySafe: true };
+          }
+          let reconciled;
+          try {
+            reconciled = await adapter.reconcile({
+              actorId, journeyId: answered.journeyId, now
+            });
+          } catch (_) {
+            return { ok: false, code: 'INBOUND_EVENT_ACTIVE_ANSWER_RECONCILIATION_PENDING', retrySafe: true };
+          }
+          if (!reconciled?.ok) return {
+            ok: false, code: 'INBOUND_EVENT_ACTIVE_ANSWER_RECONCILIATION_PENDING',
+            reason: reconciled?.code || 'ADAPTER_FAILED', retrySafe: reconciled?.retrySafe === true
+          };
+          return {
+            ok: true, outcome: 'INBOUND_EVENT_ACTIVE_ANSWER_RECONCILED',
+            journeyId: answered.journeyId, result: reconciled
+          };
+        }
         if (answered.status === 'COMPLETED' &&
             answered.data?.candidateProfileSaved !== true) {
           if (!adapter || typeof adapter.reconcile !== 'function') {
