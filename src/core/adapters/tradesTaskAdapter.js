@@ -170,6 +170,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
+      if (found.task.status === 'PREPARED') {
+        return { ok: true, outcome: task.intent === 'TRADES_PROVIDER_STATUS' ? 'TRADES_PROVIDER_STATUS_ALREADY_RETURNED'
+          : task.intent === 'TRADES_QUOTE' ? 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED' : 'TRADES_REQUEST_ALREADY_PREPARED',
+          task: found.task, replay: true };
+      }
       if (task.intent === 'TRADES_PROVIDER_STATUS') {
         if (!providerStore || typeof providerStore.getVerificationProgress !== 'function') {
           return fail('TRADES_PROVIDER_STATUS_NOT_CONFIGURED');
@@ -177,10 +182,15 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         const result = await providerStore.getVerificationProgress(actorId);
         if (!result.ok) return result;
         if (!result.provider) {
-          return {
-            ok: true, outcome: 'TRADES_PROVIDER_PROFILE_NOT_FOUND',
-            message: 'I cannot find a tradesperson profile registered to this WhatsApp account. If you registered using another account, use that same account to check its status.'
-          };
+          const message = 'I cannot find a tradesperson profile registered to this WhatsApp account. If you registered using another account, use that same account to check its status.';
+          const prepared = await transitionTask(taskStore, {
+            actorId, taskId: task.taskId, expectedVersion: found.task.version,
+            nextStatus: 'PREPARED',
+            patch: { preparedActionRef: { kind: 'TRADES_PROVIDER_STATUS', outcome: 'PROFILE_NOT_FOUND', externalActionsPerformed: false } }
+          }, now);
+          return prepared.ok
+            ? { ok: true, outcome: 'TRADES_PROVIDER_PROFILE_NOT_FOUND', task: prepared.task, message }
+            : fail('TRADES_PROVIDER_STATUS_TASK_PERSISTENCE_PENDING', { retrySafe: true, reason: prepared.code });
         }
         const provider = result.provider;
         const verificationText = {
@@ -221,11 +231,6 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           providerStatus: provider,
           message: lines.join('\n')
         };
-      }
-      if (found.task.status === 'PREPARED') {
-        return { ok: true, outcome: task.intent === 'TRADES_QUOTE'
-          ? 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED' : 'TRADES_REQUEST_ALREADY_PREPARED',
-          task: found.task, replay: true };
       }
       if (task.intent === 'TRADES_PROVIDER_REGISTER') {
         if (!providerStore) return fail('TRADES_PROVIDER_REGISTRATION_NOT_CONFIGURED');
