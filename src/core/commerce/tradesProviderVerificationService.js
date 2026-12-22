@@ -41,6 +41,14 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
               WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
             (SELECT a.reason FROM core_trades_provider_verification_audit a
               WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_review_reason,
+            (SELECT a.authority_id FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_id,
+            (SELECT a.verification_route FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_verification_route,
+            (SELECT a.authority_reference FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_reference,
+            (SELECT a.authority_checked_at FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_checked_at,
             (SELECT r.response_id FROM core_trades_provider_evidence_responses r
               WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
                 SELECT a.decision_id FROM core_trades_provider_verification_audit a
@@ -83,6 +91,10 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           latestDecisionId: row.latest_decision_id || null,
           latestDecision: row.latest_decision || null,
           latestReviewReason: row.latest_review_reason || null,
+          verificationAuthorityId: row.latest_authority_id || null,
+          verificationRoute: row.latest_verification_route || null,
+          verificationAuthorityReference: row.latest_authority_reference || null,
+          verificationAuthorityCheckedAt: row.latest_authority_checked_at || null,
           providerResponse: row.provider_response || null,
           providerEvidenceReference: row.provider_evidence_reference || null,
           responseSubmittedAt: row.response_submitted_at || null,
