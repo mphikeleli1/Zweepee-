@@ -88,3 +88,10 @@ Inspection of the actual coordinator SQL found that `createCrossDatabaseLegacyHa
 - actor/time lookup index.
 
 The isolated Core migration rehearsal now requires this table to exist and checks its foreign keys. This closes a real source/schema mismatch. It has not been run; no Cloudflare D1 schema has changed. The cross-database handover coordinator remains unused by live routing pending separate DB provisioning, recovery-runner verification and explicit cutover approval.
+
+
+## Runtime database-isolation fail-closed guard — 23 December 2026
+
+A second isolation gap was found: the runtime checked that `CORE_DB` existed and rejected a missing binding, but a binding aliasing the Worker's physical D1 database still satisfied that check. The source now also requires `CORE_DB_ISOLATION_CONFIRMED=true` before constructing Core stores.
+
+This is an operator attestation, not automatic proof. It must remain unset until Cloudflare provisioning is complete and the two actual D1 database IDs have been checked and confirmed different. The static architecture audit now also requires the runtime guard. Core will not initialise merely because a same-database alias is present.
