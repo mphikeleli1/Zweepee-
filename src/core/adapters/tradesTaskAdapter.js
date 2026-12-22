@@ -239,8 +239,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             externalActionsPerformed: false };
         } else {
           const decisionValue = readEntity(task, ['decision', 'response', 'action']).toLowerCase();
-          const decision = /^(accept|accepted|yes)$/.test(decisionValue) ? 'ACCEPT'
-            : /^(decline|declined|no)$/.test(decisionValue) ? 'DECLINE' : null;
+          const decision = /^(accept|accepted)$/.test(decisionValue) ? 'ACCEPT'
+            : /^(decline|declined)$/.test(decisionValue) ? 'DECLINE' : null;
           if (!decision) return { ok: false, code: 'TRADES_PROVIDER_DECISION_REQUIRED',
             message: 'Please clearly say accept or decline. Nothing has changed.' };
           const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
