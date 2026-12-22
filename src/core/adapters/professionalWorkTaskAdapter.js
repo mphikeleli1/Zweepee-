@@ -2927,7 +2927,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         actorId,taskId,expectedVersion:found.task.version,interactionId,
         interactionType:'WHATSAPP',channel:'WHATSAPP',direction:'OUTBOUND',
         clientReference:clientRef,engagementId,summary:messageText,
-        consentStatus:'CONSENTED',messageSentBySystem:deliveryStatus==='SENT',
+        consentStatus:'CONSENTED',messageSentBySystem:deliveryStatus!=='NOT_SENT',
         providerMessageId,status:deliveryStatus,
         provenance:'PROFESSIONAL_WHATSAPP_REPLY',
         verificationStatus:deliveryStatus==='SENT'?'PROVIDER_CONFIRMED':'NOT_CONFIRMED',
