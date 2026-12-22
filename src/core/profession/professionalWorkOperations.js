@@ -1,4 +1,5 @@
 import { buildProfessionalDailyBriefing, buildProfessionalOpportunitySignals } from './professionalGrowthIntelligence.js';
+import { planProfessionalWorkReminders } from './professionalReminderPolicy.js';
 /**
  * Shared operating layer for professional projects, practices and teams.
  * All entries are user-supplied records. This module never invents dates,
@@ -214,6 +215,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     taskId: record.taskId,
     dailyBriefing: buildProfessionalDailyBriefing(record),
     growthOpportunities: buildProfessionalOpportunitySignals(record),
+    reminders: planProfessionalWorkReminders(record, { actorId: record.actorId }),
     profession: work.profession || null,
     task: work.task?.summary || null,
     plans: list(record.plans, 30).map((plan) => ({
