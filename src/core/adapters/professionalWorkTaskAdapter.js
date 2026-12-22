@@ -343,7 +343,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       if (typeof note !== 'string' || !note.trim() || note.length > 2000) {
         return fail('PROFESSIONAL_WORK_PROGRESS_NOTE_REQUIRED');
       }
-      if (typeof workPackageId !== 'string' || !/^work-\\d{3}$/.test(workPackageId)) {
+      if (typeof workPackageId !== 'string' || !/^work-\d{3}$/.test(workPackageId)) {
         return fail('PROFESSIONAL_WORK_PACKAGE_ID_INVALID');
       }
       if (evidence != null && (!isRecord(evidence) ||
