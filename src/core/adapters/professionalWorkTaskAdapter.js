@@ -656,6 +656,19 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
               String(linkedPackage.output || '').trim().toLocaleLowerCase() !== deliverableReference.trim().toLocaleLowerCase())) {
             throw new Error('PROFESSIONAL_DELIVERABLE_REFERENCE_MISMATCH');
           }
+          // A new draft version invalidates outstanding review requests
+          // for older versions of this same product. Keep the history, but
+          // never let an old review be mistaken for review of the new draft.
+          if (Array.isArray(record.professionalReviews)) {
+            record.professionalReviews = record.professionalReviews.map((request) =>
+              request.productId === productId &&
+              request.productVersion < version &&
+              ['REQUESTED', 'IN_REVIEW'].includes(request.status)
+                ? { ...request, status: 'SUPERSEDED', supersededAt: now,
+                    supersededByProductVersion: version }
+                : request
+            );
+          }
           record.workProducts.push({
             productId, version, title: title.trim(), type,
             lifecycleStageId,
