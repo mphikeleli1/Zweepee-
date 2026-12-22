@@ -10,6 +10,7 @@ import { createWorkerInboundEventBinding } from '../orchestration/workerInboundE
 import { createWhatsAppCoreBridge } from './whatsappCoreBridge.js';
 import { createOwnershipGuardedD1 } from './ownershipGuardedDatabase.js';
 import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkStore.js';
+import { createCrossDatabaseLegacyHandover } from '../compatibility/crossDatabaseLegacyJourneyHandover.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -67,6 +68,15 @@ export function createWorkerCoreBridge({
     inboundEventStore
   });
   const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
+  // Compose the durable two-database transfer protocol at the factory boundary.
+  // This exposes an explicit API only; it does not enable Worker routing or
+  // initiate a transfer. Callers still need verified identity, claim, source,
+  // and Core journey evidence before prepare() can write anything.
+  const legacyHandover = createCrossDatabaseLegacyHandover({
+    workerDb: env.DB,
+    coreDb: env.CORE_DB,
+    assertWriteOwnership
+  });
 
   async function resolveActor({ provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
     if (typeof workerClaimToken !== 'string' || workerClaimToken.length < 16 || workerClaimToken.length > 256) {
@@ -81,6 +91,7 @@ export function createWorkerCoreBridge({
 
   return Object.freeze({
     runtime,
+    legacyHandover,
     resolveActor,
     async handle(input = {}) {
       if (typeof input.workerClaimToken !== 'string' ||
