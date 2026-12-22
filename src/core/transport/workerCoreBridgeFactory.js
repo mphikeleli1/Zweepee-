@@ -311,9 +311,15 @@ export function createWorkerCoreBridge({
         }
         const task = clientDecisionTasks[0];
         const value = (type) => task.entities.find((item)=>item.type===type)?.value || null;
-        const operation = String(value('operation') || '').toUpperCase();
+        const rawOperation = String(value('operation') || '').toLocaleLowerCase().replace(/[^a-z]+/g,' ').trim();
+        const operation = ['acknowledge','accept','accepted','agree','agreed','approve','approved'].includes(rawOperation)
+          ? 'ACKNOWLEDGE'
+          : ['decline','declined','reject','rejected','disagree','disagreed'].includes(rawOperation)
+            ? 'DECLINE'
+            : ['clarification','question','explain','explanation'].includes(rawOperation)
+              ? 'CLARIFICATION' : null;
         const decisionReference = value('decision_reference');
-        if (!['ACKNOWLEDGE','DECLINE','CLARIFICATION'].includes(operation) ||
+        if (!operation ||
             typeof decisionReference !== 'string' || !decisionReference.trim()) {
           return {ok:false,code:'CLIENT_DECISION_RESPONSE_INVALID'};
         }
