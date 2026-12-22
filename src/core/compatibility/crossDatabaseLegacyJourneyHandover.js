@@ -43,9 +43,9 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, senderPhon
     }
   }
 
-  // Every D1 read/write is rechecked against the current sender fence. The
-  // explicit phase checks below provide clear failure codes; these wrappers
-  // prevent later statements from running under a stale owner.
+  // Every standalone D1 read/write is rechecked against the current sender
+  // fence; each atomic D1 batch is checked immediately before submission. The
+  // explicit phase checks below provide clear failure codes.
   const guardedWorkerDb = createOwnershipGuardedD1(workerDb, assertWriteOwnership);
   const guardedCoreDb = createOwnershipGuardedD1(coreDb, assertWriteOwnership);
 
