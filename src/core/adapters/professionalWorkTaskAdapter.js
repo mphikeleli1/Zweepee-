@@ -247,7 +247,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               }));
               toolInput = {
                 title: entity('title') || 'Professional knowledge atlas',
-                focus: entity('research_query') || entity('content') || '',
+                focus: entity('research_query') || '',
                 knowledge, sources, evidence
               };
             } else if (toolId === 'professional.research_compare' || toolId === 'professional.knowledge_synthesis') {
