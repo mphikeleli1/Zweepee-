@@ -29,9 +29,9 @@ export function createUniversalMerchantOrderStore(db) {
     async createPreparedOrder(input, now = Date.now()) {
       const basket = Array.isArray(input?.basket) ? input.basket : [];
       const goods = input?.goodsSubtotalCents;
-      const courier = input?.courierAmountCents;
       const isCollection = input?.fulfilmentMethod === 'CLICK_AND_COLLECT';
       const isDelivery = input?.fulfilmentMethod === 'DELIVERY';
+      const courier = isCollection ? (input?.courierAmountCents ?? 0) : input?.courierAmountCents;
       const margin = input?.platformMarginCents;
       const total = input?.customerTotalCents;
       if (!id(input?.orderId) || !id(input?.actorId) || !id(input?.taskId) ||
