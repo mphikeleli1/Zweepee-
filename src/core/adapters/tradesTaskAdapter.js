@@ -171,7 +171,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -180,12 +180,29 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
-      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB'].includes(task.intent)) {
+      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
         let preparedActionRef = null;
-        if (task.intent === 'TRADES_JOB_SELECT_PROVIDER') {
+        if (task.intent === 'TRADES_JOB_STATUS') {
+          const jobs = await jobStore.listOwned(actorId, { limit: 20 });
+          if (!jobs.ok) return jobs;
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const job = requested ? jobs.jobs.find((item) => item.jobId === requested)
+            : jobs.jobs.length === 1 ? jobs.jobs[0] : null;
+          if (!job) return { ok: false, code: jobs.jobs.length > 1 ? 'TRADES_JOB_STATUS_NEEDS_JOB_REFERENCE' : 'TRADES_JOB_NOT_FOUND',
+            message: jobs.jobs.length > 1 ? 'Please identify which trades job you mean.' : 'I cannot find a trades job saved to your account.' };
+          const response = job.providerResponseStatus || 'NOT_SENT';
+          message = 'Job ' + job.jobId + ': ' + job.status + '. Provider response: ' + response + '.' +
+            (response === 'ACCEPTED' ? ' The provider accepted the enquiry; no quote has been agreed and no booking has been made.'
+              : response === 'DECLINED' ? ' The provider declined the enquiry; you can select another eligible provider.'
+                : response === 'AWAITING_RESPONSE' ? ' The provider has not responded yet.'
+                  : ' No provider response has been recorded yet.');
+          preparedActionRef = { kind: 'TRADES_JOB_STATUS', jobId: job.jobId,
+            lifecycleStatus: job.status, providerResponseStatus: response, externalActionsPerformed: false };
+          result = { ok: true, job };
+        } else if (task.intent === 'TRADES_JOB_SELECT_PROVIDER') {
           const jobs = await jobStore.listOwned(actorId, { limit: 20 });
           if (!jobs.ok) return jobs;
           const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
