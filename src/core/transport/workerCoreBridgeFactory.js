@@ -28,7 +28,9 @@ export function createWorkerCoreBridge({
   sendInteractiveApproval = null,
   merchantPaymentAdapter = null,
   merchantOrderAdapter = null,
-  merchantCourierAdapter = null
+  merchantCourierAdapter = null,
+  verifyProfessionalVaultConsent = null,
+  verifyProfessionalVaultActionApproval = null
 } = {}) {
   if (!senderLock?.stub || typeof senderLock.token !== 'string' ||
       !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
@@ -87,7 +89,15 @@ export function createWorkerCoreBridge({
     previewOnly,
     merchantPaymentAdapter,
     merchantOrderAdapter,
-    merchantCourierAdapter
+    merchantCourierAdapter,
+    resolveProfessionalVaultOwner: async ({ actorId }) => {
+      if (typeof actorId !== 'string' || !actorId.trim()) return null;
+      return senderPhoneNumber;
+    },
+    verifyProfessionalVaultConsent: verifyProfessionalVaultConsent || (async ({ action }) =>
+      action === 'LIST' || action === 'LINK'),
+    verifyProfessionalVaultActionApproval: verifyProfessionalVaultActionApproval || (async ({ action }) =>
+      action === 'LINK')
   });
   const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
   if (previewOnly && sendResponseMessage !== null) {
