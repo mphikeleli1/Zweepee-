@@ -56,3 +56,24 @@ This section supersedes the earlier ingress status above.
 - Existing WhatsApp media preprocessing, sender fencing, idempotency, session/state continuity, recovery and the established service handlers remain in place. Food, payments/refunds, delivery, employment, heavyweights, NSFAS, Rule Books, Google and transport are preserved as execution paths.
 - On the release head, GitHub Actions passed the full `npm test` suite (1,309 tests) and `npm run validate:migrations`. The Cloudflare Worker `wrangler deploy --dry-run` build also passed. The production deployment workflow remains push-to-main only and retains the production reviewer gate and encrypted D1 backup before migrations.
 - These checks establish code/test/build readiness; they do not establish that production D1 migrations or the Worker deployment have completed. No live WhatsApp Core 2.0 production test is claimed here.
+
+
+## Authoritative status update — 23 December 2026
+
+This section supersedes older statements that the Worker has no Core bridge calls at all.
+
+- `src/worker.js` imports `createWorkerCoreBridge` and invokes it in guarded/special paths: the Green-API approval-button handoff, the secure client-document relationship route, and the opt-in production/preview handoff.
+- The bridge factory imports and instantiates `createCoreV2Runtime`; the WhatsApp bridge calls `runtime.coordinateInboundEnvelope()`. The source composition chain therefore exists.
+- This is **not** universal Core ownership of WhatsApp ingress. The ordinary inbound path still retains the existing legacy session engine and deterministic service handlers. Core handoff remains conditional/opt-in, and the existing Worker AI front door remains in place.
+- The production Wrangler configuration currently maps both `DB` and `CORE_DB` to the same D1 database ID. This is not isolation. The runtime requires `CORE_DB`, but a binding alias does not satisfy the separate-database requirement. Do not enable the production Core handoff or apply `migrations/core/` until Cloudflare provisions a genuinely separate D1 database.
+- The dedicated Core migration chain already exists in `migrations/core/`; the root Worker migration chain is separate. The setup guide records the ordered Core chain and the required provisioning sequence.
+- The architecture audit now follows the actual Worker → bridge factory → Core runtime → WhatsApp bridge → inbound coordinator composition chain, reports database-isolation state, and treats a shared DB ID as a migration gate failure.
+- Source changes and documentation are saved on `fix/whatsapp-greeting-capability-and-pending-owner`. No tests/builds were run for these latest edits. No migration, merge, or deployment occurred.
+
+### Remaining source work before Cloudflare
+
+1. Finish the Core-side typed legacy-state continuity and handover contracts without changing ownership of live Worker records.
+2. Continue moving service capabilities behind explicit Core adapters, reusing existing deterministic service implementations and stores.
+3. Preserve the single AI interpretation boundary, sender fencing, inbound deduplication, approval binding and fail-closed behavior.
+4. Complete universal ingress cutover only after the adapter and state parity work is finished. Keep it disabled while the Core DB is shared.
+5. Later, provision the separate D1 database, configure the real binding ID, apply only the dedicated Core migration chain, and verify the live D1 schema before requesting cutover approval.
