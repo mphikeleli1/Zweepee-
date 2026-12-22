@@ -65,3 +65,10 @@ A configured authority connector must not return a positive result merely becaus
 The runtime rejects missing issuer confirmation, scope mismatch, stale checks, missing authority references, expired results, actor mismatch, or profile-version mismatch. An internal staff member cannot replace the issuer confirmation by simply approving a document.
 
 Public-register checks are currently manual/portal-based for the mapped sources. For example, SAQCC Gas tells users to verify by its portal or contact the body; its public search supports registration number, surname, gas type, province and area. PIRB's public verification page searches by plumber name or registration number. No undocumented API is presumed.
+
+
+## Provider onboarding data
+
+Provider registration now asks for the issuing body, registration number and registered scope/designation where the provider has an official trade registration. The provider may answer "none" where they hold no such registration. The prompt explicitly says not to send an ID number.
+
+This field is stored separately from the provider's general self-declared qualification/insurance claims and is passed only to the trusted authority connector for checking. It is still an unverified claim until the issuer or contracted verifier confirms it. It is not displayed as a verified credential and does not by itself make a provider discoverable.
