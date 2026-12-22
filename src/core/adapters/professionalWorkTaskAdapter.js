@@ -1155,6 +1155,65 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             };
             break;
           }
+          case 'PREPARE_INVOICE_DRAFT': {
+            const record = target.task.preparedActionRef;
+            const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const clientReference = entity('client_reference');
+            const engagementReference = entity('engagement_id');
+            const clientName = entity('client_name');
+            const clients = (record.clientRecords || []).filter((item) =>
+              clientReference ? item.clientRef === clientReference
+                : clientName ? normalise(item.displayLabel) === normalise(clientName) : false);
+            const engagements = (record.engagementRecords || []).filter((item) =>
+              clients.some((client) => client.clientRef === item.clientReference) &&
+              (engagementReference ? item.engagementId === engagementReference : true));
+            if (clients.length !== 1 || engagements.length !== 1) {
+              return saveClarification(clients.length === 0
+                ? 'Which client should this invoice draft be for?'
+                : clients.length > 1 ? 'Which client should I invoice?'
+                  : 'Which engagement should the invoice cover?');
+            }
+            const clientRef = clients[0].clientRef;
+            const engagementId = engagements[0].engagementId;
+            const billable = (record.serviceActivities || []).filter((item) =>
+              item.activityType === 'TIME_ENTRY' && item.billingStatus === 'BILLABLE' &&
+              item.clientReference === clientRef && item.engagementId === engagementId);
+            if (!billable.length) {
+              return saveClarification('I have no billable time entries recorded for this engagement. Should I prepare an invoice from an agreed fixed fee instead?');
+            }
+            const alreadyInvoiced = new Set((record.billingRecords || [])
+              .filter((item) => item.billingType === 'INVOICE_DRAFT')
+              .flatMap((item) => Array.isArray(item.sourceActivityIds) ? item.sourceActivityIds : []));
+            const unbilled = billable.filter((item) => !alreadyInvoiced.has(item.activityId));
+            if (!unbilled.length) {
+              return saveClarification('All recorded billable time for this engagement is already linked to an invoice draft.');
+            }
+            if (unbilled.some((item) => !Number.isFinite(item.hourlyRate) ||
+                typeof item.currency !== 'string' || !/^[A-Z]{3}$/.test(item.currency))) {
+              return saveClarification('Some billable time entries are missing an explicit hourly rate or currency. Please correct those entries before I prepare the invoice.');
+            }
+            const currencies = [...new Set(unbilled.map((item) => item.currency))];
+            if (currencies.length !== 1) {
+              return saveClarification('These billable time entries use more than one currency. Please prepare separate invoices for each currency.');
+            }
+            const total = Math.round(unbilled.reduce((sum, item) =>
+              sum + (Number(item.durationMinutes) / 60) * Number(item.hourlyRate), 0) * 100) / 100;
+            if (!Number.isFinite(total) || total <= 0) {
+              return saveClarification('The recorded billable time does not produce a positive invoice amount. Please review the time entries and rates.');
+            }
+            commandResult = await this.recordBilling({
+              ...input, recordId:makeId('invoice'),
+              billingType:'INVOICE_DRAFT',
+              title:'Invoice draft — ' + clients[0].displayLabel + ' — ' + engagements[0].title,
+              clientReference:clientRef,engagementId,
+              invoiceReference:entity('invoice_reference') || makeId('invoice-ref'),
+              amount:total,currency:currencies[0],
+              dueDate:entity('due_date') || null,
+              sourceActivityIds:unbilled.map((item)=>item.activityId),
+              notes:'Prepared from recorded billable time entries only. Expenses excluded. Tax not calculated.'
+            });
+            break;
+          }
           case 'INVITE_CLIENT_MEMBER': {
             const record = target.task.preparedActionRef;
             const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -2102,7 +2161,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
     async recordBilling({ actorId, taskId, expectedVersion, recordId, billingType,
       title, clientReference = null, engagementId = null, invoiceReference = null,
       amount, taxAmount = null, currency = null, dueDate = null,
-      paymentReference = null, notes = null, now = Date.now() } = {}) {
+      paymentReference = null, notes = null, sourceActivityIds = [], now = Date.now() } = {}) {
       const types = ['INVOICE_DRAFT', 'EXPENSE_RECORD', 'PAYMENT_RECEIPT',
         'CREDIT_NOTE_DRAFT', 'STATEMENT_NOTE'];
       const money = (value) => value == null || value === '' ? null :
@@ -2113,7 +2172,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           !types.includes(billingType) || typeof title !== 'string' || !title.trim() || title.length > 240 ||
           !validText(clientReference, 100) || !validText(engagementId, 100) ||
           !validText(invoiceReference, 100) || !validText(paymentReference, 180) ||
-          !validText(notes, 2000) || !Number.isFinite(value) || value < 0 ||
+          !validText(notes, 2000) || !Array.isArray(sourceActivityIds) || sourceActivityIds.length > 100 ||
+          !sourceActivityIds.every((id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id)) ||
+          !Number.isFinite(value) || value < 0 ||
           (tax != null && (!Number.isFinite(tax) || tax < 0 || tax > value)) ||
           typeof currency !== 'string' || !/^[A-Za-z]{3}$/.test(currency) ||
           (dueDate != null && (typeof dueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)))) {
@@ -2139,7 +2200,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           invoiceReference: invoiceReference?.trim() || null,
           amount: value, taxAmount: tax, currency: currency.toUpperCase(),
           dueDate: dueDate || null, paymentReference: paymentReference?.trim() || null,
-          notes: notes?.trim() || null, status: defaults[billingType],
+          notes: notes?.trim() || null, sourceActivityIds:[...new Set(sourceActivityIds)], status: defaults[billingType],
           recordedAt: now, provenance: 'USER_RECORDED_BILLING_INPUT',
           verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
           invoiceIssued: false, expenseVerified: false, paymentReconciled: false,
