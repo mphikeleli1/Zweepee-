@@ -1,0 +1,164 @@
+const ID = /^[A-Za-z0-9:_-]{1,180}$/;
+const PHONE = /^\d{7,15}$/;
+const HASH = /^[a-f0-9]{64}$/;
+const PROVIDERS = new Set(['GREEN_API','META_WEBHOOK']);
+const MAX_INVITATION_MS = 7 * 24 * 60 * 60 * 1000;
+
+const validTime = (value) => Number.isSafeInteger(value) && value >= 0;
+const validId = (value) => typeof value === 'string' && ID.test(value);
+const normalizePhone = (value) => typeof value === 'string'
+  ? value.trim().replace(/^\+/, '').replace(/[\s()-]/g, '') : '';
+
+async function hmacPhone(secret, phone) {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(phone)));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function hashInvitation(token) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function newToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+/**
+ * Professional/client WhatsApp links are separate from professional actor links.
+ * A client relationship is activated only by a provider-authenticated inbound
+ * message containing the one-time invitation token from the pre-verified phone.
+ * Raw phone numbers and invitation tokens are never persisted.
+ */
+export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSecret, now = () => Date.now() } = {}) {
+  if (!db?.prepare || typeof db.batch !== 'function') throw new TypeError('PROFESSIONAL_CLIENT_WHATSAPP_D1_REQUIRED');
+  if (typeof phoneHashSecret !== 'string' || phoneHashSecret.length < 32) {
+    throw new TypeError('PROFESSIONAL_CLIENT_PHONE_HASH_SECRET_REQUIRED');
+  }
+
+  return Object.freeze({
+    async issueInvitation({ actorId, workTaskId, clientRef, engagementId, clientPhone, consentVersion, ttlMs = 48 * 60 * 60 * 1000 } = {}) {
+      const phone = normalizePhone(clientPhone);
+      if (![actorId,workTaskId,clientRef,engagementId].every(validId) ||
+          !PHONE.test(phone) || typeof consentVersion !== 'string' ||
+          !/^[A-Za-z0-9._:-]{1,80}$/.test(consentVersion) ||
+          !Number.isSafeInteger(ttlMs) || ttlMs < 60_000 || ttlMs > MAX_INVITATION_MS) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_INPUT_INVALID' };
+      }
+      const createdAt = now();
+      if (!validTime(createdAt)) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_CLOCK_INVALID' };
+      const token = newToken();
+      const invitationHash = await hashInvitation(token);
+      const phoneHash = await hmacPhone(phoneHashSecret, phone);
+      try {
+        await db.prepare(`INSERT INTO mrai_professional_client_whatsapp_invitations
+          (invitation_hash,actor_id,work_task_id,client_ref,engagement_id,phone_hash,
+           consent_version,expires_at,status,created_at)
+          VALUES (?,?,?,?,?,?,?,?, 'PENDING', ?)`)
+          .bind(invitationHash,actorId,workTaskId,clientRef,engagementId,phoneHash,
+            consentVersion,createdAt+ttlMs,createdAt).run();
+        return { ok:true, token, expiresAt:createdAt+ttlMs, consentVersion,
+          deliveryStatus:'NOT_SENT', channel:'WHATSAPP' };
+      } catch (_) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_UNAVAILABLE', retrySafe:true };
+      }
+    },
+
+    async respond({ token, senderPhone, decision, provider, messageId, processingToken, now: at = now() } = {}) {
+      const phone = normalizePhone(senderPhone);
+      if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,50}$/.test(token) ||
+          !PHONE.test(phone) || !['ACCEPT','DECLINE'].includes(decision) ||
+          !PROVIDERS.has(provider) || typeof messageId !== 'string' || !messageId.trim() ||
+          messageId.length > 256 || typeof processingToken !== 'string' ||
+          processingToken.length < 16 || processingToken.length > 256 || !validTime(at)) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_RESPONSE_INVALID' };
+      }
+      let invitationHash, phoneHash;
+      try {
+        invitationHash = await hashInvitation(token);
+        phoneHash = await hmacPhone(phoneHashSecret, phone);
+      } catch (_) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_CRYPTO_UNAVAILABLE', retrySafe:true };
+      }
+      try {
+        const event = await db.prepare(`SELECT 1 AS ok FROM whatsapp_inbound_events
+          WHERE provider=? AND message_id=? AND processing_token=? AND status='PROCESSING'
+            AND identity_verified=1 AND actor_id IN (?, ?, ?) LIMIT 1`)
+          .bind(provider,messageId,processingToken,phone,phone+'@c.us',phone+'@s.whatsapp.net').first();
+        if (!event) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_SENDER_NOT_VERIFIED' };
+        const status = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
+        const changed = await db.prepare(`UPDATE mrai_professional_client_whatsapp_invitations
+          SET status=?,responded_at=?,provider=?,inbound_message_id=?
+          WHERE invitation_hash=? AND phone_hash=? AND status='PENDING' AND expires_at>?`)
+          .bind(status,at,provider,messageId,invitationHash,phoneHash,at).run();
+        if (Number(changed?.meta?.changes || 0) !== 1) {
+          return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_INVALID_EXPIRED_OR_USED' };
+        }
+        if (decision === 'DECLINE') return { ok:true, status:'DECLINED', linked:false };
+        const row = await db.prepare(`SELECT actor_id,client_ref,engagement_id,consent_version
+          FROM mrai_professional_client_whatsapp_invitations
+          WHERE invitation_hash=? AND status='ACCEPTED' AND provider=? AND inbound_message_id=? LIMIT 1`)
+          .bind(invitationHash,provider,messageId).first();
+        if (!row) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_ACCEPTANCE_UNCONFIRMED', retrySafe:true };
+        const inserted = await db.prepare(`INSERT INTO mrai_professional_client_whatsapp_links
+          (actor_id,client_ref,engagement_id,phone_hash,consent_version,consented_at,
+           provider,inbound_message_id,status,revoked_at)
+          VALUES (?,?,?,?,?,?,?,?, 'ACTIVE',NULL)
+          ON CONFLICT(actor_id,client_ref,engagement_id,phone_hash)
+          DO UPDATE SET consent_version=excluded.consent_version,consented_at=excluded.consented_at,
+            provider=excluded.provider,inbound_message_id=excluded.inbound_message_id,
+            status='ACTIVE',revoked_at=NULL`)
+          .bind(row.actor_id,row.client_ref,row.engagement_id,phoneHash,row.consent_version,
+            at,provider,messageId).run();
+        if (!inserted) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_LINK_UNCONFIRMED', retrySafe:true };
+        return { ok:true,status:'ACCEPTED',linked:true,actorId:row.actor_id,
+          clientRef:row.client_ref,engagementId:row.engagement_id,consentedAt:at };
+      } catch (_) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_RESPONSE_UNAVAILABLE', retrySafe:true };
+      }
+    },
+
+    async resolveClientRelationships({ senderPhone, provider, now: at = now() } = {}) {
+      const phone = normalizePhone(senderPhone);
+      if (!PHONE.test(phone) || !PROVIDERS.has(provider) || !validTime(at)) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_LOOKUP_INVALID' };
+      }
+      try {
+        const phoneHash = await hmacPhone(phoneHashSecret, phone);
+        const result = await db.prepare(`SELECT actor_id,client_ref,engagement_id,consent_version,
+            consented_at,provider,inbound_message_id
+          FROM mrai_professional_client_whatsapp_links
+          WHERE phone_hash=? AND status='ACTIVE' ORDER BY consented_at DESC LIMIT 25`)
+          .bind(phoneHash).all();
+        const relationships = (result?.results || []).filter((row) => row.provider === provider);
+        return { ok:true, relationships, requiresSelection:relationships.length > 1 };
+      } catch (_) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_LOOKUP_UNAVAILABLE', retrySafe:true };
+      }
+    },
+
+    async revoke({ actorId, clientRef, engagementId, senderPhone, now: at = now() } = {}) {
+      const phone = normalizePhone(senderPhone);
+      if (![actorId,clientRef,engagementId].every(validId) || !PHONE.test(phone) || !validTime(at)) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_REVOKE_INPUT_INVALID' };
+      }
+      try {
+        const phoneHash = await hmacPhone(phoneHashSecret, phone);
+        const result = await db.prepare(`UPDATE mrai_professional_client_whatsapp_links
+          SET status='REVOKED',revoked_at=?
+          WHERE actor_id=? AND client_ref=? AND engagement_id=? AND phone_hash=? AND status='ACTIVE'`)
+          .bind(at,actorId,clientRef,engagementId,phoneHash).run();
+        return Number(result?.meta?.changes || 0) === 1
+          ? { ok:true,revoked:true }
+          : { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_LINK_NOT_FOUND' };
+      } catch (_) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_REVOKE_UNAVAILABLE',retrySafe:true };
+      }
+    }
+  });
+}
