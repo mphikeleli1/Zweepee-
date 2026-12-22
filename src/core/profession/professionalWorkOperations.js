@@ -35,6 +35,17 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     taskId: record.taskId,
     profession: work.profession || null,
     task: work.task?.summary || null,
+    plans: list(record.plans, 30).map((plan) => ({
+      planId: plan.planId, title: plan.title, objective: plan.objective,
+      targetDate: plan.targetDate || null, estimatedEffort: plan.estimatedEffort || null,
+      budget: plan.budget || null, peopleAndRoles: plan.peopleAndRoles || null,
+      materialsAndTools: plan.materialsAndTools || null, dependencies: plan.dependencies || null,
+      constraints: plan.constraints || null, risks: plan.risks || null,
+      successCriteria: plan.successCriteria || null, status: plan.status,
+      planningStatus: plan.planningStatus || 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
+      approvalStatus: plan.approvalStatus || 'NOT_APPROVED',
+      externalResourcesReserved: plan.externalResourcesReserved === true
+    })),
     portfolio: {
       activeProjects: projects.filter((x) => !['CLOSED', 'CANCELLED'].includes(x.status)).length,
       projects
