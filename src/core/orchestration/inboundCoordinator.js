@@ -189,7 +189,11 @@ async function coordinateClaimedInboundMessage({
   let professionalWorkContext = null;
   if (typeof resolveProfessionalWorkContext === 'function') {
     try {
-      professionalWorkContext = await resolveProfessionalWorkContext({ actorId, message });
+      professionalWorkContext = await resolveProfessionalWorkContext({
+        actorId, message,
+        inputModality: adapterContext?.inboundPayload?.inputModality === 'VOICE_TRANSCRIPT'
+          ? 'VOICE_TRANSCRIPT' : 'TEXT'
+      });
       if (professionalWorkContext != null &&
           (typeof professionalWorkContext !== 'object' || Array.isArray(professionalWorkContext))) {
         return fail('PROFESSIONAL_WORK_CONTEXT_INVALID');
@@ -248,6 +252,12 @@ async function coordinateClaimedInboundMessage({
       professionalWorkContext = professionalWorkContext?.ok === true && professionalWorkContext.context
         ? { ...professionalWorkContext, context: { ...base, activeProfessionalWork } }
         : { ...base, activeProfessionalWork };
+    if (professionalWorkContext && typeof professionalWorkContext === 'object') {
+      const target = professionalWorkContext.context && typeof professionalWorkContext.context === 'object'
+        ? professionalWorkContext.context : professionalWorkContext;
+      target.inputModality = adapterContext?.inboundPayload?.inputModality === 'VOICE_TRANSCRIPT'
+        ? 'VOICE_TRANSCRIPT' : 'TEXT';
+    }
     } catch (_) {
       return fail('PROFESSIONAL_WORK_CONTINUITY_UNAVAILABLE', { retrySafe: true });
     }
