@@ -135,7 +135,8 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
               metadata.size !== bytes.length ||
               metadata.custody?.purpose !== input.custody?.purpose ||
               metadata.custody?.consentId !== input.custody?.consentId ||
-              metadata.custody?.workflowRef !== (input.custody?.workflowRef || null)) {
+              metadata.custody?.workflowRef !== (input.custody?.workflowRef || null) ||
+              metadata.custody?.provider !== (input.custody?.provider || null)) {
             return { ok: false, code: 'VAULT_SOURCE_EVENT_CONFLICT' };
           }
           return { ok: true, item: { itemId: existing.item_id, ...metadata }, replayed: true };
@@ -189,7 +190,8 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
                 savedMetadata.size !== bytes.length ||
                 savedMetadata.custody?.purpose !== input.custody?.purpose ||
                 savedMetadata.custody?.consentId !== input.custody?.consentId ||
-                savedMetadata.custody?.workflowRef !== (input.custody?.workflowRef || null)) {
+                savedMetadata.custody?.workflowRef !== (input.custody?.workflowRef || null) ||
+                savedMetadata.custody?.provider !== (input.custody?.provider || null)) {
               return { ok: false, code: 'VAULT_SOURCE_EVENT_CONFLICT' };
             }
             return { ok: true, item: { itemId: existing.item_id, ...savedMetadata }, replayed: true };
