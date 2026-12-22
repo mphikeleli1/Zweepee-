@@ -40,8 +40,8 @@ const decodeAppointment = (row) => {
 };
 const normalizeSAInstant = (value) => {
   const raw = clean(value, 64).replace(' ', 'T');
-  const local = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(raw);
-  const zoned = /(?:Z|[+-]\\d{2}:\\d{2})$/i.test(raw);
+  const local = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(raw);
+  const zoned = /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw);
   if (!local && !zoned) return null;
   const input = local ? raw + '+02:00' : raw;
   const milliseconds = Date.parse(input);
