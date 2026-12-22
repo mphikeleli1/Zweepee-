@@ -546,4 +546,9 @@ The earlier root-level `migrations/0091_mrai_professional_profiles.sql` and `mig
 
 - Added `SHARE_CLIENT_DOCUMENT` to the professional WORK_ASSISTANT action path. It requires one consented client and exact engagement, a document already linked to that engagement, and the professional Vault PIN/consent/action-approval gate.
 - The client room receives only a `downloadAvailable` flag and share reference, never the Vault owner ID or raw Vault item ID. The document remains encrypted in the professional Vault.
-- The Worker room download endpoint still needs to be wired before this action is usable end-to-end. Source only; no tests/builds or deployment.
+- The Worker now serves the document only through the member's active room session, exact client/engagement, non-revoked CLIENT_VISIBLE share item and encrypted Vault metadata check. The page displays a download link without exposing the raw Vault owner or item ID. Source only; no tests/builds or deployment.
+
+### Client document download boundary
+
+- `GET /api/v25/client-room/document/:shareId` requires the room's HttpOnly session cookie, a currently active member link, active client consent, the exact engagement, and a currently shared non-revoked document item.
+- The route reads bytes only from the encrypted professional Vault and verifies content type and size against the share record. It returns an attachment with `no-store` and `nosniff`; no public file URL is created.
