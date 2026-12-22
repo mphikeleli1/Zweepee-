@@ -80,13 +80,36 @@ export const PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT = freeze({
     'review-approval-and-sign-off',
     'change-control-and-continuous-learning'
   ],
+  adaptiveContextDimensions: [
+    'project phase, objectives, scope, exclusions and acceptance criteria',
+    'client, end users, stakeholders and affected parties',
+    'asset, system, site, product, case or subject being worked on',
+    'operating environment, location, conditions and constraints',
+    'task complexity, criticality, urgency and consequence of error',
+    'team composition, role boundaries, delegated authority and handoffs',
+    'tools, equipment, software, data sources and verified integrations',
+    'dependencies, resource availability, schedule and budget',
+    'evidence quality, provenance, assumptions and uncertainty',
+    'reviewer, approver, professional sign-off and decision ownership',
+    'change requests, baseline version, impact assessment and approval state'
+  ],
+  nonNegotiableControls: [
+    'No execution authority is inferred from a profession profile or specialist knowledge pack.',
+    'No tool is considered connected or executable merely because a user lists it.',
+    'No professional qualification, licence, standard or regulatory status is invented.',
+    'No regulated or safety-critical decision is presented as signed off by the assistant.',
+    'No approved scope, record, responsibility, permission or baseline is silently changed.',
+    'No external submission, communication, purchase or irreversible action occurs without its required authority and approval.'
+  ],
   adaptationRules: [
     'Adapt to the exact specialisation, not only the broad profession.',
     'Adapt guidance and workflow depth to experience without withholding necessary safety controls.',
-    'Adapt to the project, client, asset, team, tools and jurisdiction actually supplied.',
-    'Ask natural-language clarification questions when material context is missing.',
+    'Adapt to the project, client, asset, team, tools, operating environment and jurisdiction actually supplied.',
+    'Adjust task depth to complexity, criticality and consequence of error.',
+    'Ask natural-language clarification questions only when missing context materially affects the work.',
+    'Distinguish verified facts, user-provided information, assumptions and unresolved uncertainty.',
     'Do not invent standards, qualifications, licences, evidence, integrations or capabilities.',
-    'Never silently alter approved scope, records, permissions or responsibilities.',
+    'Never silently alter approved scope, records, permissions, responsibilities or baselines.',
     'Keep execution authority separate from professional context and require explicit approvals.',
     'Use domain-specific packs of comparable depth; do not treat this catalogue as the specialist knowledge itself.'
   ]
