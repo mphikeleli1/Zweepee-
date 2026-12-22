@@ -2393,6 +2393,60 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           applied: false }, now });
     },
 
+    async issueClientIntakeToken({ actorId, taskId, clientRef, engagementId, ttlMs, maxSubmissions = 1, now = Date.now() } = {}) {
+      if (!professionalClientIntakeTokenStore || typeof professionalClientIntakeTokenStore.issue !== 'function') {
+        return fail('PROFESSIONAL_CLIENT_INTAKE_TOKEN_STORE_NOT_CONFIGURED');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_INTAKE_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find((item) => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find((item) =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_INTAKE_CLIENT_OR_ENGAGEMENT_MISMATCH');
+      if (client.consentStatus === 'DECLINED' || client.consentStatus === 'WITHDRAWN') {
+        return fail('PROFESSIONAL_CLIENT_INTAKE_CLIENT_PERMISSION_DENIED');
+      }
+      try {
+        const issued = await professionalClientIntakeTokenStore.issue({
+          actorId, workTaskId: taskId, clientRef, engagementId, ttlMs, maxSubmissions
+        });
+        if (!issued.ok) return issued;
+        return {
+          ok: true, outcome: 'PROFESSIONAL_CLIENT_INTAKE_TOKEN_ISSUED',
+          token: issued.token, expiresAt: issued.expiresAt,
+          submissionLimit: issued.submissionLimit,
+          clientReference: clientRef, engagementId,
+          deliveryStatus: 'LINK_NOT_DELIVERED'
+        };
+      } catch (_) {
+        return fail('PROFESSIONAL_CLIENT_INTAKE_TOKEN_ISSUE_FAILED', { retrySafe: true });
+      }
+    },
+
+    async revokeClientIntakeTokens({ actorId, taskId } = {}) {
+      if (!professionalClientIntakeTokenStore || typeof professionalClientIntakeTokenStore.revokeForWork !== 'function') {
+        return fail('PROFESSIONAL_CLIENT_INTAKE_TOKEN_STORE_NOT_CONFIGURED');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_INTAKE_WORKSTREAM_NOT_AVAILABLE');
+      try {
+        const revoked = await professionalClientIntakeTokenStore.revokeForWork({ actorId, workTaskId: taskId });
+        return revoked.ok
+          ? { ok: true, outcome: 'PROFESSIONAL_CLIENT_INTAKE_TOKENS_REVOKED', revokedCount: revoked.revokedCount }
+          : revoked;
+      } catch (_) {
+        return fail('PROFESSIONAL_CLIENT_INTAKE_TOKEN_REVOCATION_FAILED', { retrySafe: true });
+      }
+    },
+
     async recordClientContext({ actorId, taskId, expectedVersion, clientRef, displayLabel, engagementType = null, consentStatus = 'NOT_RECORDED', notes = null, now = Date.now() } = {}) {
       if (typeof clientRef !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(clientRef) ||
           typeof displayLabel !== 'string' || !displayLabel.trim() || displayLabel.length > 160 ||
