@@ -1438,7 +1438,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         actorId, action: 'LIST', taskId, purpose: 'PROFESSIONAL_DOCUMENT_RETRIEVAL'
       });
       if (!authorization?.ok || authorization.actorId !== actorId ||
-          authorization.pinVerified !== true) {
+          authorization.pinVerified !== true || authorization.consentGranted !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
       const items = await professionalVaultStore.list(actorId, limit);
@@ -1452,7 +1452,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         actorId, action: 'READ', itemId, taskId, purpose: 'PROFESSIONAL_DOCUMENT_RETRIEVAL'
       });
       if (!authorization?.ok || authorization.actorId !== actorId ||
-          authorization.pinVerified !== true) {
+          authorization.pinVerified !== true || authorization.consentGranted !== true ||
+          authorization.actionApproved !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
       const result = await professionalVaultStore.get(actorId, itemId);
