@@ -176,6 +176,42 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
     },
 
 
+
+    async authorizeMemberAction({ senderPhone, provider, messageId, processingToken, clientRef, engagementId, permission, now: at = now() } = {}) {
+      const phone = normalizePhone(senderPhone);
+      const allowedPermissions = new Set([
+        'VIEW_SHARED','SUBMIT_INFORMATION','UPLOAD_DOCUMENTS','MESSAGE_PROFESSIONAL',
+        'COORDINATE_APPOINTMENTS','REQUEST_MEMBER_INVITATIONS','ACKNOWLEDGE_CLIENT_DECISIONS'
+      ]);
+      if (!PHONE.test(phone) || !PROVIDERS.has(provider) ||
+          typeof messageId !== 'string' || !messageId.trim() || messageId.length > 256 ||
+          typeof processingToken !== 'string' || processingToken.length < 16 ||
+          processingToken.length > 256 || !validId(clientRef) || !validId(engagementId) ||
+          !allowedPermissions.has(permission) || !validTime(at)) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_ACTION_INPUT_INVALID' };
+      }
+      try {
+        const event = await db.prepare(`SELECT 1 AS ok FROM whatsapp_inbound_events
+          WHERE provider=? AND message_id=? AND processing_token=? AND status='PROCESSING'
+            AND identity_verified=1 AND actor_id=? LIMIT 1`)
+          .bind(provider,messageId,processingToken,phone).first();
+        if (!event) return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_IDENTITY_NOT_VERIFIED' };
+        const phoneHash = await hmacPhone(phoneHashSecret,phone);
+        const member = await db.prepare(`SELECT member_role FROM mrai_professional_client_whatsapp_links
+          WHERE phone_hash=? AND client_ref=? AND engagement_id=? AND provider=?
+            AND status='ACTIVE' AND revoked_at IS NULL LIMIT 1`)
+          .bind(phoneHash,clientRef,engagementId,provider).first();
+        if (!member) return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_NOT_ACTIVE' };
+        const permissions = rolePermissions(member.member_role);
+        if (!permissions.includes(permission)) {
+          return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_PERMISSION_DENIED',requiredPermission:permission };
+        }
+        return { ok:true,authorized:true,role:member.member_role,permission,clientRef,engagementId };
+      } catch (_) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_AUTHORIZATION_UNAVAILABLE',retrySafe:true };
+      }
+    },
+
     async listMembers({ actorId, clientRef, engagementId } = {}) {
       if (![actorId,clientRef,engagementId].every(validId)) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_TEAM_LOOKUP_INVALID' };
