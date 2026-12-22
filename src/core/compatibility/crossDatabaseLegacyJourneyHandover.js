@@ -30,7 +30,10 @@ function containsLegacyField(value, fields) {
  * Never call this from live routing until both migrations and recovery runner
  * have been separately verified.
  */
-export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWriteOwnership } = {}) {
+export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, senderPhoneNumber, assertWriteOwnership } = {}) {
+  if (!PHONE.test(senderPhoneNumber || '')) {
+    throw new TypeError('The authenticated sender phone number is required');
+  }
   if (typeof assertWriteOwnership !== 'function') {
     throw new TypeError('A live Worker sender-fence verifier is required');
   }
@@ -50,7 +53,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
     try { await assertWriteOwnership(); } catch (_) { return {ok:false,code:'CROSS_DB_SENDER_FENCE_INVALID',retrySafe:true}; }
     const { intentId, legacyPhoneNumber, sourceVersion, sourcePayload, identity,
       inboundClaim, coreJourney, messageHash, now } = input;
-    if (!ID.test(intentId || '') || !PHONE.test(legacyPhoneNumber || '') ||
+    if (legacyPhoneNumber !== senderPhoneNumber || !ID.test(intentId || '') || !PHONE.test(legacyPhoneNumber || '') ||
         !Number.isSafeInteger(sourceVersion) || sourceVersion < 0 ||
         typeof sourcePayload !== 'string' || sourcePayload.length > 512000 ||
         !ID.test(identity?.actorId || '') || identity.verified !== true ||
@@ -137,6 +140,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
       WHERE intent_id=? AND status IN ('PREPARED','CORE_COMMITTED','RECOVERY_REQUIRED') LIMIT 1`)
       .bind(intentId).first();
     if (!intent) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
+    if (intent.phone_number !== senderPhoneNumber) return {ok:false,code:'CROSS_DB_SENDER_MISMATCH'};
     if (intent.status === 'RECOVERY_REQUIRED') return {ok:false,code:'CROSS_DB_RECOVERY_REQUIRED'};
     const source = await guardedWorkerDb.prepare(`SELECT 1 AS ok FROM mrai_journey_state
       WHERE phone_number=? AND journey_owner='TRANSFER_PENDING' AND updated_at=? AND state_json=? LIMIT 1`)
@@ -206,6 +210,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
     const intent = await guardedWorkerDb.prepare(`SELECT * FROM core_v2_legacy_handover_intents
       WHERE intent_id=? LIMIT 1`).bind(intentId).first();
     if (!intent) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
+    if (intent.phone_number !== senderPhoneNumber) return {ok:false,code:'CROSS_DB_SENDER_MISMATCH'};
     const coreReceipt = await guardedCoreDb.prepare(`SELECT * FROM core_v2_legacy_handover_receipts
       WHERE intent_id=? LIMIT 1`).bind(intentId).first();
     if (!coreReceipt || coreReceipt.actor_id !== intent.actor_id ||
@@ -268,7 +273,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
       .bind(intentId).first();
   }
   async function listRecoverable({ phoneNumber, limit = 10 } = {}) {
-    if (!PHONE.test(phoneNumber || '') || !Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+    if (phoneNumber !== senderPhoneNumber || !PHONE.test(phoneNumber || '') || !Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
       return { ok:false, code:'CROSS_DB_RECOVERY_QUERY_INVALID', intents:[] };
     }
     try {
@@ -301,6 +306,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
   async function recover(intentId, now) {
     const existing = await inspect(intentId);
     if (!existing) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
+    if (existing.phone_number !== senderPhoneNumber) return {ok:false,code:'CROSS_DB_SENDER_MISMATCH'};
     if (existing.status === 'COMPLETED') return {ok:true,status:'COMPLETED',intentId};
     const receipt = await commitCore(intentId, now);
     if (!receipt.ok) return receipt;
