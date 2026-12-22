@@ -88,8 +88,8 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       try {
         const event = await db.prepare(`SELECT 1 AS ok FROM whatsapp_inbound_events
           WHERE provider=? AND message_id=? AND processing_token=? AND status='PROCESSING'
-            AND identity_verified=1 AND actor_id IN (?, ?, ?) LIMIT 1`)
-          .bind(provider,messageId,processingToken,phone,phone+'@c.us',phone+'@s.whatsapp.net').first();
+            AND identity_verified=1 AND actor_id=? LIMIT 1`)
+          .bind(provider,messageId,processingToken,phone).first();
         if (!event) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_SENDER_NOT_VERIFIED' };
         const status = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
         if (decision === 'DECLINE') {
@@ -147,8 +147,8 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       try {
         const event = await db.prepare(`SELECT 1 AS ok FROM whatsapp_inbound_events
           WHERE provider=? AND message_id=? AND processing_token=? AND status='PROCESSING'
-            AND identity_verified=1 AND actor_id IN (?, ?, ?) LIMIT 1`)
-          .bind(provider,messageId,processingToken,phone,phone+'@c.us',phone+'@s.whatsapp.net').first();
+            AND identity_verified=1 AND actor_id=? LIMIT 1`)
+          .bind(provider,messageId,processingToken,phone).first();
         if (!event) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_SENDER_NOT_VERIFIED' };
         const phoneHash = await hmacPhone(phoneHashSecret, phone);
         const result = await db.prepare(`SELECT actor_id,client_ref,engagement_id,consent_version,
