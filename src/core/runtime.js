@@ -880,6 +880,36 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     recordProfessionalWorkProgress(input) {
       return professionalWork.advance(input);
     },
+    getProfessionalOperatingDashboard(input) {
+      return professionalWork.getOperatingDashboard(input);
+    },
+    recordProfessionalProject(input) {
+      return professionalWork.recordProject(input);
+    },
+    recordProfessionalAction(input) {
+      return professionalWork.recordAction(input);
+    },
+    recordProfessionalDecision(input) {
+      return professionalWork.recordDecision(input);
+    },
+    recordProfessionalMeeting(input) {
+      return professionalWork.recordMeeting(input);
+    },
+    addProfessionalKnowledge(input) {
+      return professionalWork.addKnowledge(input);
+    },
+    addProfessionalResearchSource(input) {
+      return professionalWork.addResearchSource(input);
+    },
+    createProfessionalHandover(input) {
+      return professionalWork.createHandover(input);
+    },
+    reviewProfessionalWorkProduct(input) {
+      return professionalWork.runWorkProductQualityReview(input);
+    },
+    recordProfessionalPracticeOperation(input) {
+      return professionalWork.recordPracticeOperation(input);
+    },
     validateProfessionalProfile(profile, expected = {}) {
       return validateProfessionalProfile(profile, expected);
     },
