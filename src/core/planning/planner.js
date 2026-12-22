@@ -51,6 +51,7 @@ export function planValidatedTasks(validatedInterpretation, registry, options = 
       order: index,
       intent: task.intent,
       ...(task.workAction ? { workAction: task.workAction } : {}),
+      ...(task.workTargetTaskId ? { workTargetTaskId: task.workTargetTaskId } : {}),
       ...(task.workProductDraft ? { workProductDraft: task.workProductDraft } : {}),
       capabilityId: capability.capabilityId,
       availability: capability.availability,
