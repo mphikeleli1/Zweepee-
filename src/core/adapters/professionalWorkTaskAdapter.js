@@ -254,7 +254,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         const existing = listed.profiles.find((item) => normalise(item.profession.title) === normalise(professionTitle));
         const specialisations = profileEntities('specialisation').map((name) => ({ name, level:'PRIMARY' }));
         const yearsText = profileEntity('experience_years');
-        const years = yearsText != null && /^\\d{1,2}$/.test(yearsText) ? Number(yearsText) : undefined;
+        const years = yearsText != null && /^[0-9]{1,2}$/.test(yearsText) ? Number(yearsText) : undefined;
         const allowedLevels = ['LEARNER','JUNIOR','INTERMEDIATE','SENIOR','LEAD','EXPERT','UNSPECIFIED'];
         const statedLevel = String(profileEntity('experience_level') || '').toUpperCase();
         const profile = {
