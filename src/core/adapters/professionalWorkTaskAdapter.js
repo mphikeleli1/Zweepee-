@@ -53,6 +53,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       // A WORK_ASSISTANT task is also the typed command envelope for the
       // professional operating system. Commands update one actor-owned work
       // record; ambiguous or missing targets fail closed.
+      if (found.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'PROFESSIONAL_WORK_RECORD_ALREADY_PREPARED', task: found.task, replay: true };
+      }
+
       const action = task.workAction || 'START_WORK';
       const context = professionalWorkContext?.ok === true && isRecord(professionalWorkContext.context)
         ? professionalWorkContext.context : (professionalWorkContext || {});
@@ -289,9 +293,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           question: 'Let us first set up the professional workstream. What is the project or assignment about?' });
       }
 
-      if (found.task.status === 'PREPARED') {
-        return { ok: true, outcome: 'PROFESSIONAL_WORK_RECORD_ALREADY_PREPARED', task: found.task, replay: true };
-      }
+
       if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(found.task.status)) {
         return fail('PROFESSIONAL_WORK_TASK_STATE_CONFLICT');
       }
