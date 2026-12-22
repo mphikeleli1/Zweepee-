@@ -392,9 +392,10 @@ export function createWorkerCoreBridge({
       roomUrl.hash = issued.token;
       try {
         await assertWriteOwnership();
-        await sendResponseMessage(recipient.phone, {
+        const delivery = await sendResponseMessage(recipient.phone, {
           text: `Your secure mrAI engagement room is ready: ${roomUrl.toString()}\\n\\nThis private link is single-use and expires at ${new Date(issued.expiresAt).toISOString()}. Only information explicitly shared with your engagement is visible.`
         });
+        if (delivery?.success !== true) throw new Error('CLIENT_ROOM_PROVIDER_SEND_NOT_CONFIRMED');
         return { ok:true,outcome:'PROFESSIONAL_CLIENT_ROOM_INVITATION_DELIVERED',
           clientRef,engagementId,memberId,expiresAt:issued.expiresAt,
           access:'READ_ONLY_SHARED_ROOM',deliveryStatus:'SENT' };
