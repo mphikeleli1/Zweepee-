@@ -515,10 +515,14 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
       try {
         const existing = await db.prepare(`SELECT job_id,actor_id,event_type,details_json FROM core_trades_job_work_events WHERE event_id=? LIMIT 1`).bind(id).first();
         if (existing) {
+          let priorCompletion;
+          try { priorCompletion = JSON.parse(existing.details_json); } catch (_) { priorCompletion = null; }
           if (existing.job_id !== jobId || existing.actor_id !== providerActorId ||
-              existing.event_type !== 'COMPLETION_SUBMITTED') return fail('TRADES_JOB_COMPLETION_IDEMPOTENCY_CONFLICT');
+              existing.event_type !== 'COMPLETION_SUBMITTED' || priorCompletion?.summary !== completionSummary) {
+            return fail('TRADES_JOB_COMPLETION_IDEMPOTENCY_CONFLICT');
+          }
           return { ok: true, outcome: 'TRADES_JOB_COMPLETION_ALREADY_SUBMITTED',
-            job: decode(await getJob(jobId)), completion: JSON.parse(existing.details_json), replay: true };
+            job: decode(await getJob(jobId)), completion: priorCompletion, replay: true };
         }
         const job = decode(await getJob(jobId));
         if (!job || job.providerActorId !== providerActorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
