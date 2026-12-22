@@ -176,6 +176,19 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 fromUnit: entity('from_unit'),
                 toUnit: entity('to_unit')
               };
+            } else if (toolId === 'professional.percentage') {
+              const rawValue = entity('value');
+              const rawRate = entity('rate');
+              toolInput = {
+                value: typeof rawValue === 'string' ? Number(rawValue.replace(/,/g, '')) : rawValue,
+                rate: typeof rawRate === 'string' ? Number(rawRate.replace(/,/g, '')) : rawRate,
+                operation: entity('operation')
+              };
+            } else if (toolId === 'professional.statistics') {
+              const rawValues = entity('values');
+              const values = Array.isArray(rawValues) ? rawValues :
+                typeof rawValues === 'string' ? rawValues.split(/[;,\\s]+/).filter(Boolean).map((item) => Number(item)) : null;
+              toolInput = { values };
             } else {
               return fail('PROFESSIONAL_TOOL_NOT_FOUND');
             }
