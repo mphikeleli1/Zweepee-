@@ -199,3 +199,16 @@ test('front-door handoff rejects missing or mismatched interpretation before tou
   assert.equal(exact.code, 'WORKER_INBOUND_CLAIM_REQUIRED');
   assert.equal(databaseReads, 0);
 });
+
+
+test('Core preview-only mode cannot be constructed without all preview safety flags', () => {
+  assert.throws(() => createWorkerCoreBridge({
+    env: { DB: db(), CORE_DB: db(), AI: { async run() { return { response: '{}' }; } } },
+    senderPhoneNumber: '27820000000',
+    senderLock: {
+      stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } },
+      token: 'lock-token-1234567890', fence: 7, phoneNumber: '27820000000'
+    },
+    previewOnly: true
+  }), /preview safety environment guards/);
+});
