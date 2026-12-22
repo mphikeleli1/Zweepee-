@@ -1125,6 +1125,36 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               reason: entity('reason')
             });
             break;
+          case 'SEND_CLIENT_ROOM_INVITATION': {
+            const record = target.task.preparedActionRef;
+            const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const clientReference = entity('client_reference');
+            const engagementReference = entity('engagement_id');
+            const clientName = entity('client_name');
+            const clients = (record.clientRecords || []).filter((item) =>
+              item.consentStatus === 'CONSENTED' &&
+              (clientReference ? item.clientRef === clientReference
+                : clientName ? normalise(item.displayLabel) === normalise(clientName) : false));
+            const engagements = (record.engagementRecords || []).filter((item) =>
+              clients.some((client) => client.clientRef === item.clientReference) &&
+              (engagementReference ? item.engagementId === engagementReference : true));
+            if (clients.length !== 1 || engagements.length !== 1) {
+              return saveClarification(clients.length === 0
+                ? 'Which consented client should receive shared-room access?'
+                : clients.length > 1 ? 'Which client should receive shared-room access?'
+                  : 'Which engagement should I send the room link for?');
+            }
+            if (!professionalClientWhatsAppIdentityStore?.listMembers) {
+              return fail('PROFESSIONAL_CLIENT_TEAM_STORE_NOT_CONFIGURED');
+            }
+            commandResult = {
+              ok:true,outcome:'PROFESSIONAL_CLIENT_ROOM_INVITATION_REQUESTED',
+              clientReference:clients[0].clientRef,
+              engagementId:engagements[0].engagementId,
+              taskId:target.task.taskId
+            };
+            break;
+          }
           case 'INVITE_CLIENT_MEMBER': {
             const record = target.task.preparedActionRef;
             const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
