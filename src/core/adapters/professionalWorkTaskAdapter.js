@@ -23,12 +23,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords', 'voiceNotes']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', documentRecords: 'recordId', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', documentRecords: 'recordId', voiceNotes: 'noteId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -1682,6 +1682,49 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           fileContentStoredByThisRegister: false,
           accessPermissionsEnforcedByThisRegister: false,
           deletedByThisRegister: false
+        }, now });
+    },
+
+    async recordVoiceNote({ actorId, taskId, expectedVersion, noteId, transcript,
+      clientReference = null, projectReference = null, now = Date.now() } = {}) {
+      if (typeof noteId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(noteId) ||
+          typeof transcript !== 'string' || !transcript.trim() || transcript.length > 12000 ||
+          [clientReference, projectReference].some((value) =>
+            value != null && (typeof value !== 'string' || !value.trim() || value.length > 240))) {
+        return fail('PROFESSIONAL_VOICE_NOTE_INVALID');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const record = found.task.preparedActionRef;
+      if (found.task.capabilityId !== 'productivity.work_assistant' ||
+          record?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' || record.actorId !== actorId) {
+        return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
+      }
+      if (clientReference) {
+        const clients = Array.isArray(record.clientRecords) ? record.clientRecords : [];
+        const matched = clients.some((item) =>
+          item?.clientRef === clientReference ||
+          String(item?.name || item?.clientName || '').trim().toLocaleLowerCase() === clientReference.trim().toLocaleLowerCase());
+        if (!matched) return fail('PROFESSIONAL_VOICE_NOTE_CLIENT_REFERENCE_NOT_FOUND');
+      }
+      if (projectReference) {
+        const projects = Array.isArray(record.projects) ? record.projects : [];
+        const matched = projects.some((item) =>
+          item?.projectId === projectReference ||
+          String(item?.name || '').trim().toLocaleLowerCase() === projectReference.trim().toLocaleLowerCase());
+        if (!matched) return fail('PROFESSIONAL_VOICE_NOTE_PROJECT_REFERENCE_NOT_FOUND');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'voiceNotes',
+        entry: {
+          noteId, transcript: transcript.trim(),
+          clientReference: clientReference || null,
+          projectReference: projectReference || null,
+          sourceModality: 'VOICE_TRANSCRIPT',
+          sourceChannel: 'WHATSAPP',
+          provenance: 'USER_DICTATED_VOICE_NOTE',
+          transcriptionStatus: 'NOT_HUMAN_VERIFIED',
+          storedAudio: false,
+          externalMessageSent: false
         }, now });
     },
 
