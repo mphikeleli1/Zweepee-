@@ -71,10 +71,15 @@ export async function coordinateTypedInboundEvent({
     if (!reclaimed?.ok || reclaimed.claimed !== true || typeof reclaimed.token !== 'string') {
       return fail('INBOUND_EVENT_RECOVERY_NOT_CLAIMED', { retrySafe: true });
     }
-    const recovered = await adapter.reconcile({
-      ...adapterContext, envelope, actorId, provider, eventId,
-      previousResult: reclaimed.previousResult, now: now()
-    });
+    let recovered;
+    try {
+      recovered = await adapter.reconcile({
+        ...adapterContext, envelope, actorId, provider, eventId,
+        previousResult: reclaimed.previousResult, now: now()
+      });
+    } catch (_) {
+      recovered = fail('INBOUND_MODALITY_RECONCILIATION_FAILED', { retrySafe: true });
+    }
     const pending = recovered?.retrySafe === true;
     const saved = pending
       ? await eventStore.markRecoveryRequired({ provider, eventId, actorId, messageHash, token: reclaimed.token, result: recovered, now: now() })
@@ -89,10 +94,15 @@ export async function coordinateTypedInboundEvent({
         Array.isArray(claimed.previousResult)) {
       return fail('INBOUND_EVENT_RECOVERY_CLAIM_INVALID', { retrySafe: true });
     }
-    const recovered = await adapter.reconcile({
-      ...adapterContext, envelope, actorId, provider, eventId,
-      previousResult: claimed.previousResult, now: now()
-    });
+    let recovered;
+    try {
+      recovered = await adapter.reconcile({
+        ...adapterContext, envelope, actorId, provider, eventId,
+        previousResult: claimed.previousResult, now: now()
+      });
+    } catch (_) {
+      recovered = fail('INBOUND_MODALITY_RECONCILIATION_FAILED', { retrySafe: true });
+    }
     const pending = recovered?.retrySafe === true;
     const saved = pending
       ? await eventStore.markRecoveryRequired({ provider, eventId, actorId, messageHash, token: claimed.token, result: recovered, now: now() })
