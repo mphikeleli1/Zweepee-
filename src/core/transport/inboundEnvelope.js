@@ -33,8 +33,8 @@ export function createCoreInboundEnvelope(input = {}) {
   if (eventId === undefined || !eventId) return fail('INBOUND_EVENT_ID_INVALID');
   if (actorId === undefined || !actorId) return fail('INBOUND_ACTOR_ID_INVALID');
 
-  const recipientPhone = boundedString(input.authenticatedRecipientPhone, 15, { required: true });
-  if (recipientPhone === undefined || !/^\\d{7,15}$/.test(recipientPhone)) return fail('INBOUND_AUTHENTICATED_RECIPIENT_INVALID');
+  const recipientPhone = boundedString(input.authenticatedRecipientPhone, 15);
+  if (recipientPhone === undefined || (recipientPhone !== null && !/^\d{7,15}$/.test(recipientPhone))) return fail('INBOUND_AUTHENTICATED_RECIPIENT_INVALID');
 
   const receivedAt = Number(input.receivedAt);
   if (!Number.isSafeInteger(receivedAt) || receivedAt < 0) return fail('INBOUND_TIMESTAMP_INVALID');
