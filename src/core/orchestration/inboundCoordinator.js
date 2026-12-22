@@ -218,6 +218,15 @@ async function coordinateClaimedInboundMessage({
           task: item.preparedActionRef.workSystem?.task?.summary || null,
           state: item.preparedActionRef.state || null,
           deliverables: (item.preparedActionRef.workSystem?.expectedDeliverables || []).slice(0, 12),
+          workPackages: (item.preparedActionRef.workSystem?.workPackages || []).slice(0, 10).map((part) => ({
+            id: part.id, instruction: part.instruction, output: part.output,
+            status: part.status, acceptanceChecks: (part.acceptanceChecks || []).slice(0, 8),
+            evidenceRequired: part.evidenceRequired === true
+          })),
+          sourceEvidence: (item.preparedActionRef.sourceEvidence || []).slice(0, 8).map((evidence) => ({
+            text: String(evidence.text || '').slice(0, 600)
+          })),
+          risks: (item.preparedActionRef.workSystem?.riskRegister || []).slice(0, 10),
           nextWorkPackage: item.preparedActionRef.workSystem?.workPackages?.find((part) =>
             !['APPROVED', 'COMPLETED'].includes(part.status)
           )?.instruction || null,
