@@ -1,3 +1,4 @@
+import { locationComponents } from '../location/localityMatching.js';
 /**
  * Customer selection, provider acceptance and quote approval for durable Trades jobs.
  * Provider eligibility is revalidated at selection. Quotes require provider acceptance.
