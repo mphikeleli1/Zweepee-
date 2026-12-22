@@ -68,6 +68,8 @@ the current token can complete or release a lease. If a worker dies, another wor
 can reclaim the lease after expiry. A stale worker cannot overwrite the newer
 worker's result. The same lease contract is implemented by the in-memory test store.
 
+If the approval is durably consumed but the Worker stops before the execution service claims `PREPARED -> APPROVED`, the gateway may resume only that exact `CONSUMED` approval when actor, task, action, target, payload hash, preview hash and preview version all still match. The execution service's atomic `PREPARED -> APPROVED` compare-and-set remains the single-execution gate. Expired, revoked, mismatched or otherwise unavailable approvals are never revived.
+
 The WhatsApp flow preserves the execution ID when an approved action becomes UNKNOWN.
 The user can send RETRY to reconcile the original action; RETRY is not a second approval
 and must not cause a duplicate submission.
