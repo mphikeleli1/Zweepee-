@@ -1363,6 +1363,87 @@ const worker = {
           }
         });
         const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
+        // Explicit, opt-in Core approval-button route. Free text never enters
+        // this route; the opaque structured button ID is resolved from Core DB.
+        // Green-API is the only enabled sender here because the Meta transport
+        // adapter currently does not provide a confirmed outbound send receipt.
+        if (buttonPayload && buttonPayload.startsWith('core:v1:approve:') &&
+            env?.CORE_V2_APPROVAL_HANDOFF === 'true') {
+          const rejectApprovalHandoff = async (code, retryable = false) => {
+            const recorded = await failWhatsAppInboundEvent(
+              env?.DB, providerType, inboundMessageId, inboundEventClaim?.token, retryable, code
+            );
+            if (!recorded) {
+              return new Response(JSON.stringify({ success: false, retry: true, error: 'INBOUND_EVENT_FAILURE_NOT_CONFIRMED' }), {
+                status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+              });
+            }
+            return new Response(JSON.stringify({ success: !retryable, retry: retryable, error: code }), {
+              status: retryable ? 503 : 200,
+              headers: { 'Content-Type': 'application/json', ...(retryable ? { 'Retry-After': '30' } : {}) }
+            });
+          };
+          if (providerType !== 'GREEN_API') {
+            return await rejectApprovalHandoff('CORE_APPROVAL_PROVIDER_NOT_CONFIGURED');
+          }
+          if (!senderLock || !inboundEventClaim?.token || !inboundMessageId ||
+              !env?.CORE_DB || !executionService) {
+            return await rejectApprovalHandoff('CORE_APPROVAL_HANDOFF_NOT_CONFIGURED', true);
+          }
+          let coreBridge;
+          let coreResult;
+          try {
+            coreBridge = createWorkerCoreBridge({
+              env,
+              senderLock,
+              senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
+              executionService,
+              capabilityAdapters: {},
+              modalityAdapters: {},
+              previewOnly: false,
+              sendResponseMessage: (to, payload) => transportAdapter.sendMessage(to, payload)
+            });
+            coreResult = await coreBridge.handle({
+              provider: providerType,
+              eventId: inboundMessageId,
+              senderAddress: sender,
+              buttonPayload,
+              workerClaimToken: inboundEventClaim.token,
+              receivedAt: Date.now(),
+              now: () => Date.now()
+            });
+          } catch (error) {
+            coreResult = {
+              ok: false,
+              code: 'CORE_APPROVAL_HANDOFF_UNAVAILABLE',
+              retrySafe: true,
+              reason: String(error?.message || 'unknown').slice(0, 120)
+            };
+          }
+          if (!coreResult?.ok) {
+            return await rejectApprovalHandoff(coreResult?.code || 'CORE_APPROVAL_HANDOFF_FAILED', coreResult?.retrySafe === true);
+          }
+          let delivery;
+          try {
+            const identity = await coreBridge.resolveActor({
+              provider: providerType,
+              eventId: inboundMessageId,
+              workerClaimToken: inboundEventClaim.token,
+              senderAddress: sender
+            });
+            if (!identity?.ok) throw new Error(identity?.code || 'CORE_APPROVAL_ACTOR_RESOLUTION_FAILED');
+            delivery = await coreBridge.deliverPendingResponses(identity.actorId);
+          } catch (_) {
+            delivery = { ok: false, code: 'CORE_RESPONSE_DELIVERY_PENDING', retrySafe: true };
+          }
+          return await inboundResponse(JSON.stringify({
+            success: true,
+            handled: 'core-approval-button',
+            coreResult,
+            responseDelivery: delivery
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         if (greenMessage?.media?.kind === 'document') {
           if (employmentOwnerState.owner !== 'LEGACY') {
             await transportAdapter.sendMessage(sender, { text: 'I can’t safely accept this document into the employment journey right now because its saved-state owner is unavailable or being transferred. Nothing has been added to your employment profile. Please try again shortly.' });
