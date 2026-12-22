@@ -1016,5 +1016,5 @@ test('Core never reports success when Worker result persistence loses its claim 
   assert.equal(tasks.records.size, 1);
   const event = events.records.get(base.provider + ':' + base.eventId);
   assert.equal(event.status, 'PROCESSING');
-  assert.equal(event.result.code, 'JOB_SEEKING');
+  assert.equal(event.result, null);
 });
