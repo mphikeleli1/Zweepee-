@@ -212,3 +212,81 @@ test('Core preview-only mode cannot be constructed without all preview safety fl
     previewOnly: true
   }), /preview safety environment guards/);
 });
+
+test('prepared Core task approval is resolved from D1 and delivered as a Green-API button', async () => {
+  const actorId = '27820000000';
+  const taskId = 'task-approval-1';
+  const approvalId = 'approval_1234567890123456';
+  const task = {
+    schemaVersion: 1, taskId, actorId, interpretationId: 'interpretation-1',
+    inboundEventId: null, inboundMessageHash: null, interruptedJourneyId: null,
+    interruptedJourneyVersion: null, journeyDisposition: 'NONE', order: 1,
+    intent: 'GOOGLE_GMAIL_SEND', capabilityId: 'google.gmail',
+    availability: 'AVAILABLE', requiresApproval: true, featureIds: [],
+    evidence: [], entities: [], missing: [], status: 'AWAITING_APPROVAL',
+    version: 2, approvalId, executionId: 'execution-1'
+  };
+  const approval = {
+    schemaVersion: 1, approvalId, actorId, taskId,
+    actionId: 'GOOGLE:EMAIL:SEND', targetRef: '{"provider":"GOOGLE","domain":"EMAIL","accountId":null}',
+    payloadHash: 'a'.repeat(64), previewHash: 'b'.repeat(64),
+    stateVersion: 1, status: 'PENDING', version: 1,
+    createdAt: 1700000000000, expiresAt: 1700003600000, consumedAt: null
+  };
+  const approvalDb = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async first() {
+              if (sql.includes('FROM core_v2_tasks')) {
+                return {
+                  task_id: taskId, actor_id: actorId, interpretation_id: task.interpretationId,
+                  inbound_event_id: null, inbound_message_hash: null,
+                  interrupted_journey_id: null, interrupted_journey_version: null,
+                  journey_disposition: 'NONE', status: task.status, version: task.version,
+                  record_json: JSON.stringify(task)
+                };
+              }
+              if (sql.includes('FROM core_v2_approvals')) {
+                return {
+                  actor_id: actorId, approval_id: approvalId, status: 'PENDING',
+                  version: 1, record_json: JSON.stringify(approval)
+                };
+              }
+              return null;
+            },
+            async run() { return { meta: { changes: 0 } }; }
+          };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  let sent = null;
+  const bridge = createWorkerCoreBridge({
+    env: {
+      DB: approvalDb, CORE_DB: db(),
+      AI: { async run() { return { response: '{}' }; } }
+    },
+    senderPhoneNumber: actorId,
+    senderLock: {
+      stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } },
+      token: 'lock-token-1234567890', fence: 7, phoneNumber: actorId
+    },
+    sendInteractiveApproval: async (recipient, payload) => {
+      sent = { recipient, payload };
+      return { success: true, provider: 'GREEN_API', messageId: 'green-api-message-1' };
+    }
+  });
+
+  const result = await bridge.sendTaskApprovalButton({ actorId, taskId, recipient: actorId });
+  assert.equal(result.ok, true);
+  assert.equal(result.approvalId, approvalId);
+  assert.equal(result.messageId, 'green-api-message-1');
+  assert.equal(sent.recipient, actorId);
+  assert.deepEqual(sent.payload.buttons, [{
+    buttonId: 'core:v1:approve:' + approvalId,
+    buttonText: 'Approve'
+  }]);
+});
