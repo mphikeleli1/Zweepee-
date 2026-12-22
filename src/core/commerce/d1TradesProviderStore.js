@@ -177,6 +177,72 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         };
       } catch (_) { return fail('TRADES_PROVIDER_VERIFICATION_PROGRESS_UNAVAILABLE'); }
     },
+    async getEvidenceRequest(actorId) {
+      if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
+      try {
+        const row = await db.prepare(`
+          SELECT p.profile_version,
+            (SELECT a.decision_id FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS decision_id,
+            (SELECT a.reason FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS reason,
+            (SELECT a.decision FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS decision,
+            (SELECT r.response_id FROM core_trades_provider_evidence_responses r
+              WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
+                SELECT a.decision_id FROM core_trades_provider_verification_audit a
+                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+              ) LIMIT 1) AS response_id
+          FROM core_trades_providers p WHERE p.actor_id=? LIMIT 1
+        `).bind(actorId).first();
+        if (!row) return { ok: true, request: null };
+        if (row.decision !== 'MORE_EVIDENCE_REQUIRED' || !row.decision_id) {
+          return { ok: true, request: null };
+        }
+        return { ok: true, request: {
+          reviewDecisionId: row.decision_id, profileVersion: row.profile_version,
+          reason: typeof row.reason === 'string' ? row.reason.slice(0, 1000) : null,
+          alreadyResponded: Boolean(row.response_id)
+        }};
+      } catch (_) { return fail('TRADES_PROVIDER_EVIDENCE_REQUEST_LOOKUP_FAILED'); }
+    },
+    async submitEvidenceResponse(actorId, { reviewDecisionId, profileVersion, response, evidenceReference = null } = {}) {
+      if (!validOwner(actorId) || typeof reviewDecisionId !== 'string' ||
+          !/^tpv-[0-9a-f-]{36}$/i.test(reviewDecisionId) ||
+          !Number.isSafeInteger(profileVersion) || profileVersion < 1 ||
+          typeof response !== 'string' || !response.trim() || response.trim().length > 2000 ||
+          (evidenceReference != null && (typeof evidenceReference !== 'string' || evidenceReference.trim().length > 500))) {
+        return fail('TRADES_PROVIDER_EVIDENCE_RESPONSE_INVALID');
+      }
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
+      const responseId = 'tpr-' + crypto.randomUUID();
+      try {
+        const result = await db.prepare(`
+          INSERT INTO core_trades_provider_evidence_responses
+            (response_id,review_decision_id,actor_id,profile_version,response_text,evidence_reference,submitted_at)
+          SELECT ?,a.decision_id,p.actor_id,p.profile_version,?,?,?
+          FROM core_trades_providers p
+          JOIN core_trades_provider_verification_audit a ON a.actor_id=p.actor_id
+          WHERE p.actor_id=? AND p.profile_version=? AND a.decision_id=?
+            AND a.decision='MORE_EVIDENCE_REQUIRED'
+            AND a.decision_id=(SELECT latest.decision_id FROM core_trades_provider_verification_audit latest
+              WHERE latest.actor_id=p.actor_id ORDER BY latest.decided_at DESC LIMIT 1)
+        `).bind(responseId, response.trim(), evidenceReference?.trim() || null,
+          timestamp, actorId, profileVersion, reviewDecisionId).run();
+        if (Number(result?.meta?.changes || 0) !== 1) {
+          const existing = await db.prepare(`
+            SELECT response_id FROM core_trades_provider_evidence_responses
+            WHERE actor_id=? AND review_decision_id=? LIMIT 1
+          `).bind(actorId, reviewDecisionId).first();
+          return existing ? fail('TRADES_PROVIDER_EVIDENCE_RESPONSE_ALREADY_SUBMITTED')
+            : fail('TRADES_PROVIDER_EVIDENCE_REQUEST_STALE');
+        }
+        return { ok: true, outcome: 'TRADES_PROVIDER_EVIDENCE_RESPONSE_SUBMITTED',
+          responseId, submittedAt: timestamp, status: 'AWAITING_INDEPENDENT_REVIEW',
+          note: 'Your response is recorded for the reviewer. Verification status has not changed.' };
+      } catch (_) { return fail('TRADES_PROVIDER_EVIDENCE_RESPONSE_PERSISTENCE_FAILED'); }
+    },
     async getOwned(actorId) {
       if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
       const row = await db.prepare(`SELECT * FROM core_trades_providers WHERE actor_id=? LIMIT 1`).bind(actorId).first();
