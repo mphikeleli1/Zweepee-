@@ -15,6 +15,7 @@ import { isValidatedInterpretationForMessage } from '../interpretation/validator
 import { createResponseOutboxDispatcher } from './responseOutboxDispatcher.js';
 import { createProfessionalClientIntakeTokenStore } from '../profession/professionalClientIntakeTokenStore.js';
 import { createProfessionalClientWhatsAppIdentityStore } from '../profession/professionalClientWhatsAppIdentityStore.js';
+import { createProfessionalClientRoomAccessStore } from '../profession/professionalClientRoomAccessStore.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -89,6 +90,8 @@ export function createWorkerCoreBridge({
           db: guardedWorkerDb, phoneHashSecret: env.MRAI_CLIENT_PHONE_HASH_SECRET
         })
       : null;
+  // Browser room grants are stored beside the verified member identity, not in Core task data.
+  const professionalClientRoomAccessStore = createProfessionalClientRoomAccessStore({ db: guardedWorkerDb });
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
@@ -358,12 +361,27 @@ export function createWorkerCoreBridge({
         actorId: identity.actorId, taskId, clientRef, engagementId
       });
     },
+    async issueProfessionalClientRoomAccess({ taskId, clientRef, engagementId, memberId, ttlMs, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+      const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
+      if (!identity?.ok) return identity;
+      const workspace = await runtime.getProfessionalClientWorkspace({
+        actorId: identity.actorId, taskId, clientRef, engagementId
+      });
+      if (!workspace?.ok) return workspace;
+      return professionalClientRoomAccessStore.issue({
+        actorId: identity.actorId, workTaskId: taskId, clientRef, engagementId, memberId, ttlMs
+      });
+    },
     async revokeProfessionalClientTeamMember({ taskId, clientRef, engagementId, memberId, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
       const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
       if (!identity?.ok) return identity;
-      return runtime.revokeProfessionalClientTeamMember({
+      const revoked = await runtime.revokeProfessionalClientTeamMember({
         actorId: identity.actorId, taskId, clientRef, engagementId, memberId, now
       });
+      if (revoked?.ok) await professionalClientRoomAccessStore.revokeMember({
+        actorId: identity.actorId, clientRef, engagementId, memberId, now
+      });
+      return revoked;
     },
     async respondToProfessionalClientWhatsAppInvitation({ token, decision, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
       if (!professionalClientWhatsAppIdentityStore) {
