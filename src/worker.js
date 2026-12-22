@@ -630,7 +630,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         if(!stored?.item||!stored.bytes||stored.item.contentType!==shared.contentType||stored.item.size!==shared.size) {
           return Response.json({ok:false,message:'The shared document could not be verified.'},{status:404,headers:{'Cache-Control':'no-store'}});
         }
-        const fileName=String(stored.item.fileName||'shared-document').replace(/[\\r\\n"]/g,'_').slice(0,140);
+        const fileName=String(stored.item.fileName||'shared-document').replace(/[^A-Za-z0-9._ -]/g,'_').slice(0,140)||'shared-document';
         return new Response(stored.bytes,{headers:{
           'Content-Type':stored.item.contentType,
           'Content-Length':String(stored.item.size),
