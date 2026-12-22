@@ -3,6 +3,7 @@ import { discoverProfessionalDomain, PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT } fro
 import { resolveProfessionalWorkspacePack } from './professionalWorkspacePacks.js';
 import { resolveProfessionalSpecialistProfile } from './professionalSpecialistProfiles.js';
 import { buildProfessionalWorkLifecycle } from './professionalWorkLifecycle.js';
+import { resolveIndustrialPsychologyWorkSystem } from './industrialPsychologyWorkSystem.js';
 
 /**
  * Adaptive professional context for the universal professional operating system.
@@ -227,9 +228,13 @@ export function buildProfessionalTaskContext(profile, task = {}) {
     profession: current.profession.title,
     specialisation: requestedSpecialisation
   });
+  const industrialPsychology = resolveIndustrialPsychologyWorkSystem({
+    profession: current.profession.title,
+    specialisation: requestedSpecialisation
+  });
   const resolvedDomainId = domainDiscovery.ok
-    ? domainDiscovery.domain?.id || specialist.profile?.domainId || null
-    : specialist.profile?.domainId || null;
+    ? domainDiscovery.domain?.id || specialist.profile?.domainId || (industrialPsychology.matched ? 'health-wellness' : null)
+    : specialist.profile?.domainId || (industrialPsychology.matched ? 'health-wellness' : null);
   const workspace = resolveProfessionalWorkspacePack({
     domainId: resolvedDomainId,
     profession: current.profession.title,
@@ -237,10 +242,14 @@ export function buildProfessionalTaskContext(profile, task = {}) {
   });
   const context = Object.freeze({
     profileId: current.profileId,
+    industrialPsychologyWorkSystem: industrialPsychology.matched ? industrialPsychology.system : null,
+    industrialPsychologyPracticeArea: industrialPsychology.selectedPracticeArea || null,
+    industrialPsychologySystemStatus: industrialPsychology.matched ? 'SPECIALIST_WORK_SYSTEM_AVAILABLE' : 'NOT_APPLICABLE',
+    industrialPsychologySpecialisationRecognised: industrialPsychology.matched ? industrialPsychology.specialisationRecognised : null,
     professionalWorkLifecycle: buildProfessionalWorkLifecycle(task, {
       professionalSpecialistProfile: specialist.profile,
       specialistReviewRequirements: {
-        competentProfessionalReviewRequired: Boolean(specialist.profile?.requiresCompetentReview)
+        competentProfessionalReviewRequired: Boolean(specialist.profile?.requiresCompetentReview || industrialPsychology.system?.requiresCompetentProfessionalReview)
       }
     }),
     professionalDomain: domainDiscovery.ok ? domainDiscovery.domain : null,
@@ -324,8 +333,12 @@ export function buildProfessionalTaskContext(profile, task = {}) {
   return {
     ok: true,
     context,
-    clarificationRequired: !specialisationKnown || Boolean(workspace.clarificationRequired) || !workspace.pack,
-    code: !specialisationKnown ? 'SPECIALISATION_CONFIRMATION_REQUIRED' : !workspace.pack ? 'PROFESSIONAL_SPECIALIST_DISCOVERY_REQUIRED' : workspace.clarificationRequired ? 'PROFESSIONAL_SPECIALISATION_CONFIRMATION_REQUIRED' : 'PROFESSIONAL_CONTEXT_READY'
+    clarificationRequired: !specialisationKnown || (industrialPsychology.matched
+      ? !industrialPsychology.specialisationRecognised
+      : Boolean(workspace.clarificationRequired) || !workspace.pack),
+    code: !specialisationKnown ? 'SPECIALISATION_CONFIRMATION_REQUIRED' : industrialPsychology.matched
+      ? industrialPsychology.specialisationRecognised ? 'INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM_READY' : 'INDUSTRIAL_PSYCHOLOGY_SPECIALISATION_CONFIRMATION_REQUIRED'
+      : !workspace.pack ? 'PROFESSIONAL_SPECIALIST_DISCOVERY_REQUIRED' : workspace.clarificationRequired ? 'PROFESSIONAL_SPECIALISATION_CONFIRMATION_REQUIRED' : 'PROFESSIONAL_CONTEXT_READY'
   };
 }
 
