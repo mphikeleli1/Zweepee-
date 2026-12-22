@@ -14,6 +14,7 @@ import { validateProfessionalVoiceNote } from '../profession/professionalVoiceNo
 import { buildProfessionalWorkLifecycle, transitionProfessionalWorkStage } from '../profession/professionalWorkLifecycle.js';
 import { buildProfessionalOperatingDashboard, reviewProfessionalWorkProduct } from '../profession/professionalWorkOperations.js';
 import { buildProfessionalResearchKnowledgeBrief } from '../profession/professionalResearchKnowledge.js';
+import { renderProfessionalPdf, renderProfessionalDocx } from '../profession/professionalDocumentRenderers.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -657,7 +658,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           case 'EXPORT_WORK_PRODUCT_TO_VAULT': {
             const productId = entity('product_id');
             const format = String(entity('export_format') || 'markdown').trim().toLowerCase();
-            if (!productId || !['markdown', 'text'].includes(format)) {
+            if (!productId || !['markdown', 'text', 'pdf', 'docx'].includes(format)) {
               return fail('PROFESSIONAL_WORK_PRODUCT_EXPORT_DETAILS_REQUIRED');
             }
             const products = target.task.preparedActionRef.workProducts || [];
@@ -665,18 +666,25 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             if (!product || typeof product.content !== 'string' || !product.content.trim()) {
               return fail('PROFESSIONAL_WORK_PRODUCT_NOT_FOUND');
             }
-            const extension = format === 'markdown' ? 'md' : 'txt';
+            const extension = format === 'markdown' ? 'md' : format === 'text' ? 'txt' : format;
             const safeTitle = String(product.title || 'professional-work-product')
               .normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '-')
               .replace(/^-+|-+$/g, '').slice(0, 90) || 'professional-work-product';
-            const prefix = format === 'markdown' ? '# DRAFT — ' : 'DRAFT — ';
-            const draftContent = prefix + product.title + '\n\n' + product.content +
+            const draftContent = (format === 'markdown' ? '# DRAFT — ' : 'DRAFT — ') + product.title + '\n\n' + product.content +
               '\n\n---\nDraft only. Not professionally approved, signed or issued.\n';
-            const bytes = new TextEncoder().encode(draftContent);
+            const bytes = format === 'pdf'
+              ? renderProfessionalPdf({ title: product.title, content: draftContent })
+              : format === 'docx'
+                ? renderProfessionalDocx({ title: product.title, content: draftContent })
+                : new TextEncoder().encode(draftContent);
+            const contentType = format === 'markdown' ? 'text/markdown'
+              : format === 'text' ? 'text/plain'
+                : format === 'pdf' ? 'application/pdf'
+                  : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
             commandResult = await this.uploadProfessionalVaultDocument({
               actorId, taskId: target.task.taskId, expectedVersion: target.task.version,
               fileName: safeTitle + '.' + extension,
-              contentType: format === 'markdown' ? 'text/markdown' : 'text/plain',
+              contentType,
               category: 'OTHER', bytes,
               description: 'Explicitly exported professional work-product draft ' + productId,
               workProductId: productId,
