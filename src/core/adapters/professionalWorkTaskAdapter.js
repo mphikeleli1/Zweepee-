@@ -1241,7 +1241,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             }
             const clientPhone = entity('client_phone');
             if (!clientPhone) return saveClarification('What WhatsApp number should receive the invitation?');
-            const role = String(entity('member_role') || 'CONTRIBUTOR').toUpperCase();
+            const roleText = normalise(entity('member_role') || 'contributor').replace(/ /g,'_');
+            const role = ({client_lead:'CLIENT_LEAD',lead:'CLIENT_LEAD',contributor:'CONTRIBUTOR',viewer:'VIEWER',
+              client_decision_maker:'CLIENT_DECISION_MAKER',decision_maker:'CLIENT_DECISION_MAKER'}[roleText] || roleText.toUpperCase());
             if (!['CLIENT_LEAD','CONTRIBUTOR','VIEWER','CLIENT_DECISION_MAKER'].includes(role)) {
               return saveClarification('Which access role should this member have: client lead, contributor, viewer or decision maker?');
             }
