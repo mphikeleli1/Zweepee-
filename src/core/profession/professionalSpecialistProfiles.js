@@ -344,6 +344,95 @@ const ENGINEERING = [
     evidence:['ingredient and supplier specifications','process parameters and validation','laboratory and environmental results','packaging performance data','batch traceability and deviation records','current food safety and labelling rules'],
     risks:['foodborne illness','undeclared allergen','contamination','invalid shelf-life claim','traceability or recall failure']
   }
+,
+  {
+    id:'psychologist', domainId:'health-wellness', aliases:['psychologist','clinical psychologist','counselling psychologist'],
+    knowledge:['psychological assessment and formulation','therapeutic approaches and treatment planning','risk assessment and safeguarding','informed consent and confidentiality','progress monitoring and outcome measures','referral and multidisciplinary care'],
+    workflows:['confirm client identity, consent, presenting concern and service scope','assess immediate safety and urgent referral needs','gather relevant history and context with sensitivity','develop formulation using appropriate evidence and professional judgement','agree goals and treatment approach with client','document sessions and risk management appropriately','review progress and adapt plan with consent','refer or escalate when needs exceed competence or setting'],
+    deliverables:['intake and consent record','assessment summary','case formulation','treatment plan','progress note','risk and safety plan','referral summary'],
+    evidence:['client-reported history and goals','validated assessment results where appropriate','session and outcome records','current professional guidance','consent and referral documentation'],
+    risks:['suicide or self-harm risk not escalated','breach of confidentiality','inappropriate assessment or diagnosis','boundary or dual-relationship concerns','practice outside competence']
+  },
+  {
+    id:'dentist', domainId:'health-wellness', aliases:['dentist','dental surgeon','dental practitioner'],
+    knowledge:['oral health assessment','dental imaging and diagnostic interpretation','restorative and preventive care','periodontal and endodontic care','infection prevention and instrument control','treatment consent and clinical records'],
+    workflows:['confirm patient identity, medical history and consent','assess presenting concern and urgent symptoms','perform examination and indicated diagnostics','explain findings, options, risks and costs','agree treatment plan and obtain informed consent','deliver care within competence and facility controls','document materials, procedures and post-care instructions','arrange review, referral or emergency escalation'],
+    deliverables:['dental examination record','diagnostic and imaging report','treatment plan and estimate','procedure note','consent record','post-treatment instructions','referral and recall schedule'],
+    evidence:['medical and dental history','examination findings and images','material and device records','infection-control checks','patient consent and follow-up'],
+    risks:['missed oral or systemic red flags','infection transmission','wrong-site or wrong-procedure event','inadequate anaesthetic or medical risk review','consent failure']
+  },
+  {
+    id:'financial-planner', domainId:'finance-accounting-insurance', aliases:['financial planner','financial adviser','financial advisor'],
+    knowledge:['client goals and financial circumstances','risk tolerance and capacity for loss','cash flow, debt and savings analysis','investment and insurance product features','fees, conflicts and disclosure','suitability, review and record keeping'],
+    workflows:['confirm client identity, mandate and regulated scope','collect financial circumstances and stated goals','assess risk profile, time horizon and constraints','identify missing information and explain assumptions','compare suitable options, costs and material risks','provide regulated advice only when appropriately authorised','document rationale, disclosures and client decision','review changes and maintain records'],
+    deliverables:['fact-find','goals and needs analysis','risk profile','scenario and cash-flow analysis','recommendation record where authorised','disclosure and review pack'],
+    evidence:['client-provided financial information','verified product disclosures and fee schedules','current regulatory requirements','risk assessment and suitability rationale','client consent and decision record'],
+    risks:['unsuitable recommendation','conflict of interest','misleading return assumptions','unauthorised regulated advice','client data exposure']
+  },
+  {
+    id:'insurance-claims-handler', domainId:'finance-accounting-insurance', aliases:['claims handler','insurance claims professional','claims assessor'],
+    knowledge:['policy wording and coverage triggers','notification and claim validation','loss assessment and evidence','exclusions, limits and excesses','fraud indicators and fair treatment','settlement and dispute processes'],
+    workflows:['confirm policyholder, policy and claim reference','check notification requirements and coverage period','capture incident facts and preserve original evidence','map facts to policy wording without prejudging outcome','request proportionate missing evidence','refer technical, legal or fraud concerns to authorised specialists','prepare assessment and decision rationale for approval','communicate outcome, dispute route and records'],
+    deliverables:['claim intake','coverage checklist','evidence register','loss assessment','reserve or settlement recommendation','decision letter draft','complaint and recovery tracker'],
+    evidence:['policy schedule and wording version','incident timeline and statements','photos, invoices and expert reports','premium and coverage status','assessment rationale and approval record'],
+    risks:['wrongful denial or acceptance','evidence tampering','privacy breach','conflict or unfair claims handling','unsupported fraud allegation']
+  },
+  {
+    id:'mediator', domainId:'legal-compliance', aliases:['mediator','mediation practitioner','conflict resolution practitioner'],
+    knowledge:['mediation process and impartiality','party consent and suitability screening','issue identification and interests','confidentiality and caucus boundaries','option generation and reality testing','agreement drafting and enforceability review'],
+    workflows:['confirm parties, referral and voluntary participation','screen safety, power imbalance and suitability','explain process, confidentiality limits and mediator role','identify issues and each party’s perspective','facilitate options without imposing a decision','record only agreed terms and authorised notes','allow independent advice before signing where needed','close or refer unresolved matters appropriately'],
+    deliverables:['mediation intake','participation agreement','issues summary','option record','settlement term sheet','closure or referral record'],
+    evidence:['party identities and authority','consent and process agreement','relevant documents voluntarily shared','agreed terms and independent review record'],
+    risks:['coercion or unsafe joint process','perceived bias','confidentiality breach','mediator exceeding neutral role','unclear or unenforceable terms']
+  },
+  {
+    id:'hydrologist', domainId:'science-earth-research', aliases:['hydrologist','hydrology specialist'],
+    knowledge:['catchment hydrology and rainfall-runoff','surface water and groundwater systems','flood frequency and drought analysis','water balance and resource assessment','hydrological modelling and calibration','monitoring network design and uncertainty'],
+    workflows:['define catchment, question, scale and decision context','compile rainfall, flow, terrain, land-use and abstraction data','check station quality, gaps and temporal consistency','select model and document assumptions','calibrate and validate against independent observations','test scenarios and uncertainty','interpret impacts and operational implications','archive model, inputs and reproducible results'],
+    deliverables:['hydrological assessment','water balance','flood or drought study','model files and calibration report','monitoring plan','technical report and uncertainty statement'],
+    evidence:['gauged flow and rainfall records','catchment boundaries and terrain data','land-use and abstraction records','model version and calibration data','field measurements and metadata'],
+    risks:['mischaracterised flood hazard','poor data quality','model overfitting','unreported uncertainty','unsafe field monitoring']
+  },
+  {
+    id:'network-engineer', domainId:'technology-digital', aliases:['network engineer','network administrator'],
+    knowledge:['network topology and addressing','routing and switching','wireless and carrier connectivity','firewalls and segmentation','identity and network access','availability, monitoring and troubleshooting'],
+    workflows:['confirm service requirements and authorised environment','map topology, dependencies and critical traffic','review configuration, addressing and capacity','identify fault domain and gather diagnostics','propose least-disruptive change and rollback plan','obtain change approval before production modification','implement through authorised access','verify connectivity, security and performance','update diagrams, configuration backup and incident record'],
+    deliverables:['network diagram','IP and VLAN plan','configuration baseline','change and rollback plan','incident report','capacity and availability report'],
+    evidence:['approved asset inventory','sanitised configuration and logs','monitoring and packet evidence','change approval','test and rollback results'],
+    risks:['unauthorised access','outage from configuration change','exposed credentials','network segmentation failure','incomplete rollback']
+  },
+  {
+    id:'ux-designer', domainId:'technology-digital', aliases:['ux designer','user experience designer','product designer'],
+    knowledge:['user research and accessibility','journey mapping and task analysis','information architecture','interaction and visual design','prototyping and usability testing','design systems and product analytics'],
+    workflows:['define users, task and product outcome','review existing evidence and accessibility needs','plan ethical user research and consent','map journey, pain points and information needs','prototype options and test with representative users','synthesise findings and prioritise improvements','specify interactions, states and content','handover with acceptance criteria and measure outcomes'],
+    deliverables:['research plan and findings','personas or needs models where justified','journey map','information architecture','wireframes and prototype','usability report','design specification'],
+    evidence:['research notes and participant consent','analytics with privacy safeguards','accessibility checks','usability observations','design decisions and product metrics'],
+    risks:['research bias','inaccessible experience','dark patterns','exposure of participant data','design not validated with users']
+  },
+  {
+    id:'actuary', domainId:'finance-accounting-insurance', aliases:['actuary','actuarial analyst','actuarial scientist'],
+    knowledge:['probability and statistical modelling','mortality, morbidity and persistency assumptions','pricing and reserving','capital and solvency modelling','experience analysis and assumption governance','model validation and uncertainty'],
+    workflows:['define portfolio, valuation date and intended decision','validate data completeness, quality and lineage','select model framework and document assumptions','calibrate assumptions to credible experience and external evidence','run base, sensitivity and stress scenarios','validate model implementation and independent checks','interpret results, limitations and capital implications','document approval, monitoring and assumption changes'],
+    deliverables:['experience analysis','pricing model','reserve valuation','capital assessment','assumption paper','model validation report','sensitivity and stress report'],
+    evidence:['policy and claims exposure data','data quality and reconciliation','experience period and credibility analysis','assumption sources and version','model code and independent validation','governance approval'],
+    risks:['model error','unjustified assumptions','data bias','misstated reserves or capital','weak model governance']
+  },
+  {
+    id:'procurement-specialist', domainId:'business-entrepreneurship-management', aliases:['procurement specialist','procurement manager','buyer'],
+    knowledge:['demand and specification development','market and supplier analysis','sourcing strategy and competition','bid evaluation and due diligence','contract and supplier performance','ethics, conflicts and delegated authority'],
+    workflows:['confirm need, budget owner and procurement authority','define outcome-based specification and exclusions','research eligible suppliers and market capacity','select sourcing method under applicable rules','issue controlled request and manage clarifications fairly','evaluate against pre-approved criteria','document recommendation and obtain award approval','manage contract, delivery, performance and closeout'],
+    deliverables:['procurement plan','specification and request pack','supplier due diligence','bid evaluation matrix','award recommendation','contract register','supplier performance report'],
+    evidence:['approved requisition and budget','market research and supplier records','published criteria and bid submissions','conflict declarations','evaluation notes and approvals','contract and delivery evidence'],
+    risks:['conflict of interest','bid manipulation','unfair supplier treatment','unauthorised award','supplier fraud or non-performance']
+  },
+  {
+    id:'event-planner', domainId:'personal-family-lifestyle', aliases:['event planner','event coordinator','event manager'],
+    knowledge:['event brief and attendee experience','venue and supplier procurement','budget and run-of-show','permits, accessibility and safety','guest communications and registration','contingency and incident management'],
+    workflows:['confirm event purpose, audience, date and decision owner','define scope, budget and success measures','assess venue, capacity, accessibility and permits','source suppliers and compare terms','build programme, run sheet and contingency plan','obtain approvals for commitments and payments','coordinate event-day operations and incidents','reconcile costs, attendance and feedback'],
+    deliverables:['event brief','budget and supplier register','venue and safety checklist','run sheet','guest communications','contingency plan','post-event report'],
+    evidence:['client brief and approved budget','venue capacity and access details','supplier quotes and contracts','permit and safety evidence','attendance and incident records'],
+    risks:['crowd safety','supplier failure','unapproved spend','accessibility gaps','weather and emergency disruption']
+  }
 ];
 
 export const PROFESSIONAL_SPECIALIST_PROFILES = freeze(ENGINEERING.map((item) => ({
