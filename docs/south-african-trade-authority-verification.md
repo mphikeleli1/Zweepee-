@@ -30,7 +30,7 @@ Official source links:
 2. Identity-to-authenticated-mrAI-account binding.
 3. Business verification.
 4. A connector for the mapped trade authority. If a statutory authority is mapped, this connector is mandatory and a generic partner cannot replace it.
-5. For trades without a mapped statutory register only, `generalTradeVerifier.verifyTradeProvider` may use a separately contracted trade-verification partner.
+5. For trades without a mapped statutory register only, `generalTradeVerifier.verifyTradeProvider` may use a separately contracted trade-verification partner, and that partner must explicitly return `statutoryAuthorityStatus: NON_STATUTORY` after screening the trade. An unresolved or statutory result cannot be approved through the general-partner route.
 6. A trusted attestation issuer that binds all results to the same provider actor and profile version.
 
 Each authority or contracted-partner connector must return an issuer/provider-confirmed status, exact actor and profile version, its own verifier ID, exact verified scopes, evidence references, attestation ID and expiry. A screenshot or uploaded card alone is not a successful authority check.
