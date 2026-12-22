@@ -257,8 +257,9 @@ export function createPublicClickCollectTaskAdapter({
       actorId, taskId, merchantId: discoveryRecord.businessId || null,
       merchantName: String(discoveryRecord.businessName || '').trim(),
       merchantCategory: String(discoveryRecord.category || 'General Retail').trim(),
-      branchId: discoveryRecord.branch?.id || null,
-      branchName: discoveryRecord.branch?.name || null,
+      branchId: typeof discoveryRecord.branch?.id === 'string' ? discoveryRecord.branch.id : null,
+      branchName: typeof discoveryRecord.branch === 'string' ? discoveryRecord.branch :
+        (typeof discoveryRecord.branch?.name === 'string' ? discoveryRecord.branch.name : null),
       collectionAddress: discoveryRecord.collectionAddress,
       deliveryAddress: delivery.deliveryAddress,
       fulfilmentMethod: 'CLICK_AND_COLLECT',
