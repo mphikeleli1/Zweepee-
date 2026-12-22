@@ -1179,7 +1179,35 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               item.activityType === 'TIME_ENTRY' && item.billingStatus === 'BILLABLE' &&
               item.clientReference === clientRef && item.engagementId === engagementId);
             if (!billable.length) {
-              return saveClarification('I have no billable time entries recorded for this engagement. Should I prepare an invoice from an agreed fixed fee instead?');
+              const fixedAmountRaw = entity('amount');
+              const fixedCurrency = String(entity('currency') || '').toUpperCase();
+              const fixedAmount = fixedAmountRaw == null ? null : Number(String(fixedAmountRaw).replace(/,/g,''));
+              if (!Number.isFinite(fixedAmount) || fixedAmount <= 0) {
+                return saveClarification('There are no billable time entries. What agreed fixed-fee amount should I use? Give the numeric amount and its three-letter currency.');
+              }
+              if (!/^[A-Z]{3}$/.test(fixedCurrency)) {
+                return saveClarification('What three-letter currency applies to the agreed fixed fee, for example ZAR, USD or EUR?');
+              }
+              const existingFixedDraft = (record.billingRecords || []).some((item)=>
+                item.billingType==='INVOICE_DRAFT' && item.engagementId===engagementId &&
+                (!Array.isArray(item.sourceActivityIds) || item.sourceActivityIds.length===0));
+              if (existingFixedDraft) {
+                return saveClarification('A fixed-fee invoice draft already exists for this engagement. Please review that draft before creating another.');
+              }
+              const dueDateRaw = entity('due_date');
+              if (dueDateRaw && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dueDateRaw)) {
+                return saveClarification('What exact invoice due date should I use? Please give it as YYYY-MM-DD.');
+              }
+              commandResult = await this.recordBilling({
+                ...input,recordId:makeId('invoice'),billingType:'INVOICE_DRAFT',
+                title:'Fixed-fee invoice draft — ' + clients[0].displayLabel + ' — ' + engagements[0].title,
+                clientReference:clientRef,engagementId,
+                invoiceReference:entity('invoice_reference') || makeId('invoice-ref'),
+                amount:fixedAmount,currency:fixedCurrency,dueDate:dueDateRaw || null,
+                sourceActivityIds:[],
+                notes:'Prepared from user-stated agreed fixed fee; not independently verified. Expenses excluded. Tax not calculated.'
+              });
+              break;
             }
             const alreadyInvoiced = new Set((record.billingRecords || [])
               .filter((item) => item.billingType === 'INVOICE_DRAFT')
