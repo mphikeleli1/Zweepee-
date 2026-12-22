@@ -139,3 +139,10 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - The file is indexed in the professional document register and linked to the source work-product ID.
 - Supported output at this slice: .md and .txt. PDF/DOCX rendering and direct client delivery remain outstanding.
 - Automated tests have not been run; a dedicated export integration test is still required. No migrations, builds or deployments were performed.
+
+
+### Export delivery response proof
+
+- WhatsApp Core response renderer now confirms the encrypted Vault reference only after the adapter reports successful storage and explicitly says the file remains an unapproved, unsigned draft.
+- Added a renderer test for this success response. Test is authored but not run.
+- Corrected upload rollback to use the resolved Vault owner ID, preventing a wrong-owner delete attempt when the Core actor ID differs from the Vault owner identity.
