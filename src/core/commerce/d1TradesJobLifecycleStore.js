@@ -156,6 +156,18 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
           }
           return fail('TRADES_JOB_PROVIDER_RESPONSE_STALE');
         }
+        if (decision === 'ACCEPT') {
+          const candidate = (job.request.providerMatches || []).find((item) => item.providerId === providerActorId);
+          const provider = await db.prepare(`
+            SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+              public_listing_consent,verification_status,verification_valid_until
+            FROM core_trades_providers WHERE actor_id=? LIMIT 1
+          `).bind(providerActorId).first();
+          if (!candidate || !Number.isSafeInteger(candidate.profileVersion) ||
+              !eligible(provider, job.request, timestamp) || provider.profile_version !== candidate.profileVersion) {
+            return fail('TRADES_PROVIDER_NO_LONGER_ELIGIBLE');
+          }
+        }
         const nextResponse = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
         const eventId = 'trades-job-provider-response:' + crypto.randomUUID();
         const results = await db.batch([
@@ -195,6 +207,16 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         }
         if (existing?.status === 'ACCEPTED' || job.status === 'QUOTE_ACCEPTED') return fail('TRADES_JOB_QUOTE_ALREADY_ACCEPTED');
         if (job.providerResponseStatus !== 'ACCEPTED' || job.status !== 'PROVIDER_ACCEPTED') return fail('TRADES_JOB_NOT_READY_FOR_QUOTE');
+        const candidate = (job.request.providerMatches || []).find((item) => item.providerId === providerActorId);
+        const provider = await db.prepare(`
+          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+            public_listing_consent,verification_status,verification_valid_until
+          FROM core_trades_providers WHERE actor_id=? LIMIT 1
+        `).bind(providerActorId).first();
+        if (!candidate || !Number.isSafeInteger(candidate.profileVersion) ||
+            !eligible(provider, job.request, timestamp) || provider.profile_version !== candidate.profileVersion) {
+          return fail('TRADES_PROVIDER_NO_LONGER_ELIGIBLE');
+        }
         const quoteId = 'trades-quote-' + crypto.randomUUID();
         const quote = { quoteId, jobId, providerActorId, quoteDraft,
           details: quoteDetails, source: 'PROVIDER_PREPARED_RULEBOOK_DRAFT', externalActionsPerformed: false };
