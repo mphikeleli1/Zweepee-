@@ -49,6 +49,175 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
+
+      // A WORK_ASSISTANT task is also the typed command envelope for the
+      // professional operating system. Commands update one actor-owned work
+      // record; ambiguous or missing targets fail closed.
+      const action = task.workAction || 'START_WORK';
+      if (action !== 'START_WORK') {
+        const context = professionalWorkContext?.ok === true && isRecord(professionalWorkContext.context)
+          ? professionalWorkContext.context : (professionalWorkContext || {});
+        const active = Array.isArray(context.activeProfessionalWork)
+          ? context.activeProfessionalWork.filter((item) => item?.status === 'PREPARED') : [];
+        const entity = (name) => task.entities?.find((item) => item.type === name)?.value || null;
+        if (active.length !== 1) {
+          return fail(active.length > 1
+            ? 'PROFESSIONAL_WORK_SELECTION_REQUIRED'
+            : 'PROFESSIONAL_WORKSTREAM_REQUIRED', {
+              clarificationRequired: true,
+              question: active.length > 1
+                ? 'Which project or workstream should I use?'
+                : 'Which professional project or workstream should I add this to?'
+            });
+        }
+        const target = await getTask(taskStore, actorId, active[0].taskId);
+        if (!target.ok || target.task.status !== 'PREPARED' ||
+            target.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+            target.task.preparedActionRef.actorId !== actorId) {
+          return fail('PROFESSIONAL_WORK_TARGET_NOT_AVAILABLE', { retrySafe: true });
+        }
+        const input = { actorId, taskId: target.task.taskId, expectedVersion: target.task.version, now };
+        let commandResult;
+        const makeId = (prefix) => prefix + '-' + task.taskId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+        switch (action) {
+          case 'SHOW_DASHBOARD':
+          case 'LIST_WORK':
+          case 'RESUME_WORK':
+            commandResult = await this.getOperatingDashboard(input);
+            break;
+          case 'SAVE_WORK_PRODUCT': {
+            if (!task.workProductDraft) return fail('PROFESSIONAL_WORK_PRODUCT_DRAFT_REQUIRED');
+            commandResult = await this.saveWorkProduct({
+              ...input, productId: makeId('product'),
+              title: task.workProductDraft.title,
+              type: task.workProductDraft.type,
+              content: task.workProductDraft.content,
+              evidence: (task.evidence || []).map((item) => ({ description: item.text }))
+            });
+            break;
+          }
+          case 'RECORD_PROJECT':
+            commandResult = await this.recordProject({
+              ...input, projectId: makeId('project'),
+              name: entity('project_name') || entity('title'),
+              objective: entity('objective') || entity('description')
+            });
+            break;
+          case 'RECORD_ACTION':
+            commandResult = await this.recordAction({
+              ...input, actionId: makeId('action'),
+              description: entity('description') || task.evidence?.map((item) => item.text).join(' '),
+              owner: entity('owner'),
+              priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes((entity('priority') || '').toUpperCase())
+                ? (entity('priority') || '').toUpperCase() : 'NORMAL'
+            });
+            break;
+          case 'UPDATE_ACTION':
+            commandResult = await this.updateProfessionalAction({
+              ...input, actionId: entity('product_id') || entity('operation'),
+              status: (entity('status') || '').toUpperCase(),
+              note: entity('notes') || entity('description')
+            });
+            break;
+          case 'RECORD_DECISION':
+            commandResult = await this.recordDecision({
+              ...input, decisionId: makeId('decision'),
+              question: entity('description') || entity('objective') || task.evidence?.map((item) => item.text).join(' '),
+              decision: entity('decision'), rationale: entity('rationale'),
+              status: entity('decision') ? 'DECIDED' : 'AWAITING_DECISION'
+            });
+            break;
+          case 'RECORD_MEETING':
+            commandResult = await this.recordMeeting({
+              ...input, meetingId: makeId('meeting'),
+              title: entity('title') || 'Meeting notes',
+              notes: entity('notes') || task.evidence?.map((item) => item.text).join(' '),
+              attendees: task.entities?.filter((item) => item.type === 'attendee').map((item) => item.value) || []
+            });
+            break;
+          case 'ADD_KNOWLEDGE':
+            commandResult = await this.addKnowledge({
+              ...input, knowledgeId: makeId('knowledge'),
+              title: entity('title') || 'Professional knowledge',
+              content: entity('content') || task.evidence?.map((item) => item.text).join(' '),
+              tags: task.entities?.filter((item) => item.type === 'tag').map((item) => item.value) || []
+            });
+            break;
+          case 'ADD_RESEARCH_SOURCE':
+            commandResult = await this.addResearchSource({
+              ...input, sourceId: makeId('source'),
+              title: entity('source_title') || entity('title'),
+              url: entity('source_url'), publisher: entity('publisher'),
+              sourceType: entity('source_type') || 'USER_SUPPLIED'
+            });
+            break;
+          case 'CREATE_HANDOVER':
+            commandResult = await this.createHandover({
+              ...input, handoverId: makeId('handover'),
+              recipient: entity('recipient'),
+              summary: entity('notes') || entity('description') || task.evidence?.map((item) => item.text).join(' ')
+            });
+            break;
+          case 'QUALITY_REVIEW': {
+            const latest = target.task.preparedActionRef.workProducts?.slice(-1)[0];
+            if (!latest) return fail('PROFESSIONAL_WORK_PRODUCT_NOT_FOUND');
+            commandResult = await this.runWorkProductQualityReview({
+              ...input, productId: entity('product_id') || latest.productId,
+              requirements: {
+                acceptanceCriteria: target.task.preparedActionRef.workSystem?.workPackages
+                  ?.flatMap((item) => item.acceptanceChecks || []).slice(0, 40) || [],
+                evidenceRequired: false
+              }
+            });
+            break;
+          }
+          case 'RECORD_PRACTICE_OPERATION':
+            commandResult = await this.recordPracticeOperation({
+              ...input, operationId: makeId('practice'),
+              category: (entity('category') || 'GENERAL_ADMIN').toUpperCase().replace(/[^A-Z_]/g, '_').slice(0, 60),
+              description: entity('description') || task.evidence?.map((item) => item.text).join(' ')
+            });
+            break;
+          case 'REQUEST_CHANGE':
+            commandResult = await this.requestProfessionalChange({
+              ...input, changeId: makeId('change'),
+              description: entity('description') || task.evidence?.map((item) => item.text).join(' '),
+              reason: entity('reason') || 'Reason not yet supplied'
+            });
+            break;
+          case 'RECORD_CLIENT_CONTEXT':
+            commandResult = await this.recordProfessionalClientContext({
+              ...input, clientRef: entity('client_reference') || makeId('client'),
+              displayLabel: entity('title') || entity('recipient') || 'Client',
+              consentStatus: (entity('consent_status') || 'NOT_RECORDED').toUpperCase(),
+              notes: entity('notes')
+            });
+            break;
+          default:
+            return fail('PROFESSIONAL_WORK_ACTION_UNSUPPORTED');
+        }
+        if (!commandResult?.ok) return commandResult || fail('PROFESSIONAL_WORK_COMMAND_FAILED');
+        const receipt = await transitionTask(taskStore, {
+          actorId, taskId: task.taskId, expectedVersion: found.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'PROFESSIONAL_WORK_COMMAND_RECEIPT',
+            actorId, taskId: task.taskId, targetTaskId: target.task.taskId,
+            action, resultOutcome: commandResult.outcome || action,
+            targetVersion: commandResult.task?.version || target.task.version,
+            recordedAt: now,
+            externalActionsPerformed: false,
+            professionalApprovalGranted: false,
+            professionalSignOffGranted: false
+          } }
+        }, now);
+        return receipt.ok
+          ? { ok: true, outcome: 'PROFESSIONAL_WORK_COMMAND_APPLIED',
+              command: action, targetTaskId: target.task.taskId, result: commandResult,
+              task: receipt.task }
+          : fail('PROFESSIONAL_WORK_COMMAND_RECEIPT_PENDING', { retrySafe: true, reason: receipt.code });
+      }
+
       if (found.task.status === 'PREPARED') {
         return { ok: true, outcome: 'PROFESSIONAL_WORK_RECORD_ALREADY_PREPARED', task: found.task, replay: true };
       }
