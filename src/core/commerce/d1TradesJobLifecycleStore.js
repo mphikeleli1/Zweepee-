@@ -167,6 +167,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
               (status='QUOTE_ACCEPTED' AND NOT EXISTS (
                 SELECT 1 FROM core_trades_job_appointments a WHERE a.job_id=core_trades_jobs.job_id AND a.status IN ('PROPOSED','CONFIRMED')
               ))
+              OR status IN ('BOOKED','IN_PROGRESS','COMPLETION_SUBMITTED','DISPUTED')
             )
           ORDER BY updated_at DESC,job_id ASC LIMIT ?
         `).bind(providerActorId, limit).all();
@@ -411,6 +412,178 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
           note: 'Appointment proposal saved for customer confirmation. No calendar event or external message was created.' }
           : fail('TRADES_APPOINTMENT_PERSISTENCE_FAILED');
       } catch (_) { return fail('TRADES_APPOINTMENT_PROPOSAL_FAILED'); }
+    },
+    async getWorkHistory({ actorId, jobId, limit = 40 } = {}) {
+      if (!validActor(actorId) || !clean(jobId, 160) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+        return fail('TRADES_JOB_WORK_HISTORY_INPUT_INVALID');
+      }
+      try {
+        const job = decode(await getJob(jobId));
+        if (!job || (job.customerActorId !== actorId && job.providerActorId !== actorId)) return fail('TRADES_JOB_NOT_OWNED');
+        const result = await db.prepare(`
+          SELECT event_id,actor_id,actor_role,event_type,details_json,recorded_at
+          FROM core_trades_job_work_events WHERE job_id=? ORDER BY recorded_at ASC,event_id ASC LIMIT ?
+        `).bind(jobId, limit).all();
+        const events = (result?.results || []).map((row) => {
+          try { return { eventId: row.event_id, actorId: row.actor_id, actorRole: row.actor_role,
+            eventType: row.event_type, details: JSON.parse(row.details_json), recordedAt: row.recorded_at }; }
+          catch (_) { return null; }
+        });
+        return events.some((item) => !item) ? fail('TRADES_JOB_WORK_HISTORY_INVALID') : { ok: true, job, events };
+      } catch (_) { return fail('TRADES_JOB_WORK_HISTORY_UNAVAILABLE'); }
+    },
+    async recordWorkProgress({ providerActorId, jobId, note, eventId, expectedVersion } = {}) {
+      const progressNote = clean(note, 2000), id = clean(eventId, 180);
+      if (!validActor(providerActorId) || !clean(jobId, 160) || progressNote.length < 3 ||
+          !id || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return fail('TRADES_JOB_PROGRESS_INPUT_INVALID');
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_JOB_CLOCK_INVALID');
+      const details = { note: progressNote };
+      const detailsJson = JSON.stringify(details);
+      try {
+        const existing = await db.prepare(`SELECT job_id,actor_id,event_type,details_json FROM core_trades_job_work_events WHERE event_id=? LIMIT 1`).bind(id).first();
+        if (existing) {
+          if (existing.job_id !== jobId || existing.actor_id !== providerActorId ||
+              existing.event_type !== 'PROGRESS_RECORDED' || existing.details_json !== detailsJson) return fail('TRADES_JOB_PROGRESS_IDEMPOTENCY_CONFLICT');
+          return { ok: true, outcome: 'TRADES_JOB_PROGRESS_ALREADY_RECORDED', job: decode(await getJob(jobId)), replay: true };
+        }
+        const job = decode(await getJob(jobId));
+        if (!job || job.providerActorId !== providerActorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+        if (job.version !== expectedVersion || !['BOOKED','IN_PROGRESS'].includes(job.status)) return fail('TRADES_JOB_NOT_OPEN_FOR_PROGRESS');
+        const nextStatus = 'IN_PROGRESS';
+        const eventType = job.status === 'BOOKED' ? 'WORK_STARTED' : 'PROGRESS_RECORDED';
+        const results = await db.batch([
+          db.prepare(`UPDATE core_trades_jobs SET status=?,version=version+1,updated_at=?
+            WHERE job_id=? AND provider_actor_id=? AND status=? AND version=?`)
+            .bind(nextStatus, timestamp, jobId, providerActorId, job.status, expectedVersion),
+          db.prepare(`INSERT INTO core_trades_job_work_events
+            (event_id,job_id,actor_id,actor_role,event_type,details_json,recorded_at)
+            SELECT ?,?,?,'PROVIDER',?,?,? WHERE EXISTS
+              (SELECT 1 FROM core_trades_jobs WHERE job_id=? AND provider_actor_id=? AND status=? AND version=?)`)
+            .bind(id, jobId, providerActorId, eventType, detailsJson, timestamp,
+              jobId, providerActorId, nextStatus, expectedVersion + 1)
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[1]?.meta?.changes || 0) !== 1) return fail('TRADES_JOB_PROGRESS_CONFLICT');
+        return { ok: true, outcome: eventType === 'WORK_STARTED' ? 'TRADES_JOB_WORK_STARTED' : 'TRADES_JOB_PROGRESS_RECORDED',
+          job: decode(await getJob(jobId)), event: { eventId: id, eventType, details, recordedAt: timestamp } };
+      } catch (_) { return fail('TRADES_JOB_PROGRESS_FAILED'); }
+    },
+    async attachWorkEvidence({ providerActorId, jobId, description, reference = null, eventId, expectedVersion } = {}) {
+      const evidenceDescription = clean(description, 1000), evidenceReference = clean(reference, 500) || null;
+      const id = clean(eventId, 180);
+      if (!validActor(providerActorId) || !clean(jobId, 160) || evidenceDescription.length < 3 ||
+          !id || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return fail('TRADES_JOB_EVIDENCE_INPUT_INVALID');
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_JOB_CLOCK_INVALID');
+      const details = { description: evidenceDescription, reference: evidenceReference,
+        referenceStatus: evidenceReference ? 'USER_SUPPLIED_REFERENCE_NOT_FETCHED' : 'DESCRIPTION_ONLY' };
+      const detailsJson = JSON.stringify(details);
+      try {
+        const existing = await db.prepare(`SELECT job_id,actor_id,event_type,details_json FROM core_trades_job_work_events WHERE event_id=? LIMIT 1`).bind(id).first();
+        if (existing) {
+          if (existing.job_id !== jobId || existing.actor_id !== providerActorId ||
+              existing.event_type !== 'EVIDENCE_ATTACHED' || existing.details_json !== detailsJson) return fail('TRADES_JOB_EVIDENCE_IDEMPOTENCY_CONFLICT');
+          return { ok: true, outcome: 'TRADES_JOB_EVIDENCE_ALREADY_RECORDED', job: decode(await getJob(jobId)), replay: true };
+        }
+        const job = decode(await getJob(jobId));
+        if (!job || job.providerActorId !== providerActorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+        if (job.version !== expectedVersion || job.status !== 'IN_PROGRESS') return fail('TRADES_JOB_NOT_IN_PROGRESS');
+        const results = await db.batch([
+          db.prepare(`UPDATE core_trades_jobs SET version=version+1,updated_at=?
+            WHERE job_id=? AND provider_actor_id=? AND status='IN_PROGRESS' AND version=?`)
+            .bind(timestamp, jobId, providerActorId, expectedVersion),
+          db.prepare(`INSERT INTO core_trades_job_work_events
+            (event_id,job_id,actor_id,actor_role,event_type,details_json,recorded_at)
+            SELECT ?,?,?,'PROVIDER','EVIDENCE_ATTACHED',?,? WHERE EXISTS
+              (SELECT 1 FROM core_trades_jobs WHERE job_id=? AND provider_actor_id=? AND status='IN_PROGRESS' AND version=?)`)
+            .bind(id, jobId, providerActorId, detailsJson, timestamp, jobId, providerActorId, expectedVersion + 1)
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[1]?.meta?.changes || 0) !== 1) return fail('TRADES_JOB_EVIDENCE_CONFLICT');
+        return { ok: true, outcome: 'TRADES_JOB_EVIDENCE_RECORDED',
+          job: decode(await getJob(jobId)), event: { eventId: id, eventType: 'EVIDENCE_ATTACHED', details, recordedAt: timestamp } };
+      } catch (_) { return fail('TRADES_JOB_EVIDENCE_FAILED'); }
+    },
+    async submitWorkCompletion({ providerActorId, jobId, summary, eventId, expectedVersion } = {}) {
+      const completionSummary = clean(summary, 3000), id = clean(eventId, 180);
+      if (!validActor(providerActorId) || !clean(jobId, 160) || completionSummary.length < 10 ||
+          !id || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return fail('TRADES_JOB_COMPLETION_INPUT_INVALID');
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_JOB_CLOCK_INVALID');
+      try {
+        const existing = await db.prepare(`SELECT job_id,actor_id,event_type,details_json FROM core_trades_job_work_events WHERE event_id=? LIMIT 1`).bind(id).first();
+        if (existing) {
+          if (existing.job_id !== jobId || existing.actor_id !== providerActorId ||
+              existing.event_type !== 'COMPLETION_SUBMITTED') return fail('TRADES_JOB_COMPLETION_IDEMPOTENCY_CONFLICT');
+          return { ok: true, outcome: 'TRADES_JOB_COMPLETION_ALREADY_SUBMITTED',
+            job: decode(await getJob(jobId)), completion: JSON.parse(existing.details_json), replay: true };
+        }
+        const job = decode(await getJob(jobId));
+        if (!job || job.providerActorId !== providerActorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+        if (job.version !== expectedVersion || job.status !== 'IN_PROGRESS') return fail('TRADES_JOB_NOT_IN_PROGRESS');
+        const evidence = await db.prepare(`SELECT event_id FROM core_trades_job_work_events
+          WHERE job_id=? AND actor_role='PROVIDER' AND event_type='EVIDENCE_ATTACHED' LIMIT 1`).bind(jobId).first();
+        if (!evidence) return fail('TRADES_JOB_COMPLETION_EVIDENCE_REQUIRED');
+        const completionId = 'trades-completion-' + crypto.randomUUID();
+        const details = { completionId, summary: completionSummary, evidenceEventId: evidence.event_id };
+        const detailsJson = JSON.stringify(details);
+        const results = await db.batch([
+          db.prepare(`UPDATE core_trades_jobs SET status='COMPLETION_SUBMITTED',version=version+1,updated_at=?
+            WHERE job_id=? AND provider_actor_id=? AND status='IN_PROGRESS' AND version=?`)
+            .bind(timestamp, jobId, providerActorId, expectedVersion),
+          db.prepare(`INSERT INTO core_trades_job_work_events
+            (event_id,job_id,actor_id,actor_role,event_type,details_json,recorded_at)
+            SELECT ?,?,?,'PROVIDER','COMPLETION_SUBMITTED',?,? WHERE EXISTS
+              (SELECT 1 FROM core_trades_jobs WHERE job_id=? AND provider_actor_id=? AND status='COMPLETION_SUBMITTED' AND version=?)`)
+            .bind(id, jobId, providerActorId, detailsJson, timestamp, jobId, providerActorId, expectedVersion + 1)
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[1]?.meta?.changes || 0) !== 1) return fail('TRADES_JOB_COMPLETION_SUBMISSION_CONFLICT');
+        return { ok: true, outcome: 'TRADES_JOB_COMPLETION_SUBMITTED',
+          job: decode(await getJob(jobId)), completion: details, recordedAt: timestamp };
+      } catch (_) { return fail('TRADES_JOB_COMPLETION_SUBMISSION_FAILED'); }
+    },
+    async reviewWorkCompletion({ customerActorId, jobId, completionId, decision, note = null, eventId, expectedVersion } = {}) {
+      if (!validActor(customerActorId) || !clean(jobId, 160) || !clean(completionId, 180) ||
+          !['ACCEPT','REQUEST_CHANGES','DISPUTE'].includes(decision) || !clean(eventId, 180) ||
+          !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return fail('TRADES_JOB_COMPLETION_REVIEW_INPUT_INVALID');
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_JOB_CLOCK_INVALID');
+      try {
+        const existing = await db.prepare(`SELECT job_id,actor_id,event_type,details_json FROM core_trades_job_work_events WHERE event_id=? LIMIT 1`).bind(eventId).first();
+        if (existing) {
+          if (existing.job_id !== jobId || existing.actor_id !== customerActorId) return fail('TRADES_JOB_COMPLETION_REVIEW_IDEMPOTENCY_CONFLICT');
+          return { ok: true, outcome: 'TRADES_JOB_COMPLETION_REVIEW_ALREADY_RECORDED',
+            job: decode(await getJob(jobId)), review: JSON.parse(existing.details_json), replay: true };
+        }
+        const job = decode(await getJob(jobId));
+        if (!job || job.customerActorId !== customerActorId) return fail('TRADES_JOB_NOT_OWNED');
+        if (job.version !== expectedVersion || job.status !== 'COMPLETION_SUBMITTED') return fail('TRADES_JOB_COMPLETION_NOT_AWAITING_CUSTOMER');
+        const latest = await db.prepare(`SELECT details_json FROM core_trades_job_work_events
+          WHERE job_id=? AND event_type='COMPLETION_SUBMITTED' ORDER BY recorded_at DESC LIMIT 1`).bind(jobId).first();
+        let completion;
+        try { completion = JSON.parse(latest?.details_json || 'null'); } catch (_) { completion = null; }
+        if (!completion || completion.completionId !== completionId) return fail('TRADES_JOB_COMPLETION_REFERENCE_STALE');
+        const nextStatus = decision === 'ACCEPT' ? 'COMPLETED' : decision === 'DISPUTE' ? 'DISPUTED' : 'IN_PROGRESS';
+        const eventType = decision === 'ACCEPT' ? 'COMPLETION_ACCEPTED'
+          : decision === 'DISPUTE' ? 'JOB_DISPUTED' : 'COMPLETION_CHANGES_REQUESTED';
+        const details = { completionId, decision, note: clean(note, 1500) || null };
+        const results = await db.batch([
+          db.prepare(`UPDATE core_trades_jobs SET status=?,version=version+1,updated_at=?
+            WHERE job_id=? AND customer_actor_id=? AND status='COMPLETION_SUBMITTED' AND version=?`)
+            .bind(nextStatus, timestamp, jobId, customerActorId, expectedVersion),
+          db.prepare(`INSERT INTO core_trades_job_work_events
+            (event_id,job_id,actor_id,actor_role,event_type,details_json,recorded_at)
+            SELECT ?,?,?,'CUSTOMER',?,?,? WHERE EXISTS
+              (SELECT 1 FROM core_trades_jobs WHERE job_id=? AND customer_actor_id=? AND status=? AND version=?)`)
+            .bind(eventId, jobId, customerActorId, eventType, JSON.stringify(details), timestamp,
+              jobId, customerActorId, nextStatus, expectedVersion + 1)
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[1]?.meta?.changes || 0) !== 1) return fail('TRADES_JOB_COMPLETION_REVIEW_CONFLICT');
+        return { ok: true, outcome: eventType, job: decode(await getJob(jobId)), review: details };
+      } catch (_) { return fail('TRADES_JOB_COMPLETION_REVIEW_FAILED'); }
     },
     async getAppointment({ actorId, jobId } = {}) {
       if (!validActor(actorId) || !clean(jobId, 160)) return fail('TRADES_APPOINTMENT_LOOKUP_INVALID');
