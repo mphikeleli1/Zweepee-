@@ -1699,7 +1699,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               });
               const uploaded = await saveWhatsAppDocumentToVault({
                 vaultStore:clientSubmissionVault,actorId:professionalVaultOwner.vaultOwnerId,
-                media:greenMessage.media,eventId:inboundMessageId
+                media:{...greenMessage.media,fileName},eventId:inboundMessageId
               });
               if (!uploaded?.ok) {
                 const uploadMessage = uploaded?.code === 'VAULT_DOCUMENT_TOO_LARGE'
