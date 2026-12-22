@@ -490,6 +490,12 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 ## Implementation slice: client document submissions to the professional Vault
 
 - Added an actor-owned `clientDocuments` register and dashboard projection. Each submission records exact client/engagement, opaque member identity, provider event, Vault item reference, file metadata, and unverified/review-pending status.
-- The intended Worker route stores supported PDF/DOC/DOCX bytes in the professional's existing encrypted Vault only after the sender's active engagement relationship and `UPLOAD_DOCUMENTS` role are verified. The client cannot read the professional Vault; the professional still uses the existing PIN/consent/approval gates to retrieve or link the file.
-- This adapter/runtime storage path is now present. The Worker inbound media route and end-to-end retrieval proof remain to be wired and verified; do not yet claim client uploads are live.
+- The Worker inbound media route now accepts PDF, DOC, DOCX, JPG, JPEG and PNG when Core WhatsApp is enabled. It resolves the sender against the exact active client relationship and checks the stored `UPLOAD_DOCUMENTS` role before downloading or saving anything.
+- Supported files are encrypted into the professional's existing owner-scoped Vault. The professional's Vault PIN/consent/approval gates still protect retrieval and linking. The client cannot read the professional Vault. The exact submission metadata is recorded in the actor-owned `clientDocuments` register and dashboard.
+- If identity, engagement, role, Vault storage or Core persistence cannot be verified, the file is not saved. A failed record write triggers best-effort deletion of the unlinked Vault item. Preview and side-effect-disabled environments fail closed.
+- The Worker route is source-wired, but has not been exercised. Tests, actual provider delivery, Vault bindings/secrets, migrations and end-to-end retrieval still require verification; do not claim production operation.
 - Source only: no tests/builds, no migrations applied, no merge or deployment.
+
+### Client document upload route prerequisites
+
+The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `MRAI_CLIENT_PHONE_HASH_SECRET`, Worker D1 migrations 0088/0089/0092, `MRAI_VAULT_BUCKET`, and `VAULT_DATA_ENCRYPTION_KEY`. It intentionally refuses uploads in `APP_ENV=preview` or when `DISABLE_EXTERNAL_SIDE_EFFECTS=true`.
