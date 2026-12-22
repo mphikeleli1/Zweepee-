@@ -1,3 +1,4 @@
+import { normaliseLocality, locationComponents } from '../location/localityMatching.js';
 /**
  * Private, actor-owned tradesperson registration with consent-gated discovery.
  * Self-registration is never verification. Public search returns only records
