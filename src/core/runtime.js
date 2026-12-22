@@ -40,6 +40,7 @@ import { createUniversalMerchantPaymentCoordinator } from './commerce/universalM
 import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
 import { createUniversalMerchantCourierCoordinator } from './commerce/universalMerchantCourierCoordinator.js';
 import { createD1EducationStore } from '../education/d1EducationStore.js';
+import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema } from './adapters/schoolAdmissionsTaskAdapter.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -139,6 +140,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const travelPreparation = createTravelPreparationTaskAdapter({ taskStore, journeyStore });
   const healthNavigation = createHealthNavigationTaskAdapter({ taskStore, journeyStore });
   const insuranceNavigation = createInsuranceNavigationTaskAdapter({ taskStore, journeyStore });
+  const schoolAdmissions = createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, educationStore });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
@@ -162,7 +164,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.legal_navigation': legalNavigation,
     'travel.booking': travelPreparation,
     'services.health_navigation': healthNavigation,
-    'services.insurance_navigation': insuranceNavigation
+    'services.insurance_navigation': insuranceNavigation,
+    'education.applications': schoolAdmissions
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
@@ -173,7 +176,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.legal_navigation': legalNavigation,
     'travel.booking': travelPreparation,
     'services.health_navigation': healthNavigation,
-    'services.insurance_navigation': insuranceNavigation
+    'services.insurance_navigation': insuranceNavigation,
+    'education.applications': schoolAdmissions
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
@@ -838,7 +842,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters: activeTaskAdapters,
         journeyAdapters: activeJourneyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
