@@ -212,6 +212,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               '- ' + event.eventType + ': ' +
               (event.details?.note || event.details?.description || event.details?.summary ||
                 event.details?.decision || 'recorded') +
+              (event.details?.reference ? ' (' + event.details.reference + ')' : '') +
               (event.details?.completionId ? ' [' + event.details.completionId + ']' : '')).join('\n')
             : '';
           const latestCompletion = [...workEvents].reverse().find((event) => event.eventType === 'COMPLETION_SUBMITTED');
