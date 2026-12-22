@@ -884,6 +884,20 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     listConnectedProfessionalTools(input) {
       return professionalExternalTools.listAvailableTools(input);
     },
+    async listProfessionalTools({ actorId } = {}) {
+      const native = professionalNativeTools.list();
+      const external = await professionalExternalTools.listAvailableTools({ actorId });
+      return {
+        ok: external.ok === true,
+        tools: [
+          ...native.map((tool) => ({ ...tool, providerId: 'mrai', connectionStatus: 'BUILT_IN' })),
+          ...(external.ok ? external.tools : [])
+        ],
+        connections: external.ok ? external.connections : [],
+        externalConnectionCheck: external.ok ? 'COMPLETED' : 'UNAVAILABLE',
+        externalError: external.ok ? null : external.code
+      };
+    },
     invokeConnectedProfessionalTool(input) {
       return professionalExternalTools.invoke(input);
     },
