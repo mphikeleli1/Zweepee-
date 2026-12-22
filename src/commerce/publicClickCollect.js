@@ -52,11 +52,11 @@ export const CLICK_COLLECT_BRANDS = Object.freeze({
 
 const merchantIdentityMatches = (requested, observed) => {
   const tokens = (value) => String(value || '').normalize('NFKD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
-    .split(/\\s+/)
+    .split(/\s+)/
     .filter(Boolean);
   const requestedTokens = [...new Set(tokens(requested))];
   const observedTokens = new Set(tokens(observed));
