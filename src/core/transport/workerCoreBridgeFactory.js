@@ -24,7 +24,8 @@ export function createWorkerCoreBridge({
   modalityAdapters = {},
   interpretInbound = null,
   previewOnly = false,
-  sendResponseMessage = null
+  sendResponseMessage = null,
+  sendInteractiveApproval = null
 } = {}) {
   if (!senderLock?.stub || typeof senderLock.token !== 'string' ||
       !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
@@ -175,6 +176,30 @@ export function createWorkerCoreBridge({
     deliverPendingResponses(actorId, options) {
       if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
       return responseDispatcher.deliverPending(actorId, options);
+    },
+    async sendTaskApprovalButton({ actorId, taskId, recipient } = {}) {
+      if (previewOnly || typeof sendInteractiveApproval !== 'function') {
+        return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
+      }
+      if (recipient !== senderPhoneNumber) {
+        return { ok: false, code: 'APPROVAL_RECIPIENT_MISMATCH' };
+      }
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      const prompt = await runtime.getTaskApprovalPrompt({ actorId, taskId });
+      if (!prompt.ok) return prompt;
+      try {
+        const receipt = await sendInteractiveApproval(recipient, {
+          text: 'Please review and approve this action. Nothing will be executed unless you press Approve.',
+          buttons: [{ buttonId: prompt.buttonId, buttonText: 'Approve' }]
+        });
+        if (receipt?.success !== true || receipt?.provider !== 'GREEN_API') {
+          return { ok: false, code: 'APPROVAL_BUTTON_DELIVERY_NOT_CONFIRMED', retrySafe: false };
+        }
+        return { ok: true, taskId, approvalId: prompt.approvalId, messageId: receipt.messageId || null };
+      } catch (_) {
+        return { ok: false, code: 'APPROVAL_BUTTON_DELIVERY_UNCERTAIN', retrySafe: false };
+      }
     },
     resolveActor,
     handleFrontDoor,
