@@ -77,3 +77,14 @@ This section supersedes older statements that the Worker has no Core bridge call
 3. Preserve the single AI interpretation boundary, sender fencing, inbound deduplication, approval binding and fail-closed behavior.
 4. Complete universal ingress cutover only after the adapter and state parity work is finished. Keep it disabled while the Core DB is shared.
 5. Later, provision the separate D1 database, configure the real binding ID, apply only the dedicated Core migration chain, and verify the live D1 schema before requesting cutover approval.
+
+
+## Cross-database handover schema gap closed — 23 December 2026
+
+Inspection of the actual coordinator SQL found that `createCrossDatabaseLegacyHandover().commitCore()` writes to `core_v2_legacy_handover_receipts`, but that table was absent from the dedicated `migrations/core/` chain. Added `migrations/core/0023_core_v2_legacy_handover_receipts.sql` with:
+- one receipt per Worker handover intent;
+- actor/journey composite foreign key to `core_v2_journeys`;
+- source version/hash and committed Core record hash;
+- actor/time lookup index.
+
+The isolated Core migration rehearsal now requires this table to exist and checks its foreign keys. This closes a real source/schema mismatch. It has not been run; no Cloudflare D1 schema has changed. The cross-database handover coordinator remains unused by live routing pending separate DB provisioning, recovery-runner verification and explicit cutover approval.
