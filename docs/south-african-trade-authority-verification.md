@@ -48,3 +48,20 @@ Verification results are time-limited. Core stores the validity deadline and pub
 - No real credential check has been run and no provider has been marked verified by these new connectors.
 
 This is the intended division of responsibility: the issuer or contracted verification provider checks its own records; mrAI records the result, enforces consent and expiry, and presents an accurate status.
+
+
+## Mandatory authority connector response
+
+A configured authority connector must not return a positive result merely because a document was uploaded or a practitioner supplied a registration number. A positive result must include all of the following, bound to the exact provider actor and profile version:
+
+- `verified: true` and `credentialsCurrent: true`
+- `issuerConfirmed: true`: the issuer itself or a contracted verification partner has confirmed the record
+- `scopeMatch: true`: the registered scope covers the work being advertised
+- `checkedAt`: a valid timestamp no later than the current time
+- `validUntil`: a future expiry/recheck deadline
+- `authorityId`, `attestationId`, `authorityReference`, and evidence references
+- The connector must preserve the exact issuer-confirmed scope in `verifiedScopes` where the source provides it.
+
+The runtime rejects missing issuer confirmation, scope mismatch, stale checks, missing authority references, expired results, actor mismatch, or profile-version mismatch. An internal staff member cannot replace the issuer confirmation by simply approving a document.
+
+Public-register checks are currently manual/portal-based for the mapped sources. For example, SAQCC Gas tells users to verify by its portal or contact the body; its public search supports registration number, surname, gas type, province and area. PIRB's public verification page searches by plumber name or registration number. No undocumented API is presumed.
