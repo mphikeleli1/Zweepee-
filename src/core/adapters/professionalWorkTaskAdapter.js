@@ -1272,8 +1272,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                   : 'Which engagement should this reply relate to?');
             }
             const messageText = entity('content') || entity('description');
-            if (typeof messageText!=='string' || !messageText.trim()) {
-              return saveClarification('What exact message should I send to the client?');
+            if (typeof messageText!=='string' || !messageText.trim() || messageText.length>4000) {
+              return saveClarification('What exact message should I send to the client? Keep it under 4,000 characters.');
             }
             const recipientText = normalise(entity('recipient'));
             const recipientScope = /team|all members|everyone|whole group/.test(recipientText) ? 'TEAM' : 'CLIENT_LEAD';
