@@ -108,6 +108,36 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
     const locationMatch = declaredAreas.some((area) => requestedAreas.includes(area));
     return Boolean(scopeMatch && locationMatch);
   }
+  async function currentProviderEligibleForJob(job, timestamp) {
+    if (!job?.providerActorId || !job?.request || !Number.isSafeInteger(timestamp)) return false;
+    const candidate = Array.isArray(job.request.providerMatches)
+      ? job.request.providerMatches.find((item) => item.providerId === job.providerActorId) : null;
+    if (!candidate || !Number.isSafeInteger(candidate.profileVersion)) return false;
+    const provider = await db.prepare(`
+      SELECT actor_id,profile_version,trade,specialisations_json,verification_scopes_json,
+        verification_status,verification_valid_until,availability_status
+      FROM core_trades_providers WHERE actor_id=? LIMIT 1
+    `).bind(job.providerActorId).first();
+    if (!provider || provider.profile_version !== candidate.profileVersion ||
+        provider.verification_status !== 'VERIFIED' ||
+        !Number.isFinite(provider.verification_valid_until) || provider.verification_valid_until <= timestamp ||
+        !['AVAILABLE','LIMITED'].includes(provider.availability_status)) return false;
+    let scopes, specialisations;
+    try {
+      scopes = JSON.parse(provider.verification_scopes_json || '[]');
+      specialisations = JSON.parse(provider.specialisations_json);
+    } catch (_) { return false; }
+    if (!Array.isArray(scopes) || !Array.isArray(specialisations) || !scopes.length) return false;
+    const trade = norm(job.request.trade), specialisation = norm(job.request.specialisation);
+    const tradeMatch = trade && norm(provider.trade) === trade &&
+      scopes.some((scope) => norm(scope) === trade);
+    const specialisationMatch = specialisation &&
+      specialisations.some((scope) => norm(scope) === specialisation) &&
+      scopes.some((scope) => norm(scope) === specialisation);
+    return trade && specialisation
+      ? Boolean(tradeMatch && specialisationMatch)
+      : Boolean(tradeMatch || specialisationMatch);
+  }
   return Object.freeze({
     async selectProvider({ customerActorId, jobId, providerActorId, expectedVersion } = {}) {
       if (!validActor(customerActorId) || !clean(jobId, 160) || !validActor(providerActorId) ||
