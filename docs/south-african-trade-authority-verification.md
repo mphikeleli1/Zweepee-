@@ -156,7 +156,7 @@ Migration `0015_core_trades_quotes_and_lifecycle.sql` adds the provider-response
 
 ## Appointment proposal and internal booking
 
-After the customer accepts a quote, the assigned provider can propose an exact appointment window against that job. The proposal is accepted only while the job remains quote-accepted and the provider identity, current verification, listing consent, availability, service-area match and profile version remain eligible. Appointment times are stored in South African local time (UTC+02:00), must be in the future, have a bounded duration, and cannot overlap the provider's other proposed or confirmed appointments.
+After the customer accepts a quote, the assigned provider can propose an exact appointment window against that job. The proposal is accepted only while the job remains quote-accepted and the provider identity, current verification, listing consent, availability, service-area match and profile version remain eligible. Appointment times are stored in South African local time (UTC+02:00), must be in the future, have a bounded duration, and cannot overlap the provider's other proposed or confirmed appointments; the database also enforces the overlap guard against concurrent proposals.
 
 The customer can inspect the exact appointment reference and time through their own job status, then explicitly confirm or decline that appointment. A generic yes/no is not treated as confirmation. Only the owning customer's explicit confirmation changes the internal job status to `BOOKED`; declining leaves the accepted quote in place so the provider can propose another time. Appointment and decision history is append-only.
 
