@@ -47,8 +47,9 @@ import { createProfessionalWorkTaskAdapter } from './adapters/professionalWorkTa
 import { createProfessionalProfileService } from './profession/professionalProfileService.js';
 import { createProfessionalAuthorityService } from './profession/professionalAuthorityService.js';
 import { createProfessionalNativeTools } from './profession/professionalNativeTools.js';
+import { createProfessionalExternalToolGateway } from './profession/professionalExternalToolGateway.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -160,6 +161,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const insuranceNavigation = createInsuranceNavigationTaskAdapter({ taskStore, journeyStore });
   const schoolAdmissions = createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, educationStore });
   const professionalNativeTools = createProfessionalNativeTools();
+  const professionalExternalTools = createProfessionalExternalToolGateway({
+    providers: professionalExternalToolProviders,
+    authorizeAction: authorizeProfessionalExternalToolAction
+  });
   const professionalWork = createProfessionalWorkTaskAdapter({ taskStore, nativeTools: professionalNativeTools });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
@@ -875,6 +880,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     runProfessionalNativeTool(input) {
       return professionalNativeTools.run(input);
+    },
+    listConnectedProfessionalTools(input) {
+      return professionalExternalTools.listAvailableTools(input);
+    },
+    invokeConnectedProfessionalTool(input) {
+      return professionalExternalTools.invoke(input);
     },
     saveProfessionalProfile(input) {
       if (!professionalProfiles) return { ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' };
