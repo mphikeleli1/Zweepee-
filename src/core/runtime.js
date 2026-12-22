@@ -260,16 +260,35 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         ok: false, providerId: selected.providerId, toolId: selected.toolId,
         code: 'PROFESSIONAL_RESEARCH_PROVIDER_EXECUTION_FAILED'
       };
-      sourceStatuses.push({ providerId: selected.providerId, toolId: selected.toolId,
-        status: value.ok ? 'SEARCH_COMPLETED' : 'SEARCH_FAILED',
-        ...(value.code ? { code: value.code } : {}),
-        resultCount: value.ok ? value.results.length : 0 });
-      if (!value.ok) continue;
+      if (!value.ok) {
+        sourceStatuses.push({ providerId: selected.providerId, toolId: selected.toolId,
+          status: 'SEARCH_FAILED', code: value.code || 'PROVIDER_SEARCH_FAILED',
+          resultCount: 0, invalidResultCount: 0 });
+        continue;
+      }
+      let invalidResultCount = 0;
+      let acceptedResultCount = 0;
       for (const item of value.results) {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const publishedAtValid = item?.publishedAt == null ||
+          Number.isFinite(item.publishedAt) ||
+          (typeof item.publishedAt === 'string' && Number.isFinite(Date.parse(item.publishedAt)));
+        if (!item || typeof item !== 'object' || Array.isArray(item) ||
+            typeof item.title !== 'string' || !item.title.trim() || item.title.length > 300 ||
+            (item.url != null && (typeof item.url !== 'string' || item.url.length > 2000 ||
+              !/^https?:\/\//i.test(item.url))) ||
+            (item.publisher != null && (typeof item.publisher !== 'string' || item.publisher.length > 180)) ||
+            (item.snippet != null && (typeof item.snippet !== 'string' || item.snippet.length > 4000)) ||
+            (item.abstract != null && (typeof item.abstract !== 'string' || item.abstract.length > 8000)) ||
+            !publishedAtValid) {
+          invalidResultCount += 1;
+          continue;
+        }
+        acceptedResultCount += 1;
         collected.push({ ...item, sourceProviderId: selected.providerId,
           sourceToolId: selected.toolId });
       }
+      sourceStatuses.push({ providerId: selected.providerId, toolId: selected.toolId,
+        status: 'SEARCH_COMPLETED', resultCount: acceptedResultCount, invalidResultCount });
     }
 
     // Deduplicate repeated URLs while retaining every source that returned them.
