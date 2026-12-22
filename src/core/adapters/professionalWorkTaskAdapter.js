@@ -2427,7 +2427,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       }
     },
 
-    async issueClientWhatsAppInvitation({ actorId, taskId, clientRef, engagementId, clientPhone, consentVersion = 'CLIENT_WHATSAPP_LINK_V1', ttlMs, now = Date.now() } = {}) {
+    async issueClientWhatsAppInvitation({ actorId, taskId, clientRef, engagementId, clientPhone, memberRole = 'CONTRIBUTOR', consentVersion = 'CLIENT_WHATSAPP_LINK_V1', ttlMs, now = Date.now() } = {}) {
       if (!professionalClientWhatsAppIdentityStore ||
           typeof professionalClientWhatsAppIdentityStore.issueInvitation !== 'function') {
         return fail('PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_STORE_NOT_CONFIGURED');
@@ -2484,6 +2484,43 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       } catch (_) {
         return fail('PROFESSIONAL_CLIENT_INTAKE_TOKEN_REVOCATION_FAILED', { retrySafe: true });
       }
+    },
+
+
+    async listClientTeamMembers({ actorId, taskId, clientRef, engagementId } = {}) {
+      if (!professionalClientWhatsAppIdentityStore?.listMembers) {
+        return fail('PROFESSIONAL_CLIENT_TEAM_STORE_NOT_CONFIGURED');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_TEAM_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find(item => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find(item =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_TEAM_RELATIONSHIP_MISMATCH');
+      return professionalClientWhatsAppIdentityStore.listMembers({ actorId, clientRef, engagementId });
+    },
+
+    async revokeClientTeamMember({ actorId, taskId, clientRef, engagementId, memberId, now = Date.now() } = {}) {
+      if (!professionalClientWhatsAppIdentityStore?.revokeMember) {
+        return fail('PROFESSIONAL_CLIENT_TEAM_STORE_NOT_CONFIGURED');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_TEAM_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find(item => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find(item =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_TEAM_RELATIONSHIP_MISMATCH');
+      return professionalClientWhatsAppIdentityStore.revokeMember({
+        actorId, clientRef, engagementId, memberId, now
+      });
     },
 
     async confirmClientWhatsAppConsent({ actorId, taskId, clientRef, engagementId, consentVersion, provider, messageId, consentedAt = Date.now() } = {}) {
