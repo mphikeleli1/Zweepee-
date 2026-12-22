@@ -86,7 +86,7 @@ export function createTradesNotificationQueue({ actorLinkStore, responseOutbox }
       if (!identity?.ok || identity.provider !== 'GREEN_API' ||
           identity.verified !== true || identity.active !== true ||
           typeof identity.address !== 'string' ||
-          !/^\\d{7,15}@c\\.us$/.test(identity.address)) {
+          !/^\d{7,15}@c\.us$/.test(identity.address)) {
         return { ok: false, code: 'TRADES_NOTIFICATION_RECIPIENT_NOT_VERIFIED' };
       }
       const eventVersion = Number.isSafeInteger(job.version) ? job.version : 0;
