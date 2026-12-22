@@ -48,6 +48,76 @@ export class UserPassportDO {
         return new Response('Lock storage unavailable', { status: 503 });
       }
     }
+    // Employment KV ownership is fenced by this same per-sender Durable Object.
+    // A pending reservation never expires automatically: recovery must explicitly
+    // reconcile it, otherwise both legacy and Core writers remain blocked.
+    if (url.pathname.startsWith('/employment-owner/')) {
+      if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
+      let body;
+      try { body = await request.json(); } catch { return new Response('Invalid JSON body', { status: 400 }); }
+      const token = typeof body?.lockToken === 'string' ? body.lockToken : '';
+      const fence = Number(body?.lockFence);
+      const actorId = typeof body?.actorId === 'string' ? body.actorId.trim() : '';
+      const sourceHash = typeof body?.sourceHash === 'string' ? body.sourceHash : '';
+      const reservationId = typeof body?.reservationId === 'string' ? body.reservationId : '';
+      if (!/^[0-9a-f-]{36}$/i.test(token) || !Number.isSafeInteger(fence) || fence < 1) {
+        return new Response('Valid sender lock proof required', { status: 400 });
+      }
+      const action = url.pathname.slice('/employment-owner/'.length);
+      if (!['status', 'reserve', 'commit', 'abort'].includes(action)) return new Response('Not Found', { status: 404 });
+      if (action !== 'status' && (!actorId || actorId.length > 160 ||
+          !/^[a-f0-9]{64}$/i.test(sourceHash) || !/^[0-9a-f-]{36}$/i.test(reservationId))) {
+        return new Response('Invalid employment ownership proof', { status: 400 });
+      }
+      try {
+        const outcome = await this.state.storage.transaction(async (txn) => {
+          const lock = await txn.get('whatsapp-inbound-lock');
+          if (!lock || lock.token !== token || lock.fence !== fence || Number(lock.expiresAt) <= Date.now()) {
+            return { error: 'SENDER_LOCK_NOT_OWNER' };
+          }
+          const key = 'employment-onboarding-owner';
+          const current = await txn.get(key) || { owner: 'LEGACY', version: 0 };
+          if (action === 'status') return { ok: true, ...current };
+          if (action === 'reserve') {
+            if (current.owner === 'CORE') return { error: 'EMPLOYMENT_ALREADY_CORE_OWNED' };
+            if (current.owner === 'TRANSFER_PENDING') {
+              if (current.reservationId !== reservationId || current.actorId !== actorId ||
+                  current.sourceHash !== sourceHash) return { error: 'EMPLOYMENT_TRANSFER_RECOVERY_REQUIRED' };
+              return { ok: true, ...current, replay: true };
+            }
+            const pending = {
+              owner: 'TRANSFER_PENDING', actorId, sourceHash, reservationId,
+              reservedFence: fence, version: Number(current.version || 0) + 1,
+              reservedAt: Date.now()
+            };
+            await txn.put(key, pending);
+            return { ok: true, ...pending };
+          }
+          if (current.owner !== 'TRANSFER_PENDING' || current.reservationId !== reservationId ||
+              current.actorId !== actorId || current.sourceHash !== sourceHash) {
+            return { error: 'EMPLOYMENT_TRANSFER_RESERVATION_MISMATCH' };
+          }
+          if (action === 'commit') {
+            const committed = {
+              owner: 'CORE', actorId, sourceHash, reservationId,
+              version: Number(current.version || 0) + 1, committedAt: Date.now()
+            };
+            await txn.put(key, committed);
+            return { ok: true, ...committed };
+          }
+          const restored = { owner: 'LEGACY', version: Number(current.version || 0) + 1, abortedAt: Date.now() };
+          await txn.put(key, restored);
+          return { ok: true, ...restored };
+        });
+        const status = outcome.error ? (outcome.error === 'SENDER_LOCK_NOT_OWNER' ? 409 : 409) : 200;
+        return new Response(JSON.stringify(outcome), {
+          status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      } catch (error) {
+        console.error('[employment-owner] Durable Object transaction failed:', error?.message || 'unknown');
+        return new Response('Employment ownership store unavailable', { status: 503 });
+      }
+    }
     if (url.pathname === '/passport') {
       if (!['GET', 'POST'].includes(request.method)) return new Response('Method Not Allowed', { status: 405 });
       let passport = await this.state.storage.get('passport');
