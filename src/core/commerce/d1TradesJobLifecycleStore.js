@@ -184,14 +184,15 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
       try {
         const job = decode(await getJob(jobId));
         if (!job || job.providerActorId !== providerActorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
-        if (job.providerResponseStatus !== 'ACCEPTED' || job.status !== 'PROVIDER_ACCEPTED') return fail('TRADES_JOB_NOT_READY_FOR_QUOTE');
         const existing = decodeQuote(await getQuoteRow(jobId));
         if (existing) {
-          if (existing.providerActorId === providerActorId && existing.quote.quoteDraft === quoteDraft) {
+          if (existing.providerActorId === providerActorId && existing.quote.quoteDraft === quoteDraft &&
+              ['QUOTE_SUBMITTED','QUOTE_ACCEPTED'].includes(job.status)) {
             return { ok: true, outcome: 'TRADES_JOB_QUOTE_ALREADY_SUBMITTED', job, quote: existing, replay: true };
           }
           return fail('TRADES_JOB_QUOTE_ALREADY_EXISTS');
         }
+        if (job.providerResponseStatus !== 'ACCEPTED' || job.status !== 'PROVIDER_ACCEPTED') return fail('TRADES_JOB_NOT_READY_FOR_QUOTE');
         const quoteId = 'trades-quote-' + crypto.randomUUID();
         const quote = { quoteId, jobId, providerActorId, quoteDraft,
           details: quoteDetails, source: 'PROVIDER_PREPARED_RULEBOOK_DRAFT', externalActionsPerformed: false };
@@ -249,7 +250,9 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         const quote = decodeQuote(await getQuoteRow(jobId));
         if (!quote || quote.quoteId !== quoteId) return fail('TRADES_JOB_QUOTE_NOT_FOUND');
         const nextQuoteStatus = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
-        if (quote.status === nextQuoteStatus && job.version === expectedVersion + 1) {
+        if (quote.status === nextQuoteStatus &&
+            ((decision === 'ACCEPT' && job.status === 'QUOTE_ACCEPTED') ||
+             (decision === 'DECLINE' && job.status === 'PROVIDER_ACCEPTED'))) {
           return { ok: true, outcome: 'TRADES_JOB_QUOTE_RESPONSE_ALREADY_RECORDED', job, quote, replay: true };
         }
         if (job.version !== expectedVersion || job.status !== 'QUOTE_SUBMITTED' || quote.status !== 'SUBMITTED') {
