@@ -2432,7 +2432,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           typeof professionalClientWhatsAppIdentityStore.issueInvitation !== 'function') {
         return fail('PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_STORE_NOT_CONFIGURED');
       }
-      if (typeof clientPhone !== 'string' || !/^\\+?\\d[\\d\\s()-]{5,20}$/.test(clientPhone)) {
+      if (typeof clientPhone !== 'string' || !/^\+?\d[\d\s()-]{5,20}$/.test(clientPhone)) {
         return fail('PROFESSIONAL_CLIENT_WHATSAPP_PHONE_INVALID');
       }
       const found = await getTask(taskStore, actorId, taskId);
