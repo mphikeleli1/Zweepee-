@@ -589,3 +589,27 @@ test('replayed screening answer cannot be applied to the next employer question'
   assert.equal(replay.journey.data.pack.screeningAnswers[1].answer, null);
   assert.equal(replay.task.pendingQuestion.text, 'Can you work weekends?');
 });
+
+
+test('application-pack recovery repairs a stale task from the durable active journey without replaying an answer', async () => {
+  const store = stores();
+  const task = plannedTask();
+  store.tasks.set('wa:27820000000:' + task.taskId, task);
+  const adapter = createApplicationPackJourneyAdapter({
+    db: makeDb({ questions: ['Do you have a valid driver licence?', 'Can you work weekends?'] }),
+    ...store,
+    async resolveCandidateProfile() { return profile; }
+  });
+  const started = await adapter.start({ actorId: 'wa:27820000000', task, now: 100 });
+  assert.equal(started.ok, true);
+  const durableJourney = await store.journeyStore.get('wa:27820000000', started.journey.journeyId);
+  store.tasks.set('wa:27820000000:' + task.taskId, task);
+  const recovered = await adapter.reconcile({
+    actorId: 'wa:27820000000', journeyId: durableJourney.journeyId, now: 200
+  });
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.outcome, 'APPLICATION_TASK_QUESTION_RECONCILED');
+  assert.equal(recovered.task.status, 'WAITING_FOR_USER_INPUT');
+  assert.equal(recovered.task.pendingQuestion.questionId, durableJourney.currentQuestion.questionId);
+  assert.equal((await store.journeyStore.get('wa:27820000000', durableJourney.journeyId)).version, durableJourney.version);
+});
