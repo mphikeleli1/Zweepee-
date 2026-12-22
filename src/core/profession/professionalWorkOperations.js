@@ -13,7 +13,7 @@ import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchK
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
   'projects', 'plans', 'actions', 'financialEntries', 'procurementRecords', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'resources', 'handovers', 'qualityReviews', 'practiceOperations',
-  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords', 'voiceNotes'
+  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'clientDocuments', 'documentRecords', 'voiceNotes'
 ]);
 
 export function buildProfessionalOperatingDashboard(record = {}) {
@@ -33,6 +33,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const serviceActivities = list(record.serviceActivities);
   const billingRecords = list(record.billingRecords);
   const clientInteractions = list(record.clientInteractions);
+  const clientDocuments = list(record.clientDocuments);
   const documentRecords = list(record.documentRecords);
   const voiceNotes = list(record.voiceNotes);
   const interactionGroups = Object.values(clientInteractions.reduce((groups, item) => {
@@ -245,9 +246,15 @@ export function buildProfessionalOperatingDashboard(record = {}) {
         .slice(-50).map((item) => ({ interactionId: item.interactionId,
           clientReference: item.clientReference, followUpDate: item.followUpDate,
           nextFollowUp: item.nextFollowUp, status: 'USER_RECORDED_NOT_SCHEDULED' })),
-      controls: { records: clientInteractions.length, messagesSentBySystem: 0,
+      controls: { records: clientInteractions.length, clientDocumentSubmissions: clientDocuments.length, messagesSentBySystem: 0,
         clientAgreementsVerifiedBySystem: 0, followUpsScheduledBySystem: 0 }
     },
+    clientDocumentSubmissions: clientDocuments.slice(-200).map((item) => ({
+      submissionId:item.submissionId,clientReference:item.clientReference,engagementId:item.engagementId,
+      fileName:item.fileName,contentType:item.contentType,size:item.size,status:item.status,
+      verificationStatus:item.verificationStatus,professionalReviewStatus:item.professionalReviewStatus,
+      vaultItemId:item.vaultItemId,recordedAt:item.recordedAt
+    })),
     documents: {
       records: documentRecords.slice(-200).map((item) => ({
         recordId: item.recordId, documentId: item.documentId, documentAction: item.documentAction,
@@ -501,7 +508,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length, serviceActivities: serviceActivities.length, billingRecords: billingRecords.length, clientInteractions: clientInteractions.length, documentRecords: documentRecords.length, voiceNotes: voiceNotes.length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length, serviceActivities: serviceActivities.length, billingRecords: billingRecords.length, clientInteractions: clientInteractions.length, clientDocumentSubmissions:clientDocuments.length, documentRecords: documentRecords.length, voiceNotes: voiceNotes.length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
