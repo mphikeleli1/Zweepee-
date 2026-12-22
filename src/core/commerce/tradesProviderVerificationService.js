@@ -20,6 +20,8 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
       if (!clean(authenticatedReviewerId, 128) || !Number.isInteger(limit) || limit < 1 || limit > 50) {
         return fail('TRADES_VERIFICATION_REVIEWER_INPUT_INVALID');
       }
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_VERIFICATION_CLOCK_INVALID');
       let authority;
       try {
         authority = await provider.authorizeTradesReviewer({ reviewerActorId: authenticatedReviewerId, action: 'LIST_PENDING_TRADES_PROVIDERS' });
@@ -27,18 +29,18 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
       if (!record(authority) || authority.authorized !== true ||
           authority.reviewerActorId !== authenticatedReviewerId ||
           !clean(authority.attestationId, 200) || !Number.isFinite(authority.validUntil) ||
-          authority.validUntil <= now()) return fail('TRADES_VERIFICATION_REVIEWER_NOT_AUTHORIZED');
+          authority.validUntil <= timestamp) return fail('TRADES_VERIFICATION_REVIEWER_NOT_AUTHORIZED');
       try {
         const result = await db.prepare(`
           SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
-            experience_json,credential_claims_json,authority_credentials_json,profile_version,created_at,updated_at
+            experience_json,credential_claims_json,authority_credentials_json,profile_version,verification_status,verification_valid_until,created_at,updated_at
           FROM core_trades_providers
           WHERE public_listing_consent=1 AND (
             verification_status='PENDING_REVIEW' OR
             (verification_status='VERIFIED' AND verification_valid_until <= ?)
           )
           ORDER BY created_at ASC LIMIT ?
-        `).bind(now(), limit).all();
+        `).bind(timestamp, limit).all();
         return { ok: true, cases: (result.results || []).map((row) => ({
           providerActorId: row.actor_id, businessName: row.business_name, trade: row.trade,
           specialisations: JSON.parse(row.specialisations_json),
@@ -46,7 +48,10 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           experience: JSON.parse(row.experience_json),
           credentialClaims: JSON.parse(row.credential_claims_json),
           authorityCredentials: JSON.parse(row.authority_credentials_json || '[]'),
-          profileVersion: row.profile_version, submittedAt: row.created_at, updatedAt: row.updated_at
+          profileVersion: row.profile_version,
+          reviewReason: row.verification_status === 'VERIFIED' ? 'REVERIFICATION_REQUIRED' : 'NEW_PROVIDER',
+          verificationValidUntil: row.verification_valid_until,
+          submittedAt: row.created_at, updatedAt: row.updated_at
         })) };
       } catch (_) { return fail('TRADES_VERIFICATION_QUEUE_UNAVAILABLE'); }
     },
