@@ -171,7 +171,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_CANCEL', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
       'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
       'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
@@ -186,7 +186,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
-      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
+      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_CANCEL', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
           'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
           'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
@@ -279,6 +279,27 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             externalActionsPerformed: false };
           message += variationText + workHistoryText;
           result = { ok: true, job };
+        } else if (task.intent === 'TRADES_JOB_CANCEL') {
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const reason = readEntityValues(task, ['reason', 'cancellation_reason', 'explanation'], 1000) || null;
+          if (!requested) return { ok: false, code: 'TRADES_JOB_CANCELLATION_REFERENCE_REQUIRED',
+            message: 'Please identify the exact job reference you want cancelled. Nothing has changed.' };
+          if (typeof jobStore.getAccessible !== 'function') return fail('TRADES_JOB_ACCESS_LOOKUP_NOT_CONFIGURED');
+          const accessible = await jobStore.getAccessible(actorId, requested);
+          if (!accessible.ok) return accessible;
+          if (!accessible.job) return fail('TRADES_JOB_NOT_OWNED');
+          result = await jobLifecycleStore.cancelJob({
+            actorId, jobId: requested, reason, expectedVersion: accessible.job.version,
+            eventId: 'trades-job-cancel:' + task.taskId
+          });
+          if (!result.ok) return result;
+          message = result.cancellation.actorRole === 'CUSTOMER'
+            ? 'You cancelled Trades job ' + requested + ' before work started.'
+            : 'You cancelled your assignment on Trades job ' + requested + ' before work started.';
+          message += ' Any active appointment was cancelled and retained in the job history. No payment or refund was processed.';
+          preparedActionRef = { kind: 'TRADES_JOB_CANCELLATION', jobId: requested,
+            cancellation: result.cancellation, lifecycleStatus: result.job.status,
+            externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_SELECT_PROVIDER') {
           const jobs = await jobStore.listOwned(actorId, { limit: 20 });
           if (!jobs.ok) return jobs;
