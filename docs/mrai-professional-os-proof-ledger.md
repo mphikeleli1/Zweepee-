@@ -506,3 +506,10 @@ The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `
 - Added `CLIENT_APPOINTMENT_REQUEST` to the same AI-gated client message route. The sender's exact active relationship and stored `COORDINATE_APPOINTMENTS` role are checked before the request is recorded.
 - Appointment requests are stored as inbound `APPOINTMENT_REQUEST` client interactions with the exact message and any AI-extracted date/time/availability evidence retained by the inbound task. The client is told explicitly that no appointment is booked or changed until the professional confirms it.
 - This is request capture and professional follow-up, not calendar booking or schedule mutation. Calendar integration and confirmation remain unconnected/unverified.
+
+
+## Implementation slice: client decision acknowledgement
+
+- `CLIENT_DECISION_MAKER` now has an enforced `ACKNOWLEDGE_CLIENT_DECISIONS` permission. The shared AI gate requires an explicit ACKNOWLEDGE, DECLINE or CLARIFICATION response and an exact reference to a currently shared, non-revoked DECISION item in the same engagement.
+- The response is recorded separately in `clientDecisionAcknowledgements`, tied to the exact shared item, client, engagement, sender member and inbound event. It does not modify the professional's decision, constitute professional approval or sign-off, or execute a change.
+- Ambiguous/missing decision references and non-authorised roles fail closed. Source only; no tests/builds or live WhatsApp verification.
