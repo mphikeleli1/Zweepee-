@@ -440,7 +440,19 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         }
         if (job.version !== expectedVersion || job.status !== 'QUOTE_ACCEPTED' ||
             appointment.status !== 'PROPOSED') return fail('TRADES_APPOINTMENT_RESPONSE_STALE');
-        if (decision === 'CONFIRM' && appointment.startsAtMs <= timestamp) return fail('TRADES_APPOINTMENT_PROPOSAL_EXPIRED');
+        if (decision === 'CONFIRM') {
+          if (appointment.startsAtMs <= timestamp) return fail('TRADES_APPOINTMENT_PROPOSAL_EXPIRED');
+          const candidate = (job.request.providerMatches || []).find((item) => item.providerId === job.providerActorId);
+          const provider = await db.prepare(`
+            SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+              public_listing_consent,verification_status,verification_valid_until
+            FROM core_trades_providers WHERE actor_id=? LIMIT 1
+          `).bind(job.providerActorId).first();
+          if (!candidate || !Number.isSafeInteger(candidate.profileVersion) ||
+              !eligible(provider, job.request, timestamp) || provider.profile_version !== candidate.profileVersion) {
+            return fail('TRADES_PROVIDER_NO_LONGER_ELIGIBLE');
+          }
+        }
         const nextJobStatus = decision === 'CONFIRM' ? 'BOOKED' : 'QUOTE_ACCEPTED';
         const eventId = 'trades-appointment-response:' + crypto.randomUUID();
         const results = await db.batch([
