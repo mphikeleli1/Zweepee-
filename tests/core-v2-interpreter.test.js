@@ -457,3 +457,25 @@ for (const [message, workAction] of [
     assert.equal(result.value.tasks[0].workAction, workAction);
   });
 }
+
+test('validates voice-note capture only as a grounded professional work action', async () => {
+  const message = 'Remember this for the site: groundwater appeared at 4.2 metres.';
+  const interpretation = responseFor(message, {
+    tasks: [{
+      taskId: 'voice-note-capture',
+      intent: 'WORK_ASSISTANT',
+      workAction: 'CAPTURE_VOICE_NOTE',
+      evidence: [{ start: 0, end: message.length, text: message }],
+      entities: [],
+      missing: [],
+      confidence: 0.96
+    }],
+    journey: { disposition: 'NONE' }
+  });
+  const env = { AI: { run: async () => ({ response: interpretation }) } };
+  const result = await interpretInboundMessage(env, message, {
+    professionalWorkContext: { inputModality: 'VOICE_TRANSCRIPT' }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.tasks[0].workAction, 'CAPTURE_VOICE_NOTE');
+});
