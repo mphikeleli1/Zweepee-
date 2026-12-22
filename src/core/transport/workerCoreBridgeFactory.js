@@ -577,6 +577,38 @@ export function createWorkerCoreBridge({
           recipientCount:recipients.length,
           ...(delivered===0?{code:'PROFESSIONAL_CLIENT_REPLY_DELIVERY_FAILED'}:{})};
       }
+      const clientInvitation = result?.startedTask?.result;
+      if (result?.ok && clientInvitation?.outcome === 'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_CREATED') {
+        if (previewOnly || !professionalClientWhatsAppIdentityStore ||
+            typeof sendResponseMessage !== 'function') {
+          return {ok:false,code:'PROFESSIONAL_CLIENT_INVITATION_DELIVERY_NOT_CONFIGURED'};
+        }
+        const recipient=String(clientInvitation.deliveryRecipient || '');
+        const token=clientInvitation.token;
+        if (!/^[0-9]{7,15}$/.test(recipient) ||
+            typeof token!=='string' || !/^[A-Za-z0-9_-]{40,50}$/.test(token)) {
+          return {ok:false,code:'PROFESSIONAL_CLIENT_INVITATION_DELIVERY_INPUT_INVALID'};
+        }
+        try {
+          await assertWriteOwnership();
+          const receipt=await sendResponseMessage(recipient,{
+            text:`You have been invited to join a secure mrAI client engagement as ${clientInvitation.memberRole}. To accept, reply exactly: ACCEPT ${token}. To decline, reply: DECLINE ${token}. The invitation expires at ${new Date(clientInvitation.expiresAt).toISOString()}. Access is not granted unless you accept.`
+          });
+          if (receipt?.success===true) {
+            return {ok:true,outcome:'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_DELIVERED',
+              clientReference:clientInvitation.clientReference,engagementId:clientInvitation.engagementId,
+              memberRole:clientInvitation.memberRole,expiresAt:clientInvitation.expiresAt};
+          }
+        } catch (_) {}
+        try {
+          await professionalClientWhatsAppIdentityStore.revokeInvitation({
+            actorId:identity.actorId,token
+          });
+        } catch (_) {}
+        return {ok:false,code:'PROFESSIONAL_CLIENT_INVITATION_DELIVERY_UNCERTAIN',
+          invitationRevoked:true};
+      }
+
       const roomRequest = result?.startedTask?.result;
       if (result?.ok && roomRequest?.outcome === 'PROFESSIONAL_CLIENT_ROOM_INVITATION_REQUESTED') {
         if (previewOnly || typeof sendResponseMessage !== 'function' || !(env.MRAI_PUBLIC_BASE_URL || env.MRAI_PUBLIC_URL)) {
