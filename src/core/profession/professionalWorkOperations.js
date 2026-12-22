@@ -9,7 +9,7 @@ const list = (v, max = 50) => Array.isArray(v) ? v.filter(isRecord).slice(-max) 
 import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchKnowledge.js';
 
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
-  'projects', 'actions', 'decisions', 'meetings', 'knowledge', 'lessons',
+  'projects', 'plans', 'actions', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'handovers', 'qualityReviews', 'practiceOperations',
   'changeRequests', 'clientRecords', 'professionalReviews'
 ]);
@@ -131,7 +131,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
