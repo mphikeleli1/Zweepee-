@@ -195,12 +195,29 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 rows: entity('rows')
               };
             } else if (toolId === 'professional.document_assemble' || toolId === 'professional.evidence_report') {
+              const storedEvidence = toolId === 'professional.evidence_report'
+                ? (target.task.preparedActionRef.evidenceLibrary || []).map((item) => ({
+                    id: item.evidenceId, description: item.description,
+                    ...(item.reference ? { reference: item.reference } : {})
+                  })) : [];
+              const suppliedEvidence = entity('evidence');
+              const reportEvidence = Array.isArray(suppliedEvidence) && suppliedEvidence.length
+                ? suppliedEvidence : storedEvidence;
+              const suppliedSections = entity('sections');
+              const reportSections = toolId === 'professional.evidence_report' &&
+                (!Array.isArray(suppliedSections) || !suppliedSections.length) && reportEvidence.length
+                ? [{
+                    heading: 'Recorded evidence summary',
+                    content: reportEvidence.map((item) => '[' + item.id + '] ' + item.description).join('\\n'),
+                    evidenceRefs: reportEvidence.map((item) => item.id)
+                  }]
+                : suppliedSections;
               toolInput = {
                 title: entity('title'),
                 documentType: entity('document_type') ||
                   (toolId === 'professional.evidence_report' ? 'PROFESSIONAL_REPORT' : 'PROFESSIONAL_DOCUMENT'),
-                sections: entity('sections'),
-                ...(toolId === 'professional.evidence_report' ? { evidence: entity('evidence') } : {})
+                sections: reportSections,
+                ...(toolId === 'professional.evidence_report' ? { evidence: reportEvidence } : {})
               };
             } else {
               return fail('PROFESSIONAL_TOOL_NOT_FOUND');
