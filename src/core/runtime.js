@@ -767,7 +767,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         ...prepared, order: bound.order, approvalRequired: true,
         approvalId, buttonId: 'core:v1:merchant-approve:' + approvalId,
         approvalExpiresAt: expiresAt, paymentStatus: 'NOT_STARTED',
-        merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: 'NOT_BOOKED'
+        merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: order.fulfilment_method === 'CLICK_AND_COLLECT' ? 'NOT_REQUIRED' : 'NOT_BOOKED'
       };
     },
     getUniversalMerchantCourierPerformance(input = {}) {
@@ -828,7 +828,13 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       }
       return {
         ok: true, orderId: order.order_id, merchantName: order.merchant_name,
-        basket: JSON.parse(order.basket_json), customerTotalCents: order.customer_total_cents,
+        fulfilmentMethod: order.fulfilment_method,
+        collectionAddress: order.collection_address,
+        deliveryAddress: order.delivery_address || null,
+        branchName: order.branch_name || null,
+        basket: JSON.parse(order.basket_json), goodsSubtotalCents: order.goods_subtotal_cents,
+        courierAmountCents: order.courier_amount_cents || 0,
+        customerTotalCents: order.customer_total_cents,
         currency: order.currency, approvalExpiresAt: approval.expiresAt,
         approvalId: approval.approvalId,
         buttonId: 'core:v1:merchant-approve:' + approval.approvalId,
