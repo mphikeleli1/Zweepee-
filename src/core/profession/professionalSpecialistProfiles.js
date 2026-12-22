@@ -255,6 +255,95 @@ const ENGINEERING = [
     evidence:['field boundaries and soil tests','weather and water availability','seed, breed and input specifications','treatment and withdrawal records where relevant','production and market records','current agricultural authority guidance'],
     risks:['unsafe pesticide or veterinary use','animal welfare breach','biosecurity event','water stress and soil degradation','food safety and traceability failure']
   }
+,
+  {
+    id:'project-manager', domainId:'project-operations', aliases:['project manager','project management'],
+    knowledge:['scope and requirements management','schedule and dependency planning','cost, resources and procurement','risk, issue and change control','quality and acceptance','governance, reporting and benefits'],
+    workflows:['confirm sponsor, outcome, authority and constraints','establish scope, exclusions and acceptance criteria','decompose work, estimate effort and map dependencies','baseline schedule, budget, resources and risks','coordinate delivery and resolve blockers','assess change requests and obtain approval before baseline changes','verify deliverables and acceptance evidence','transition outputs and close lessons and benefits'],
+    deliverables:['project charter','scope and requirements register','schedule and budget baseline','RAID register','change log','status report','acceptance and handover pack','lessons learned'],
+    evidence:['approved scope and baseline','owner and decision rights','work estimates and dependencies','resource commitments','risk and issue evidence','acceptance and benefits measures'],
+    risks:['scope creep','unmanaged dependencies','unapproved changes','misleading status','unowned delivery risks']
+  },
+  {
+    id:'human-resources-practitioner', domainId:'administration-back-office', aliases:['hr practitioner','human resources practitioner','hr manager','human resources manager'],
+    knowledge:['workforce planning and role design','recruitment and selection','employee lifecycle and records','performance and development','employee relations and case management','payroll and benefits interfaces','employment law and confidentiality'],
+    workflows:['identify workforce need and decision authority','confirm role, policy and jurisdiction','collect only necessary employee or candidate information','prepare recruitment, performance or case documentation','check fairness, consistency and supporting evidence','route sensitive decisions to authorised HR or legal reviewer','communicate through approved channels','record outcome, deadlines and retention requirements'],
+    deliverables:['role profile','recruitment pack','interview scorecard','employee lifecycle checklist','performance plan','case chronology','workforce report','policy and training record'],
+    evidence:['approved organisational policy','role and performance criteria','employee or candidate records','meeting notes and source documents','current employment requirements','review and decision trail'],
+    risks:['discrimination','unlawful employment action','confidential employee-data exposure','retaliation or unfair process','unauthorised payroll or contract change']
+  },
+  {
+    id:'journalist', domainId:'media-creative', aliases:['journalist','reporter','news journalist'],
+    knowledge:['news judgement and public interest','source verification and corroboration','interviewing and right of reply','fact checking and editorial standards','defamation, privacy and source protection','publication and correction processes'],
+    workflows:['define story question and public-interest basis','identify claims, affected parties and source risks','gather primary records and corroborate independently','seek comment and record response attempts fairly','separate verified facts, allegations and analysis','submit copy and evidence for editorial review','verify headline, images, captions and legal risks','publish only through authorised editorial process','correct transparently and preserve source records'],
+    deliverables:['story pitch','interview plan','source and evidence log','fact-check sheet','article or script draft','right-of-reply record','correction note'],
+    evidence:['primary documents and original media','source identity and reliability assessment','timestamps and provenance','responses and attempts to obtain comment','editorial and legal review notes'],
+    risks:['defamation','misinformation','source exposure','privacy harm','manipulated or miscaptioned media']
+  },
+  {
+    id:'graphic-designer', domainId:'media-creative', aliases:['graphic designer','visual designer','brand designer'],
+    knowledge:['visual communication and hierarchy','brand systems and design tokens','layout, typography and colour','accessibility and inclusive design','print and digital production specifications','asset licensing and version control'],
+    workflows:['clarify audience, message, channel and deliverable sizes','collect approved brand assets and references','develop concepts and layout directions','check readability, accessibility and platform constraints','prepare production files and verify technical specifications','present proofs and record client feedback','apply approved revisions and preserve version history','handover source files, exports and licence records'],
+    deliverables:['creative brief','moodboard and concepts','brand or campaign assets','layout and production artwork','design system components','export package and usage guide'],
+    evidence:['approved brand guidelines','asset ownership and licences','content and copy approval','target dimensions and output specs','accessibility checks and client sign-off'],
+    risks:['unlicensed assets','inaccessible design','incorrect production specifications','brand misuse','unapproved publication']
+  },
+  {
+    id:'retail-manager', domainId:'retail-commerce', aliases:['retail manager','store manager','retail operations manager'],
+    knowledge:['store operations and service levels','sales, margin and stock performance','staffing and shift planning','shrinkage and loss prevention','customer complaints and returns','health, safety and merchandising'],
+    workflows:['review store goals, trading hours and operating constraints','check sales, stock, labour and service indicators','identify availability, staffing and customer issues','assign actions and accountable owners','coordinate replenishment, promotions and service recovery','monitor execution and exceptions','reconcile results and report performance'],
+    deliverables:['daily store plan','shift and staffing schedule','stock exception report','merchandising checklist','customer issue log','sales and margin report','store compliance checklist'],
+    evidence:['POS and inventory reports','staff availability and role authorisations','supplier and promotion terms','customer complaint records','store inspection and safety evidence'],
+    risks:['unsafe staffing levels','stock and cash loss','misleading pricing','unfair customer treatment','unapproved discounts or commitments']
+  },
+  {
+    id:'travel-consultant', domainId:'transport-travel-logistics', aliases:['travel consultant','travel agent','travel advisor'],
+    knowledge:['traveller requirements and itinerary design','air, rail, bus and accommodation inventory','fare and booking conditions','visa and entry requirement source checking','insurance and disruption handling','supplier and booking reconciliation'],
+    workflows:['capture traveller names as on identity documents and trip needs','confirm dates, origin, destination, budget and constraints','check current availability, fare rules and supplier conditions','verify entry and transit requirements against official sources','present options, exclusions and total costs transparently','obtain traveller approval before booking or payment','issue itinerary and supplier references through authorised provider','monitor changes, disruptions and traveller support'],
+    deliverables:['travel brief','itinerary options','cost comparison','booking confirmation pack','entry-requirement checklist','disruption and rebooking record'],
+    evidence:['traveller instructions and identity details needed for booking','live supplier availability and fare conditions','official immigration and transit sources','insurance terms','booking references and payment approvals'],
+    risks:['incorrect visa or transit information','name or date mismatch','hidden fare restrictions','unapproved purchase','missed disruption notification']
+  },
+  {
+    id:'aviation-pilot', domainId:'transport-travel-logistics', aliases:['pilot','commercial pilot','aviation pilot'],
+    knowledge:['flight planning and operational control','aircraft performance and limitations','weather and aeronautical information','airspace, route and airport procedures','crew resource management','maintenance status and operational risk'],
+    workflows:['confirm operation, aircraft, crew and operational authority','review aircraft status, documents and limitations','obtain current weather, NOTAM and route information','complete performance, fuel and weight-and-balance planning','assess threats, alternates and decision points','conduct required briefings and checks','operate only under licensed pilot command and approved procedures','record flight, defects, deviations and post-flight actions'],
+    deliverables:['flight plan','weight and balance calculation','weather and NOTAM briefing','operational risk assessment','flight and defect records','post-flight report'],
+    evidence:['aircraft documents and maintenance release','current weather and aeronautical information','crew licences and currency','route and performance data','operational approvals and flight records'],
+    risks:['weather and terrain exposure','aircraft performance limits','airspace infringement','fatigue and human factors','operation without required authority']
+  },
+  {
+    id:'drone-operator', domainId:'transport-travel-logistics', aliases:['drone operator','uav pilot','remotely piloted aircraft operator'],
+    knowledge:['mission planning and airspace assessment','aircraft capability and payload limits','weather and site risk','visual line of sight and operational boundaries','data capture and privacy','maintenance, battery and flight records'],
+    workflows:['define mission purpose, site and deliverable','confirm operator competence, aircraft and permissions','check airspace, landowner consent and local rules','assess weather, people, obstacles and emergency landing options','plan battery, payload, route and operating limits','brief crew and establish abort criteria','conduct operation within approved limits','securely process imagery and protect third-party privacy','record flight, defects and deliver outputs'],
+    deliverables:['mission plan','site and airspace assessment','risk assessment','flight log','inspection or survey imagery','data processing report','maintenance and incident record'],
+    evidence:['operator credentials and approvals','aircraft registration and maintenance records','airspace and weather source','landowner and subject consent where required','flight logs and original media metadata'],
+    risks:['collision or flyaway','airspace violation','injury to people or property','privacy infringement','battery or payload failure']
+  },
+  {
+    id:'executive-assistant', domainId:'administration-back-office', aliases:['executive assistant','personal assistant','administrative assistant'],
+    knowledge:['executive priorities and delegation','calendar and travel coordination','meeting preparation and minutes','correspondence and document control','confidential information handling','action and decision tracking'],
+    workflows:['confirm executive priorities and delegated authority','triage requests by urgency, importance and confidentiality','coordinate calendar, travel and meeting logistics','prepare agenda and source materials','capture decisions and actions accurately','draft correspondence for review','follow up with owners and track deadlines','archive records according to policy'],
+    deliverables:['daily briefing','calendar and travel plan','meeting agenda and minutes','decision and action log','correspondence drafts','document register'],
+    evidence:['executive instructions and delegation','verified attendee and meeting details','current source documents','decision owner and due dates','confidentiality and retention rules'],
+    risks:['unauthorised commitments','confidentiality breach','calendar or travel error','misstated decision','missed follow-up']
+  },
+  {
+    id:'veterinarian', domainId:'agriculture-food-environment', aliases:['veterinarian','veterinary surgeon','vet'],
+    knowledge:['animal history and clinical examination','diagnostics and differential assessment','preventive care and vaccination','medicine use and withdrawal requirements','animal welfare and biosecurity','herd health and population medicine'],
+    workflows:['identify animal, owner and clinical setting','obtain history, husbandry and prior treatment records','assess urgency and arrange emergency care when needed','examine and select appropriate diagnostics','develop treatment or preventive plan within professional judgement','explain options, consent, costs and follow-up','record medicines, batch and withdrawal instructions where applicable','monitor response and report notifiable concerns through proper channels'],
+    deliverables:['clinical record','diagnostic and treatment plan','prescription or medicine record','vaccination and herd-health schedule','biosecurity plan','referral and follow-up note'],
+    evidence:['animal identification and owner authority','history and examination findings','laboratory and diagnostic results','medicine label and current veterinary guidance','withdrawal and notifiable-disease requirements'],
+    risks:['animal suffering','zoonotic exposure','medicine residue in food chain','biosecurity breach','treatment beyond competence']
+  },
+  {
+    id:'food-technologist', domainId:'agriculture-food-environment', aliases:['food technologist','food scientist','food technology'],
+    knowledge:['food formulation and processing','microbiological and chemical hazards','HACCP and preventive controls','shelf-life and packaging','sensory and quality testing','traceability, labelling and recall'],
+    workflows:['define product, process, target consumer and shelf life','map ingredients, suppliers and process steps','identify biological, chemical and physical hazards','establish critical controls and validated limits','conduct trials and verify product quality','check label, allergen and packaging information','approve controlled production specification','monitor deviations, traceability and corrective actions'],
+    deliverables:['product specification','process flow diagram','HACCP study','batch and quality records','shelf-life report','label and allergen review','recall and traceability procedure'],
+    evidence:['ingredient and supplier specifications','process parameters and validation','laboratory and environmental results','packaging performance data','batch traceability and deviation records','current food safety and labelling rules'],
+    risks:['foodborne illness','undeclared allergen','contamination','invalid shelf-life claim','traceability or recall failure']
+  }
 ];
 
 export const PROFESSIONAL_SPECIALIST_PROFILES = freeze(ENGINEERING.map((item) => ({
