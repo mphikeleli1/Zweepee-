@@ -203,6 +203,16 @@ const TOOL_DESCRIPTORS = Object.freeze([
     professionalSignOff: false
   }),
   Object.freeze({
+    toolId: 'professional.research_compare',
+    name: 'Professional research comparison',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Compare saved research source metadata, recorded notes, dates and verification gaps without inventing findings or deciding which source is authoritative.',
+    input: Object.freeze(['title', 'query', 'sources']),
+    sideEffects: false,
+    professionalSignOff: false
+  }),
+  Object.freeze({
     toolId: 'professional.evidence_report',
     name: 'Evidence-to-report compiler',
     kind: 'NATIVE_DETERMINISTIC',
@@ -289,6 +299,80 @@ export function createProfessionalNativeTools() {
           range: sorted[sorted.length - 1] - sorted[0],
           populationStandardDeviation: standardDeviation,
           provenance: 'DETERMINISTIC_IN_HOUSE_DESCRIPTIVE_STATISTICS',
+          professionalSignOff: false
+        };
+      }
+      if (toolId === 'professional.research_compare') {
+        const title = typeof input.title === 'string' ? input.title.trim() : 'Professional research comparison';
+        const query = typeof input.query === 'string' ? input.query.trim() : '';
+        const sources = input.sources;
+        if (!title || title.length > 180 || query.length > 500 ||
+            !Array.isArray(sources) || sources.length < 1 || sources.length > 50) {
+          return fail('PROFESSIONAL_RESEARCH_COMPARISON_INPUT_INVALID');
+        }
+        if (sources.some((source) => !source || typeof source !== 'object' || Array.isArray(source) ||
+            typeof source.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(source.id) ||
+            typeof source.title !== 'string' || !source.title.trim() || source.title.length > 300 ||
+            (source.notes != null && (typeof source.notes !== 'string' || source.notes.length > 8000)))) {
+          return fail('PROFESSIONAL_RESEARCH_COMPARISON_SOURCE_INVALID');
+        }
+        if (new Set(sources.map((source) => source.id)).size !== sources.length) {
+          return fail('PROFESSIONAL_RESEARCH_COMPARISON_DUPLICATE_ID');
+        }
+        const seenUrls = new Set();
+        const rows = sources.map((source) => {
+          const url = typeof source.url === 'string' && source.url.trim() ? source.url.trim() : null;
+          const duplicateUrl = url ? seenUrls.has(url.toLowerCase()) : false;
+          if (url) seenUrls.add(url.toLowerCase());
+          const gaps = [];
+          if (!source.publisher) gaps.push('publisher missing');
+          if (!source.sourceType || source.sourceType === 'UNSPECIFIED') gaps.push('source type missing');
+          if (source.publishedAt == null) gaps.push('publication date missing');
+          if (!source.jurisdiction) gaps.push('jurisdiction not recorded');
+          if (!url) gaps.push('source URL missing');
+          if (!source.notes) gaps.push('no abstract or notes recorded');
+          if ((source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED') !== 'VERIFIED') gaps.push('not independently verified');
+          return { ...source, url, duplicateUrl, gaps };
+        });
+        const lines = ['# ' + title, '',
+          query ? '**Research question:** ' + query : '**Research question:** Not specified', '',
+          '## Source comparison'];
+        for (const source of rows) {
+          lines.push('### [' + source.id + '] ' + source.title.trim());
+          lines.push('- Publisher: ' + (source.publisher || 'Not recorded'));
+          lines.push('- Source type: ' + (source.sourceType || 'Not recorded'));
+          lines.push('- Publication date: ' + (source.publishedAt == null ? 'Not recorded' : new Date(source.publishedAt).toISOString()));
+          lines.push('- Jurisdiction: ' + (source.jurisdiction || 'Not recorded'));
+          lines.push('- Topic: ' + (source.topic || 'Not recorded'));
+          lines.push('- Effective period: ' + (source.effectiveFrom || 'Not recorded') + ' to ' + (source.effectiveTo || 'Not recorded'));
+          lines.push('- Recorded status: ' + (source.sourceStatus || 'STATUS_UNKNOWN'));
+          lines.push('- Verification: ' + (source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED'));
+          lines.push('- URL: ' + (source.url || 'Not recorded'));
+          lines.push('- Recorded notes/abstract: ' + (source.notes || 'None recorded'));
+          if (source.duplicateUrl) lines.push('- Attention: URL duplicates an earlier source entry.');
+          if (source.gaps.length) lines.push('- Gaps: ' + source.gaps.join('; '));
+          lines.push('');
+        }
+        const duplicateCount = rows.filter((source) => source.duplicateUrl).length;
+        const gapCount = rows.reduce((total, source) => total + source.gaps.length, 0);
+        lines.push('## Comparison limitations',
+          '- This comparison reports stored metadata and notes only; it does not validate the source or independently reconcile claims.',
+          '- It does not determine which source is authoritative, accurate, applicable or current.',
+          '- Apparent differences in metadata are not proof that source contents conflict.',
+          '- A competent professional must inspect the original sources and resolve contradictions before relying on them.',
+          '',
+          '**Review status:** Draft research aid. Not a verified literature review, professional opinion or sign-off.');
+        const content = lines.join('\\n');
+        if (content.length > 20000) return fail('PROFESSIONAL_RESEARCH_COMPARISON_TOO_LONG');
+        return {
+          ok: true, toolId, toolVersion: 1, title, documentType: 'RESEARCH_COMPARISON',
+          content, sourceCount: rows.length, gapCount, duplicateUrlCount: duplicateCount,
+          evidence: rows.map((source) => ({
+            description: source.title.trim(), ...(source.url ? { reference: source.url } : {}),
+            sourceEvidenceId: source.id, provenance: 'SAVED_RESEARCH_REGISTER',
+            verificationStatus: source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED'
+          })),
+          provenance: 'DETERMINISTIC_COMPARISON_OF_SAVED_RESEARCH_METADATA_AND_NOTES',
           professionalSignOff: false
         };
       }
