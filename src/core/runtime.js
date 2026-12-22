@@ -1000,6 +1000,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     getProfessionalGrowthOpportunities(input) {
       return professionalWork.getGrowthOpportunities(input);
     },
+    setProfessionalReminderPreference(input) {
+      return professionalWork.setReminderPreference(input);
+    },
+    getProfessionalReminderPlan(input) {
+      return professionalWork.getReminderPlan(input);
+    },
     getProfessionalResearchKnowledgeBrief(input) {
       return professionalWork.getResearchKnowledgeBrief(input);
     },
