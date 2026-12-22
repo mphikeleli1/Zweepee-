@@ -1821,7 +1821,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             await transportAdapter.sendMessage(sender, { text: 'Your encrypted CV Vault is unavailable. I have not saved the CV. Please try again later.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'cv-upload-blocked', reason: 'VAULT_NOT_CONFIGURED' }), { headers: { 'Content-Type': 'application/json' } });
           }
-          const stored = await saveJobResume(env, greenMessage.media, sender, globalThis.fetch, cvVaultStore);
+          const stored = await saveJobResume(env, greenMessage.media, sender, globalThis.fetch, cvVaultStore, inboundMessageId);
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
               ? 'That document is too large. Please send a file smaller than 10 MB.'
