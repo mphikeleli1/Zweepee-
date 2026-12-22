@@ -121,7 +121,7 @@ export function createD1TaskStore(db) {
     },
 
     async compareAndSwapWithResponse(actorId, taskId, expectedVersion, expectedStatus, nextRecord, response) {
-      if (!response || typeof response.outboxId !== 'string' || !response.outboxId ||
+      if (!response || response.actorId !== actorId || typeof response.outboxId !== 'string' || !response.outboxId ||
           typeof response.provider !== 'string' || !['GREEN_API', 'META_WEBHOOK'].includes(response.provider) ||
           typeof response.inboundEventId !== 'string' || !response.inboundEventId ||
           typeof response.executionId !== 'string' || !response.executionId ||
