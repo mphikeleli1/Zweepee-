@@ -85,6 +85,12 @@ This is deliberately read-only. Cloudflare KV does not provide compare-and-swap 
 - Google OAuth account records and encrypted credentials remain in their existing Google tables/secrets; Core must not copy bearer credentials into task/journey JSON.
 - Durable Object user passports, KV user/catalogue/cache records, queues and dead-letter/recovery state are independent state sources and are not migrated merely by creating Core task/journey tables.
 
+## Worker-to-Core bridge composition (not yet called by Worker)
+
+A composition factory now exists at `src/core/transport/workerCoreBridgeFactory.js`. It requires the separately provisioned `CORE_DB`, the existing Worker `DB`, and the current sender Durable Object lock token/fence. It composes the Core runtime with `createWorkerInboundEventBinding(env.DB)` so Core binds to the Worker's already-claimed inbound event instead of claiming a second event. Both Core D1 operations and Worker event-ledger updates are wrapped with the sender-fence assertion. The bridge refuses entry without the Worker's inbound processing token.
+
+This factory is intentionally not imported or invoked by `src/worker.js`. The Worker still needs verified provider-to-actor resolution, safe conversion of the existing single-gate interpretation into the Core bridge call, response delivery mapping, and a recoverable legacy journey handover. The synthetic legacy journey identifiers in the compatibility interpreter are not proof of Core journey ownership, so they cannot be passed through as if they were Core-owned journeys. No live message is routed into this factory yet.
+
 ## Database isolation boundary
 
 The Core runtime now requires an explicit `CORE_DB` D1 binding for its journey, task, approval and Core-owned event tables. It deliberately does not fall back to `env.DB`, which is the existing Worker database binding. This prevents an accidental Core runtime initialisation from writing its new state tables into the current production Worker database.
