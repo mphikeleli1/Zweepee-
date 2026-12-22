@@ -196,6 +196,16 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'RECORD_PROCUREMENT' && result.result?.task) {
+      const record = result.result.task.preparedActionRef || {};
+      const item = (record.procurementRecords || []).slice(-1)[0];
+      return {
+        text: 'Procurement ' + text(item?.procurementType, 40).toLowerCase().replace(/_/g, ' ') +
+          ' recorded: ' + text(item?.title, 160) + '. Status: ' + text(item?.status, 60) +
+          '. This record is unverified. No approval, purchase order, delivery verification or payment has occurred.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_FINANCIAL_ENTRY' && result.result?.task) {
       const record = result.result.task.preparedActionRef || {};
       const entry = (record.financialEntries || []).slice(-1)[0];
