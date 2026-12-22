@@ -502,11 +502,28 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               .reduce((sum, item) => sum + (Number(item.durationMinutes) || 0), 0);
             const invoices = scopedProcurement.filter((item) => item.procurementType === 'INVOICE_RECORD');
             const purchaseOrders = scopedProcurement.filter((item) => item.procurementType === 'PURCHASE_ORDER_DRAFT');
-            const invoicedPoIds = new Set(invoices.map((item) => {
-              const match = String(item.notes || '').match(/purchaseOrderDraftId=([A-Za-z0-9_-]+)/);
-              return match ? match[1] : null;
-            }).filter(Boolean));
-            const openPurchaseOrders = purchaseOrders.filter((item) => !invoicedPoIds.has(item.recordId));
+            const invoicesByPo = new Map();
+            for (const invoice of invoices) {
+              const match = String(invoice.notes || '').match(/purchaseOrderDraftId=([A-Za-z0-9_-]+)/);
+              if (!match) continue;
+              if (!invoicesByPo.has(match[1])) invoicesByPo.set(match[1], []);
+              invoicesByPo.get(match[1]).push(invoice);
+            }
+            const openPurchaseOrders = purchaseOrders.map((po) => {
+              const linkedInvoices = invoicesByPo.get(po.recordId) || [];
+              const sameCurrencyInvoiced = linkedInvoices
+                .filter((item) => String(item.currency || '').toUpperCase() === String(po.currency || '').toUpperCase())
+                .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+              return { ...po, amount: Math.max(0, Number(po.amount) - sameCurrencyInvoiced) };
+            }).filter((po) => po.amount > 0);
+            const supplierInvoicePoMismatchCount = purchaseOrders.filter((po) => {
+              const linkedInvoices = invoicesByPo.get(po.recordId) || [];
+              if (!linkedInvoices.length) return false;
+              const invoiceTotal = linkedInvoices.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+              return linkedInvoices.some((item) =>
+                String(item.currency || '').toUpperCase() !== String(po.currency || '').toUpperCase()) ||
+                invoiceTotal !== Number(po.amount);
+            }).length;
             const supplierInvoicedByCurrency = sumByCurrency(invoices, (item) => Number(item.amount));
             const supplierCommittedByCurrency = sumByCurrency(openPurchaseOrders, (item) => Number(item.amount));
             const actualExpenses = financialEntries.filter((item) => item.entryType === 'ACTUAL');
@@ -526,7 +543,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               labourHours: labourMinutes / 60, labourCostByCurrency,
               labourUncostedHours: labourUncostedMinutes / 60,
               supplierInvoicedByCurrency, unInvoicedPurchaseOrdersByCurrency: supplierCommittedByCurrency,
-              otherActualExpensesByCurrency: expensesByCurrency, otherCommitmentsByCurrency: commitmentsByCurrency,
+              supplierInvoicePoMismatchCount, otherActualExpensesByCurrency: expensesByCurrency, otherCommitmentsByCurrency: commitmentsByCurrency,
               acceptedVariationAdjustmentZar, acceptedVariationCount: acceptedVariations.length,
               baseQuoteRevenue: null, profitability: null,
               revenueStatus: 'NOT_STRUCTURED_IN_ACCEPTED_QUOTE',
@@ -534,7 +551,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               externalActionsPerformed: false };
             message = 'Job cost summary for ' + jobId + ': labour ' + (labourMinutes / 60).toFixed(2) +
               ' hours; labour cost ' + labourText + '; supplier invoices ' + supplierInvoiceText +
-              '; purchase-order drafts not yet invoiced ' + supplierCommitmentText +
+              '; remaining purchase-order commitment ' + supplierCommitmentText +
+              '; supplier invoice/PO mismatches ' + supplierInvoicePoMismatchCount +
               '; other reported actual expenses ' + expenseText +
               '; other recorded commitments ' + commitmentText +
               '; accepted variation price adjustments ZAR ' + acceptedVariationAdjustmentZar.toFixed(2) +
