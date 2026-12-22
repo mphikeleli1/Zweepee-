@@ -350,6 +350,13 @@ export function createProfessionalNativeTools() {
         return {
           ok: true, toolId, toolVersion: 1, title, documentType, content,
           sectionCount: sections.length, evidenceCount: evidence.length,
+          evidence: evidence.map((item) => ({
+            description: item.description.trim(),
+            ...(item.reference ? { reference: item.reference } : {}),
+            sourceEvidenceId: item.id,
+            provenance: 'USER_SUPPLIED_SOURCE',
+            verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED'
+          })),
           unresolvedEvidenceReferences: unresolved, unreferencedEvidenceIds: unreferenced,
           gapCount: gapRegister.length, characterCount: content.length,
           provenance: 'DETERMINISTIC_COMPILATION_OF_USER_SUPPLIED_SECTIONS_AND_EVIDENCE',
