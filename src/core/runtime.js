@@ -927,6 +927,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
     },
     capabilityRegistry,
+    getAssistantCapabilityReadiness() {
+      return capabilityRegistry.list().map(item => ({
+        capabilityId:item.capabilityId,
+        intents:[...item.intents],
+        supportedIntents:[...item.supportedIntents],
+        availability:item.availability,
+        requiresApproval:item.requiresApproval
+      }));
+    },
     async getAssistantOperatingDashboard({ actorId, now = Date.now() } = {}) {
       if (typeof actorId !== 'string' || !actorId.trim()) {
         return { ok:false,code:'ASSISTANT_DASHBOARD_ACTOR_REQUIRED' };
