@@ -470,7 +470,7 @@ export function createPublicClickCollectTaskAdapter({
         if (!completed.ok) return completed;
         return {
           ok: true, outcome: 'UNIVERSAL_MERCHANT_BASKET_SELECTED',
-          taskId: task.taskId, basket: selection.basket,
+          taskId: task.taskId, journeyId: journey.journeyId, basket: selection.basket,
           goodsSubtotalCents: selection.subtotalCents, currency: selection.currency,
           merchantName: journey.data.merchant,
           nextStep: 'ORDER_APPROVAL_PREPARATION_REQUIRED',
