@@ -214,5 +214,13 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
     return workerDb.prepare('SELECT intent_id,actor_id,phone_number,provider,message_id,source_version,source_hash,core_journey_id,status,receipt_hash,created_at,updated_at FROM core_v2_legacy_handover_intents WHERE intent_id=? LIMIT 1')
       .bind(intentId).first();
   }
-  return Object.freeze({prepare,commitCore,finalize,inspect});
+  async function recover(intentId, now) {
+    const existing = await inspect(intentId);
+    if (!existing) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
+    if (existing.status === 'COMPLETED') return {ok:true,status:'COMPLETED',intentId};
+    const receipt = await commitCore(intentId);
+    if (!receipt.ok) return receipt;
+    return finalize({intentId}, now);
+  }
+  return Object.freeze({prepare,commitCore,finalize,inspect,recover});
 }
