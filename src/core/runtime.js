@@ -770,6 +770,27 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: order.fulfilment_method === 'CLICK_AND_COLLECT' ? 'NOT_REQUIRED' : 'NOT_BOOKED'
       };
     },
+    async prepareUniversalMerchantOrderFromBasket(input = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      if (!input.actorId || !input.taskId || !input.journeyId) {
+        return { ok: false, code: 'MERCHANT_BASKET_PREPARATION_IDENTITY_REQUIRED' };
+      }
+      const found = await getJourney(journeyStore, input.actorId, input.journeyId);
+      if (!found.ok) return found;
+      const journey = found.journey;
+      if (journey.actorId !== input.actorId || journey.taskId !== input.taskId ||
+          !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
+          journey.data?.adapter !== 'core.public-click-collect.v1' ||
+          journey.data?.awaiting !== null || !Array.isArray(journey.data?.selectedBasket) ||
+          !journey.data.selectedBasket.length || !journey.data.discoveryTaskId ||
+          journey.data.discoveryTaskId !== input.taskId) {
+        return { ok: false, code: 'MERCHANT_BASKET_JOURNEY_BINDING_INVALID' };
+      }
+      return this.prepareUniversalMerchantOrder({
+        actorId: input.actorId, taskId: input.taskId,
+        basket: journey.data.selectedBasket, now: input.now
+      });
+    },
     getUniversalMerchantCourierPerformance(input = {}) {
       return universalMerchantOrders.getCourierProviderPerformance(input);
     },
