@@ -12,7 +12,8 @@ const validHttps = (value) => {
 export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentAdapter, assertWriteOwnership = null } = {}) {
   if (!orderStore || typeof orderStore.getOwnedOrder !== 'function' ||
       typeof orderStore.transition !== 'function' ||
-      typeof orderStore.recordPaymentSession !== 'function') {
+      typeof orderStore.recordPaymentSession !== 'function' ||
+      typeof orderStore.getByPaymentReference !== 'function') {
     throw new TypeError('Universal merchant payment order store is required');
   }
 
@@ -101,5 +102,61 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     };
   }
 
-  return Object.freeze({ startOrRecover });
+  async function settleVerifiedPayment({ provider, reference, rawPayload, signature, now = Date.now() } = {}) {
+    if (!paymentAdapter || typeof paymentAdapter.verifyNotification !== 'function' ||
+        typeof paymentAdapter.lookupPayment !== 'function') {
+      return fail('UNIVERSAL_PAYMENT_SETTLEMENT_NOT_CONFIGURED', { sideEffects: false });
+    }
+    if (provider !== paymentAdapter.providerId ||
+        typeof reference !== 'string' || !/^[A-Za-z0-9._:-]{8,160}$/.test(reference) ||
+        !Number.isSafeInteger(now) || now < 0) return fail('INVALID_PAYMENT_SETTLEMENT_EVENT');
+    let verified = false;
+    try { verified = await paymentAdapter.verifyNotification({ rawPayload, signature }); }
+    catch (_) { return fail('PAYMENT_NOTIFICATION_VERIFICATION_FAILED', { sideEffects: false }); }
+    if (verified !== true) return fail('PAYMENT_NOTIFICATION_SIGNATURE_INVALID', { sideEffects: false });
+
+    let canonical;
+    try { canonical = await paymentAdapter.lookupPayment({ reference }); }
+    catch (_) { return fail('PAYMENT_SETTLEMENT_LOOKUP_UNCERTAIN', { retrySafe: true, sideEffects: 'UNKNOWN' }); }
+    if (canonical?.success !== true || canonical.provider !== provider ||
+        canonical.reference !== reference || canonical.status !== 'PAID' ||
+        !Number.isSafeInteger(canonical.amountCents) || canonical.amountCents <= 0 ||
+        canonical.currency !== 'ZAR') {
+      return fail('PAYMENT_SETTLEMENT_PROVIDER_EVIDENCE_INVALID', { sideEffects: false });
+    }
+    const found = await orderStore.getByPaymentReference(provider, reference);
+    if (!found.ok) return found;
+    const order = found.order;
+    if (canonical.amountCents !== order.customer_total_cents || canonical.currency !== order.currency) {
+      return fail('PAYMENT_SETTLEMENT_AMOUNT_OR_CURRENCY_MISMATCH', { sideEffects: false });
+    }
+    if (order.payment_status === 'PAID' &&
+        ['MERCHANT_PENDING','READY_FOR_COURIER','IN_DELIVERY','COMPLETED'].includes(order.lifecycle_status)) {
+      return { ok: true, outcome: 'MERCHANT_PAYMENT_ALREADY_CONFIRMED', orderId: order.order_id };
+    }
+    if (order.lifecycle_status !== 'PAYMENT_PENDING' || order.payment_status !== 'PENDING') {
+      return fail('MERCHANT_ORDER_NOT_AWAITING_PAYMENT_SETTLEMENT');
+    }
+    try { await assertWriteOwnership?.(); }
+    catch (_) { return fail('WHATSAPP_SENDER_OWNERSHIP_LOST', { retrySafe: true, sideEffects: false }); }
+    const settled = await orderStore.transition({
+      actorId: order.actor_id, orderId: order.order_id, expectedVersion: order.version,
+      fromStatus: 'PAYMENT_PENDING', toStatus: 'MERCHANT_PENDING',
+      patch: { payment_status: 'PAID', merchant_status: 'SUBMISSION_PENDING' }
+    }, now);
+    if (!settled.ok) {
+      const latest = await orderStore.getOwnedOrder(order.actor_id, order.order_id);
+      if (latest.ok && latest.order.payment_status === 'PAID') {
+        return { ok: true, outcome: 'MERCHANT_PAYMENT_SETTLEMENT_RECOVERED', orderId: order.order_id };
+      }
+      return { ...settled, retrySafe: true };
+    }
+    return {
+      ok: true, outcome: 'MERCHANT_PAYMENT_CONFIRMED',
+      orderId: order.order_id, paymentReference: reference,
+      nextStep: 'MERCHANT_SUBMISSION'
+    };
+  }
+
+  return Object.freeze({ startOrRecover, settleVerifiedPayment });
 }

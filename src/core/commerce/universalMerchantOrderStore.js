@@ -82,6 +82,17 @@ export function createUniversalMerchantOrderStore(db) {
       return order ? { ok: true, order } : fail('MERCHANT_ORDER_NOT_FOUND');
     },
 
+    async getByPaymentReference(provider, reference) {
+      if (typeof provider !== 'string' || !/^[A-Z0-9_-]{2,32}$/.test(provider) ||
+          typeof reference !== 'string' || !/^[A-Za-z0-9._:-]{8,160}$/.test(reference)) {
+        return fail('MERCHANT_PAYMENT_REFERENCE_INVALID');
+      }
+      const order = await db.prepare(`SELECT * FROM core_v2_merchant_orders
+        WHERE payment_provider=? AND payment_reference=? LIMIT 1`)
+        .bind(provider,reference).first();
+      return order ? { ok: true, order } : fail('MERCHANT_ORDER_NOT_FOUND');
+    },
+
     async transition({ actorId, orderId, expectedVersion, fromStatus, toStatus, patch = {} }, now = Date.now()) {
       if (!id(actorId) || !id(orderId) || !Number.isSafeInteger(expectedVersion) ||
           !transitions[fromStatus]?.has(toStatus)) return fail('MERCHANT_ORDER_TRANSITION_INVALID');

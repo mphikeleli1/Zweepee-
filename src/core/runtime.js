@@ -538,6 +538,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantCheckout.submitOrRecover(input);
     },
+    settleUniversalMerchantPayment(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantPayments.settleVerifiedPayment(input);
+    },
     startUniversalMerchantPayment(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantPayments.startOrRecover(input);
