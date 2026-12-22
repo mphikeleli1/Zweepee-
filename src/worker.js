@@ -1626,6 +1626,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 await transportAdapter.sendMessage(sender,{text:'Your current client-team role does not allow document uploads. The file has not been saved.'});
                 return await inboundResponse(JSON.stringify({success:true,handled:'client-document-upload-denied',reason:authorised?.code}),{headers:{'Content-Type':'application/json'}});
               }
+              const professionalVaultOwner = await clientBridge.resolveProfessionalVaultOwnerForClientSubmission({actorId:relationship.actor_id});
+              if (!professionalVaultOwner?.ok) {
+                await transportAdapter.sendMessage(sender,{text:'I could not verify the professional’s secure Vault destination. I have not saved this file.'});
+                return await inboundResponse(JSON.stringify({success:true,handled:'client-document-upload-blocked',reason:professionalVaultOwner?.code || 'PROFESSIONAL_VAULT_OWNER_NOT_RESOLVED'}),{headers:{'Content-Type':'application/json'}});
+              }
               if (!env?.MRAI_VAULT_BUCKET?.put || !env?.DB?.prepare || !env?.VAULT_DATA_ENCRYPTION_KEY) {
                 await transportAdapter.sendMessage(sender,{text:'The encrypted professional document Vault is unavailable. I have not saved this file.'});
                 return await inboundResponse(JSON.stringify({success:true,handled:'client-document-upload-blocked',reason:'VAULT_NOT_CONFIGURED'}),{headers:{'Content-Type':'application/json'}});
@@ -1637,7 +1642,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 encryptionSecret:env.VAULT_DATA_ENCRYPTION_KEY
               });
               const uploaded = await saveWhatsAppDocumentToVault({
-                vaultStore:clientSubmissionVault,actorId:relationship.actor_id,
+                vaultStore:clientSubmissionVault,actorId:professionalVaultOwner.vaultOwnerId,
                 media:greenMessage.media
               });
               if (!uploaded?.ok) {
@@ -1650,11 +1655,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               const recorded = await clientBridge.recordProfessionalClientDocumentSubmission({
                 provider:providerType,eventId:inboundMessageId,
                 workerClaimToken:inboundEventClaim.token,senderAddress:sender,
+                vaultOwnerId:professionalVaultOwner.vaultOwnerId,
                 vaultItemId:uploaded.item.itemId,fileName:uploaded.item.fileName,
                 contentType:uploaded.item.contentType,size:uploaded.item.size
               });
               if (!recorded?.ok) {
-                try { await clientSubmissionVault.delete(relationship.actor_id,uploaded.item.itemId); } catch (_) {}
+                try { await clientSubmissionVault.delete(professionalVaultOwner.vaultOwnerId,uploaded.item.itemId); } catch (_) {}
                 await transportAdapter.sendMessage(sender,{text:'I could not attach the file to the correct engagement. I have removed the unlinked upload; nothing was added to the professional inbox.'});
                 return await inboundResponse(JSON.stringify({success:true,handled:'client-document-record-failed',reason:recorded?.code}),{headers:{'Content-Type':'application/json'}});
               }
