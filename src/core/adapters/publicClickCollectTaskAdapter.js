@@ -4,6 +4,7 @@
  * submits orders, takes payment, or exposes browser credentials.
  */
 import { AnyPublicBusinessAdapter } from '../../commerce/publicClickCollect.js';
+import { TransportAggregator } from '../../transport/aggregator.js';
 import { isPublicHttps, isRegistrablePublicHostname } from '../../commerce/cloudflareBrowserRun.js';
 import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
@@ -22,10 +23,12 @@ const questionFor = (field, candidates = []) => {
     answerContract: { type: 'choice', values: candidates.map((item) => item.id) }
   };
   return {
-    questionId: field === 'merchant' ? 'merchant-name' : 'collection-area',
+    questionId: field === 'merchant' ? 'merchant-name' : field === 'area' ? 'collection-area' : 'delivery-address',
     text: field === 'merchant'
       ? 'Which shop or merchant should I check for click-and-collect?'
-      : 'Which town, suburb or area should I check for collection?',
+      : field === 'area'
+        ? 'Which town, suburb or area should I check for collection?'
+        : 'What is the full delivery address, including suburb and city?',
     answerContract: { type: 'free_text', maxLength: 160 }
   };
 };
@@ -56,8 +59,8 @@ export function resolvePublicClickCollectOperation(task) {
 
 export function resolvePublicClickCollectAnswerSchema(journey) {
   if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
-      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'candidate'].includes(journey.data?.awaiting)) return null;
-  const max = journey.data.awaiting === 'merchant' ? 120 : 160;
+      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'candidate'].includes(journey.data?.awaiting)) return null;
+  const max = journey.data.awaiting === 'merchant' ? 120 : 240;
   return Object.freeze({
     contract: journey.currentQuestion?.answerContract,
     validate(answer) {
@@ -74,14 +77,15 @@ export function createPublicClickCollectTaskAdapter({
 } = {}) {
   if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
   const discovery = new AnyPublicBusinessAdapter({ env, ...(fetchImpl ? { fetchImpl } : {}) });
+  const courier = new TransportAggregator({ env, ...(fetchImpl ? { fetchImpl } : {}) });
 
-  async function askForMissingInput({ actorId, task, merchant, area, now }) {
-    const awaiting = !merchant ? 'merchant' : 'area';
+  async function askForMissingInput({ actorId, task, merchant, area, address, now }) {
+    const awaiting = !merchant ? 'merchant' : !area ? 'area' : 'address';
     const journeyId = 'public-click-collect-' + task.taskId;
     let journey = await createJourney(journeyStore, {
       actorId, journeyId, taskId: task.taskId, capability: capabilityId,
       currentQuestion: questionFor(awaiting),
-      data: { adapter: ADAPTER, merchant, area, awaiting }
+      data: { adapter: ADAPTER, merchant, area, address, awaiting }
     }, now);
     if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') {
       journey = await getJourney(journeyStore, actorId, journeyId);
@@ -196,10 +200,11 @@ export function createPublicClickCollectTaskAdapter({
           : fail('CLICK_COLLECT_CLARIFICATION_RECOVERY_PENDING', { retrySafe: true });
       }
       if (found.task.status !== 'PLANNED') return fail('CLICK_COLLECT_TASK_NOT_STARTABLE');
-      const merchant = value(task, 'store');
-      const area = value(task, 'collection_location') || value(task, 'location') || value(task, 'delivery_location');
-      if (!merchant || !area) {
-        const asked = await askForMissingInput({ actorId, task, merchant, area, now });
+      const merchant = value(task, 'store') || value(task, 'merchant');
+      const area = value(task, 'collection_location') || value(task, 'location') || value(task, 'suburb');
+      const address = value(task, 'delivery_address') || value(task, 'delivery_location', 240);
+      if (!merchant || !area || !address) {
+        const asked = await askForMissingInput({ actorId, task, merchant, area, address, now });
         return asked.ok ? { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', ...asked } : asked;
       }
       const checked = await findVerifiedChannel(merchant, area);
@@ -232,7 +237,7 @@ export function createPublicClickCollectTaskAdapter({
       const schema = resolvePublicClickCollectAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
       const data = { ...journey.data, [journey.data.awaiting]: String(answer).trim() };
-      const nextAwaiting = !data.merchant ? 'merchant' : !data.area ? 'area' : null;
+      const nextAwaiting = !data.merchant ? 'merchant' : !data.area ? 'area' : !data.address ? 'address' : null;
       if (nextAwaiting) {
         const nextQuestion = questionFor(nextAwaiting);
         const advanced = await advanceJourney(journeyStore, {
@@ -294,6 +299,11 @@ export function createPublicClickCollectTaskAdapter({
         checked = await findVerifiedChannel(data.merchant, data.area);
       }
       if (!checked.ok) return checked;
+      if (!checked.discovery.collectionAddress) return fail('MERCHANT_PICKUP_ADDRESS_NOT_VERIFIED', { retrySafe: true });
+      const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: data.address, items: [{ category: checked.discovery.category || 'General Retail', name: 'Merchant collection' }], totalWeightKg: 2 });
+      const quote = quoteResult?.cheapestQuote;
+      if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId || !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= now) return fail(quoteResult?.errorCode || 'LIVE_MERCHANT_DELIVERY_QUOTE_UNAVAILABLE', { retrySafe: true });
+      checked.discovery.delivery = { deliveryAddress: data.address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
       const completed = await advanceJourney(journeyStore, {
         actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
         questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
