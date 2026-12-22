@@ -63,7 +63,7 @@ export function createTaskApprovalButtonAdapter({
       const result = await recoverTaskAction({ actorId: input.actorId, taskId: task.taskId, now: input.now });
       return result?.retrySafe ? { ...result, retrySafe: true } : result;
     }
-    if (task.status === 'AWAITING_APPROVAL' && approval.status === 'PENDING') {
+    if (task.status === 'AWAITING_APPROVAL' && ['PENDING', 'CONSUMED'].includes(approval.status)) {
       const result = await executeTaskAction({
         actorId: input.actorId, taskId: task.taskId, approvalId: approval.approvalId, now: input.now
       });
