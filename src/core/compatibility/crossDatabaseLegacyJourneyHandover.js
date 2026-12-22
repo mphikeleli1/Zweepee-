@@ -73,8 +73,8 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
         workerDb.prepare(`INSERT INTO core_v2_legacy_handover_intents
           (intent_id,actor_id,phone_number,provider,message_id,processing_token,
            source_version,source_hash,source_payload,core_journey_id,core_task_id,
-           core_record_json,message_hash,status,receipt_hash,created_at,updated_at)
-          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,'PREPARED',NULL,?,?
+           core_record_json,core_created_at,core_updated_at,message_hash,status,receipt_hash,created_at,updated_at)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PREPARED',NULL,?,?
           WHERE EXISTS (SELECT 1 FROM mrai_journey_state
             WHERE phone_number=? AND journey_owner='LEGACY' AND updated_at=? AND state_json=?)
           AND EXISTS (SELECT 1 FROM whatsapp_inbound_events
@@ -82,7 +82,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
               AND processing_token=? AND identity_verified=1 AND actor_id IN (?,?,?))`)
           .bind(intentId,identity.actorId,legacyPhoneNumber,identity.provider,messageId,
             inboundClaim.fencingToken,sourceVersion,sourceHash,sourcePayload,
-            coreJourney.journeyId,coreJourney.taskId,recordJson,messageHash,now,now,
+            coreJourney.journeyId,coreJourney.taskId,recordJson,coreJourney.createdAt,coreJourney.updatedAt,messageHash,now,now,
             legacyPhoneNumber,sourceVersion,sourcePayload,identity.provider,messageId,
             inboundClaim.fencingToken,...accepted),
         guard(workerDb),
@@ -122,7 +122,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
           VALUES (?,?,?,'ACTIVE',1,?,?,?)
           ON CONFLICT(actor_id,journey_id) DO NOTHING`)
           .bind(intent.core_journey_id,intent.actor_id,intent.core_task_id,
-            intent.core_record_json,Number(intent.created_at || 0),Number(intent.updated_at || 0)),
+            intent.core_record_json,intent.core_created_at,intent.core_updated_at),
         coreDb.prepare(`INSERT INTO core_v2_legacy_handover_receipts
           (intent_id,actor_id,journey_id,source_version,source_hash,record_hash,committed_at)
           SELECT ?,?,?,?,?,?,?
@@ -142,7 +142,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
         return {ok:false,code:'CROSS_DB_CORE_COMMIT_UNCONFIRMED',retrySafe:true};
       }
       return {ok:true,status:'CORE_COMMITTED',intentId,actorId:intent.actor_id,
-        journeyId:intent.core_journey_id,receiptHash,recordHash};
+        journeyId:intent.core_journey_id,sourceHash:intent.source_hash,receiptHash,recordHash};
     } catch (_) { return {ok:false,code:'CROSS_DB_CORE_COMMIT_FAILED',retrySafe:true}; }
   }
 
@@ -153,6 +153,9 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
     }
     const intent = await workerDb.prepare(`SELECT * FROM core_v2_legacy_handover_intents
       WHERE intent_id=? LIMIT 1`).bind(coreReceipt.intentId).first();
+    if (intent?.status === 'COMPLETED' && intent.receipt_hash === coreReceipt.receiptHash) {
+      return {ok:true,status:'COMPLETED',intentId:intent.intent_id,actorId:intent.actor_id};
+    }
     if (!intent || intent.actor_id !== coreReceipt.actorId ||
         intent.core_journey_id !== coreReceipt.journeyId ||
         intent.source_hash !== coreReceipt.sourceHash) {
