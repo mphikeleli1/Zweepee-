@@ -93,8 +93,8 @@ export function rankPublicMerchantCandidates(candidates, query, area, limit = 5)
     // trailing-slash, reordered-query or tracking variants. Deduplicate those
     // variants without changing the actual URL shown for customer selection.
     const dedupeUrl = new URL(canonical);
-    dedupeUrl.hostname = dedupeUrl.hostname.toLowerCase().replace(/^www\\./, '');
-    if (dedupeUrl.pathname.length > 1) dedupeUrl.pathname = dedupeUrl.pathname.replace(/\\/+$/, '');
+    dedupeUrl.hostname = dedupeUrl.hostname.toLowerCase().replace(/^www\./, '');
+    if (dedupeUrl.pathname.length > 1) dedupeUrl.pathname = dedupeUrl.pathname.replace(/\/+$/, '');
     dedupeUrl.searchParams.sort();
     const dedupeKey = dedupeUrl.origin + dedupeUrl.pathname + dedupeUrl.search;
     if (seen.has(dedupeKey)) continue;
