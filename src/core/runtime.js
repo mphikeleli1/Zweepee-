@@ -455,6 +455,33 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     executeAction(input = {}) {
       return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
     },
+    async getTaskApprovalPrompt({ actorId, taskId } = {}) {
+      if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
+      if (typeof actorId !== 'string' || !actorId.trim() ||
+          typeof taskId !== 'string' || !taskId.trim()) return { ok: false, code: 'INVALID_TASK_OWNERSHIP' };
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const task = found.task;
+      if (task.status !== 'AWAITING_APPROVAL' ||
+          typeof task.approvalId !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(task.approvalId) ||
+          typeof task.executionId !== 'string' || !task.executionId) {
+        return { ok: false, code: 'TASK_NOT_AWAITING_APPROVAL' };
+      }
+      const saved = await approvalStore.get(actorId, task.approvalId);
+      const approval = saved?.approval;
+      if (saved?.ok !== true || !approval || approval.status !== 'PENDING' ||
+          approval.actorId !== actorId || approval.taskId !== taskId ||
+          approval.approvalId !== task.approvalId) {
+        return { ok: false, code: 'TASK_APPROVAL_RECORD_MISMATCH' };
+      }
+      return {
+        ok: true,
+        taskId,
+        approvalId: task.approvalId,
+        buttonId: 'core:v1:approve:' + task.approvalId,
+        executionId: task.executionId
+      };
+    },
     async prepareTaskAction(input = {}) {
       const { actorId, taskId, approvalId, expiresAt, provider, domain, action, actionInput, accountId, now = Date.now() } = input;
       if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
