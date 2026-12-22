@@ -216,7 +216,41 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 columns: entity('columns'),
                 rows: entity('rows')
               };
-            } else if (toolId === 'professional.research_compare') {
+            } else if (toolId === 'professional.knowledge_synthesis') {
+              const record = target.task.preparedActionRef;
+              const knowledgeIds = entity('knowledge_ids');
+              const sourceIds = entity('source_ids');
+              const evidenceIds = entity('evidence_ids');
+              const knowledge = (record.knowledge || []).filter((item) =>
+                !Array.isArray(knowledgeIds) || !knowledgeIds.length || knowledgeIds.includes(item.knowledgeId)
+              ).map((item) => ({
+                id: item.knowledgeId, title: item.title, content: item.content,
+                tags: item.tags || [], sourceReferences: item.sourceReferences || []
+              }));
+              const sources = (record.researchSources || []).filter((item) =>
+                !Array.isArray(sourceIds) || !sourceIds.length || sourceIds.includes(item.sourceId)
+              ).map((item) => ({
+                id: item.sourceId, title: item.title, publisher: item.publisher || null,
+                url: item.url || null, sourceType: item.sourceType || 'UNSPECIFIED',
+                jurisdiction: item.jurisdiction || null, topic: item.topic || null,
+                publishedAt: item.publishedAt ?? null, effectiveFrom: item.effectiveFrom || null,
+                effectiveTo: item.effectiveTo || null, sourceStatus: item.sourceStatus || 'STATUS_UNKNOWN',
+                verificationStatus: item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
+                notes: item.notes || null
+              }));
+              const evidence = (record.evidenceLibrary || []).filter((item) =>
+                !Array.isArray(evidenceIds) || !evidenceIds.length || evidenceIds.includes(item.evidenceId)
+              ).map((item) => ({
+                id: item.evidenceId, description: item.description, reference: item.reference || null,
+                provenance: item.provenance || 'SAVED_EVIDENCE_LIBRARY',
+                verificationStatus: item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED'
+              }));
+              toolInput = {
+                title: entity('title') || 'Professional knowledge atlas',
+                focus: entity('research_query') || entity('content') || '',
+                knowledge, sources, evidence
+              };
+            } else if (toolId === 'professional.research_compare' || toolId === 'professional.knowledge_synthesis') {
               const storedSources = (target.task.preparedActionRef.researchSources || []).map((source) => ({
                 id: source.sourceId, title: source.title, publisher: source.publisher || null,
                 url: source.url || null, sourceType: source.sourceType || 'UNSPECIFIED',
@@ -302,6 +336,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                       sourceCount: toolResult.sourceCount,
                       gapCount: toolResult.gapCount,
                       duplicateUrlCount: toolResult.duplicateUrlCount
+                    } : {}),
+                    ...(toolId === 'professional.knowledge_synthesis' ? {
+                      knowledgeCount: toolResult.knowledgeCount,
+                      sourceCount: toolResult.sourceCount,
+                      evidenceCount: toolResult.evidenceCount,
+                      sharedTagCount: toolResult.sharedTagCount,
+                      gapCount: toolResult.gapCount
                     } : {}),
                     productId: saved.workProducts?.slice(-1)[0]?.productId || null
                   },
