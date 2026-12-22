@@ -365,7 +365,7 @@ export function createWorkerCoreBridge({
           });
           if (receipt?.success !== true) {
             if (roomLink) await professionalClientRoomAccessStore.revokeGrant({
-              actorId:response.actorId,clientRef:response.clientRef,
+              actorId:response.actorId,workTaskId:response.workTaskId,clientRef:response.clientRef,
               engagementId:response.engagementId,memberId:response.memberId,token:roomLink.token
             });
             return { ok:false,code:'CLIENT_INVITATION_CONFIRMATION_DELIVERY_UNCERTAIN',retrySafe:false,
@@ -452,7 +452,7 @@ export function createWorkerCoreBridge({
           try {
             await assertWriteOwnership();
             const address = await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
-              actorId:identity.actorId,clientRef:roomRequest.clientReference,
+              actorId:identity.actorId,workTaskId:roomRequest.taskId,clientRef:roomRequest.clientReference,
               engagementId:roomRequest.engagementId,memberId:member.memberId
             });
             if (!address?.ok) { outcomes.push({ok:false,code:address?.code || 'MEMBER_ADDRESS_UNAVAILABLE'}); continue; }
@@ -536,7 +536,7 @@ export function createWorkerCoreBridge({
     runtime,
     legacyHandover,
 
-    async authorizeProfessionalClientWhatsAppAction({ clientRef, engagementId, permission, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
+    async authorizeProfessionalClientWhatsAppAction({ actorId, workTaskId, clientRef, engagementId, permission, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
       if (!professionalClientWhatsAppIdentityStore?.authorizeMemberAction) {
         return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_NOT_CONFIGURED' };
       }
@@ -629,7 +629,7 @@ export function createWorkerCoreBridge({
         return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_PUBLIC_URL_NOT_CONFIGURED' };
       }
       const recipient = await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
-        actorId: identity.actorId, clientRef, engagementId, memberId
+        actorId: identity.actorId, workTaskId:taskId, clientRef, engagementId, memberId
       });
       if (!recipient?.ok) return recipient;
       const issued = await professionalClientRoomAccessStore.issue({
@@ -661,7 +661,7 @@ export function createWorkerCoreBridge({
         actorId: identity.actorId, taskId, clientRef, engagementId, memberId, now
       });
       if (revoked?.ok) await professionalClientRoomAccessStore.revokeMember({
-        actorId: identity.actorId, clientRef, engagementId, memberId, now
+        actorId: identity.actorId, workTaskId:taskId, clientRef, engagementId, memberId, now
       });
       return revoked;
     },
