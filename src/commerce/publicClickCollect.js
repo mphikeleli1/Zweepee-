@@ -331,13 +331,19 @@ const verifiedPublicChannel = (value, verifiedHost) => {
   } catch { return null; }
 };
 
-const verifiedBranch = (branch, evidence, fallbackEvidenceId = '') => {
+const verifiedBranch = (branch, evidence, fallbackEvidenceId = '', expectedHost = '') => {
   const name = String(branch?.name || '').trim();
   const address = String(branch?.address || '').trim();
   const id = String(branch?.id || '').trim();
   const evidenceId = String(branch?.evidenceId || fallbackEvidenceId || '').trim();
+  let evidenceUrl;
+  try { evidenceUrl = new URL(String(evidence?.finalUrl || '')); } catch { return null; }
+  const host = String(expectedHost || '').toLowerCase().replace(/\\.$/, '');
   if (!name || name.length > 160 || !address || address.length > 240 ||
-      evidence?.branchVerified !== true || !String(evidence?.finalUrl || '').trim() ||
+      evidence?.branchVerified !== true || !isPublicHttps(evidenceUrl.toString()) ||
+      !isRegistrablePublicHostname(evidenceUrl.hostname) ||
+      (host && !(evidenceUrl.hostname.toLowerCase() === host ||
+        evidenceUrl.hostname.toLowerCase().endsWith('.' + host))) ||
       !evidenceId) return null;
   if (String(evidence.branchName || '').trim().toLowerCase() !== name.toLowerCase() ||
       String(evidence.branchAddress || '').trim().toLowerCase() !== address.toLowerCase()) return null;
@@ -427,7 +433,7 @@ export class AnyPublicBusinessAdapter {
     if (!result.ok) return { available: false, code: result.code };
     if (result.needsHumanSelection) return { available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates: result.candidates || [] };
     const channelUrl = verifiedPublicChannel(result.channelUrl, result.verifiedHost);
-    const branch = verifiedBranch(result.branch, result.branchEvidence, result.branchEvidenceId);
+    const branch = verifiedBranch(result.branch, result.branchEvidence, result.branchEvidenceId, result.verifiedHost);
     if (!channelUrl || result.businessVerified !== true ||
         !String(result.identityEvidenceId || '').trim() ||
         !String(result.businessName || '').trim()) {
@@ -477,13 +483,19 @@ export class AnyPublicBusinessAdapter {
       });
       const branch = verifiedBranch(result?.branch, result?.evidence,
         'browser-run-branch:' + candidateUrl.hostname.toLowerCase() + ':' + String(result?.checkedAt || Date.now()));
-      if (!result?.ok || !result.evidence?.collectionVisible || !result.evidence?.finalUrl || !branch) {
-        return { available: false, code: result?.code || 'EXACT_MERCHANT_BRANCH_NOT_VERIFIED' };
+      const requestedBusiness = String(query || '').trim();
+      const observedBusiness = String(result?.evidence?.businessName || '').trim();
+      if (!result?.ok || !result.evidence?.collectionVisible ||
+          result.evidence?.businessIdentityVisible !== true ||
+          result.evidence?.businessEvidenceType !== 'PUBLIC_PAGE_TITLE_AND_BODY_MATCH' ||
+          !requestedBusiness || observedBusiness.toLowerCase() !== requestedBusiness.toLowerCase() ||
+          !result.evidence?.finalUrl || !branch) {
+        return { available: false, code: result?.code || 'BUSINESS_OR_BRANCH_EVIDENCE_INCOMPLETE' };
       }
       return {
         available: true, businessVerified: true,
         businessId: null,
-        businessName: String(query || '').trim(),
+        businessName: observedBusiness,
         category: 'General Retail',
         branch,
         collectionAddress: branch.address,
@@ -510,7 +522,7 @@ export class AnyPublicBusinessAdapter {
     const selectedDomainMatches = candidateHost === verifiedHost ||
       candidateHost.endsWith('.' + verifiedHost);
     const verifiedUrl = verifiedPublicChannel(result.channelUrl, verifiedHost);
-    const branch = verifiedBranch(result.branch, result.branchEvidence, result.branchEvidenceId);
+    const branch = verifiedBranch(result.branch, result.branchEvidence, result.branchEvidenceId, verifiedHost);
     if (!result.ok || result.businessVerified !== true || !verifiedUrl ||
         !selectedDomainMatches ||
         !String(result.identityEvidenceId || '').trim() ||
@@ -557,7 +569,7 @@ export class AnyPublicBusinessAdapter {
           fulfilment: 'CLICK_AND_COLLECT',
           currency: 'ZAR'
         });
-    const refreshedBranch = verifiedBranch(result?.branch, result?.evidence || result?.branchEvidence, result?.branchEvidenceId);
+    const refreshedBranch = verifiedBranch(result?.branch, result?.evidence || result?.branchEvidence, result?.branchEvidenceId, discovery.verifiedHost);
     if (!result?.ok || !refreshedBranch ||
         refreshedBranch.name.toLowerCase() !== String(discovery.branch?.name || '').toLowerCase() ||
         refreshedBranch.address.toLowerCase() !== String(discovery.branch?.address || '').toLowerCase()) return [];
