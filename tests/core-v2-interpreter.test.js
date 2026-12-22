@@ -450,7 +450,7 @@ for (const [message, workAction] of [
       }],
       journey: { disposition: 'NONE' }
     });
-    const env = { AI: { run: async () => interpretation } };
+    const env = { AI: { run: async () => ({ response: interpretation }) } };
     const result = await interpretInboundMessage(env, message);
     assert.equal(result.ok, true);
     assert.equal(result.value.tasks[0].intent, 'WORK_ASSISTANT');
