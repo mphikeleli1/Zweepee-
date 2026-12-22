@@ -136,19 +136,28 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       }
     },
 
-    async resolveClientRelationships({ senderPhone, provider, now: at = now() } = {}) {
+    async resolveClientRelationships({ senderPhone, provider, messageId, processingToken, now: at = now() } = {}) {
       const phone = normalizePhone(senderPhone);
-      if (!PHONE.test(phone) || !PROVIDERS.has(provider) || !validTime(at)) {
+      if (!PHONE.test(phone) || !PROVIDERS.has(provider) ||
+          typeof messageId !== 'string' || !messageId.trim() || messageId.length > 256 ||
+          typeof processingToken !== 'string' || processingToken.length < 16 ||
+          processingToken.length > 256 || !validTime(at)) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_LOOKUP_INVALID' };
       }
       try {
+        const event = await db.prepare(`SELECT 1 AS ok FROM whatsapp_inbound_events
+          WHERE provider=? AND message_id=? AND processing_token=? AND status='PROCESSING'
+            AND identity_verified=1 AND actor_id IN (?, ?, ?) LIMIT 1`)
+          .bind(provider,messageId,processingToken,phone,phone+'@c.us',phone+'@s.whatsapp.net').first();
+        if (!event) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_SENDER_NOT_VERIFIED' };
         const phoneHash = await hmacPhone(phoneHashSecret, phone);
         const result = await db.prepare(`SELECT actor_id,client_ref,engagement_id,consent_version,
             consented_at,provider,inbound_message_id
           FROM mrai_professional_client_whatsapp_links
-          WHERE phone_hash=? AND status='ACTIVE' ORDER BY consented_at DESC LIMIT 25`)
-          .bind(phoneHash).all();
-        const relationships = (result?.results || []).filter((row) => row.provider === provider);
+          WHERE phone_hash=? AND status='ACTIVE' AND provider=?
+          ORDER BY consented_at DESC LIMIT 25`)
+          .bind(phoneHash,provider).all();
+        const relationships = result?.results || [];
         return { ok:true, relationships, requiresSelection:relationships.length > 1 };
       } catch (_) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_LOOKUP_UNAVAILABLE', retrySafe:true };
