@@ -240,6 +240,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         };
       }
 
+      if (action === 'CAPTURE_VOICE_NOTE' && active.length === 0) {
+        return saveClarification('Which professional project or workstream should I attach this voice note to?');
+      }
       if (action !== 'START_WORK' && active.length > 0) {
         const entity = (name) => task.entities?.find((item) => item.type === name)?.value || null;
         const workReference = entity('work_reference')?.toLocaleLowerCase() || null;
