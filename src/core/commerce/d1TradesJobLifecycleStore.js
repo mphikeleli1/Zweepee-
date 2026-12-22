@@ -782,5 +782,4 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
       } catch (_) { return fail('TRADES_APPOINTMENT_RESPONSE_FAILED'); }
     }
   });
-}import { locationComponents, normaliseLocality } from '../location/localityMatching.js';
-
+}
