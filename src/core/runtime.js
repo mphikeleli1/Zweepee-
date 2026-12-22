@@ -43,7 +43,6 @@ import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
-import { createResponseOutboxDispatcher } from './transport/responseOutboxDispatcher.js';
 import { createD1WhatsAppActorLinkStore } from './identity/d1WhatsAppActorLinkStore.js';
 import { createTradesNotificationQueue } from './commerce/tradesNotificationQueue.js';
 import { createUniversalMerchantOrderStore } from './commerce/universalMerchantOrderStore.js';
@@ -67,7 +66,7 @@ import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
 import { createProfessionalClientIntakeTokenStore } from './profession/professionalClientIntakeTokenStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, tradesAuthorityVerificationDependencies = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, queueTradesNotification = null, sendWhatsAppMessage = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, tradesAuthorityVerificationDependencies = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, queueTradesNotification = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -80,12 +79,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (typeof previewOnly !== 'boolean') throw new TypeError('Core 2.0 previewOnly must be a boolean');
   if (queueTradesNotification !== null && typeof queueTradesNotification !== 'function') {
     throw new TypeError('Core 2.0 queueTradesNotification must be a trusted queue function');
-  }
-  if (sendWhatsAppMessage !== null && typeof sendWhatsAppMessage !== 'function') {
-    throw new TypeError('Core 2.0 sendWhatsAppMessage must be a trusted WhatsApp sender');
-  }
-  if (sendWhatsAppMessage && typeof assertWriteOwnership !== 'function') {
-    throw new TypeError('Core 2.0 WhatsApp response delivery requires sender ownership fencing');
   }
   if (interpretInbound !== null && typeof interpretInbound !== 'function') {
     throw new TypeError('Core 2.0 interpretInbound must be a validated interpreter function');
@@ -158,12 +151,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
   const responseOutbox = createD1ResponseOutbox(db);
-  const responseOutboxDispatcher = sendWhatsAppMessage
-    ? createResponseOutboxDispatcher({
-        responseOutbox, sendMessage: sendWhatsAppMessage,
-        assertWriteOwnership
-      })
-    : null;
   // Cross-party Trades notices use the existing verified WhatsApp actor-link
   // store and the Core durable response outbox. Unlinked recipients fail closed.
   const tradesActorLinkStore = env?.DB?.prepare
@@ -934,10 +921,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     eventStore,
     approvalStore,
     responseOutbox,
-    deliverPendingResponses({ actorId, limit = 10 } = {}) {
-      if (!responseOutboxDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_OUTBOX_SENDER_NOT_CONFIGURED' });
-      return responseOutboxDispatcher.deliverPending(actorId, { limit, now: now() });
-    },
     universalMerchantOrders,
     async prepareUniversalMerchantOrder(input = {}) {
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
