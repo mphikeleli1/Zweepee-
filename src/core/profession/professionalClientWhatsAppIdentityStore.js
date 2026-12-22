@@ -211,10 +211,10 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
           .bind(provider,messageId,processingToken,phone).first();
         if (!event) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_SENDER_NOT_VERIFIED' };
         const phoneHash = await hmacPhone(phoneHashSecret, phone);
-        const result = await db.prepare(`SELECT actor_id,work_task_id,client_ref,engagement_id,consent_version,member_role,
+        const result = await db.prepare(`SELECT actor_id,work_task_id,client_ref,engagement_id,phone_hash,consent_version,member_role,
             consented_at,provider,inbound_message_id
           FROM mrai_professional_client_whatsapp_links
-          WHERE phone_hash=? AND status='ACTIVE' AND provider=?
+          WHERE phone_hash=? AND status='ACTIVE' AND revoked_at IS NULL AND provider=?
           ORDER BY consented_at DESC LIMIT 25`)
           .bind(phoneHash,provider).all();
         const relationships = (result?.results || []).map(row => ({
