@@ -10,6 +10,7 @@ import { buildUniversalProfessionalWorkSystem } from '../profession/universalPro
 import { buildProfessionalOperatingBrief } from '../profession/professionalWorkIntelligence.js';
 import { buildProfessionalWorkLifecycle, transitionProfessionalWorkStage } from '../profession/professionalWorkLifecycle.js';
 import { buildProfessionalOperatingDashboard, reviewProfessionalWorkProduct } from '../profession/professionalWorkOperations.js';
+import { buildProfessionalResearchKnowledgeBrief } from '../profession/professionalResearchKnowledge.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -953,6 +954,21 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
       }
       return buildProfessionalOperatingDashboard(found.task.preparedActionRef);
+    },
+
+    async getResearchKnowledgeBrief({ actorId, taskId, query = '', limit = 12, now = Date.now() } = {}) {
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      if (found.task.capabilityId !== this.capabilityId ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD') {
+        return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
+      }
+      if (typeof query !== 'string' || query.length > 300 ||
+          !Number.isInteger(limit) || limit < 1 || limit > 30 || !Number.isFinite(now)) {
+        return fail('PROFESSIONAL_RESEARCH_QUERY_INVALID');
+      }
+      const record = found.task.preparedActionRef;
+      return buildProfessionalResearchKnowledgeBrief(record, query, { limit, now });
     },
 
     async recordProject({ actorId, taskId, expectedVersion, projectId, name, objective, status = 'ACTIVE', owner = null, dueAt = null, now = Date.now() } = {}) {
