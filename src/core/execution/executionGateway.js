@@ -70,7 +70,7 @@ export async function prepareCoreAction({
   }
   if (typeof actorId !== 'string' || !actorId.trim() ||
       typeof taskId !== 'string' || !taskId.trim() ||
-      typeof approvalId !== 'string' || !approvalId.trim()) {
+      typeof approvalId !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(approvalId)) {
     return { ok: false, code: 'INVALID_ACTION_OWNERSHIP' };
   }
 
@@ -119,6 +119,7 @@ export async function prepareCoreAction({
     execution: prepared,
     approval: {
       approvalId,
+      buttonId: 'core:v1:approve:' + approvalId,
       taskId,
       actionId: binding.actionId,
       targetRef: binding.targetRef,
