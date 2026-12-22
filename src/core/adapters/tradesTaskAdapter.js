@@ -569,24 +569,24 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           if (!offers.length) return fail('TRADES_SUPPLIER_COMPARISON_NO_MATCHING_OFFERS');
           const groups = new Map();
           for (const offer of offers) {
-            const key = [offer.itemName.toLocaleLowerCase(), offer.currency, offer.unit.toLocaleLowerCase()].join('|');
+            const key = [offer.itemName.toLocaleLowerCase(), (offer.specification || '').toLocaleLowerCase(), offer.currency, offer.unit.toLocaleLowerCase()].join('|');
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(offer);
           }
           const comparisons = [...groups.values()].map((group) => ({
-            itemName: group[0].itemName, currency: group[0].currency, unit: group[0].unit,
+            itemName: group[0].itemName, specification: group[0].specification, currency: group[0].currency, unit: group[0].unit,
             comparable: true, offers: [...group].sort((left, right) => left.price - right.price)
           }));
           const saved = await transitionTask(taskStore, {
             actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
             patch: { preparedActionRef: { kind: 'TRADES_SUPPLIER_COMPARISON', actorId,
               jobId: discovery.jobId, discoveryTaskId, comparisons, observedAt: now,
-              rankingBasis: 'PRICE_ONLY_WITHIN_EXACT_ITEM_CURRENCY_AND_UNIT',
+              rankingBasis: 'PRICE_ONLY_WITHIN_EXACT_ITEM_SPECIFICATION_CURRENCY_AND_UNIT',
               externalActionsPerformed: false } }
           }, now);
           if (!saved.ok) return fail('TRADES_SUPPLIER_COMPARISON_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
           message = 'Supplier comparison for job ' + discovery.jobId + ':\n' + comparisons.map((group) =>
-            group.itemName + ' (' + group.currency + ' per ' + group.unit + '):\n' +
+            group.itemName + (group.specification ? ' — ' + group.specification : '') + ' (' + group.currency + ' per ' + group.unit + '):\n' +
             group.offers.map((offer, index) => (index + 1) + '. ' + offer.supplierName + ' — ' +
               offer.currency + ' ' + offer.price + '; stock: ' + offer.availabilityStatus +
               (offer.deliveryEstimateDays == null ? '' : '; delivery estimate: ' + offer.deliveryEstimateDays + ' days') +
