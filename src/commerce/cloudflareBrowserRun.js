@@ -287,6 +287,8 @@ export class CloudflareBrowserRunBridge {
           branchVerified: true,
           branch: { id: matchedBranch.id || null, name: matchedBranch.name, address: matchedBranch.address },
           evidence: { finalUrl: page.url(), title: title.slice(0, 180), collectionVisible: true,
+            businessIdentityVisible: true, businessName: String(businessName || '').trim().slice(0, 160),
+            businessEvidenceType: 'PUBLIC_PAGE_TITLE_AND_BODY_MATCH',
             branchVerified: true, branchName: matchedBranch.name.slice(0, 120),
             branchAddress: matchedBranch.address.slice(0, 240), branchEvidenceType: 'PUBLIC_JSON_LD_LOCAL_BUSINESS' } };
       }`;
