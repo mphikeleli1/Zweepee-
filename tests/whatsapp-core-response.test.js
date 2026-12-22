@@ -73,3 +73,27 @@ test('renders client intake with draft mandate and unrecorded consent boundaries
   assert.match(reply.text, /consent status: not recorded/);
   assert.match(reply.text, /no contract has been executed/);
 });
+
+
+test('renders reminder opt-in without claiming scheduled or delivered WhatsApp messages', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true, command: 'ENABLE_REMINDERS', outcome: 'PROFESSIONAL_REMINDERS_ENABLED',
+    result: {
+      preference: { enabled: true },
+      reminderPlan: { plans: [{ title: 'Submit geological report', scheduledAt: 1893456000000 }] }
+    }
+  });
+  assert.match(reply.text, /preference is saved/);
+  assert.match(reply.text, /Automatic WhatsApp delivery is not connected/);
+  assert.match(reply.text, /no messages are scheduled or sent/);
+  assert.match(reply.text, /Submit geological report/);
+});
+
+test('renders reminder revocation without claiming queued deliveries were cancelled', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true, command: 'DISABLE_REMINDERS', outcome: 'PROFESSIONAL_REMINDERS_DISABLED',
+    result: { preference: { enabled: false }, reminderPlan: { plans: [] } }
+  });
+  assert.match(reply.text, /switched off/);
+  assert.match(reply.text, /cannot be confirmed or cancelled/);
+});
