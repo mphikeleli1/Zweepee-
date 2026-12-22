@@ -128,7 +128,8 @@ export function createTradesAuthorityVerificationProvider({
           : await generalTradeVerifier.verifyTradeProvider({
               providerActorId, profileVersion, jurisdiction: 'ZA', trade,
               specialisations, credentialClaims, authorityCredentials,
-              verificationRoute: 'CONTRACTED_VERIFICATION_PARTNER'
+              verificationRoute: 'CONTRACTED_VERIFICATION_PARTNER',
+              requireStatutoryAuthorityScreening: true
             });
       } catch (_) {
         return fail(statutoryAuthority ? 'TRADE_AUTHORITY_CHECK_UNAVAILABLE'
@@ -159,6 +160,7 @@ export function createTradesAuthorityVerificationProvider({
           credential.profileVersion !== profileVersion || !verifierId ||
           (statutoryAuthority && credential.authorityId !== statutoryAuthority.id) ||
           (usesContractedPartner && credential.verificationPartnerId !== verifierId) ||
+          (usesContractedPartner && credential.statutoryAuthorityStatus !== 'NON_STATUTORY') ||
           !Array.isArray(credential.evidenceReferences) || credential.evidenceReferences.length === 0 ||
           credential.evidenceReferences.some((ref) => !clean(ref, 300)) ||
           !clean(credential.attestationId) || !clean(credential.authorityReference, 300) ||
@@ -176,6 +178,7 @@ export function createTradesAuthorityVerificationProvider({
           providerActorId, profileVersion, jurisdiction: 'ZA', trade,
           authorityId: verifierId,
           verificationRoute: usesContractedPartner ? 'CONTRACTED_VERIFICATION_PARTNER' : statutoryAuthority.verificationRoute,
+          statutoryAuthorityStatus: usesContractedPartner ? credential.statutoryAuthorityStatus : 'STATUTORY_AUTHORITY_CONFIRMED',
           identityAttestationId: identity.attestationId,
           accountBindingAttestationId: binding.attestationId,
           businessAttestationId: business.attestationId,
@@ -209,6 +212,7 @@ export function createTradesAuthorityVerificationProvider({
         businessVerified: true, credentialsCurrent: true, issuerConfirmed: true,
         scopeMatch: true, authorityId: verifierId,
         verificationRoute: usesContractedPartner ? 'CONTRACTED_VERIFICATION_PARTNER' : statutoryAuthority.verificationRoute,
+        statutoryAuthorityStatus: usesContractedPartner ? credential.statutoryAuthorityStatus : 'STATUTORY_AUTHORITY_CONFIRMED',
         authorityReference: credential.authorityReference,
         authorityCheckedAt: credential.checkedAt, verifiedScopes, providerActorId, profileVersion,
         verificationProvider: usesContractedPartner
