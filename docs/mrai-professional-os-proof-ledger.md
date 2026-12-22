@@ -229,3 +229,11 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Security boundary: claim consumes a bounded submission slot before any later upload processing; the future submission route must add idempotent submission receipts/recovery before accepting documents, and must never expose owner/task identifiers from untrusted form fields.
 
 **Status: TOKEN STORE SOURCE IMPLEMENTED — NOT CONNECTED OR VERIFIED.**
+
+
+### Secure intake token store hardening
+
+- The token migration is explicitly scoped to the Worker-owned D1 database, matching the public Worker route and the existing cross-database ownership boundary.
+- Added actor + workstream scoped revocation so a professional can invalidate outstanding links without retaining the bearer secret.
+- Token claims use a conditional D1 update, so expiry, revocation and the configured submission limit are enforced atomically under concurrent requests.
+- This remains an isolated foundation: no issue action or public submission route is connected yet. The route must bridge the Worker token record to Core using the existing verified actor/workstream boundary and must use an idempotent submission receipt before document upload.
