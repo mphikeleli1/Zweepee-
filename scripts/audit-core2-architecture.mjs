@@ -40,6 +40,7 @@ export async function collectCore2ArchitectureAudit() {
   const coreWhatsAppBridge = get('src/core/transport/whatsappCoreBridge.js');
   const coreRuntime = get('src/core/runtime.js');
   const typedInboundCoordinator = get('src/core/transport/typedInboundCoordinator.js');
+  const workerInboundBinding = get('src/core/orchestration/workerInboundEventBinding.js');
   const wranglerConfig = JSON.parse(await readFile(path.join(ROOT, 'wrangler.json'), 'utf8'));
   const d1Bindings = Array.isArray(wranglerConfig.d1_databases) ? wranglerConfig.d1_databases : [];
   const workerDbBinding = d1Bindings.find(binding => binding.binding === 'DB') || null;
@@ -154,6 +155,11 @@ export async function collectCore2ArchitectureAudit() {
     typedInboundReceivesWorkerClaim: coreRuntime.includes('envelope, eventStore, modalityAdapters, workerClaimToken, now'),
     typedInboundBindsExistingWorkerClaim: typedInboundCoordinator.includes('messageHash, workerClaimToken, message'),
     typedInboundRequiresWorkerClaim: typedInboundCoordinator.includes("WORKER_INBOUND_CLAIM_REQUIRED"),
+    typedInboundRecoveryReadsDurableResult: workerInboundBinding.includes('core_prepared_result_json, core_result_json') &&
+      workerInboundBinding.includes('recovery: true') &&
+      workerInboundBinding.includes('replay: true'),
+    typedInboundRecoveryReconcilesAdapter: typedInboundCoordinator.includes('if (claimed.recovery === true)') &&
+      typedInboundCoordinator.includes('adapter.reconcile('),
     legacyStateReaderUsesWorkerDb: coreRuntime.includes('createLegacyStateReader(legacyStateDb)'),
     legacyFoodStoreUsesFencedWorkerDb: coreRuntime.includes('createLegacyFoodStateStore(fencedLegacyStateDb)'),
     legacyFoodStoreUnavailableWithoutFence: coreRuntime.includes('LEGACY_FOOD_WORKER_DB_OR_SENDER_FENCE_NOT_CONFIGURED'),
@@ -182,6 +188,7 @@ export async function collectCore2ArchitectureAudit() {
     !report.coreBridgeFactoryInstantiatesRuntime || !report.coreBridgeFactoryImportsWhatsAppBridge ||
     !report.whatsappBridgeCallsCoreCoordinator || !report.typedInboundReceivesWorkerClaim ||
     !report.typedInboundBindsExistingWorkerClaim || !report.typedInboundRequiresWorkerClaim ||
+    !report.typedInboundRecoveryReadsDurableResult || !report.typedInboundRecoveryReconcilesAdapter ||
     !report.legacyStateReaderUsesWorkerDb ||
     !report.legacyFoodStoreUsesFencedWorkerDb || !report.legacyFoodStoreUnavailableWithoutFence;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
