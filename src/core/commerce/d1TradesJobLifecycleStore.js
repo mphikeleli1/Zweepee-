@@ -243,7 +243,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (decision === 'ACCEPT') {
           const candidate = (job.request.providerMatches || []).find((item) => item.providerId === providerActorId);
           const provider = await db.prepare(`
-            SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+            SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,verification_scopes_json,availability_status,
               public_listing_consent,verification_status,verification_valid_until
             FROM core_trades_providers WHERE actor_id=? LIMIT 1
           `).bind(providerActorId).first();
@@ -293,7 +293,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (job.providerResponseStatus !== 'ACCEPTED' || job.status !== 'PROVIDER_ACCEPTED') return fail('TRADES_JOB_NOT_READY_FOR_QUOTE');
         const candidate = (job.request.providerMatches || []).find((item) => item.providerId === providerActorId);
         const provider = await db.prepare(`
-          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,verification_scopes_json,availability_status,
             public_listing_consent,verification_status,verification_valid_until
           FROM core_trades_providers WHERE actor_id=? LIMIT 1
         `).bind(providerActorId).first();
@@ -413,7 +413,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (!quote || quote.status !== 'ACCEPTED') return fail('TRADES_JOB_QUOTE_NOT_ACCEPTED');
         const candidate = (job.request.providerMatches || []).find((item) => item.providerId === providerActorId);
         const provider = await db.prepare(`
-          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,verification_scopes_json,availability_status,
             public_listing_consent,verification_status,verification_valid_until
           FROM core_trades_providers WHERE actor_id=? LIMIT 1
         `).bind(providerActorId).first();
@@ -863,6 +863,9 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (!job || job.customerActorId !== customerActorId) return fail('TRADES_JOB_NOT_OWNED');
         const appointment = decodeAppointment(await getAppointmentRow(jobId));
         if (!appointment || appointment.appointmentId !== appointmentId) return fail('TRADES_APPOINTMENT_NOT_FOUND');
+        if (decision === 'CONFIRM' && !(await currentProviderEligibleForJob(job, timestamp))) {
+          return fail('TRADES_PROVIDER_VERIFICATION_OR_SCOPE_CHANGED_BEFORE_BOOKING');
+        }
 
         if (decision === 'CANCEL') {
           if (appointment.status === 'CANCELLED' && job.status === 'QUOTE_ACCEPTED') {
@@ -916,7 +919,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
           if (appointment.startsAtMs <= timestamp) return fail('TRADES_APPOINTMENT_PROPOSAL_EXPIRED');
           const candidate = (job.request.providerMatches || []).find((item) => item.providerId === job.providerActorId);
           const provider = await db.prepare(`
-            SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+            SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,verification_scopes_json,availability_status,
               public_listing_consent,verification_status,verification_valid_until
             FROM core_trades_providers WHERE actor_id=? LIMIT 1
           `).bind(job.providerActorId).first();
