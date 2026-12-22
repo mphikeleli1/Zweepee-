@@ -19,6 +19,7 @@ test('normalizes text while retaining stable provider identity', () => {
   assert.equal(result.value.eventId, base.eventId);
   assert.equal(result.value.actorId, base.actorId);
   assert.equal(result.value.provider, base.provider);
+  assert.equal(result.value.authenticatedRecipientPhone, null);
 });
 
 test('preserves button and location events as typed content rather than flattening them to text', () => {
@@ -68,6 +69,18 @@ test('rejects raw media bytes and invalid duration rather than storing unsafe pa
     ...base, content: { type: 'DOCUMENT', fileName: 'cv.pdf' }
   });
   assert.equal(noRef.code, 'INBOUND_MEDIA_REFERENCE_INVALID');
+});
+
+test('retains only a normalized authenticated recipient supplied by the transport boundary', () => {
+  const result = createWhatsAppCoreInboundEnvelope({
+    ...base, messageText: 'hello', authenticatedRecipientPhone: '27821234567'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.authenticatedRecipientPhone, '27821234567');
+  const invalid = createWhatsAppCoreInboundEnvelope({
+    ...base, messageText: 'hello', authenticatedRecipientPhone: 'not-a-phone'
+  });
+  assert.equal(invalid.code, 'INBOUND_AUTHENTICATED_RECIPIENT_INVALID');
 });
 
 test('does not invent an event ID when provider identity is absent', () => {
