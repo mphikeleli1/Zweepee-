@@ -103,3 +103,19 @@ test('Vault authentication binds ciphertext to the correct encryption key', asyn
     encryptionSecret: 'different-test-key-that-is-also-at-least-32' });
   assert.equal(await wrongKeyVault.get('actor-A', saved.item.itemId), null);
 });
+
+test('Vault stores and restores UTF-8 Markdown and plain-text work products encrypted at rest', async () => {
+  const f = fixture();
+  const vault = createEncryptedVaultStore({ db: f.db, bucket: f.bucket, encryptionSecret: SECRET,
+    uuid: (() => { let n=0; return () => 'text-' + (++n); })() });
+  const markdown = new TextEncoder().encode('# Draft report\n\nSite observations: north wall cracking.\n');
+  const saved = await vault.put('actor-A', { fileName: 'site-report.md',
+    contentType: 'text/markdown', category: 'OTHER', bytes: markdown });
+  assert.equal(saved.ok, true);
+  const loaded = await vault.get('actor-A', saved.item.itemId);
+  assert.deepEqual(loaded.bytes, markdown);
+  assert.equal(new TextDecoder().decode(loaded.bytes), new TextDecoder().decode(markdown));
+  const invalid = await vault.put('actor-A', { fileName: 'site-report.txt',
+    contentType: 'text/plain', category: 'OTHER', bytes: new Uint8Array([0xff, 0xfe]) });
+  assert.deepEqual(invalid, { ok: false, code: 'VAULT_DOCUMENT_INVALID' });
+});
