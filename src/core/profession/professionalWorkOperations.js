@@ -11,7 +11,7 @@ import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchK
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
   'projects', 'plans', 'actions', 'financialEntries', 'procurementRecords', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'resources', 'handovers', 'qualityReviews', 'practiceOperations',
-  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions'
+  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords'
 ]);
 
 export function buildProfessionalOperatingDashboard(record = {}) {
@@ -31,6 +31,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const serviceActivities = list(record.serviceActivities);
   const billingRecords = list(record.billingRecords);
   const clientInteractions = list(record.clientInteractions);
+  const documentRecords = list(record.documentRecords);
   const interactionGroups = Object.values(clientInteractions.reduce((groups, item) => {
     const key = item.clientReference || 'CLIENT_UNSPECIFIED';
     groups[key] = groups[key] || { clientReference: item.clientReference || null,
@@ -241,6 +242,19 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       controls: { records: clientInteractions.length, messagesSentBySystem: 0,
         clientAgreementsVerifiedBySystem: 0, followUpsScheduledBySystem: 0 }
     },
+    documents: {
+      records: documentRecords.slice(-200).map((item) => ({
+        recordId: item.recordId, documentId: item.documentId, documentAction: item.documentAction,
+        title: item.title, documentType: item.documentType, version: item.version,
+        supersedesVersion: item.supersedesVersion, clientReference: item.clientReference,
+        engagementId: item.engagementId, storageReference: item.storageReference,
+        workProductId: item.workProductId, retentionPolicy: item.retentionPolicy,
+        retentionUntil: item.retentionUntil, classification: item.classification,
+        status: item.status, verificationStatus: item.verificationStatus, recordedAt: item.recordedAt
+      })),
+      controls: { records: documentRecords.length, fileContentsStoredByRegister: 0,
+        accessPoliciesEnforcedByRegister: 0, recordsDeletedByRegister: 0 }
+    },
     billing: {
       records: billingRecords.slice(-150).map((item) => ({
         recordId: item.recordId, billingType: item.billingType, title: item.title,
@@ -444,7 +458,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length, serviceActivities: serviceActivities.length, billingRecords: billingRecords.length, clientInteractions: clientInteractions.length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length, serviceActivities: serviceActivities.length, billingRecords: billingRecords.length, clientInteractions: clientInteractions.length, documentRecords: documentRecords.length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
@@ -452,7 +466,9 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       'Owner workload is a count of assigned open actions, not a measure of available capacity.',
       'Resource capacity and costs are user-supplied estimates and are not independently verified.',
       'Financial actuals, budgets, commitments and forecasts are user-recorded inputs, not bank- or accounting-system verified transactions.',
-      'Procurement records are user-supplied and unverified; quotations are compared only when scope, currency, quantity and unit match.',\n      'Client engagement records are user-supplied and unverified; mandates and variations remain drafts until separately authorised and executed.',\n      'Time and service activity are user-recorded; billable classification is not independently verified and recorded time is not an invoice.',\n      'Billing records are user-supplied and unverified; invoice and credit-note records remain drafts, and reported payments are not reconciled.',\n      'Client interaction history is user-recorded; it does not prove a message was sent, consent obtained, an agreement reached or a follow-up scheduled.',\n      'Billing summaries group by client and currency but do not establish tax treatment, issued invoices, receivables or confirmed balances.',\n      'Deliverable progress is a reported status, not proof of completion, client acceptance or payment.',\n      'Recorded deliverables, milestones and obligations do not prove acceptance, completion or discharge; fees are not invoices or payments.',
+      'Procurement records are user-supplied and unverified; quotations are compared only when scope, currency, quantity and unit match.',\n      'Client engagement records are user-supplied and unverified; mandates and variations remain drafts until separately authorised and executed.',\n      'Time and service activity are user-recorded; billable classification is not independently verified and recorded time is not an invoice.',\n      'Billing records are user-supplied and unverified; invoice and credit-note records remain drafts, and reported payments are not reconciled.',\n      'Client interaction history is user-recorded; it does not prove a message was sent, consent obtained, an agreement reached or a follow-up scheduled.',
+      'Document register entries preserve metadata and version references only; they do not store files, enforce access permissions, prove authenticity or delete records.',
+      'Retention dates and classifications are user-recorded metadata; no statutory retention period or deletion decision is inferred.'\n      'Billing summaries group by client and currency but do not establish tax treatment, issued invoices, receivables or confirmed balances.',\n      'Deliverable progress is a reported status, not proof of completion, client acceptance or payment.',\n      'Recorded deliverables, milestones and obligations do not prove acceptance, completion or discharge; fees are not invoices or payments.',
       'Approval requests, purchase-order drafts, delivery records and invoice records do not themselves grant approval, issue orders, verify receipt or pay invoices.',
       'Financial comparisons are grouped by currency, period, project and category; unlike currencies and periods are never combined.',
       'Capacity comparisons combine only matching resource names, periods and units; missing capacity is never treated as zero.',
