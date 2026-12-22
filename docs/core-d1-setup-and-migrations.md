@@ -45,4 +45,15 @@ The Core task migration intentionally does not include the `ALTER TABLE whatsapp
 - Keep the Worker D1 migration chain and Core D1 migration chain separate.
 - Do not merge, migrate or deploy without explicit approval.
 
-The current repository `wrangler.json` does not declare a `CORE_DB` binding. The binding cannot be completed in source without the actual provisioned database ID. Until provisioned and configured, Core 2.0 and the professional features that depend on it are not live.
+## Current repository configuration (inspected 23 December 2026)
+
+The current `wrangler.json` declares both `DB` and `CORE_DB`, but both point to the same D1 database:
+
+- `DB`: `myai-v25-db` / `2cdfc577-13bd-4997-94ff-84ebdfed07dc`
+- `CORE_DB`: `myai-v25-db` / `2cdfc577-13bd-4997-94ff-84ebdfed07dc`
+
+This is **not database isolation**. The Core runtime correctly refuses to treat `DB` as an acceptable fallback, but the present Wrangler alias would still expose the same underlying database through both names. Do not enable Core traffic or apply the Core migration chain while these IDs match.
+
+Cloudflare provisioning is intentionally a later manual step. Once the separate D1 database exists, update only the `CORE_DB` binding with its real database name and ID. Keep `DB` unchanged. Then apply the ordered `migrations/core/` chain to the new database and verify its schema and foreign keys. Do not point the root `migrations/` chain at the new Core database.
+
+The source-level architecture audit now reports the database-isolation state as one of `CORE_DB_NOT_CONFIGURED`, `CORE_DB_ALIASES_WORKER_DB`, or `SEPARATE_DATABASES_CONFIGURED`. This is a static configuration check, not proof of Cloudflare's deployed bindings. Until a distinct database is provisioned, configured and verified, Core 2.0 remains **not ready for production cutover**.
