@@ -18,7 +18,7 @@ test('Worker Core bridge requires a separately provisioned CORE_DB', () => {
   assert.throws(() => createWorkerCoreBridge({
     env: { DB: db(), AI: { async run() { return { response: '{}' }; } } },
     senderPhoneNumber: '27820000000',
-    senderLock: { stub: { async fetch() { return new Response('{}'); } }, token: 'lock-token', fence: 1 }
+    senderLock: { stub: { async fetch() { return new Response('{}'); } }, token: 'lock-token', fence: 1, phoneNumber: '27820000000' }
   }), /CORE_DB/);
 });
 
@@ -32,7 +32,7 @@ test('Worker Core bridge requires a current sender lock and existing Worker D1 e
   const bridge = createWorkerCoreBridge({
     env,
     senderPhoneNumber: '27820000000',
-    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7, phoneNumber: '27820000000' })); } }, token: 'lock-token-1234567890', fence: 7 }
   });
   assert.equal(typeof bridge.handle, 'function');
   assert.equal(typeof bridge.runtime.coordinateInboundEnvelope, 'function');
