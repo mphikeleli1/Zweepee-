@@ -23,12 +23,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   if (!taskStore) throw new TypeError('Core task store is required');
 
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
-    const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
+    const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge', 'resources',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
       'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'clientDocuments', 'clientDecisionAcknowledgements', 'documentRecords', 'voiceNotes', 'clientSharedItems']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
-      meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
+      meetings: 'meetingId', knowledge: 'knowledgeId', resources: 'resourceId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
       changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', clientDocuments: 'submissionId', clientDecisionAcknowledgements: 'acknowledgementId', documentRecords: 'recordId', voiceNotes: 'noteId', clientSharedItems: 'shareId', qualityReviews: null
     };
