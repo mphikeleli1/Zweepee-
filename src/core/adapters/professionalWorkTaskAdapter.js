@@ -1295,7 +1295,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
     },
 
-    async uploadProfessionalVaultDocument({ actorId, taskId, expectedVersion, fileName, contentType, category = 'OTHER', bytes, description = null, clientReference = null, engagementId = null, classification = 'INTERNAL', now = Date.now() } = {}) {
+    async uploadProfessionalVaultDocument({ actorId, taskId, expectedVersion, documentId = null, workProductId = null, fileName, contentType, category = 'OTHER', bytes, description = null, clientReference = null, engagementId = null, classification = 'INTERNAL', now = Date.now() } = {}) {
       if (!professionalVaultStore || typeof professionalVaultStore.put !== 'function') return fail('PROFESSIONAL_VAULT_NOT_CONFIGURED');
       if (typeof authorizeProfessionalVaultAccess !== 'function') return fail('PROFESSIONAL_VAULT_ACCESS_GATE_NOT_CONFIGURED');
       const found = await getTask(taskStore, actorId, taskId);
@@ -1313,23 +1313,37 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           authorization.actionApproved !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
+      if (documentId != null && (typeof documentId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(documentId))) {
+        return fail('PROFESSIONAL_DOCUMENT_ID_INVALID');
+      }
+      if (workProductId != null && (typeof workProductId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(workProductId))) {
+        return fail('PROFESSIONAL_DOCUMENT_WORK_PRODUCT_ID_INVALID');
+      }
       const stored = await professionalVaultStore.put(actorId, {
         fileName, contentType, category, bytes, description
       });
       if (!stored?.ok || !stored.item?.itemId) return fail(stored?.code || 'PROFESSIONAL_VAULT_UPLOAD_FAILED');
+      const logicalDocumentId = documentId || ('doc-' + stored.item.itemId);
+      const previousVersions = (found.task.preparedActionRef.documentRecords || [])
+        .filter((item) => item.documentId === logicalDocumentId)
+        .sort((left, right) => (right.version || 0) - (left.version || 0));
+      const latestVersion = previousVersions[0] || null;
+      const nextVersion = latestVersion ? Number(latestVersion.version || 0) + 1 : 1;
       const linked = await appendRegister({
         actorId, taskId, expectedVersion, register: 'documentRecords',
         entry: {
           recordId: 'vault-' + stored.item.itemId,
-          documentId: stored.item.itemId,
-          documentAction: 'VAULT_UPLOAD',
+          documentId: logicalDocumentId,
+          documentAction: latestVersion ? 'VAULT_NEW_VERSION' : 'VAULT_UPLOAD',
           title: 'Encrypted Vault document',
           documentType: 'VAULT_FILE',
-          version: 1,
+          version: nextVersion,
+          supersedesVersion: latestVersion ? latestVersion.version : null,
           clientReference: clientReference || null,
           engagementId: engagementId || null,
           storageReference: 'MRAI_ENCRYPTED_VAULT',
           vaultItemId: stored.item.itemId,
+          workProductId: workProductId || null,
           classification: ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'].includes(classification) ? classification : 'INTERNAL',
           status: 'STORED_ENCRYPTED_IN_OWNER_VAULT',
           provenance: 'ENCRYPTED_VAULT_STORE',
