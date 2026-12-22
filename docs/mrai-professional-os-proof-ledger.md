@@ -407,3 +407,14 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 | Delivery boundary | No automatic WhatsApp send or room invitation is triggered | Not added or run in this slice | Explicitly NOT DELIVERED; room grant issuance and delivery remain separate work. |
 
 **Status:** source implementation only. No tests/builds run, no migrations applied, no merge or deployment.
+
+## Implementation slice: durable professional profile storage
+
+| Requirement | Implementation path | Automated test | Execution / integration status |
+|---|---|---|---|
+| Persistent professional profiles | `src/core/profession/d1ProfessionalProfileStore.js` stores validated profile JSON in Core D1, keyed by owner and profile ID | Not added or run in this slice | Source implemented; migration 0091 is required and remains unapplied. |
+| Multiple professions per person | Each profile is independently stored; one selected profile per owner is enforced by a partial unique index | Not added or run in this slice | Selection is separate from profile lifecycle status. |
+| Explicit profile selection | Store supports actor-scoped `setActiveProfile()` and `getActiveProfileId()`; existing profile service validates ownership and profile existence | Not added or run in this slice | Wired as the default Core runtime store; injected stores remain supported. |
+| Session context | Existing runtime resolver now always uses the profile service unless an explicit trusted resolver is injected | Not added or run in this slice | Runtime source wired; WhatsApp profile setup/selection journey and persistence not yet end-to-end verified. |
+
+**Status:** source implementation only. Migration 0091 not applied. No tests/builds run, no merge or deployment.
