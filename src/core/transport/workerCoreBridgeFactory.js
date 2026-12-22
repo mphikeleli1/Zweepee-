@@ -231,6 +231,65 @@ export function createWorkerCoreBridge({
           input.workerClaimToken.length < 16 || input.workerClaimToken.length > 256) {
         return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
       }
+      const clientMessageTasks = input.validatedInterpretation?.tasks || [];
+      if (clientMessageTasks.length === 1 &&
+          clientMessageTasks[0]?.intent === 'CLIENT_ENGAGEMENT_MESSAGE') {
+        if (previewOnly || !professionalClientWhatsAppIdentityStore ||
+            typeof sendResponseMessage !== 'function') {
+          return { ok:false,code:'CLIENT_MESSAGE_ROUTE_NOT_CONFIGURED' };
+        }
+        const relationships = await professionalClientWhatsAppIdentityStore.resolveClientRelationships({
+          senderPhone:senderPhoneNumber,provider:input.provider,
+          messageId:input.eventId,processingToken:input.workerClaimToken,
+          now:typeof input.now === 'function' ? input.now() : Date.now()
+        });
+        if (!relationships?.ok) return relationships;
+        if (relationships.relationships.length !== 1) {
+          const text = relationships.relationships.length === 0
+            ? 'I could not find an active mrAI client engagement linked to this WhatsApp number. Please ask your professional to invite you first.'
+            : 'This WhatsApp number is linked to more than one engagement. Please open the shared room for the correct engagement or ask your professional which one to use.';
+          const sent = await sendResponseMessage(senderPhoneNumber,{text});
+          return sent?.success === true
+            ? { ok:true,outcome:'CLIENT_ENGAGEMENT_SELECTION_REQUIRED',relationshipCount:relationships.relationships.length }
+            : { ok:false,code:'CLIENT_MESSAGE_CLARIFICATION_DELIVERY_UNCERTAIN',retrySafe:false };
+        }
+        const relationship = relationships.relationships[0];
+        const authorised = await professionalClientWhatsAppIdentityStore.authorizeMemberAction({
+          senderPhone:senderPhoneNumber,provider:input.provider,
+          messageId:input.eventId,processingToken:input.workerClaimToken,
+          clientRef:relationship.client_ref,engagementId:relationship.engagement_id,
+          permission:'MESSAGE_PROFESSIONAL',
+          now:typeof input.now === 'function' ? input.now() : Date.now()
+        });
+        if (!authorised?.ok) {
+          const denied = await sendResponseMessage(senderPhoneNumber,{
+            text:'Your current engagement role does not allow sending messages to the professional. Please contact the client lead or professional.'
+          });
+          return denied?.success === true
+            ? { ok:true,outcome:'CLIENT_MESSAGE_PERMISSION_DENIED' } : authorised;
+        }
+        const saved = await runtime.recordProfessionalClientMemberMessage({
+          actorId:relationship.actor_id,taskId:relationship.work_task_id,
+          clientRef:relationship.client_ref,engagementId:relationship.engagement_id,
+          memberId:relationship.memberId,memberRole:relationship.memberRole,
+          provider:input.provider,inboundMessageId:input.eventId,
+          messageText:input.messageText,
+          now:typeof input.now === 'function' ? input.now() : Date.now()
+        });
+        if (!saved?.ok) return saved;
+        try {
+          await assertWriteOwnership();
+          const sent = await sendResponseMessage(senderPhoneNumber,{
+            text:'Your message has been added to the professional’s engagement inbox. They can review it and respond through mrAI.'
+          });
+          if (sent?.success !== true) return { ok:false,code:'CLIENT_MESSAGE_CONFIRMATION_UNCERTAIN',retrySafe:false,recorded:true };
+          return { ok:true,outcome:'CLIENT_MESSAGE_RECORDED',messageRecorded:true,
+            clientReference:relationship.client_ref,engagementId:relationship.engagement_id };
+        } catch (_) {
+          return { ok:false,code:'CLIENT_MESSAGE_CONFIRMATION_UNCERTAIN',retrySafe:false,recorded:true };
+        }
+      }
+
       const invitationTasks = input.validatedInterpretation?.tasks || [];
       if (invitationTasks.length === 1 &&
           invitationTasks[0]?.intent === 'CLIENT_WHATSAPP_INVITATION_RESPONSE') {
