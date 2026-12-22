@@ -89,7 +89,7 @@ export function resolveTradesIntakeAnswerSchema(journey) {
   };
 }
 
-export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
+export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null } = {}) {
   if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
 
   async function syncTaskQuestion(actorId, taskId, question, now) {
