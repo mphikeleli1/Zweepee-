@@ -1,0 +1,218 @@
+/**
+ * Durable South African public-service preparation journey for Core 2.0.
+ * Uses canonical task intent/destination evidence and source-backed guides.
+ * It prepares a checklist and official route only; it never submits applications.
+ */
+import { getHeavyweightGuide } from '../../lib/heavyweightGuides.js';
+import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
+import { getTask, transitionTask } from '../tasks/taskManager.js';
+
+const ADAPTER = 'core.sa-service-preparation.v1';
+const DESTINATIONS = Object.freeze({
+  SASSA: 'SASSA',
+  NSFAS: 'NSFAS',
+  TAX_SARS: 'SARS',
+  HOME_AFFAIRS: 'HOME_AFFAIRS',
+  CIPC: 'CIPC',
+  MUNICIPAL: 'MUNICIPAL',
+  CCMA: 'CCMA'
+});
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+const entityValue = (task, types) => {
+  const entity = Array.isArray(task?.entities)
+    ? task.entities.find((item) => types.includes(String(item?.type || '').toLowerCase()))
+    : null;
+  return typeof entity?.value === 'string' ? entity.value.trim().slice(0, 80) : '';
+};
+const destinationFromTask = (task) => {
+  const explicit = entityValue(task, ['destination', 'destination_id', 'service']);
+  const key = explicit.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  if (DESTINATIONS[key]) return DESTINATIONS[key];
+  return DESTINATIONS[task?.intent] || null;
+};
+const destinationQuestion = {
+  questionId: 'sa-service-destination',
+  text: 'Which South African service do you need: Home Affairs, SASSA, NSFAS, SARS, CIPC, municipal services or CCMA? Reply with the service name.',
+  answerContract: { type: 'free_text', maxLength: 40 }
+};
+const questionFor = (destination, index) => {
+  const step = getHeavyweightGuide(destination)?.steps?.[index];
+  return step ? {
+    questionId: 'sa-service:' + destination.toLowerCase() + ':' + step.key,
+    text: step.question,
+    answerContract: { type: 'free_text', maxLength: 1200 }
+  } : null;
+};
+
+export function resolveSaServicePreparationAnswerSchema(journey) {
+  if (journey?.capability !== 'services.sa_administration' ||
+      journey.data?.adapter !== ADAPTER || !journey.currentQuestion) return null;
+  const contract = journey.currentQuestion.answerContract;
+  return {
+    contract,
+    validate(answer) {
+      return typeof answer === 'string' && answer.trim().length > 0 &&
+        answer.trim().length <= (contract?.maxLength || 1200);
+    }
+  };
+}
+
+export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore } = {}) {
+  if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
+
+  async function syncTaskQuestion(actorId, taskId, question, now) {
+    const found = await getTask(taskStore, actorId, taskId);
+    if (!found.ok) return found;
+    if (found.task.status === 'WAITING_FOR_USER_INPUT' &&
+        JSON.stringify(found.task.pendingQuestion) === JSON.stringify(question)) {
+      return { ok: true, task: found.task, replay: true };
+    }
+    if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(found.task.status)) {
+      return fail('SA_SERVICE_TASK_STATE_CONFLICT');
+    }
+    return transitionTask(taskStore, {
+      actorId, taskId, expectedVersion: found.task.version,
+      nextStatus: 'WAITING_FOR_USER_INPUT', patch: { pendingQuestion: question }
+    }, now);
+  }
+
+  async function prepare(actorId, task, destination, answers, now) {
+    const guide = getHeavyweightGuide(destination);
+    if (!guide || typeof guide.officialUrl !== 'string' || !guide.officialUrl.startsWith('https://')) {
+      return fail('SA_SERVICE_OFFICIAL_GUIDE_UNAVAILABLE');
+    }
+    const prepared = {
+      kind: 'SA_PUBLIC_SERVICE_PREPARATION',
+      destination,
+      officialUrl: guide.officialUrl,
+      checklist: guide.checklist,
+      nextStep: guide.nextStep,
+      answers,
+      submissionStatus: 'NOT_SUBMITTED',
+      providerConnected: false
+    };
+    const found = await getTask(taskStore, actorId, task.taskId);
+    if (!found.ok) return found;
+    const saved = await transitionTask(taskStore, {
+      actorId, taskId: task.taskId, expectedVersion: found.task.version,
+      nextStatus: 'PREPARED',
+      patch: { preparedActionRef: prepared, confirmedInputs: Object.entries(answers).map(([key, value]) => ({ key, value })) }
+    }, now);
+    return saved.ok
+      ? { ok: true, outcome: 'SA_SERVICE_PACK_PREPARED', task: saved.task, preparation: prepared }
+      : fail('SA_SERVICE_PREPARATION_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+  }
+
+  return Object.freeze({
+    capabilityId: 'services.sa_administration',
+    supportedIntents: Object.freeze(['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS']),
+
+    async start({ actorId, task, now = Date.now() } = {}) {
+      if (!actorId || task?.actorId !== actorId ||
+          task.capabilityId !== this.capabilityId || !this.supportedIntents.includes(task.intent)) {
+        return fail('INVALID_SA_SERVICE_TASK');
+      }
+      const found = await getTask(taskStore, actorId, task.taskId);
+      if (!found.ok) return found;
+      if (found.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'SA_SERVICE_PACK_ALREADY_PREPARED', task: found.task, replay: true };
+      }
+      const journeyId = 'sa-service-' + task.taskId;
+      const existing = await getJourney(journeyStore, actorId, journeyId);
+      if (existing.ok) {
+        if (existing.journey.taskId !== task.taskId ||
+            existing.journey.capability !== this.capabilityId ||
+            existing.journey.data?.adapter !== ADAPTER) return fail('SA_SERVICE_JOURNEY_IDENTITY_CONFLICT');
+        if (existing.journey.status === 'ACTIVE') {
+          const synced = await syncTaskQuestion(actorId, task.taskId, existing.journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'SA_SERVICE_PREPARATION_RESUMED', task: synced.task, journey: existing.journey, replay: true }
+            : fail('SA_SERVICE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+        }
+        return fail('SA_SERVICE_JOURNEY_NOT_ACTIVE');
+      }
+      let destination = destinationFromTask(task);
+      let index = 0;
+      let answers = {};
+      let question = destination ? questionFor(destination, index) : destinationQuestion;
+      if (!question) return fail('SA_SERVICE_GUIDE_HAS_NO_INTAKE_STEPS');
+      const created = await createJourney(journeyStore, {
+        actorId, journeyId, taskId: task.taskId, capability: this.capabilityId,
+        currentQuestion: question,
+        data: { adapter: ADAPTER, destination, stepIndex: index, answers }
+      }, now);
+      if (!created.ok) return created;
+      const synced = await syncTaskQuestion(actorId, task.taskId, question, now);
+      return synced.ok
+        ? { ok: true, outcome: 'SA_SERVICE_INFORMATION_REQUIRED', task: synced.task, journey: created.journey }
+        : fail('SA_SERVICE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+    },
+
+    async advance({ actorId, journey, answer, inboundEventId, now = Date.now() } = {}) {
+      if (!journey || journey.capability !== this.capabilityId ||
+          journey.data?.adapter !== ADAPTER || journey.status !== 'ACTIVE') {
+        return fail('SA_SERVICE_JOURNEY_NOT_OWNED_BY_ADAPTER');
+      }
+      const taskResult = await getTask(taskStore, actorId, journey.taskId);
+      if (!taskResult.ok) return taskResult;
+      const schema = resolveSaServicePreparationAnswerSchema(journey);
+      if (!schema || !schema.validate(answer)) return fail('SA_SERVICE_ANSWER_REJECTED');
+      let destination = journey.data.destination;
+      let index = journey.data.stepIndex;
+      const answers = { ...journey.data.answers };
+      let accepted = String(answer).trim();
+
+      if (!destination) {
+        const normalized = accepted.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+        destination = DESTINATIONS[normalized] || null;
+        if (!destination) return fail('SA_SERVICE_DESTINATION_NOT_RECOGNISED');
+        index = 0;
+      } else {
+        const guide = getHeavyweightGuide(destination);
+        const step = guide?.steps?.[index];
+        if (!step) return fail('SA_SERVICE_STEP_NOT_FOUND');
+        answers[step.key] = accepted;
+        index += 1;
+      }
+      const nextQuestion = questionFor(destination, index);
+      const advanced = await advanceJourney(journeyStore, {
+        actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+        questionId: journey.currentQuestion.questionId, answer: accepted,
+        inboundEventId, validateAnswer: schema.validate,
+        nextQuestion,
+        nextData: { adapter: ADAPTER, destination, stepIndex: index, answers }
+      }, now);
+      if (!advanced.ok) return advanced;
+      if (nextQuestion) {
+        const synced = await syncTaskQuestion(actorId, journey.taskId, nextQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'SA_SERVICE_INFORMATION_REQUIRED', journey: advanced.journey, task: synced.task }
+          : fail('SA_SERVICE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+      }
+      return prepare(actorId, taskResult.task, destination, answers, now);
+    },
+
+    async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
+      const found = await getJourney(journeyStore, actorId, journeyId);
+      if (!found.ok) return found;
+      const journey = found.journey;
+      if (journey.capability !== this.capabilityId || journey.data?.adapter !== ADAPTER) {
+        return fail('SA_SERVICE_RECONCILIATION_EVIDENCE_UNAVAILABLE');
+      }
+      if (journey.status === 'ACTIVE') {
+        const synced = await syncTaskQuestion(actorId, journey.taskId, journey.currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'SA_SERVICE_TASK_STATE_RECONCILED', task: synced.task }
+          : fail('SA_SERVICE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+      }
+      if (journey.status !== 'COMPLETED' || !journey.data?.destination) {
+        return fail('SA_SERVICE_RECONCILIATION_EVIDENCE_UNAVAILABLE');
+      }
+      const task = await getTask(taskStore, actorId, journey.taskId);
+      if (!task.ok) return task;
+      if (task.task.status === 'PREPARED') return { ok: true, outcome: 'SA_SERVICE_PACK_ALREADY_PREPARED', task: task.task, replay: true };
+      if (task.task.status !== 'WAITING_FOR_USER_INPUT') return fail('SA_SERVICE_TASK_RECONCILIATION_CONFLICT');
+      return prepare(actorId, task.task, journey.data.destination, journey.data.answers, now);
+    }
+  });
+}
