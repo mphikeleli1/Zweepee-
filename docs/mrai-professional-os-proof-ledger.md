@@ -418,3 +418,8 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 | Session context | Existing runtime resolver now always uses the profile service unless an explicit trusted resolver is injected | Not added or run in this slice | Runtime source wired; WhatsApp profile setup/selection journey and persistence not yet end-to-end verified. |
 
 **Status:** source implementation only. Migration 0091 not applied. No tests/builds run, no merge or deployment.
+
+
+### Profile availability boundary
+
+The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an absent optional professional context, not a global inbound failure. Users without a professional profile must remain able to use other mrAI services. Profile setup and multi-profile selection still need a complete natural-language WhatsApp journey and end-to-end proof.
