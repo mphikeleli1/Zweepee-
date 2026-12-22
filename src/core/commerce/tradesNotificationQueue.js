@@ -7,6 +7,7 @@ const fail = (code) => ({ ok: false, code });
 const NOTIFIABLE = new Set([
   'TRADES_JOB_SELECT_PROVIDER',
   'TRADES_PROVIDER_RESPOND_TO_JOB',
+  'TRADES_JOB_CANCEL',
   'TRADES_QUOTE',
   'TRADES_JOB_APPROVE_QUOTE',
   'TRADES_PROVIDER_PROPOSE_APPOINTMENT',
@@ -26,6 +27,12 @@ function notificationText(intent, result, jobId) {
     case 'TRADES_JOB_SELECT_PROVIDER':
       return 'A customer selected your Trades profile for job ' + jobId +
         '. Please review your Trades inbox and respond there. No booking has been made.';
+    case 'TRADES_JOB_CANCEL':
+      return result?.result?.cancellation?.actorRole === 'PROVIDER'
+        ? 'The tradesperson cancelled their assignment on job ' + jobId +
+          ' before work started. Please review the job record and next steps in mrAI. No payment or refund was processed.'
+        : 'The customer cancelled job ' + jobId +
+          ' before work started. Please review the job record. No payment or refund was processed.';
     case 'TRADES_PROVIDER_RESPOND_TO_JOB':
       return 'The tradesperson has responded to your request for job ' + jobId +
         '. Open mrAI to review the response and next steps.';
