@@ -270,6 +270,7 @@ test('prepared Core task approval is resolved from D1 and delivered as a Green-A
       AI: { async run() { return { response: '{}' }; } }
     },
     senderPhoneNumber: actorId,
+    executionService: {},
     senderLock: {
       stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } },
       token: 'lock-token-1234567890', fence: 7, phoneNumber: actorId
