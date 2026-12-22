@@ -160,6 +160,9 @@ export async function collectCore2ArchitectureAudit() {
       workerInboundBinding.includes('replay: true'),
     typedInboundRecoveryReconcilesAdapter: typedInboundCoordinator.includes('if (claimed.recovery === true)') &&
       typedInboundCoordinator.includes('adapter.reconcile('),
+    typedInboundRecoveryClaimIsValidated: typedInboundCoordinator.includes("claimed.claimed !== true") &&
+      typedInboundCoordinator.includes("INBOUND_EVENT_RECOVERY_CLAIM_INVALID") &&
+      workerInboundBinding.includes("claimed: true, recovery: true"),
     legacyStateReaderUsesWorkerDb: coreRuntime.includes('createLegacyStateReader(legacyStateDb)'),
     legacyFoodStoreUsesFencedWorkerDb: coreRuntime.includes('createLegacyFoodStateStore(fencedLegacyStateDb)'),
     legacyFoodStoreUnavailableWithoutFence: coreRuntime.includes('LEGACY_FOOD_WORKER_DB_OR_SENDER_FENCE_NOT_CONFIGURED'),
@@ -189,6 +192,7 @@ export async function collectCore2ArchitectureAudit() {
     !report.whatsappBridgeCallsCoreCoordinator || !report.typedInboundReceivesWorkerClaim ||
     !report.typedInboundBindsExistingWorkerClaim || !report.typedInboundRequiresWorkerClaim ||
     !report.typedInboundRecoveryReadsDurableResult || !report.typedInboundRecoveryReconcilesAdapter ||
+    !report.typedInboundRecoveryClaimIsValidated ||
     !report.legacyStateReaderUsesWorkerDb ||
     !report.legacyFoodStoreUsesFencedWorkerDb || !report.legacyFoodStoreUnavailableWithoutFence;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
