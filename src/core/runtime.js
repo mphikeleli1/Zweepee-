@@ -451,6 +451,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       results.push(offer);
     }
     const successfulSources = sourceStatuses.filter((item) => item.status === 'SEARCH_COMPLETED');
+    if (!successfulSources.length) return {
+      ok: false, code: 'TRADES_SUPPLIER_ALL_SOURCES_FAILED',
+      sourceStatuses, searchedSourceCount: 0,
+      failedSourceCount: sourceStatuses.length, externalSearchPerformed: false,
+      sideEffects: false
+    };
     return {
       ok: true, results: results.slice(0, limit), sourceStatuses, sourceReceipts,
       providerIds: [...new Set(successfulSources.map((item) => item.providerId))],
