@@ -1318,6 +1318,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       }
       if (typeof vaultItemId !== 'string' || !vaultItemId.trim() || vaultItemId.length > 180 ||
           (documentId != null && (typeof documentId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(documentId))) ||
+          [clientReference, engagementId].some((value) => value != null &&
+            (typeof value !== 'string' || !value.trim() || value.length > 100)) ||
           !['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'].includes(classification)) {
         return fail('PROFESSIONAL_VAULT_DOCUMENT_LINK_INVALID');
       }
