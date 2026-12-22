@@ -199,3 +199,12 @@ Trades supplier procurement reuses the assigned provider's existing Professional
 An invoice record must reference the exact purchase-order draft and match its saved supplier. Invoice number, total and currency are recorded as provider-entered data. No tax invoice authentication, VAT validation, supplier authentication or payment approval is performed.
 
 A reconciliation record compares saved delivery quantities with the PO quantity and invoice amount/currency with the PO amount/currency. A matching result is labelled `MATCHED_FOR_HUMAN_REVIEW`, not approved; mismatches are labelled `EXCEPTION_REVIEW_REQUIRED`. The calculation does not prove goods were received, work was completed, the invoice is valid, VAT is correct, or payment is due. A competent authorised person must verify the underlying evidence and approve any next step. No supplier is contacted, no PO is issued, and no invoice is approved or paid by these workflows.
+
+
+## Trades job labour, expenses and cost summary
+
+Trades labour time is recorded as a job-linked `TIME_ENTRY` in the existing Professional Work service-activity register, using the exact job reference, date, duration, hourly rate and currency. Other job expenses are recorded as `ACTUAL` financial entries in the same Professional Work workspace, with the exact job reference. These remain provider-entered and unverified.
+
+The job cost summary reads only records explicitly linked to the exact job and accepted baseline/variation scope. It separates labour cost, supplier invoices, purchase-order drafts not yet invoiced, other reported actual expenses and commitments by currency. It does not add different currencies together or count an invoiced PO draft again as an uninvoiced commitment.
+
+The accepted customer quote is currently stored as free text, not a structured revenue amount. Therefore the summary must not infer contract revenue, profit or margin. Accepted variation price adjustments may be shown separately. This view is indicative job-cost tracking, not verified accounting, tax calculation or financial sign-off.
